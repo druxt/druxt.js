@@ -176,6 +176,17 @@ class DruxtMenu {
   }
 
   /**
+   * The URL prefix a langcode is served under, from the Druxt client's `prefixes`, or the langcode itself with a
+   * client that has none.
+   *
+   * @param {string} [prefix] - The langcode, or the JSON:API endpoint prefix.
+   * @return {string} The URL prefix.
+   */
+  urlPrefix(prefix) {
+    return typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(prefix) : (prefix || '')
+  }
+
+  /**
    * Gets a menus 'menu_link_content' JSON:API resources.
    *
    * - This method can only retrieve user created menu items.
@@ -232,12 +243,16 @@ class DruxtMenu {
     await this.druxt.getIndex(undefined, prefix)
     // A clear while the index was fetched leaves the client without one, so
     // it is fetched again.
-    // Read as the client's own property, as a prefix may be any text.
-    const held = () => Object.prototype.hasOwnProperty.call(this.druxt.index || {}, prefix) && this.druxt.index[prefix]
+    // Read as the client's own property, as a prefix may be any text. The
+    // index is kept by the URL prefix the langcode maps to, and by the prefix
+    // as given on a client without `urlPrefix()`.
+    const at = this.urlPrefix(prefix)
+    const key = typeof this.druxt.urlPrefix === 'function' ? at : prefix
+    const held = () => Object.prototype.hasOwnProperty.call(this.druxt.index || {}, key) && this.druxt.index[key]
     if (!held()) await this.druxt.getIndex(undefined, prefix)
     const index = held() || {}
     if (!(index[menuItemsResource] || {}).href) {
-      index[menuItemsResource] = { href: `${prefix || ''}${this.druxt.options.endpoint}/menu_items/${menuName}` }
+      index[menuItemsResource] = { href: `${at}${this.druxt.options.endpoint}/menu_items/${menuName}` }
     }
 
     const entities = []
