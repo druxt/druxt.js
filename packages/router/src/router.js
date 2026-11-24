@@ -212,6 +212,23 @@ class DruxtRouter {
   }
 
   /**
+   * The language URL prefix a path starts with, from the `prefixes` option, or an empty string.
+   *
+   * @example @lang js
+   * // With the prefixes { en: '', es: 'spanish' }:
+   * router.pathPrefix('/spanish/recipes') // 'spanish'
+   * router.pathPrefix('/recipes') // ''
+   *
+   * @param {string} path - The path.
+   * @returns {string} The prefix.
+   */
+  pathPrefix (path) {
+    const prefixes = (this.druxt.options || {}).prefixes || this.options.prefixes || {}
+    const segment = String(path).split(/[/?#]/)[1] || ''
+    return segment && Object.values(prefixes).includes(segment) ? segment : ''
+  }
+
+  /**
    * Get redirect data for a given route.
    *
    * @example @lang js
@@ -349,7 +366,10 @@ class DruxtRouter {
     // @TODO - Add validation/error handling.
     // Only the path goes to Drupal. A query or hash isn't part of what it resolves, and would be read as the endpoint's own.
     const pathname = String(path).split(/[?#]/)[0] || '/'
-    const url = `/router/translate-path?path=${pathname}`
+    // Asked under the path's language prefix, as Decoupled Router resolves an unprefixed request in the default
+    // language. The path keeps its prefix, as Drupal reads it with one.
+    const prefix = this.pathPrefix(pathname)
+    const url = `${prefix ? `/${prefix}` : ''}/router/translate-path?path=${pathname}`
 
     const response = await this.druxt.get(url, {
       // Prevent invalid routes (404) from throwing validation errors.
