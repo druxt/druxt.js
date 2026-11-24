@@ -68,3 +68,5 @@ export { deprecate } from './utils/deprecate'
  * @private
  */
 export { DruxtClass } from './class'
+
+export { getLanguages } from './utils/languages'
