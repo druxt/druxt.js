@@ -269,3 +269,7 @@ argjson
 buildx
 imagetools
 timonwong
+Cuerpo
+Dificultad
+difícil
+Minutos
