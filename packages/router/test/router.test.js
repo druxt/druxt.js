@@ -278,6 +278,19 @@ describe('DruxtRouter', () => {
     expect(prefixed.getRedirect('/es', home('es'))).toBe('/spanish')
   })
 
+  test('getRedirect - the home path under the path\'s own prefix when the route has no langcode', () => {
+    // A released Decoupled Router reports no entity langcode, so the prefix the path was asked under decides.
+    const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', es: 'spanish' } })
+    const prefixed = new DruxtRouter(baseUrl, { druxtClient })
+    const home = { isHomePath: true, props: {} }
+
+    expect(prefixed.getRedirect('/spanish', home)).toBe(false)
+    expect(prefixed.getRedirect('/spanish/', home)).toBe(false)
+    expect(prefixed.getRedirect('/spanish/node/1', home)).toBe('/spanish')
+    expect(prefixed.getRedirect('/', home)).toBe(false)
+    expect(prefixed.getRedirect('/node/1', home)).toBe('/')
+  })
+
   // @deprecated
   test('getResource', async () => {
     const mockPage = await getMockResource('node--page')
