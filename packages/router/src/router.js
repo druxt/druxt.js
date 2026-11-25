@@ -243,9 +243,12 @@ class DruxtRouter {
    * @returns {boolean|string} The redirect path or false.
    */
   getRedirect (path, route = {}) {
-    // The URL prefix the route's language is served under, which needn't be its langcode.
+    // The URL prefix the route's language is served under, which needn't be its langcode. A released Decoupled
+    // Router reports no langcode, and was asked under the path's own prefix, so that prefix is the route's.
     const langcode = (route.props || {}).langcode || ''
-    const prefix = typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode
+    const prefix = !langcode
+      ? this.pathPrefix(Url(path).pathname)
+      : typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode
 
     // Redirect to route provided redirect.
     if (((route.redirect || [])[0] || {}).to) {
