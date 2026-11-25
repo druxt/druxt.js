@@ -120,9 +120,10 @@ describe('DruxtMenu server cache', () => {
   })
 
   // Every name an object inherits, as a prefix is read as a key of the index.
-  test.each(Object.getOwnPropertyNames(Object.prototype))('a prefix of %s is a menu with no items', async (prefix) => {
+  // The index has no prototype, so each is a prefix Drupal doesn't serve.
+  test.each(Object.getOwnPropertyNames(Object.prototype))('a prefix of %s fails like any prefix Drupal lacks', async (prefix) => {
     const inherited = Object.getOwnPropertyNames(Object.prototype)
-    expect(await requestMenu().get('main', undefined, prefix)).toEqual({ entities: [] })
+    await expect(requestMenu().get('main', undefined, prefix)).rejects.toThrow(`${prefix}/jsonapi`)
     expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(inherited)
     expect(Object.keys(Object)).toEqual([])
   })
