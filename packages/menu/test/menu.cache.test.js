@@ -36,6 +36,23 @@ describe('DruxtMenu server cache', () => {
     expect(asked()).toHaveLength(4)
   })
 
+  test('a menu asked without a langcode is kept by the language it resolves to', async () => {
+    // Clients that differ only in the default language, as `urlPrefix()` resolves it.
+    const prefixes = { en: '', es: '/es' }
+    const withDefault = (defaultLangcode) => {
+      const menu = requestMenu()
+      menu.druxt.urlPrefix = (prefix) => prefixes[prefix || defaultLangcode]
+      return menu
+    }
+    await withDefault('en').get('main')
+    await withDefault('es').get('main')
+    expect(asked()).toEqual(['/jsonapi/menu_items/main', '/es/jsonapi/menu_items/main'])
+
+    // The same language asked for by its langcode shares the answer.
+    await withDefault('en').get('main', undefined, 'es')
+    expect(asked()).toHaveLength(2)
+  })
+
   test('a menu of menu_link_content entities is kept too', async () => {
     await requestMenu({ jsonApiMenuItems: false }).get('main')
     await requestMenu({ jsonApiMenuItems: false }).get('main')
