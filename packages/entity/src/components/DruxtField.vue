@@ -2,6 +2,23 @@
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
 /**
+ * The HTML attributes of an image, from its field item's JSON:API meta.
+ *
+ * @param {object} [meta] - The meta of the image field item.
+ * @return {object} The width, height, alt and title the item has.
+ */
+const imageAttrs = (meta = {}) => {
+  const attrs = {}
+  for (const name of ['width', 'height']) {
+    if (Number(meta[name]) > 0) attrs[name] = Number(meta[name])
+  }
+  // An empty alt text marks a decorative image, so it is kept.
+  if (typeof meta.alt === 'string') attrs.alt = meta.alt
+  if (meta.title) attrs.title = meta.title
+  return attrs
+}
+
+/**
  * Renders a Drupal field using a component chosen by the field type and
  * formatter settings.
  *
@@ -330,6 +347,9 @@ export default {
                 uuid: item.id
               },
               scopedSlots: { default: ({ entity }) => h('img', {
+                // Drupal gives the item its size and text. With a width and
+                // height the browser keeps the image's space while it loads.
+                attrs: imageAttrs((item || {}).meta),
                 domProps: {
                   src: (entity.attributes.uri || {}).url
                 }
