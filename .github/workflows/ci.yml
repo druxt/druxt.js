@@ -481,7 +481,7 @@ jobs:
         env:
           BASE_URL: http://127.0.0.1:8888
         run: |
-          yarn start-server-and-test 'yarn example:druxt-site:storybook --port 3000' http://localhost:3000 \
+          yarn start-server-and-test 'yarn example:druxt-site:storybook --port 3000 --ci' http://localhost:3000 \
             'npx cypress run --project examples/druxt-site/test --spec "examples/druxt-site/test/cypress/e2e/storybook/*.cy.js"'
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
