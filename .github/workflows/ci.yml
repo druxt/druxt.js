@@ -218,8 +218,10 @@ jobs:
           done
           exit "$status"
 
+      # Also on a change under packages/: an import of a package that is not
+      # declared comes from a source or test file, with no manifest touched.
       - name: Knip (unused/unlisted dependencies)
-        if: needs.changes.outputs.deps == 'true'
+        if: needs.changes.outputs.deps == 'true' || needs.changes.outputs.packages == 'true'
         run: yarn lint:knip
 
       - if: needs.changes.outputs.deps == 'true' || needs.changes.outputs.packages == 'true'
