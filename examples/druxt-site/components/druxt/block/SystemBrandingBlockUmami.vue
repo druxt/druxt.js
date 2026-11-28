@@ -1,6 +1,11 @@
 <template>
   <NuxtLink to="/">
-    <img src="/core/profiles/demo_umami/themes/umami/logo.svg" alt="Umami" />
+    <img
+      src="/core/profiles/demo_umami/themes/umami/logo.svg"
+      alt="Umami"
+      width="205"
+      height="60"
+    />
   </NuxtLink>
 </template>
 

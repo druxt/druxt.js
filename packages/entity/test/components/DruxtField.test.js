@@ -357,6 +357,53 @@ describe('DruxtField', () => {
     expect(wrapper.html()).toMatchSnapshot()
   })
 
+  test('image - view - size and text from the field item', async () => {
+    const mockImage = await getMockResource('media--image')
+    const { meta } = mockImage.data.relationships.field_media_image.data
+    const mount = async (itemMeta) => {
+      const entity = JSON.parse(JSON.stringify(mockImage.data))
+      entity.relationships.field_media_image.data.meta = itemMeta
+      const wrapper = await mountComponent({
+        components: { DruxtEntity },
+        entity,
+        field: 'field_media_image',
+        schema: {
+          config: { schemaType: 'view' },
+          fields: [{
+            id: 'field_media_image',
+            settings: { display: {} },
+            type: 'image',
+          }],
+        },
+      })
+      await wrapper.vm.$options.fetch.call(wrapper.vm)
+      const file = wrapper.findComponent(DruxtEntity)
+      await file.vm.$options.fetch.call(file.vm)
+      return wrapper.find('img')
+    }
+
+    // Drupal gives each image field item its size, so the browser can keep
+    // the image's space while it loads, and the text its editor wrote.
+    expect(typeof meta.width).toBe('number')
+    let img = await mount({ ...meta, alt: 'A quiche', title: 'Quiche' })
+    expect(img.attributes('width')).toBe(String(meta.width))
+    expect(img.attributes('height')).toBe(String(meta.height))
+    expect(img.attributes('alt')).toBe('A quiche')
+    expect(img.attributes('title')).toBe('Quiche')
+
+    // An empty alt text marks a decorative image, and is kept.
+    img = await mount({ ...meta, alt: '', title: '' })
+    expect(img.attributes('alt')).toBe('')
+    expect(img.attributes('title')).toBeUndefined()
+
+    // An item without any of them gets none.
+    img = await mount(undefined)
+    expect(img.attributes('src')).toBeTruthy()
+    for (const name of ['width', 'height', 'alt', 'title']) {
+      expect(img.attributes(name)).toBeUndefined()
+    }
+  })
+
   test('link - view', async () => {
     const mockPage = await getMockResource('node--page')
     const wrapper = await mountComponent({

@@ -35,7 +35,7 @@ exports[`DruxtField image - view 1`] = `
 "<div data="[object Object]">
   <div>
     <div data="[object Object]">
-      <div><img src="/sites/default/files/mediterranean-quiche-umami.jpg"></div>
+      <div><img width="768" height="511" alt="A delicious deep layered Mediterranean quiche with basil garnish" src="/sites/default/files/mediterranean-quiche-umami.jpg"></div>
     </div>
   </div>
 </div>"
