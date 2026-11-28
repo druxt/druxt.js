@@ -198,7 +198,8 @@ Automated end-to-end testing is implemented using Cypress:
 yarn test:e2e
 ```
 
-That doesn't need Drupal. It builds the packages, then starts the
+That doesn't need Drupal. It builds the packages and downloads Cypress's
+browser if it isn't there yet, then starts the
 [Decoupled Drupal mock](https://github.com/Decipher/decoupled-drupal-mock) on
 port 3005, which answers as a recorded Umami site does, runs the example site
 against it and then runs the specs.
