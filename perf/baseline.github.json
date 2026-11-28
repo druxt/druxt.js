@@ -23,27 +23,27 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 686,
-        "totalMs": 691,
-        "htmlBytes": 249676,
-        "nuxtBytes": 220801,
+        "ttfbMs": 669,
+        "totalMs": 674,
+        "htmlBytes": 251298,
+        "nuxtBytes": 221389,
         "fetchKeys": 129,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 78,
-        "lcpMs": 6243,
+        "performance": 79,
+        "lcpMs": 5940,
         "clsScore": 0,
-        "tbtMs": 33,
-        "fcpMs": 790,
+        "tbtMs": 40,
+        "fcpMs": 788,
         "requests": 28,
-        "bytes": 968356,
+        "bytes": 979112,
         "postLoadApiCalls": 0
       },
       "hydration": {
         "serverNodes": 129,
         "discardedNodes": 0,
-        "layoutShift": 0.244
+        "layoutShift": 0
       }
     },
     "/en/recipes": {
@@ -69,27 +69,27 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 747,
-        "totalMs": 760,
-        "htmlBytes": 221305,
-        "nuxtBytes": 193859,
+        "ttfbMs": 762,
+        "totalMs": 772,
+        "htmlBytes": 223503,
+        "nuxtBytes": 194603,
         "fetchKeys": 138,
         "errorState": null
       },
       "lighthouse": {
         "performance": 76,
-        "lcpMs": 7443,
+        "lcpMs": 7219,
         "clsScore": 0,
-        "tbtMs": 34,
-        "fcpMs": 796,
+        "tbtMs": 31,
+        "fcpMs": 789,
         "requests": 30,
-        "bytes": 1383560,
+        "bytes": 1394500,
         "postLoadApiCalls": 0
       },
       "hydration": {
         "serverNodes": 138,
         "discardedNodes": 0,
-        "layoutShift": 0.236
+        "layoutShift": 0
       }
     },
     "/en/recipes/deep-mediterranean-quiche": {
@@ -115,10 +115,10 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 474,
-        "totalMs": 476,
-        "htmlBytes": 144554,
-        "nuxtBytes": 119748,
+        "ttfbMs": 453,
+        "totalMs": 454,
+        "htmlBytes": 144990,
+        "nuxtBytes": 120087,
         "fetchKeys": 113,
         "errorState": null
       },
@@ -126,16 +126,16 @@
         "performance": 100,
         "lcpMs": 777,
         "clsScore": 0,
-        "tbtMs": 22,
+        "tbtMs": 21,
         "fcpMs": 777,
         "requests": 19,
-        "bytes": 380712,
+        "bytes": 391174,
         "postLoadApiCalls": 0
       },
       "hydration": {
         "serverNodes": 113,
         "discardedNodes": 0,
-        "layoutShift": 0.06
+        "layoutShift": 0
       }
     },
     "/en/articles/give-it-a-go-and-grow-your-own-herbs": {
@@ -161,27 +161,27 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 504,
-        "totalMs": 506,
-        "htmlBytes": 138105,
-        "nuxtBytes": 115671,
+        "ttfbMs": 481,
+        "totalMs": 483,
+        "htmlBytes": 138655,
+        "nuxtBytes": 116037,
         "fetchKeys": 85,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 98,
-        "lcpMs": 2414,
+        "performance": 91,
+        "lcpMs": 3492,
         "clsScore": 0,
-        "tbtMs": 20,
-        "fcpMs": 773,
+        "tbtMs": 18,
+        "fcpMs": 778,
         "requests": 19,
-        "bytes": 494918,
+        "bytes": 505410,
         "postLoadApiCalls": 0
       },
       "hydration": {
         "serverNodes": 85,
         "discardedNodes": 0,
-        "layoutShift": 0.185
+        "layoutShift": 0
       }
     },
     "/en/recipe-category/main-courses": {
@@ -207,27 +207,27 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 497,
-        "totalMs": 498,
-        "htmlBytes": 118481,
-        "nuxtBytes": 99829,
+        "ttfbMs": 459,
+        "totalMs": 461,
+        "htmlBytes": 118877,
+        "nuxtBytes": 100128,
         "fetchKeys": 74,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 1829,
+        "lcpMs": 1825,
         "clsScore": 0,
-        "tbtMs": 20,
-        "fcpMs": 776,
+        "tbtMs": 14,
+        "fcpMs": 789,
         "requests": 18,
-        "bytes": 374701,
+        "bytes": 385166,
         "postLoadApiCalls": 0
       },
       "hydration": {
         "serverNodes": 74,
         "discardedNodes": 0,
-        "layoutShift": 0.096
+        "layoutShift": 0
       }
     }
   },
@@ -255,21 +255,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 40,
-        "totalMs": 41,
-        "htmlBytes": 122425,
-        "nuxtBytes": 49192,
+        "ttfbMs": 42,
+        "totalMs": 52,
+        "htmlBytes": 122406,
+        "nuxtBytes": 49173,
         "fetchKeys": 1,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 96,
-        "lcpMs": 2761,
+        "performance": 93,
+        "lcpMs": 3248,
         "clsScore": 0,
-        "tbtMs": 11,
-        "fcpMs": 774,
-        "requests": 14,
-        "bytes": 377995,
+        "tbtMs": 0,
+        "fcpMs": 771,
+        "requests": 13,
+        "bytes": 380761,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -303,27 +303,259 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 84,
-        "totalMs": 106,
-        "htmlBytes": 386845,
-        "nuxtBytes": 128291,
+        "ttfbMs": 86,
+        "totalMs": 110,
+        "htmlBytes": 386851,
+        "nuxtBytes": 128296,
         "fetchKeys": 1,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 929,
-        "clsScore": 0.022,
-        "tbtMs": 16,
-        "fcpMs": 929,
-        "requests": 11,
-        "bytes": 474623,
+        "lcpMs": 928,
+        "clsScore": 0.047,
+        "tbtMs": 10,
+        "fcpMs": 928,
+        "requests": 10,
+        "bytes": 476669,
         "postLoadApiCalls": 0
       },
       "hydration": {
         "serverNodes": 1,
         "discardedNodes": 0,
         "layoutShift": 0.037
+      }
+    }
+  },
+  "druxt-site-cached": {
+    "/": {
+      "backendCold": {
+        "index": 2,
+        "collections": 19,
+        "resources": 47,
+        "router": 1,
+        "menu": 3,
+        "files": 0,
+        "other": 0,
+        "total": 72
+      },
+      "backendWarm": {
+        "index": 0,
+        "collections": 0,
+        "resources": 0,
+        "router": 0,
+        "menu": 0,
+        "files": 0,
+        "other": 0,
+        "total": 0
+      },
+      "ssr": {
+        "status": 200,
+        "ttfbMs": 170,
+        "totalMs": 184,
+        "htmlBytes": 251225,
+        "nuxtBytes": 221316,
+        "fetchKeys": 129,
+        "errorState": null
+      },
+      "lighthouse": {
+        "performance": 79,
+        "lcpMs": 5939,
+        "clsScore": 0,
+        "tbtMs": 34,
+        "fcpMs": 796,
+        "requests": 28,
+        "bytes": 979005,
+        "postLoadApiCalls": 0
+      },
+      "hydration": {
+        "serverNodes": 129,
+        "discardedNodes": 0,
+        "layoutShift": 0
+      }
+    },
+    "/en/recipes": {
+      "backendCold": {
+        "index": 0,
+        "collections": 2,
+        "resources": 35,
+        "router": 2,
+        "menu": 3,
+        "files": 0,
+        "other": 0,
+        "total": 42
+      },
+      "backendWarm": {
+        "index": 0,
+        "collections": 0,
+        "resources": 0,
+        "router": 0,
+        "menu": 0,
+        "files": 0,
+        "other": 0,
+        "total": 0
+      },
+      "ssr": {
+        "status": 200,
+        "ttfbMs": 142,
+        "totalMs": 145,
+        "htmlBytes": 223444,
+        "nuxtBytes": 194544,
+        "fetchKeys": 138,
+        "errorState": null
+      },
+      "lighthouse": {
+        "performance": 76,
+        "lcpMs": 7523,
+        "clsScore": 0,
+        "tbtMs": 31,
+        "fcpMs": 799,
+        "requests": 30,
+        "bytes": 1394482,
+        "postLoadApiCalls": 0
+      },
+      "hydration": {
+        "serverNodes": 138,
+        "discardedNodes": 0,
+        "layoutShift": 0
+      }
+    },
+    "/en/recipes/deep-mediterranean-quiche": {
+      "backendCold": {
+        "index": 0,
+        "collections": 0,
+        "resources": 3,
+        "router": 1,
+        "menu": 0,
+        "files": 0,
+        "other": 0,
+        "total": 4
+      },
+      "backendWarm": {
+        "index": 0,
+        "collections": 0,
+        "resources": 0,
+        "router": 0,
+        "menu": 0,
+        "files": 0,
+        "other": 0,
+        "total": 0
+      },
+      "ssr": {
+        "status": 200,
+        "ttfbMs": 84,
+        "totalMs": 86,
+        "htmlBytes": 144859,
+        "nuxtBytes": 119956,
+        "fetchKeys": 113,
+        "errorState": null
+      },
+      "lighthouse": {
+        "performance": 100,
+        "lcpMs": 785,
+        "clsScore": 0,
+        "tbtMs": 30,
+        "fcpMs": 785,
+        "requests": 19,
+        "bytes": 391121,
+        "postLoadApiCalls": 0
+      },
+      "hydration": {
+        "serverNodes": 113,
+        "discardedNodes": 0,
+        "layoutShift": 0
+      }
+    },
+    "/en/articles/give-it-a-go-and-grow-your-own-herbs": {
+      "backendCold": {
+        "index": 0,
+        "collections": 0,
+        "resources": 4,
+        "router": 2,
+        "menu": 0,
+        "files": 0,
+        "other": 0,
+        "total": 6
+      },
+      "backendWarm": {
+        "index": 0,
+        "collections": 0,
+        "resources": 0,
+        "router": 0,
+        "menu": 0,
+        "files": 0,
+        "other": 0,
+        "total": 0
+      },
+      "ssr": {
+        "status": 200,
+        "ttfbMs": 85,
+        "totalMs": 88,
+        "htmlBytes": 138560,
+        "nuxtBytes": 115942,
+        "fetchKeys": 85,
+        "errorState": null
+      },
+      "lighthouse": {
+        "performance": 98,
+        "lcpMs": 2418,
+        "clsScore": 0,
+        "tbtMs": 19,
+        "fcpMs": 790,
+        "requests": 19,
+        "bytes": 505366,
+        "postLoadApiCalls": 0
+      },
+      "hydration": {
+        "serverNodes": 85,
+        "discardedNodes": 0,
+        "layoutShift": 0
+      }
+    },
+    "/en/recipe-category/main-courses": {
+      "backendCold": {
+        "index": 0,
+        "collections": 0,
+        "resources": 0,
+        "router": 2,
+        "menu": 0,
+        "files": 0,
+        "other": 0,
+        "total": 2
+      },
+      "backendWarm": {
+        "index": 0,
+        "collections": 0,
+        "resources": 0,
+        "router": 1,
+        "menu": 0,
+        "files": 0,
+        "other": 0,
+        "total": 1
+      },
+      "ssr": {
+        "status": 200,
+        "ttfbMs": 84,
+        "totalMs": 86,
+        "htmlBytes": 118749,
+        "nuxtBytes": 100000,
+        "fetchKeys": 74,
+        "errorState": null
+      },
+      "lighthouse": {
+        "performance": 100,
+        "lcpMs": 1829,
+        "clsScore": 0,
+        "tbtMs": 20,
+        "fcpMs": 776,
+        "requests": 18,
+        "bytes": 385110,
+        "postLoadApiCalls": 0
+      },
+      "hydration": {
+        "serverNodes": 74,
+        "discardedNodes": 0,
+        "layoutShift": 0
       }
     }
   }
