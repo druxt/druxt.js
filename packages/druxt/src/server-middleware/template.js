@@ -3,6 +3,7 @@ const app = require('express')()
 const rateLimit = require('express-rate-limit')
 const fs = require('fs')
 const launch = require('launch-editor')
+const { dirname, resolve, sep } = require('path')
 const { kebabCase } = require('scule')
 
 const limiter = rateLimit({
@@ -28,7 +29,14 @@ app.post('/add', async (req, res) => {
 
   const prefix = kebabCase(settings.component).replace('-', '/') + '/'
   const dest = 'components/' + path.replace(settings.component, prefix) + '.vue'
-  const dir = `components/${prefix}`
+
+  // The checks above keep the file inside the project's components directory.
+  // This one holds whatever they become: nothing is written outside of it.
+  const root = resolve('components')
+  const file = resolve(dest)
+  if (!file.startsWith(root + sep)) {
+    return res.status(400).json({ error: 'Unsupported value provided for the path attribute.' })
+  }
 
   let imports = ''
   let exports = []
@@ -117,8 +125,8 @@ ${exports.join('\r\n')}
 `
 
   try {
-    await fs.promises.mkdir(dir, { recursive: true })
-    await fs.promises.writeFile(dest, template)
+    await fs.promises.mkdir(dirname(file), { recursive: true })
+    await fs.promises.writeFile(file, template)
   } catch (err) {
     console.error(err.message)
     return res.status(500).json({ error: err.message })
