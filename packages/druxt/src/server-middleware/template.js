@@ -3,6 +3,7 @@ const app = require('express')()
 const rateLimit = require('express-rate-limit')
 const fs = require('fs')
 const launch = require('launch-editor')
+const { dirname, resolve, sep } = require('path')
 const { kebabCase } = require('scule')
 
 const limiter = rateLimit({
@@ -14,13 +15,28 @@ app.use(bodyParser.json())
 app.use(limiter)
 
 app.post('/add', async (req, res) => {
+  // A request that cannot be used is answered, never thrown: Express 4 does
+  // not catch an error thrown in an async handler, so the request would get no
+  // answer and Node would end the development server.
   const { path, settings } = req.body
-  if (!path) throw new Error('Missing required path attribute.')
-  if (typeof path !== 'string' || !/^[a-zA-Z0-9]+$/.test(path)) throw new Error('Unsupported value provided for the path attribute.')
+  if (!path) return res.status(400).json({ error: 'Missing required path attribute.' })
+  if (typeof path !== 'string' || !/^[a-zA-Z0-9]+$/.test(path)) {
+    return res.status(400).json({ error: 'Unsupported value provided for the path attribute.' })
+  }
+  if (!settings || typeof settings.component !== 'string' || !/^[a-zA-Z0-9-]+$/.test(settings.component)) {
+    return res.status(400).json({ error: 'Unsupported value provided for the settings.component attribute.' })
+  }
 
   const prefix = kebabCase(settings.component).replace('-', '/') + '/'
   const dest = 'components/' + path.replace(settings.component, prefix) + '.vue'
-  const dir = `components/${prefix}`
+
+  // The checks above keep the file inside the project's components directory.
+  // This one holds whatever they become: nothing is written outside of it.
+  const root = resolve('components')
+  const file = resolve(dest)
+  if (!file.startsWith(root + sep)) {
+    return res.status(400).json({ error: 'Unsupported value provided for the path attribute.' })
+  }
 
   let imports = ''
   let exports = []
@@ -34,12 +50,12 @@ app.post('/add', async (req, res) => {
     slots = items.map((name) => `\r\n    <slot name="${name}" />`).join('')
   }
   else if (typeof settings.slots === 'string') {
-    slots = `\r\n    <slot name="${settings.slot}" />`
+    slots = `\r\n    <slot name="${settings.slots}" />`
   }
 
   // Use mixin if provided by the module.
   if (settings.mixins) {
-    imports = Object.entries(settings.mixins).map(([mixin, module]) => `import { ${mixin} } from '${module}'\r\n`) + '\r\n'
+    imports = Object.entries(settings.mixins).map(([mixin, module]) => `import { ${mixin} } from '${module}'\r\n`).join('') + '\r\n'
     const mixins = Object.keys(settings.mixins).map((mixin) => mixin)
     exports.push(`  mixins: [${mixins.join(', ')}],`)
   }
@@ -108,16 +124,16 @@ ${exports.join('\r\n')}
 </script>
 `
 
-  await fs.promises.mkdir(dir, { recursive: true })
-  fs.writeFile(dest, template, (err) => {
-    if (err) {
-      console.error(err.message)
-      res.status(500)
-      return
-    }
-    launch(dest)
-    res.json({ file: dest })
-  })
+  try {
+    await fs.promises.mkdir(dirname(file), { recursive: true })
+    await fs.promises.writeFile(file, template)
+  } catch (err) {
+    console.error(err.message)
+    return res.status(500).json({ error: err.message })
+  }
+
+  launch(dest)
+  res.json({ file: dest })
 })
 
 module.exports = app
