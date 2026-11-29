@@ -1,17 +1,17 @@
-const bodyParser = require('body-parser')
-const app = require('express')()
+const express = require('express')
 const rateLimit = require('express-rate-limit')
 const fs = require('fs')
 const launch = require('launch-editor')
 const { dirname, resolve, sep } = require('path')
 const { kebabCase } = require('scule')
 
+const app = express()
 const limiter = rateLimit({
   windowMs: 1 * 60 * 1000, // 1 minute
   max: 60
 })
 
-app.use(bodyParser.json())
+app.use(express.json())
 app.use(limiter)
 
 app.post('/add', async (req, res) => {
