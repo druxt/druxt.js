@@ -242,21 +242,33 @@ class DruxtSchema {
   }
 
   /**
-   * Each language's URL prefix, from the `prefixes` option, else read from Drupal once. A read that finds no
-   * languages isn't kept, as an unreachable Drupal gives none too, so the next call reads again.
+   * Each language's URL prefix, read from Drupal once, with the prefixes in the `prefixes` option over them, as
+   * `getLanguages()` gives them. A read that finds no languages isn't kept, as an unreachable Drupal gives none
+   * too, so the next call reads again.
    *
    * @param {object} [options] - The options.
    * @param {object} [options.build] - The build reading them, so its modules share one read, as `getLanguages()` takes it.
    *
    * @returns {Promise<object>} The URL prefix of each langcode, empty for a site with one language.
    */
-  async getPrefixes({ build } = {}) {
-    if (!this.druxt.options.prefixes) {
-      const languages = await getLanguages(this.druxt, { endpoint: this.druxt.options.endpoint, build })
-      if (!languages.length) return {}
-      this.druxt.options.prefixes = Object.fromEntries(languages.map((language) => [language.langcode, language.prefix]))
+  getPrefixes({ build } = {}) {
+    if (!this.prefixesRead) {
+      const { endpoint, prefixes } = this.druxt.options
+      const read = getLanguages(this.druxt, { endpoint, build, prefixes }).then((languages) => {
+        if (!languages.length) {
+          if (this.prefixesRead === read) this.prefixesRead = null
+          return {}
+        }
+        // The client reaches each language under these too.
+        this.druxt.options.prefixes = Object.fromEntries(languages.map((language) => [language.langcode, language.prefix]))
+        return this.druxt.options.prefixes
+      })
+      this.prefixesRead = read
+      read.catch(() => {
+        if (this.prefixesRead === read) this.prefixesRead = null
+      })
     }
-    return this.druxt.options.prefixes
+    return this.prefixesRead
   }
 
   /**
