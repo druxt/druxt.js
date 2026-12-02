@@ -36,7 +36,16 @@ const english = {
   'node.recipe.field_difficulty': ['Difficulty', null],
 }
 
+// A Drupal that isn't read, so the prefixes in the options are the languages there are, as `getLanguages()` gives them
+// then. The tests of a site whose languages are read set their own answer.
+const unread = async (druxt, { prefixes = {} } = {}) => Object.entries(prefixes).map(([langcode, prefix]) => ({ langcode, prefix }))
+
 describe('DruxtSchema.getLabels', () => {
+  beforeEach(() => {
+    getLanguages.mockReset()
+    getLanguages.mockImplementation(unread)
+  })
+
   test('gives the labels a language translates, by resource type and field', async () => {
     const { schema } = site({
       prefixes: { en: '', es: 'es' },
@@ -149,6 +158,36 @@ describe('DruxtSchema.getLabels', () => {
     expect(schema.druxt.options.prefixes).toStrictEqual({ en: '', es: 'es' })
     expect(getLanguages).toHaveBeenCalledTimes(1)
     expect(getLanguages).toHaveBeenCalledWith(schema.druxt, { endpoint: '/jsonapi', build })
+  })
+
+  test('with the prefixes option, the languages are still read, and its prefixes go over them', async () => {
+    const { schema, reads } = site({
+      prefixes: { es: 'spanish' },
+      byPrefix: {
+        '': english,
+        spanish: { 'node.recipe.field_difficulty': ['Dificultad', null] },
+        fr: { 'node.recipe.field_difficulty': ['Challenge', null] },
+      },
+    })
+    // The option names Spanish alone. Drupal has English and French too.
+    getLanguages.mockResolvedValue([
+      { langcode: 'en', prefix: '', default: true },
+      { langcode: 'es', prefix: 'spanish' },
+      { langcode: 'fr', prefix: 'fr' },
+    ])
+
+    expect(await schema.getAllLabels()).toStrictEqual({
+      en: {},
+      es: { 'node--recipe': { field_difficulty: { label: 'Dificultad', description: null } } },
+      fr: { 'node--recipe': { field_difficulty: { label: 'Challenge', description: null } } },
+    })
+    expect(getLanguages).toHaveBeenCalledTimes(1)
+    expect(getLanguages.mock.calls[0][1].prefixes).toStrictEqual({ es: 'spanish' })
+    expect(reads).toContain('fr')
+
+    // One read for the generator, as the prefixes it has are then the site's.
+    await schema.getLabels('fr')
+    expect(getLanguages).toHaveBeenCalledTimes(1)
   })
 
   test('languages that could not be read are asked for again, rather than kept as none', async () => {
