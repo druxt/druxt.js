@@ -76,16 +76,13 @@ const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
       options
     })
 
-    // Each language's URL prefix, from the options or read from Drupal.
-    let languages = Object.entries(options.prefixes || {}).map(([langcode, prefix]) => ({ langcode, prefix }))
-    if (!options.prefixes) {
-      const druxt = new DruxtClient(options.baseUrl, {
-        ...options,
-        // Disable API Proxy, as Proxies aren't available at build.
-        proxy: { ...options.proxy || {}, api: false },
-      })
-      languages = await getLanguages(druxt, { build: this.nuxt, endpoint: druxt.options.endpoint })
-    }
+    // Each language's URL prefix, read from Drupal, with the ones in the options over them.
+    const druxt = new DruxtClient(options.baseUrl, {
+      ...options,
+      // Disable API Proxy, as Proxies aren't available at build.
+      proxy: { ...options.proxy || {}, api: false },
+    })
+    const languages = await getLanguages(druxt, { build: this.nuxt, endpoint: druxt.options.endpoint, prefixes: options.prefixes })
 
     // Extend routes once every module is in. A module that rewrites the routes there are when it runs, such as
     // @nuxtjs/i18n, which adds a language prefix to each, then can't rewrite Druxt's, whatever order the modules are in.

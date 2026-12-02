@@ -91,6 +91,31 @@ test('the routes are added once every module is in, so a module listed later, su
   expect(order).toStrictEqual(['i18n', 'druxt'])
 })
 
+test('a route for a language the options leave out, under the prefix read from Drupal', async () => {
+  const { stubLanguages } = require('../../../../test/languages')
+  // A site of its own, as one build reads each site's languages once.
+  const stub = stubLanguages({ baseUrl: 'https://overrides.test', prefixes: { en: '', es: 'es', fr: 'fr' } })
+  let routes
+  const extendRoutes = jest.fn((func) => { routes = []; func(routes, jest.fn()) })
+  try {
+    await DruxtRouterNuxtModule.call({
+      ...mock,
+      extendRoutes,
+      options: { buildDir: '', dir: { pages: 'pages' }, druxt: { baseUrl: 'https://overrides.test', prefixes: { es: 'spanish' }, router: {} }, srcDir: __dirname },
+    })
+  } finally {
+    stub.restore()
+  }
+
+  expect(routes.map(({ name, path }) => [name, path])).toStrictEqual([
+    ['druxt-router__es__home', '/spanish'],
+    ['druxt-router__es', '/spanish/*'],
+    ['druxt-router__fr__home', '/fr'],
+    ['druxt-router__fr', '/fr/*'],
+    ['druxt-router', '*'],
+  ])
+})
+
 test('a route for each language under its prefix', async () => {
   const { stubLanguages } = require('../../../../test/languages')
   const stub = stubLanguages({ baseUrl: 'https://languages.test', prefixes: { en: '', es: 'spanish' }, decoupled: true })
