@@ -1,3 +1,4 @@
+import consola from 'consola'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import { getLanguages } from 'druxt'
 import { DruxtSchema } from '../src'
@@ -141,6 +142,29 @@ describe('DruxtSchema.getLabels', () => {
       en: {},
       es: { 'node--recipe': { field_difficulty: { label: 'Dificultad', description: null } } },
     })
+  })
+
+  test('getAllLabels leaves out a language whose labels cannot be read, with a warning, and gives the rest', async () => {
+    // Drupal serves Spanish at /es. The French prefix is wrong, so nothing answers under it.
+    const { schema } = site({
+      prefixes: { en: '', es: 'es', fr: 'french' },
+      byPrefix: { '': english, es: { 'node.recipe.field_difficulty': ['Dificultad', null] } },
+    })
+    // The first page fails under it too, which is the error the read throws.
+    schema.druxt.getCollection = schema.druxt.getCollectionAll
+    const warn = jest.spyOn(consola, 'warn').mockImplementation(() => {})
+
+    expect(await schema.getAllLabels()).toStrictEqual({
+      en: {},
+      es: { 'node--recipe': { field_difficulty: { label: 'Dificultad', description: null } } },
+    })
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toContain('"fr"')
+    expect(warn.mock.calls[0][0]).toContain('404 at /french')
+    warn.mockRestore()
+
+    // Asked for by itself, the language still fails, as the caller then has its own answer to give.
+    await expect(schema.getLabels('fr')).rejects.toThrow('404 at /french')
   })
 
   test('without the prefixes option, the prefixes are read from Drupal once, for the build', async () => {

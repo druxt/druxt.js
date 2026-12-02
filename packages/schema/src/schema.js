@@ -1,3 +1,4 @@
+import consola from 'consola'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import { DruxtClient, getLanguages } from 'druxt'
 
@@ -272,7 +273,8 @@ class DruxtSchema {
   }
 
   /**
-   * The field labels each of the site's languages translates, as `getLabels()` gives them.
+   * The field labels each of the site's languages translates, as `getLabels()` gives them. A language whose labels
+   * can't be read is left out, with a warning.
    *
    * @example @lang js
    * const { es } = await schema.getAllLabels()
@@ -284,8 +286,18 @@ class DruxtSchema {
    */
   async getAllLabels({ build } = {}) {
     const langcodes = Object.keys(await this.getPrefixes({ build }))
-    const labels = await Promise.all(langcodes.map((langcode) => this.getLabels(langcode)))
-    return Object.fromEntries(langcodes.map((langcode, index) => [langcode, labels[index]]))
+    const reads = await Promise.allSettled(langcodes.map((langcode) => this.getLabels(langcode)))
+
+    // One language that can't be read, a wrong prefix in the options for one, is no reason to lose the rest.
+    const labels = {}
+    reads.forEach(({ status, value, reason }, index) => {
+      if (status === 'fulfilled') {
+        labels[langcodes[index]] = value
+        return
+      }
+      consola.warn(`Druxt could not read the field labels for the language "${langcodes[index]}", so its fields keep the default language's labels: ${(reason || {}).message || reason}`)
+    })
+    return labels
   }
 
   /**
