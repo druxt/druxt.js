@@ -214,10 +214,18 @@ class DruxtSchema {
    * @param {string} id - The schema ID, `<entity type>--<bundle>--<mode>--<view|form>`, or `labels/<langcode>`.
    *
    * @returns {Promise<object|boolean>} The schema or labels, or false when the ID or its display is unavailable.
+   *   Rejects for a labels ID while no languages can be read.
    */
   async getSchemaById(id) {
     const langcode = parseLabelsId(id)
-    if (langcode) return this.getLabels(langcode)
+    if (langcode) {
+      // No languages can be a Drupal that did not answer, which says nothing about this one. Failing sends the
+      // caller to the labels it was built with, where false would tell it the site has no such language.
+      if (!Object.keys(await this.getPrefixes()).length) {
+        throw new Error('The languages could not be read from Drupal.')
+      }
+      return this.getLabels(langcode)
+    }
 
     const parts = parseSchemaId(id)
     if (!parts) return false

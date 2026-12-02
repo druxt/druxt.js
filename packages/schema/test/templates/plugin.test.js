@@ -133,6 +133,18 @@ describe('druxt-schema plugin template', () => {
       expect(await druxtSchema.labels('es')).toStrictEqual({ held: true })
     })
 
+    test('on the server, the built labels when they cannot be regenerated', async () => {
+      const hook = jest.fn(async () => { throw new Error('The languages could not be read.') })
+      const druxtSchema = plugin({ refresh: true, server: true, files: { 'labels/es': spanish }, hook })
+      expect(await druxtSchema.labels('es')).toStrictEqual(spanish)
+    })
+
+    test('in the browser, the built labels when the server route fails', async () => {
+      const fetch = jest.fn(async () => ({ ok: false, status: 502, headers: { get: () => null } }))
+      const druxtSchema = plugin({ refresh: true, files: { 'labels/es': spanish }, fetch })
+      expect(await druxtSchema.labels('es')).toStrictEqual(spanish)
+    })
+
     test('in the browser, the server route', async () => {
       const fetch = jest.fn(async (url) => (url === '/site/_druxt/schema/labels%2Fes'
         ? { ok: true, json: async () => ({ route: true }) }
