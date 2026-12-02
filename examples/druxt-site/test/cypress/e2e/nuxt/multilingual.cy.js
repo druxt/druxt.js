@@ -70,7 +70,12 @@ describe('Multilingual', () => {
     })
   })
 
-  it('field labels render in the page language', () => {
+  it('field labels render in the page language', function () {
+    // The Decoupled Drupal mock answers field configuration in English under
+    // /es, where Drupal applies the Spanish configuration translation, so the
+    // labels are asserted against a real backend only.
+    if (Cypress.env('mock')) this.skip()
+
     cy.visit('/es/recipes/quiche-mediterr%C3%A1neo-profundo')
     cy.contains('strong', 'Tiempo de preparación').should('exist')
     cy.contains('strong', 'Preparation time').should('not.exist')
