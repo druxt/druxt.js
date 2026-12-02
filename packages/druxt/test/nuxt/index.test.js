@@ -199,12 +199,28 @@ describe('DruxtJS Nuxt module', () => {
       expect(plugin.options.prefixes).toStrictEqual({ en: '', es: 'es' })
     })
 
-    test('prefixes in the options are used as they are, with nothing read', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', es: 'spanish' } })
-      mock.options.druxt = { ...site, prefixes: { en: '', es: 'espanol' }, proxy: { api: true } }
+    test('prefixes in the options override the ones read, language by language', async () => {
+      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', es: 'es', fr: 'fr' } })
+      mock.options.druxt = { ...site, prefixes: { es: 'espanol' }, proxy: { api: true } }
       await DruxtNuxtModule.call(mock)
 
-      expect(stub.urls()).toStrictEqual([])
+      expect(mock.options.proxy['/espanol/jsonapi']).toBe(site.baseUrl)
+      expect(mock.options.proxy['/fr/jsonapi']).toBe(site.baseUrl)
+      const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
+      expect(plugin.options.prefixes).toStrictEqual({ en: '', es: 'espanol', fr: 'fr' })
+      expect(plugin.options.defaultLangcode).toBe('en')
+    })
+
+    test('prefixes in the options are used alone when Drupal does not answer', async () => {
+      const warn = jest.spyOn(require('consola'), 'warn').mockImplementation(() => {})
+      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '' }, down: true })
+      mock.options.druxt = { ...site, prefixes: { en: '', es: 'espanol' }, proxy: { api: true } }
+      try {
+        await DruxtNuxtModule.call(mock)
+      } finally {
+        warn.mockRestore()
+      }
+
       expect(mock.options.proxy['/espanol/jsonapi']).toBe(site.baseUrl)
       const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
       expect(plugin.options.prefixes).toStrictEqual({ en: '', es: 'espanol' })
@@ -232,12 +248,11 @@ describe('DruxtJS Nuxt module', () => {
       expect(plugin.options.defaultLangcode).toBe('en')
     })
 
-    test('a default language in the options is used as it is, with nothing read', async () => {
+    test('a default language in the options is used as it is', async () => {
       stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: 'en', es: 'es' } })
       mock.options.druxt = { ...site, prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'es' }
       await DruxtNuxtModule.call(mock)
 
-      expect(stub.urls()).toStrictEqual([])
       const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
       expect(plugin.options.defaultLangcode).toBe('es')
     })

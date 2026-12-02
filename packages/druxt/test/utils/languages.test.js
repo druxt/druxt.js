@@ -72,6 +72,46 @@ describe('getLanguages()', () => {
     }
   })
 
+  test('a prefix the options give is used for its language, and the rest are read', async () => {
+    const warn = jest.spyOn(consola, 'warn').mockImplementation(() => {})
+    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'spanish', fr: 'fr' } })
+    try {
+      expect(await getLanguages(client(), { prefixes: { es: 'spanish' } })).toStrictEqual([
+        { langcode: 'en', prefix: '', default: true },
+        { langcode: 'es', prefix: 'spanish' },
+        { langcode: 'fr', prefix: 'fr' },
+      ])
+      // A given prefix is not asked for, so there is nothing to warn about.
+      expect(site.urls()).not.toContain('/es/jsonapi')
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('a language only the options give is kept', async () => {
+    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'es' } })
+    expect(await getLanguages(client(), { prefixes: { fr: 'francais' } })).toStrictEqual([
+      { langcode: 'en', prefix: '', default: true },
+      { langcode: 'es', prefix: 'es' },
+      { langcode: 'fr', prefix: 'francais' },
+    ])
+  })
+
+  test('a Drupal that does not answer has the languages the options give', async () => {
+    const warn = jest.spyOn(consola, 'warn').mockImplementation(() => {})
+    site = stubLanguages({ baseUrl, prefixes: { en: '' }, down: true })
+    try {
+      expect(await getLanguages(client(), { prefixes: { en: '', es: 'spanish' } })).toStrictEqual([
+        { langcode: 'en', prefix: '' },
+        { langcode: 'es', prefix: 'spanish' },
+      ])
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test('one build reads once', async () => {
     site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'es' } })
     const build = {}
