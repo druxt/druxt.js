@@ -169,6 +169,24 @@ describe('DruxtSchema.getLabels', () => {
     expect(getLanguages).toHaveBeenCalledTimes(2)
   })
 
+  test('getSchemaById fails for a labels ID while no languages can be read, rather than call the language missing', async () => {
+    const { schema } = site({ byPrefix: { '': english, es: { 'node.recipe.field_difficulty': ['Dificultad', null] } } })
+    // An unreachable Drupal reads as an empty list, which says nothing about Spanish, so the refresh fails and
+    // the built labels are used. False would mean the site has no such language.
+    getLanguages.mockReset()
+    getLanguages.mockResolvedValueOnce([])
+    await expect(schema.getSchemaById('labels/es')).rejects.toThrow('languages')
+
+    getLanguages.mockResolvedValue([
+      { langcode: 'en', prefix: '', default: true },
+      { langcode: 'es', prefix: 'es' },
+    ])
+    expect(await schema.getSchemaById('labels/es')).toStrictEqual({
+      'node--recipe': { field_difficulty: { label: 'Dificultad', description: null } },
+    })
+    expect(await schema.getSchemaById('labels/fr')).toBe(false)
+  })
+
   test('getSchemaById gives the labels for a labels ID', async () => {
     const { schema } = site({
       prefixes: { en: '', es: 'es' },
