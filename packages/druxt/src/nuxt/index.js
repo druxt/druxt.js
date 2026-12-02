@@ -60,20 +60,18 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
     proxy: { ...options.proxy || {}, api: false },
   })
 
-  // Each language's URL prefix, read from Drupal unless the options give them, so the client reaches each language
-  // under the prefix Drupal serves it at: `/jsonapi` for a default language without a prefix, rather than `/en/jsonapi`.
-  if (!options.prefixes) {
-    const languages = await getLanguages(druxt, { build: this.nuxt, endpoint: options.endpoint })
-    if (languages.length) options.prefixes = Object.fromEntries(languages.map(({ langcode, prefix }) => [langcode, prefix]))
-    options.defaultLangcode = options.defaultLangcode || (languages.find((o) => o.default) || {}).langcode
-  }
+  // Each language's URL prefix, read from Drupal, so the client reaches each language under the prefix Drupal serves
+  // it at: `/jsonapi` for a default language without a prefix, rather than `/en/jsonapi`. The prefixes in the options
+  // override the ones read, language by language, and stand alone when Drupal can't be read.
+  const given = options.prefixes || {}
+  const languages = await getLanguages(druxt, { build: this.nuxt, endpoint: options.endpoint, prefixes: given })
+  if (languages.length) options.prefixes = Object.fromEntries(languages.map(({ langcode, prefix }) => [langcode, prefix]))
 
   // The language a request without a langcode asks for. Drupal lets only the language it falls back to have no
-  // prefix. A map with an empty prefix names it. Otherwise Drupal is asked.
-  if (options.prefixes && !options.defaultLangcode) {
-    options.defaultLangcode = Object.keys(options.prefixes).find((langcode) => options.prefixes[langcode] === '') ||
-      ((await getLanguages(druxt, { build: this.nuxt, endpoint: options.endpoint })).find((o) => o.default) || {}).langcode
-  }
+  // prefix, so an empty prefix in the options names it. Otherwise it is the one Drupal answers in.
+  options.defaultLangcode = options.defaultLangcode ||
+    Object.keys(given).find((langcode) => given[langcode] === '') ||
+    (languages.find((o) => o.default) || {}).langcode
   if (!options.defaultLangcode) delete options.defaultLangcode
 
   // Nuxt proxy integration, when the API or the files proxy is enabled.
@@ -242,8 +240,8 @@ export { DruxtNuxtModule }
  * @typedef {object} ModuleOptions
  * @property {string} baseUrl - The Base URL of the Drupal JSON:API backend.
  * @property {string} [endpoint=/jsonapi] - The JSON:API endpoint path.
- * @property {object} [prefixes] - The URL prefix Drupal serves each langcode under, such as `{ en: '', es: 'spanish' }`.
- *   Read from Drupal at build when not set.
+ * @property {object} [prefixes] - URL prefixes to use over the ones read from Drupal at build, by langcode, such as
+ *   `{ es: 'spanish' }`. A language it leaves out keeps the prefix Drupal serves it under.
  * @property {string} [defaultLangcode] - The langcode a request without one asks for, under its prefix. Read from
  *   `prefixes`, or from Drupal at build, when not set.
  * @property {object} [proxy] - Proxy settings object.

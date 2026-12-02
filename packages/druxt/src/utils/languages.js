@@ -24,6 +24,9 @@ const builds = new WeakMap()
  * A language whose prefix can't be read is taken to be served under its langcode, with a warning, as Druxt assumed
  * for every language before. A Drupal that can't be reached has no languages, with a warning.
  *
+ * The `prefixes` option overrides what is read, language by language. A language it names is not asked for, a
+ * language only it names is added, and it stands alone when Drupal can't be reached.
+ *
  * @example @lang js
  * const languages = await getLanguages(druxt, { endpoint: '/jsonapi' })
  * // [{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'es' }]
@@ -33,24 +36,38 @@ const builds = new WeakMap()
  * @param {string} [options.endpoint=/jsonapi] - The JSON:API endpoint.
  * @param {object} [options.build] - The build reading them, such as a Nuxt module's `this.nuxt`, so its modules share
  *   one read and its warnings show once. Without it, each call reads again.
+ * @param {object} [options.prefixes] - The URL prefixes to use whatever Drupal gives, by langcode, such as
+ *   `{ es: 'spanish' }`.
  *
  * @returns {Promise<object[]>} Each language's `langcode` and `prefix`, and `default` on the default language. Without
  *   `und` and `zxx`.
  */
-export const getLanguages = (druxt, { endpoint = '/jsonapi', build } = {}) => {
-  if (!build) return readLanguages(druxt, endpoint, new Set())
+export const getLanguages = (druxt, { endpoint = '/jsonapi', build, prefixes } = {}) => {
+  const given = Object.fromEntries(Object.entries(prefixes || {}).filter(([, prefix]) => typeof prefix === 'string'))
+  if (!build) return readLanguages(druxt, endpoint, new Set(), given).then((languages) => withGiven(languages, given))
   if (!builds.has(build)) builds.set(build, { reads: new Map(), warned: new Set() })
   const { reads, warned } = builds.get(build)
   const key = `${druxt.options.baseUrl} ${endpoint}`
   if (!reads.has(key)) {
-    const read = readLanguages(druxt, endpoint, warned)
+    const read = readLanguages(druxt, endpoint, warned, given)
     reads.set(key, read)
     read.catch(() => reads.delete(key))
   }
-  return reads.get(key)
+  // Without prefixes to apply, each caller in the build gets the one list.
+  return Object.keys(given).length ? reads.get(key).then((languages) => withGiven(languages, given)) : reads.get(key)
 }
 
-const readLanguages = async (druxt, endpoint, warned) => {
+// The languages with the prefixes the options give: each one's own replaced, and a language only they name added.
+const withGiven = (languages, given) => [
+  ...languages.map((language) => Object.prototype.hasOwnProperty.call(given, language.langcode)
+    ? { ...language, prefix: given[language.langcode] }
+    : language),
+  ...Object.keys(given)
+    .filter((langcode) => !languages.some((language) => language.langcode === langcode))
+    .map((langcode) => ({ langcode, prefix: given[langcode] })),
+]
+
+const readLanguages = async (druxt, endpoint, warned, given = {}) => {
   const baseUrl = druxt.options.baseUrl
   // Each warning once in a build.
   const warnOnce = (message) => {
@@ -134,6 +151,8 @@ const readLanguages = async (druxt, endpoint, warned) => {
     : undefined
 
   const prefixes = await Promise.all(langcodes.map(async (langcode) => {
+    // A prefix the options give is used as it is, so Drupal isn't asked for it.
+    if (Object.prototype.hasOwnProperty.call(given, langcode)) return given[langcode]
     if (configured && typeof configured[langcode] === 'string') return configured[langcode]
     if (langcode === defaultLangcode && defaultPrefix !== undefined) return defaultPrefix
     if (await answersIn(langcode, langcode)) return langcode
