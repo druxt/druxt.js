@@ -213,6 +213,8 @@ export default {
       try {
         await this.$options.druxt.fetchConfig.call(this)
       } catch(err) {
+        // A request for a language the module has left has no error to show.
+        if (this.lang !== lang) return
         return this.error(err)
       }
       if (this.lang !== lang) return
@@ -250,6 +252,7 @@ export default {
       try {
         await this.$options.druxt.fetchData.call(this, component.settings)
       } catch(err) {
+        if (this.lang !== lang) return
         return this.error(err, { component })
       }
       if (this.lang !== lang) return

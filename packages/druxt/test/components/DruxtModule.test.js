@@ -329,6 +329,34 @@ describe('DruxtModule component', () => {
     expect(wrapper.vm.wrapperProps).toBe(loaded.props)
   })
 
+  test.each(['fetchConfig', 'fetchData'])('fetch - a %s that fails after the language changed leaves the component alone', async (hook) => {
+    const fail = []
+    const CustomModule = {
+      name: 'CustomModule',
+      extends: DruxtModule,
+      druxt: { [hook]: () => new Promise((resolve, reject) => fail.push(reject)) },
+    }
+    const wrapper = mount(CustomModule, { localVue, mocks: { ...mocks, $fetch: jest.fn() }, propsData: { langcode: 'es' } })
+    const settle = () => new Promise((resolve) => setTimeout(resolve))
+
+    // The Spanish request fails once the language is English, so its error is not shown.
+    const before = wrapper.vm.component
+    const stale = wrapper.vm.$options.fetch.call(wrapper.vm)
+    await settle()
+    await wrapper.setProps({ langcode: 'en' })
+    fail.shift()(new Error('Spanish'))
+    await stale
+    expect(wrapper.vm.component).toBe(before)
+
+    // A request that fails in the language it started in shows its error.
+    const current = wrapper.vm.$options.fetch.call(wrapper.vm)
+    await settle()
+    fail.shift()(new Error('English'))
+    await current
+    expect(wrapper.vm.component.is).toBe('DruxtDebug')
+    expect(wrapper.vm.component.props.summary).toBe('English')
+  })
+
   test('error', async () => {
     const CustomModule = {
       name: 'CustomModule',
