@@ -211,34 +211,55 @@ class DruxtRouter {
   }
 
   /**
-   * The `langcode` prop for a route's component: the language prefix Drupal serves the route's JSON:API under.
+   * The `langcode` prop for a route's component: the langcode Drupal reports, for a route it serves under a language
+   * prefix.
    *
-   * Druxt asks JSON:API under this value, at `/es/jsonapi`. Drupal reports a langcode for a route it serves without a
-   * prefix too, as on a site with one language, and asking under that langcode is a 404. So the prefix is read from
-   * the JSON:API URL in Decoupled Router's answer, and the langcode Drupal gave is used only when the answer has none.
+   * Druxt asks JSON:API under the langcode, at `/es/jsonapi`. Drupal reports a langcode for a route it serves without
+   * a prefix too, as on a site with one language, and asking under that langcode is a 404. So the JSON:API URL in
+   * Decoupled Router's answer is read for a prefix, and a route without one doesn't get a langcode. An answer without a
+   * JSON:API URL keeps the langcode.
    *
    * @param {string} [langcode] - The langcode Drupal reports for the route.
    * @param {object} [route] - Decoupled Router's answer for the path.
    *
-   * @returns {string|undefined} The language prefix, or undefined where the route has none.
+   * @returns {string|undefined} The langcode, or undefined for a route without a language prefix.
    * @private
    */
   langcodeProp (langcode, route = {}) {
-    const segments = (url) => Url(String(url || '')).pathname.split('/').filter(Boolean)
-    const jsonapi = route.jsonapi || {}
-    const path = segments(jsonapi.individual || jsonapi.basePath)
-    const options = this.druxt.options || {}
-    const endpoint = segments(options.endpoint || 'jsonapi')
-    // The Drupal base URL's own path comes before the prefix.
-    const base = segments(options.baseUrl)
-    const start = base.every((segment, index) => path[index] === segment) ? base.length : 0
+    if (!langcode) return undefined
 
-    for (let index = start; index + endpoint.length <= path.length; index++) {
-      if (endpoint.every((segment, offset) => path[index + offset] === segment)) {
-        return path.slice(start, index).join('/') || undefined
-      }
+    const options = this.druxt.options || {}
+    const segments = (url) => Url(String(url || '')).pathname.split('/').filter(Boolean)
+    const endsWith = (path, tail) =>
+      tail.length <= path.length && tail.every((segment, index) => path[path.length - tail.length + index] === segment)
+    const endpoint = segments(options.endpoint || 'jsonapi')
+    // The Drupal base URL's own path comes before a prefix.
+    const base = segments(options.baseUrl)
+    const local = (url) => {
+      const path = segments(url)
+      return base.every((segment, index) => path[index] === segment) ? path.slice(base.length) : path
     }
-    return langcode || undefined
+
+    // The path up to the end of the endpoint: `es/jsonapi` under a prefix, `jsonapi` without one.
+    const jsonapi = route.jsonapi || {}
+    let root
+    if (jsonapi.individual) {
+      const path = local(jsonapi.individual)
+      // A resource URL ends with the resource's type and ID, as `node/page/<uuid>`, so the endpoint is what comes
+      // before them. That holds where the endpoint is named like a prefix, as in `en/en/node/page/<uuid>`.
+      const type = String(jsonapi.resourceName || '').split('--')
+      if (endsWith(path.slice(0, -1), type)) root = path.slice(0, -1 - type.length)
+      // A resource served at a path of its own: the endpoint is the first place it is found.
+      if (!root || !endsWith(root, endpoint)) {
+        const index = path.findIndex((_, start) => endpoint.every((segment, offset) => path[start + offset] === segment))
+        root = index === -1 ? undefined : path.slice(0, index + endpoint.length)
+      }
+    } else if (jsonapi.basePath) {
+      root = local(jsonapi.basePath)
+    }
+
+    if (!root || !endsWith(root, endpoint)) return langcode
+    return root.length > endpoint.length ? langcode : undefined
   }
 
   /**

@@ -266,7 +266,7 @@ describe('DruxtRouter', () => {
     expect(entity).toHaveProperty('type', mockPage.data.type)
   })
 
-  describe('getRoute passes on the language prefix Drupal serves the route under', () => {
+  describe('getRoute passes on a langcode only for a route Drupal serves under a language prefix', () => {
     // Decoupled Router's answer for a path, as `druxt.get` hands it over.
     const answer = (data, client = router) => {
       client.druxt.get = jest.fn(async () => ({ status: 200, data }))
@@ -282,13 +282,17 @@ describe('DruxtRouter', () => {
       expect(route.props).toStrictEqual({ langcode: undefined, type: 'node--page', uuid: 'a-uuid' })
     })
 
-    test('a language served under a prefix gets it', async () => {
+    test('a language served under a prefix keeps its langcode', async () => {
       answer({ entity: entity('es'), jsonapi: node(`${baseUrl}/es/jsonapi`) })
       expect((await router.getRoute('/es/recipes/gazpacho')).props.langcode).toBe('es')
 
-      // A prefix that is not the langcode.
+      // A prefix that is not the langcode. The langcode also picks the component, so it stays the language.
       answer({ entity: entity('es'), jsonapi: node(`${baseUrl}/spanish/jsonapi`) })
-      expect((await router.getRoute('/spanish/recipes/gazpacho')).props.langcode).toBe('spanish')
+      expect((await router.getRoute('/spanish/recipes/gazpacho')).props.langcode).toBe('es')
+
+      // Drupal doesn't name a language, so the prefix alone gives none.
+      answer({ entity: entity(undefined), jsonapi: node(`${baseUrl}/es/jsonapi`) })
+      expect((await router.getRoute('/es/recipes/gazpacho')).props.langcode).toBeUndefined()
     })
 
     test('the default language served without a prefix gets none', async () => {
@@ -331,6 +335,19 @@ describe('DruxtRouter', () => {
 
       answer({ entity: entity('en'), jsonapi: node(`${baseUrl}/api/v1`) }, custom)
       expect((await custom.getRoute('/node/1')).props.langcode).toBeUndefined()
+    })
+
+    test('an endpoint named like the language prefix is not taken for it', async () => {
+      const custom = new DruxtRouter(baseUrl, { axios, endpoint: '/en' })
+      answer({ entity: entity('en'), jsonapi: node(`${baseUrl}/en/en`) }, custom)
+      expect((await custom.getRoute('/en/recipes/gazpacho')).props.langcode).toBe('en')
+
+      answer({ entity: entity('en'), jsonapi: node(`${baseUrl}/en`) }, custom)
+      expect((await custom.getRoute('/recipes/gazpacho')).props.langcode).toBeUndefined()
+
+      // The base path ends at the endpoint, so it shows the same without a resource URL.
+      answer({ entity: entity('en'), jsonapi: { resourceName: 'node--page', basePath: '/en/en' } }, custom)
+      expect((await custom.getRoute('/en/recipes/gazpacho')).props.langcode).toBe('en')
     })
 
     test('a view follows the same rule', async () => {
