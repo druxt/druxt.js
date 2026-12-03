@@ -243,12 +243,14 @@ class DruxtRouter {
     // The path up to the end of the endpoint: `es/jsonapi` under a prefix, `jsonapi` without one.
     const jsonapi = route.jsonapi || {}
     let root
+    let path = []
     if (jsonapi.individual) {
-      const path = local(jsonapi.individual)
+      path = local(jsonapi.individual)
       // A resource URL ends with the resource's type and ID, as `node/page/<uuid>`, so the endpoint is what comes
       // before them. That holds where the endpoint is named like a prefix, as in `en/en/node/page/<uuid>`.
       const type = String(jsonapi.resourceName || '').split('--')
       if (endsWith(path.slice(0, -1), type)) root = path.slice(0, -1 - type.length)
+      if (root && endsWith(root, endpoint)) path = root
       // A resource served at a path of its own: the base path ends at the endpoint, where the resource is under it.
       if (!root || !endsWith(root, endpoint)) {
         const basePath = jsonapi.basePath ? local(jsonapi.basePath) : []
@@ -264,6 +266,9 @@ class DruxtRouter {
     }
 
     if (!root || !endsWith(root, endpoint)) return langcode
+    // The endpoint again straight after, in a URL that doesn't end with the resource's type: either could be the
+    // prefix, so the langcode is left as Drupal gave it.
+    if (endpoint.every((segment, offset) => path[root.length + offset] === segment)) return langcode
     return root.length > endpoint.length ? langcode : undefined
   }
 

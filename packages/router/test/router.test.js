@@ -357,6 +357,14 @@ describe('DruxtRouter', () => {
       answer({ entity: entity('en'), jsonapi: articles(`${baseUrl}/en`, '/en') }, custom)
       expect((await custom.getRoute('/recipes/gazpacho')).props.langcode).toBeUndefined()
 
+      // The endpoint twice over, with nothing to say which is the prefix: the langcode Drupal gave stays.
+      const views = (root) => ({ resourceName: 'view--view', individual: `${root}/views/a-uuid`, basePath: '/en' })
+      answer({ view: view('en'), jsonapi: views(`${baseUrl}/en/en`) }, custom)
+      expect((await custom.getRoute('/en/recipes')).props.langcode).toBe('en')
+
+      answer({ view: view('en'), jsonapi: views(`${baseUrl}/en`) }, custom)
+      expect((await custom.getRoute('/recipes')).props.langcode).toBeUndefined()
+
       // A base path the resource URL isn't under says nothing about it, as a view's can be without its prefix.
       answer({ view: view('es'), jsonapi: { resourceName: 'view--view', individual: `${baseUrl}/es/en/views/a-uuid`, basePath: '/en' } }, custom)
       expect((await custom.getRoute('/es/recipes')).props.langcode).toBe('es')
