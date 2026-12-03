@@ -74,7 +74,7 @@ class DruxtRouter {
           component: 'druxt-entity',
           property: 'entity',
           props: route => ({
-            langcode: route.entity.langcode,
+            langcode: this.langcodeProp(route.entity.langcode, route),
             type: route.jsonapi.resourceName,
             uuid: route.entity.uuid
           })
@@ -86,7 +86,7 @@ class DruxtRouter {
           property: 'view',
           props: route => ({
             displayId: route.view.display_id,
-            langcode: route.view.langcode || undefined,
+            langcode: this.langcodeProp(route.view.langcode, route),
             type: route.jsonapi.resourceName,
             uuid: route.view.uuid,
             viewId: route.view.view_id
@@ -208,6 +208,37 @@ class DruxtRouter {
     console.warn('[druxt-router] `getIndex` is deprecated. See http://druxtjs.org/api/client.')
     this.index = await this.druxt.getIndex(resource)
     return this.index
+  }
+
+  /**
+   * The `langcode` prop for a route's component: the language prefix Drupal serves the route's JSON:API under.
+   *
+   * Druxt asks JSON:API under this value, at `/es/jsonapi`. Drupal reports a langcode for a route it serves without a
+   * prefix too, as on a site with one language, and asking under that langcode is a 404. So the prefix is read from
+   * the JSON:API URL in Decoupled Router's answer, and the langcode Drupal gave is used only when the answer has none.
+   *
+   * @param {string} [langcode] - The langcode Drupal reports for the route.
+   * @param {object} [route] - Decoupled Router's answer for the path.
+   *
+   * @returns {string|undefined} The language prefix, or undefined where the route has none.
+   * @private
+   */
+  langcodeProp (langcode, route = {}) {
+    const segments = (url) => Url(String(url || '')).pathname.split('/').filter(Boolean)
+    const jsonapi = route.jsonapi || {}
+    const path = segments(jsonapi.individual || jsonapi.basePath)
+    const options = this.druxt.options || {}
+    const endpoint = segments(options.endpoint || 'jsonapi')
+    // The Drupal base URL's own path comes before the prefix.
+    const base = segments(options.baseUrl)
+    const start = base.every((segment, index) => path[index] === segment) ? base.length : 0
+
+    for (let index = start; index + endpoint.length <= path.length; index++) {
+      if (endpoint.every((segment, offset) => path[index + offset] === segment)) {
+        return path.slice(start, index).join('/') || undefined
+      }
+    }
+    return langcode || undefined
   }
 
   /**
