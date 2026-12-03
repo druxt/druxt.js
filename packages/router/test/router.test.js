@@ -266,6 +266,137 @@ describe('DruxtRouter', () => {
     expect(entity).toHaveProperty('type', mockPage.data.type)
   })
 
+  describe('getRoute passes on a langcode only for a route Drupal serves under a language prefix', () => {
+    // Decoupled Router's answer for a path, as `druxt.get` hands it over.
+    const answer = (data, client = router) => {
+      client.druxt.get = jest.fn(async () => ({ status: 200, data }))
+    }
+    const entity = (langcode) => ({ canonical: 'unused', langcode, uuid: 'a-uuid' })
+    const view = (langcode) => ({ display_id: 'page_1', langcode, uuid: 'a-uuid', view_id: 'recipes' })
+    const node = (root) => ({ resourceName: 'node--page', individual: `${root}/node/page/a-uuid` })
+
+    test('a site without language prefixes gets none, though Drupal names the language', async () => {
+      // Decoupled Router 2.1.0 reports the langcode of every translatable entity.
+      answer({ entity: entity('en'), jsonapi: node(`${baseUrl}/jsonapi`) })
+      const route = await router.getRoute('/node/1')
+      expect(route.props).toStrictEqual({ langcode: undefined, type: 'node--page', uuid: 'a-uuid' })
+    })
+
+    test('a language served under a prefix keeps its langcode', async () => {
+      answer({ entity: entity('es'), jsonapi: node(`${baseUrl}/es/jsonapi`) })
+      expect((await router.getRoute('/es/recipes/gazpacho')).props.langcode).toBe('es')
+
+      // A prefix that is not the langcode. The langcode also picks the component, so it stays the language.
+      answer({ entity: entity('es'), jsonapi: node(`${baseUrl}/spanish/jsonapi`) })
+      expect((await router.getRoute('/spanish/recipes/gazpacho')).props.langcode).toBe('es')
+
+      // Drupal doesn't name a language, so the prefix alone gives none.
+      answer({ entity: entity(undefined), jsonapi: node(`${baseUrl}/es/jsonapi`) })
+      expect((await router.getRoute('/es/recipes/gazpacho')).props.langcode).toBeUndefined()
+    })
+
+    test('the default language served without a prefix gets none', async () => {
+      answer({ entity: entity('en'), jsonapi: node(`${baseUrl}/jsonapi`) })
+      expect((await router.getRoute('/recipes/gazpacho')).props.langcode).toBeUndefined()
+    })
+
+    test('the base path stands in for a missing resource URL', async () => {
+      answer({ entity: entity('es'), jsonapi: { resourceName: 'node--page', basePath: '/es/jsonapi' } })
+      expect((await router.getRoute('/es/recipes/gazpacho')).props.langcode).toBe('es')
+
+      answer({ entity: entity('en'), jsonapi: { resourceName: 'node--page', basePath: '/jsonapi' } })
+      expect((await router.getRoute('/node/1')).props.langcode).toBeUndefined()
+    })
+
+    test('an answer that does not show the JSON:API path keeps the langcode Drupal gave', async () => {
+      answer({ entity: entity('es'), jsonapi: { resourceName: 'node--page' } })
+      expect((await router.getRoute('/es/recipes/gazpacho')).props.langcode).toBe('es')
+
+      answer({ entity: entity(undefined), jsonapi: { resourceName: 'node--page' } })
+      expect((await router.getRoute('/node/1')).props.langcode).toBeUndefined()
+
+      answer({ view: view(null), jsonapi: { resourceName: 'view--view' } })
+      expect((await router.getRoute('/recipes')).props.langcode).toBeUndefined()
+    })
+
+    test('a Drupal in a subdirectory has its prefix after the directory', async () => {
+      const subdirectory = new DruxtRouter(`${baseUrl}/drupal`, { axios })
+      answer({ entity: entity('es'), jsonapi: node(`${baseUrl}/drupal/es/jsonapi`) }, subdirectory)
+      expect((await subdirectory.getRoute('/es/recipes/gazpacho')).props.langcode).toBe('es')
+
+      answer({ entity: entity('en'), jsonapi: node(`${baseUrl}/drupal/jsonapi`) }, subdirectory)
+      expect((await subdirectory.getRoute('/node/1')).props.langcode).toBeUndefined()
+    })
+
+    test('the endpoint option says where the prefix ends', async () => {
+      const custom = new DruxtRouter(baseUrl, { axios, endpoint: '/api/v1' })
+      answer({ entity: entity('es'), jsonapi: node(`${baseUrl}/es/api/v1`) }, custom)
+      expect((await custom.getRoute('/es/recipes/gazpacho')).props.langcode).toBe('es')
+
+      answer({ entity: entity('en'), jsonapi: node(`${baseUrl}/api/v1`) }, custom)
+      expect((await custom.getRoute('/node/1')).props.langcode).toBeUndefined()
+    })
+
+    test('an endpoint named like the language prefix is not taken for it', async () => {
+      const custom = new DruxtRouter(baseUrl, { axios, endpoint: '/en' })
+      answer({ entity: entity('en'), jsonapi: node(`${baseUrl}/en/en`) }, custom)
+      expect((await custom.getRoute('/en/recipes/gazpacho')).props.langcode).toBe('en')
+
+      answer({ entity: entity('en'), jsonapi: node(`${baseUrl}/en`) }, custom)
+      expect((await custom.getRoute('/recipes/gazpacho')).props.langcode).toBeUndefined()
+
+      // The base path ends at the endpoint, so it shows the same without a resource URL.
+      answer({ entity: entity('en'), jsonapi: { resourceName: 'node--page', basePath: '/en/en' } }, custom)
+      expect((await custom.getRoute('/en/recipes/gazpacho')).props.langcode).toBe('en')
+
+      // A resource served at a path of its own: the base path says where the endpoint ends.
+      const articles = (root, basePath) => ({ resourceName: 'node--page', individual: `${root}/articles/a-uuid`, basePath })
+      answer({ entity: entity('en'), jsonapi: articles(`${baseUrl}/en/en`, '/en/en') }, custom)
+      expect((await custom.getRoute('/en/recipes/gazpacho')).props.langcode).toBe('en')
+
+      answer({ entity: entity('en'), jsonapi: articles(`${baseUrl}/en`, '/en') }, custom)
+      expect((await custom.getRoute('/recipes/gazpacho')).props.langcode).toBeUndefined()
+
+      // The endpoint twice over, with nothing to say which is the prefix: the langcode Drupal gave stays.
+      const views = (root) => ({ resourceName: 'view--view', individual: `${root}/views/a-uuid`, basePath: '/en' })
+      answer({ view: view('en'), jsonapi: views(`${baseUrl}/en/en`) }, custom)
+      expect((await custom.getRoute('/en/recipes')).props.langcode).toBe('en')
+
+      answer({ view: view('en'), jsonapi: views(`${baseUrl}/en`) }, custom)
+      expect((await custom.getRoute('/recipes')).props.langcode).toBeUndefined()
+
+      // The same with an endpoint of two segments, where the second place it is found overlaps the first.
+      const doubled = new DruxtRouter(baseUrl, { axios, endpoint: '/en/en' })
+      const doubledViews = (root) => ({ resourceName: 'view--view', individual: `${root}/views/a-uuid`, basePath: '/en/en' })
+      answer({ view: view('en'), jsonapi: doubledViews(`${baseUrl}/en/en/en`) }, doubled)
+      expect((await doubled.getRoute('/en/recipes')).props.langcode).toBe('en')
+
+      answer({ view: view('en'), jsonapi: doubledViews(`${baseUrl}/en/en`) }, doubled)
+      expect((await doubled.getRoute('/recipes')).props.langcode).toBeUndefined()
+
+      // A base path the resource URL isn't under says nothing about it, as a view's can be without its prefix.
+      answer({ view: view('es'), jsonapi: { resourceName: 'view--view', individual: `${baseUrl}/es/en/views/a-uuid`, basePath: '/en' } }, custom)
+      expect((await custom.getRoute('/es/recipes')).props.langcode).toBe('es')
+    })
+
+    test('a view follows the same rule', async () => {
+      const jsonapi = (root) => ({ resourceName: 'view--view', individual: `${root}/view/view/a-uuid`, basePath: '/jsonapi' })
+      answer({ view: view('en'), jsonapi: jsonapi(`${baseUrl}/jsonapi`) })
+      expect((await router.getRoute('/recipes')).props.langcode).toBeUndefined()
+
+      answer({ view: view('es'), jsonapi: jsonapi(`${baseUrl}/es/jsonapi`) })
+      expect((await router.getRoute('/es/recipes')).props).toStrictEqual({
+        displayId: 'page_1', langcode: 'es', type: 'view--view', uuid: 'a-uuid', viewId: 'recipes'
+      })
+    })
+
+    test('the home path of a site without prefixes redirects to the root, not to a langcode', async () => {
+      answer({ isHomePath: true, entity: entity('en'), jsonapi: node(`${baseUrl}/jsonapi`) })
+      const route = await router.getRoute('/node/1')
+      expect(router.getRedirect('/node/1', route)).toBe('/')
+    })
+  })
+
   test('getRoute', async () => {
     // Get the route of the homepage.
     let route = await router.getRoute('/')
