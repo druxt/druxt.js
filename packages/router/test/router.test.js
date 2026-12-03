@@ -365,6 +365,15 @@ describe('DruxtRouter', () => {
       answer({ view: view('en'), jsonapi: views(`${baseUrl}/en`) }, custom)
       expect((await custom.getRoute('/recipes')).props.langcode).toBeUndefined()
 
+      // The same with an endpoint of two segments, where the second place it is found overlaps the first.
+      const doubled = new DruxtRouter(baseUrl, { axios, endpoint: '/en/en' })
+      const doubledViews = (root) => ({ resourceName: 'view--view', individual: `${root}/views/a-uuid`, basePath: '/en/en' })
+      answer({ view: view('en'), jsonapi: doubledViews(`${baseUrl}/en/en/en`) }, doubled)
+      expect((await doubled.getRoute('/en/recipes')).props.langcode).toBe('en')
+
+      answer({ view: view('en'), jsonapi: doubledViews(`${baseUrl}/en/en`) }, doubled)
+      expect((await doubled.getRoute('/recipes')).props.langcode).toBeUndefined()
+
       // A base path the resource URL isn't under says nothing about it, as a view's can be without its prefix.
       answer({ view: view('es'), jsonapi: { resourceName: 'view--view', individual: `${baseUrl}/es/en/views/a-uuid`, basePath: '/en' } }, custom)
       expect((await custom.getRoute('/es/recipes')).props.langcode).toBe('es')

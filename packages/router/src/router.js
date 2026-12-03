@@ -266,9 +266,12 @@ class DruxtRouter {
     }
 
     if (!root || !endsWith(root, endpoint)) return langcode
-    // The endpoint again straight after, in a URL that doesn't end with the resource's type: either could be the
-    // prefix, so the langcode is left as Drupal gave it.
-    if (endpoint.every((segment, offset) => path[root.length + offset] === segment)) return langcode
+    // The endpoint found again further along, in a URL that doesn't end with the resource's type: the first could
+    // be the prefix, so the langcode is left as Drupal gave it.
+    const found = root.length - endpoint.length
+    if (path.some((_, start) => start > found && endpoint.every((segment, offset) => path[start + offset] === segment))) {
+      return langcode
+    }
     return root.length > endpoint.length ? langcode : undefined
   }
 
