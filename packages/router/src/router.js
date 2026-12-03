@@ -249,7 +249,12 @@ class DruxtRouter {
       // before them. That holds where the endpoint is named like a prefix, as in `en/en/node/page/<uuid>`.
       const type = String(jsonapi.resourceName || '').split('--')
       if (endsWith(path.slice(0, -1), type)) root = path.slice(0, -1 - type.length)
-      // A resource served at a path of its own: the endpoint is the first place it is found.
+      // A resource served at a path of its own: the base path ends at the endpoint, where the resource is under it.
+      if (!root || !endsWith(root, endpoint)) {
+        const basePath = jsonapi.basePath ? local(jsonapi.basePath) : []
+        root = basePath.length && basePath.every((segment, index) => path[index] === segment) ? basePath : undefined
+      }
+      // Failing that, the endpoint is the first place it is found.
       if (!root || !endsWith(root, endpoint)) {
         const index = path.findIndex((_, start) => endpoint.every((segment, offset) => path[start + offset] === segment))
         root = index === -1 ? undefined : path.slice(0, index + endpoint.length)

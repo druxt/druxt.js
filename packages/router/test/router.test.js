@@ -348,6 +348,18 @@ describe('DruxtRouter', () => {
       // The base path ends at the endpoint, so it shows the same without a resource URL.
       answer({ entity: entity('en'), jsonapi: { resourceName: 'node--page', basePath: '/en/en' } }, custom)
       expect((await custom.getRoute('/en/recipes/gazpacho')).props.langcode).toBe('en')
+
+      // A resource served at a path of its own: the base path says where the endpoint ends.
+      const articles = (root, basePath) => ({ resourceName: 'node--page', individual: `${root}/articles/a-uuid`, basePath })
+      answer({ entity: entity('en'), jsonapi: articles(`${baseUrl}/en/en`, '/en/en') }, custom)
+      expect((await custom.getRoute('/en/recipes/gazpacho')).props.langcode).toBe('en')
+
+      answer({ entity: entity('en'), jsonapi: articles(`${baseUrl}/en`, '/en') }, custom)
+      expect((await custom.getRoute('/recipes/gazpacho')).props.langcode).toBeUndefined()
+
+      // A base path the resource URL isn't under says nothing about it, as a view's can be without its prefix.
+      answer({ view: view('es'), jsonapi: { resourceName: 'view--view', individual: `${baseUrl}/es/en/views/a-uuid`, basePath: '/en' } }, custom)
+      expect((await custom.getRoute('/es/recipes')).props.langcode).toBe('es')
     })
 
     test('a view follows the same rule', async () => {
