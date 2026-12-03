@@ -352,6 +352,11 @@ export default {
           this.model !== this.value &&
           !(hadInput && this.model === emitted)
         ) {
+          /**
+           * Emitted with the new value when the wrapper component changes it, so `v-model` stays in step.
+           *
+           * @type {*}
+           */
           this.$emit('input', this.model)
         }
       }
