@@ -6,7 +6,11 @@ const baseUrl = 'https://languages.test'
 
 describe('a client with the languages\' prefixes', () => {
   let site
-  afterEach(() => site.restore())
+  // Not every test makes a site.
+  afterEach(() => {
+    if (site) site.restore()
+    site = undefined
+  })
   // Clients on one Axios instance share the index, so each test starts without the last one's site.
   beforeEach(() => new DruxtClient(baseUrl).clearCache())
 

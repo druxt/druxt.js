@@ -116,13 +116,14 @@ Set i18n to agree with Drupal:
 - `strategy`: `prefix_except_default` when Drupal's default language has no prefix, or `prefix` when every language has one. `no_prefix` and `prefix_and_default` don't match how Drupal serves languages.
 - Set `defaultLocale` to Drupal's default langcode.
 - Give each of the `locales` the Drupal langcode as its `code`, such as `pt-br`. Its `iso` is the language tag, such as `pt-BR`.
+- i18n builds a language's URL from its `code`. When Drupal serves a language under a prefix that isn't its langcode, such as `/spanish` for `es`, your own pages are at `/es` and Druxt's pages at `/spanish`. To have one prefix, make Drupal's prefix the langcode.
 - `detectBrowserLanguage: false`, and no `rootRedirect`. Both redirect by i18n's locale, which can differ from the language Drupal serves the page in.
 - Leave `routesNameSeparator` at its default. With `__`, i18n takes `druxt-router__es` for one of its own routes.
 
 These don't work on Druxt pages yet:
 
 - `$i18n.locale` doesn't follow a Druxt page's URL. Read the page's language from `$route.meta.langcode`, and on the `druxt-router` route, which has none, use `$druxt.options.defaultLangcode`.
-- `switchLocalePath()` doesn't know Drupal's translated paths. Link each language's front page with `$druxt.urlPrefix(langcode)` instead.
+- `switchLocalePath()` doesn't know Drupal's translated paths. Link each language's front page at `/` followed by `$druxt.urlPrefix(langcode)` instead, as the default language's prefix can be empty.
 - `nuxtI18nHead({ addSeoAttributes: true })` adds a second canonical link, and hreflang links that all point at the current page. Leave `addSeoAttributes` off for Druxt pages.
 
 ---
