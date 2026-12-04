@@ -258,6 +258,23 @@ describe('DruxtRouter', () => {
     ])
   })
 
+  test('getRoute - a prefix the URL writes percent-encoded is still the path\'s prefix', async () => {
+    const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', fr: 'français' } })
+    const prefixed = new DruxtRouter(baseUrl, { druxtClient })
+    const asked = []
+    druxtClient.get = jest.fn(async (url) => { asked.push(url); return { status: 200, data: { resolved: `${baseUrl}/` } } })
+
+    for (const path of ['/fran%C3%A7ais/recipes', '/français/recipes', '/fran%C3%A7ais', '/fran%E7ais/recipes']) await prefixed.getRoute(path)
+    expect(asked).toStrictEqual([
+      '/fran%C3%A7ais/router/translate-path?path=/fran%C3%A7ais/recipes',
+      '/français/router/translate-path?path=/français/recipes',
+      '/fran%C3%A7ais/router/translate-path?path=/fran%C3%A7ais',
+      // Not valid UTF-8, so it is no known prefix.
+      '/router/translate-path?path=/fran%E7ais/recipes',
+    ])
+    expect(prefixed.getRedirect('/fran%C3%A7ais', { isHomePath: true, props: {} })).toBe(false)
+  })
+
   test('getRoute - without prefixes, asks Decoupled Router unprefixed', async () => {
     const druxtClient = new (require('druxt').DruxtClient)(baseUrl)
     const plain = new DruxtRouter(baseUrl, { druxtClient })
