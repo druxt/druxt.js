@@ -121,6 +121,28 @@ describe('getLanguages()', () => {
     expect(site.urls().length).toBe(requests)
   })
 
+  test('one build keeps a caller\'s prefixes out of what another caller reads', async () => {
+    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'es' } })
+    const build = {}
+    expect(await getLanguages(client(), { build, prefixes: { es: 'spanish' } })).toStrictEqual([
+      { langcode: 'en', prefix: '', default: true },
+      { langcode: 'es', prefix: 'spanish' },
+    ])
+    expect(await getLanguages(client(), { build })).toStrictEqual([
+      { langcode: 'en', prefix: '', default: true },
+      { langcode: 'es', prefix: 'es' },
+    ])
+  })
+
+  test('one build reads once for callers that give the same prefixes', async () => {
+    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'spanish' } })
+    const build = {}
+    await getLanguages(client(), { build, prefixes: { es: 'spanish' } })
+    const requests = site.urls().length
+    await getLanguages(client(), { build, prefixes: { es: 'spanish' } })
+    expect(site.urls().length).toBe(requests)
+  })
+
   test('a site without the language module has no languages', async () => {
     site = stubLanguages({ baseUrl, prefixes: { en: '' }, multilingual: false })
     expect(await read()).toStrictEqual([])

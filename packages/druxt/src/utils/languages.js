@@ -47,13 +47,14 @@ export const getLanguages = (druxt, { endpoint = '/jsonapi', build, prefixes } =
   if (!build) return readLanguages(druxt, endpoint, new Set(), given).then((languages) => withGiven(languages, given))
   if (!builds.has(build)) builds.set(build, { reads: new Map(), warned: new Set() })
   const { reads, warned } = builds.get(build)
-  const key = `${druxt.options.baseUrl} ${endpoint}`
+  // A read leaves out the languages its caller gives, so callers share one only when they give the same prefixes.
+  const key = JSON.stringify([druxt.options.baseUrl, endpoint, Object.entries(given).sort()])
   if (!reads.has(key)) {
     const read = readLanguages(druxt, endpoint, warned, given)
     reads.set(key, read)
     read.catch(() => reads.delete(key))
   }
-  // Without prefixes to apply, each caller in the build gets the one list.
+  // Without prefixes to apply, each caller in the build that gives none gets the one list.
   return Object.keys(given).length ? reads.get(key).then((languages) => withGiven(languages, given)) : reads.get(key)
 }
 
