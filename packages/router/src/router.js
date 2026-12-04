@@ -220,12 +220,21 @@ class DruxtRouter {
    * router.pathPrefix('/recipes') // ''
    *
    * @param {string} path - The path.
-   * @returns {string} The prefix.
+   * @returns {string} The prefix, as the path writes it.
    */
   pathPrefix (path) {
     const prefixes = (this.druxt.options || {}).prefixes || this.options.prefixes || {}
     const segment = String(path).split(/[/?#]/)[1] || ''
-    return segment && Object.values(prefixes).includes(segment) ? segment : ''
+    // A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two are compared decoded. The prefix is
+    // returned as the path writes it.
+    const decode = (text) => {
+      try {
+        return decodeURIComponent(text)
+      } catch {
+        return text
+      }
+    }
+    return segment && Object.values(prefixes).filter((o) => o).map(decode).includes(decode(segment)) ? segment : ''
   }
 
   /**
