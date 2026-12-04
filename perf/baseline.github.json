@@ -23,21 +23,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 669,
-        "totalMs": 674,
-        "htmlBytes": 251298,
-        "nuxtBytes": 221389,
+        "ttfbMs": 667,
+        "totalMs": 672,
+        "htmlBytes": 251309,
+        "nuxtBytes": 221400,
         "fetchKeys": 129,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 79,
-        "lcpMs": 5940,
+        "performance": 87,
+        "lcpMs": 4139,
         "clsScore": 0,
-        "tbtMs": 40,
-        "fcpMs": 788,
-        "requests": 28,
-        "bytes": 979112,
+        "tbtMs": 37,
+        "fcpMs": 800,
+        "requests": 27,
+        "bytes": 979124,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -69,21 +69,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 762,
-        "totalMs": 772,
-        "htmlBytes": 223503,
-        "nuxtBytes": 194603,
+        "ttfbMs": 757,
+        "totalMs": 760,
+        "htmlBytes": 223537,
+        "nuxtBytes": 194637,
         "fetchKeys": 138,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 76,
-        "lcpMs": 7219,
+        "performance": 80,
+        "lcpMs": 5492,
         "clsScore": 0,
-        "tbtMs": 31,
-        "fcpMs": 789,
+        "tbtMs": 38,
+        "fcpMs": 794,
         "requests": 30,
-        "bytes": 1394500,
+        "bytes": 1394773,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -115,21 +115,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 453,
-        "totalMs": 454,
-        "htmlBytes": 144990,
-        "nuxtBytes": 120087,
+        "ttfbMs": 461,
+        "totalMs": 463,
+        "htmlBytes": 144994,
+        "nuxtBytes": 120091,
         "fetchKeys": 113,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 777,
+        "lcpMs": 779,
         "clsScore": 0,
-        "tbtMs": 21,
-        "fcpMs": 777,
+        "tbtMs": 32,
+        "fcpMs": 779,
         "requests": 19,
-        "bytes": 391174,
+        "bytes": 391461,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -161,21 +161,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 481,
-        "totalMs": 483,
-        "htmlBytes": 138655,
-        "nuxtBytes": 116037,
+        "ttfbMs": 460,
+        "totalMs": 461,
+        "htmlBytes": 138660,
+        "nuxtBytes": 116042,
         "fetchKeys": 85,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 91,
-        "lcpMs": 3492,
+        "performance": 100,
+        "lcpMs": 1890,
         "clsScore": 0,
-        "tbtMs": 18,
-        "fcpMs": 778,
+        "tbtMs": 24,
+        "fcpMs": 779,
         "requests": 19,
-        "bytes": 505410,
+        "bytes": 505710,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -207,21 +207,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 459,
-        "totalMs": 461,
-        "htmlBytes": 118877,
-        "nuxtBytes": 100128,
+        "ttfbMs": 442,
+        "totalMs": 443,
+        "htmlBytes": 118895,
+        "nuxtBytes": 100146,
         "fetchKeys": 74,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 1825,
+        "lcpMs": 1451,
         "clsScore": 0,
-        "tbtMs": 14,
-        "fcpMs": 789,
+        "tbtMs": 28,
+        "fcpMs": 777,
         "requests": 18,
-        "bytes": 385166,
+        "bytes": 385453,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -255,21 +255,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 42,
-        "totalMs": 52,
+        "ttfbMs": 36,
+        "totalMs": 37,
         "htmlBytes": 122406,
         "nuxtBytes": 49173,
         "fetchKeys": 1,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 93,
-        "lcpMs": 3248,
+        "performance": 99,
+        "lcpMs": 1996,
         "clsScore": 0,
-        "tbtMs": 0,
-        "fcpMs": 771,
+        "tbtMs": 10,
+        "fcpMs": 777,
         "requests": 13,
-        "bytes": 380761,
+        "bytes": 381071,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -292,32 +292,32 @@
         "total": 5
       },
       "backendWarm": {
-        "index": 0,
+        "index": 1,
         "collections": 4,
         "resources": 0,
         "router": 0,
         "menu": 0,
         "files": 0,
         "other": 0,
-        "total": 4
+        "total": 5
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 86,
-        "totalMs": 110,
-        "htmlBytes": 386851,
-        "nuxtBytes": 128296,
+        "ttfbMs": 101,
+        "totalMs": 118,
+        "htmlBytes": 386818,
+        "nuxtBytes": 128264,
         "fetchKeys": 1,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 928,
+        "lcpMs": 939,
         "clsScore": 0.047,
-        "tbtMs": 10,
-        "fcpMs": 928,
+        "tbtMs": 16,
+        "fcpMs": 939,
         "requests": 10,
-        "bytes": 476669,
+        "bytes": 477013,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -343,29 +343,29 @@
         "index": 0,
         "collections": 0,
         "resources": 0,
-        "router": 0,
+        "router": 1,
         "menu": 0,
         "files": 0,
         "other": 0,
-        "total": 0
+        "total": 1
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 170,
-        "totalMs": 184,
-        "htmlBytes": 251225,
-        "nuxtBytes": 221316,
+        "ttfbMs": 176,
+        "totalMs": 183,
+        "htmlBytes": 251269,
+        "nuxtBytes": 221360,
         "fetchKeys": 129,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 79,
-        "lcpMs": 5939,
+        "performance": 90,
+        "lcpMs": 3620,
         "clsScore": 0,
-        "tbtMs": 34,
-        "fcpMs": 796,
-        "requests": 28,
-        "bytes": 979005,
+        "tbtMs": 41,
+        "fcpMs": 801,
+        "requests": 27,
+        "bytes": 979027,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -389,29 +389,29 @@
         "index": 0,
         "collections": 0,
         "resources": 0,
-        "router": 0,
+        "router": 1,
         "menu": 0,
         "files": 0,
         "other": 0,
-        "total": 0
+        "total": 1
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 142,
-        "totalMs": 145,
-        "htmlBytes": 223444,
-        "nuxtBytes": 194544,
+        "ttfbMs": 148,
+        "totalMs": 151,
+        "htmlBytes": 223447,
+        "nuxtBytes": 194547,
         "fetchKeys": 138,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 76,
-        "lcpMs": 7523,
+        "performance": 79,
+        "lcpMs": 5648,
         "clsScore": 0,
-        "tbtMs": 31,
-        "fcpMs": 799,
+        "tbtMs": 36,
+        "fcpMs": 798,
         "requests": 30,
-        "bytes": 1394482,
+        "bytes": 1394768,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -425,39 +425,39 @@
         "index": 0,
         "collections": 0,
         "resources": 3,
-        "router": 1,
+        "router": 2,
         "menu": 0,
         "files": 0,
         "other": 0,
-        "total": 4
+        "total": 5
       },
       "backendWarm": {
         "index": 0,
         "collections": 0,
         "resources": 0,
-        "router": 0,
+        "router": 1,
         "menu": 0,
         "files": 0,
         "other": 0,
-        "total": 0
+        "total": 1
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 84,
-        "totalMs": 86,
-        "htmlBytes": 144859,
-        "nuxtBytes": 119956,
+        "ttfbMs": 89,
+        "totalMs": 91,
+        "htmlBytes": 144815,
+        "nuxtBytes": 119912,
         "fetchKeys": 113,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 785,
+        "lcpMs": 782,
         "clsScore": 0,
-        "tbtMs": 30,
-        "fcpMs": 785,
+        "tbtMs": 28,
+        "fcpMs": 782,
         "requests": 19,
-        "bytes": 391121,
+        "bytes": 391383,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -481,29 +481,29 @@
         "index": 0,
         "collections": 0,
         "resources": 0,
-        "router": 0,
+        "router": 1,
         "menu": 0,
         "files": 0,
         "other": 0,
-        "total": 0
+        "total": 1
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 85,
-        "totalMs": 88,
-        "htmlBytes": 138560,
-        "nuxtBytes": 115942,
+        "ttfbMs": 88,
+        "totalMs": 90,
+        "htmlBytes": 138551,
+        "nuxtBytes": 115933,
         "fetchKeys": 85,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 98,
-        "lcpMs": 2418,
+        "performance": 100,
+        "lcpMs": 1886,
         "clsScore": 0,
-        "tbtMs": 19,
-        "fcpMs": 790,
+        "tbtMs": 23,
+        "fcpMs": 789,
         "requests": 19,
-        "bytes": 505366,
+        "bytes": 505653,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -527,29 +527,29 @@
         "index": 0,
         "collections": 0,
         "resources": 0,
-        "router": 1,
+        "router": 2,
         "menu": 0,
         "files": 0,
         "other": 0,
-        "total": 1
+        "total": 2
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 84,
-        "totalMs": 86,
-        "htmlBytes": 118749,
-        "nuxtBytes": 100000,
+        "ttfbMs": 89,
+        "totalMs": 90,
+        "htmlBytes": 118798,
+        "nuxtBytes": 100049,
         "fetchKeys": 74,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 1829,
+        "lcpMs": 1450,
         "clsScore": 0,
-        "tbtMs": 20,
-        "fcpMs": 776,
+        "tbtMs": 24,
+        "fcpMs": 772,
         "requests": 18,
-        "bytes": 385110,
+        "bytes": 385390,
         "postLoadApiCalls": 0
       },
       "hydration": {
