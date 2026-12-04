@@ -1,5 +1,38 @@
 # druxt-entity
 
+## 0.30.0 - 2026-12-04
+
+### Minor Changes
+
+- The built files now come with source maps, so a debugger attached to a Nuxt build or server steps through the original source and not the bundle. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  VS Code ignores source maps inside `node_modules` by default. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages in total, and nothing to what a browser downloads.
+
+### Patch Changes
+
+- An image field rendered by `DruxtField` now has the `width`, `height`, `alt` and `title` of its field item. The browser keeps the image's space while it loads, so the content below it no longer moves, and the alt text written in Drupal reaches the page. ([#1088](https://github.com/druxt/druxt.js/issues/1088), [`1440283`](https://github.com/druxt/druxt.js/commit/1440283bd294d9fa8f0097c42d52f514ed982ef9))
+
+  An image with a `height` attribute is drawn stretched when CSS sets its width alone. If your styles give images a width, add `height: auto`:
+
+  ```css
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+  ```
+
+- In development, an entity whose display settings fail to load now says why. druxt-entity's `DruxtEntity` used to show "Missing display settings" for every failure, so an error such as a 403 looked like a display that was never configured. ([#836](https://github.com/druxt/druxt.js/issues/836), [`6cea376`](https://github.com/druxt/druxt.js/commit/6cea37676b496de51e1fa98ec94cfb9fc828b20c))
+
+  The panel now names the resource type and the mode, such as `'node--page' in the 'teaser' view mode`, and shows the error when the display exists but couldn't be loaded. Nothing changes in production.
+
+- A view, entity, block or menu shows the new language after a client-side language switch, even when the switch comes while the previous fetch is still running. ([#940](https://github.com/druxt/druxt.js/issues/940), [`2651ff7`](https://github.com/druxt/druxt.js/commit/2651ff765ebc324cc868e4f7bb4db495e9fa8959))
+
+  The previous language's result is dropped when it arrives after the switch, rather than shown until the new language loads.
+
+  Sites that carry a patch adding a `lang` watcher to `DruxtView` (druxt-views) or `DruxtEntity` (druxt-entity) can drop it.
+
+- Updated dependencies: druxt@0.26.0, druxt-router@0.33.0, druxt-schema@0.13.0.
+
 ## 0.29.2 - 2026-11-22
 
 ### Patch Changes
