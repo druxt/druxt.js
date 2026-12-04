@@ -55,7 +55,7 @@
     "drupal-jsonapi-params": "^2.3.2",
     "express": "^4.22.2",
     "express-rate-limit": "^7.5.1",
-    "launch-editor": "^2.14.1",
+    "launch-editor": "^2.14.2",
     "md5": "^2.3.0",
     "querystring": "^0.2.1",
     "scule": "^0.3.2"
