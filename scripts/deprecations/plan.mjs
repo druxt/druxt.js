@@ -79,7 +79,12 @@ export const plan = (registries, sources, names = {}) => {
 
       if (!link) {
         const url = `https://druxtjs.org/modules/${registry.module}/deprecations#${id}`
-        block = block.replace(/([ \t]*)\*\/(?![\s\S]*\*\/)/, (close, indent) => `${indent}* @see ${url}\n${close}`)
+        // Straight after the tag and its replacement line, where the link is
+        // read from: after another tag it would belong to that tag instead.
+        const prose = rest.match(/^(?:[ \t]*\*[ \t]*\S[^\n]*\n)*/)[0]
+        const at = tag.index + tag[0].length - rest.length + prose.length
+        const prefix = block.slice(block.lastIndexOf('\n', tag.index) + 1, tag.index)
+        block = `${block.slice(0, at)}${prefix}@see ${url}\n${block.slice(at)}`
         changes.push(`${source.file}: linked the tag to ${id}`)
       }
       else if (!link[2]) {

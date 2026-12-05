@@ -135,3 +135,20 @@ test('a package with no records file yet gets one', () => {
   const { registries } = plan([], [source(method)], { example: 'druxt-example' })
   assert.deepEqual(registries.map((o) => [o.dir, o.package, o.module, Object.keys(o.deprecations)]), [['example', 'druxt-example', 'example', ['example-load']]])
 })
+
+test('the @see line goes straight after the tag, before any other tag', () => {
+  const tagged = `/**
+ * Loads a thing.
+ *
+ * @deprecated in druxt-example:0.3.0 and is removed from druxt-example:2.0.0.
+ *   Use client.load(id) instead.
+ *
+ * @param {string} id - The ID.
+ * @example
+ * load('a')
+ */
+export const load = (id) => id
+`
+  const { sources } = plan([registry()], [source(tagged)])
+  assert.match(sources[0].text, /instead\.\n \* @see https:\/\/druxtjs\.org\/modules\/example\/deprecations#example-load\n \*\n \* @param/)
+})

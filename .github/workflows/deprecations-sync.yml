@@ -35,7 +35,8 @@ jobs:
       # The script uses only Node's own modules, so nothing is installed.
       - name: Add what new tags are missing
         id: sync
-        # With pipefail, so a failure of the script is not hidden by tee.
+        # Naming bash makes the runner start it with pipefail, so a failure of the script is not
+        # hidden by tee.
         shell: bash
         run: |
           node scripts/deprecations/sync.mjs | tee "$RUNNER_TEMP/sync.txt"
@@ -67,6 +68,8 @@ jobs:
             echo '```'
             echo
             echo "Each new record is a first draft. Check its \`kind\`, \`subject\` and \`message\` before merging, and add a changeset if a published package now warns."
+            echo
+            echo "GitHub starts no checks for a pull request that a workflow opens. Close and reopen this one to run them."
           } > "$RUNNER_TEMP/body.md"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -84,7 +87,30 @@ jobs:
                   --body-file "$RUNNER_TEMP/body.md" ||
                   echo "Could not open the pull request; run yarn deprecations:sync by hand"
               fi
+            else
+              echo "Could not list the open pull requests; run yarn deprecations:sync by hand"
             fi
           else
             echo "Could not push the sync; run yarn deprecations:sync by hand"
+          fi
+
+      # Runs for one release line go one at a time, so by now any earlier run has published. If
+      # the tag it wrote a draft for has since been removed or completed, its draft is out of date.
+      - name: Close a sync pull request with nothing left to add
+        if: steps.sync.outputs.changed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="chore/deprecations-sync/$GITHUB_REF_NAME"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          # As above, only a run of the release line's current tip may touch the shared branch.
+          tip=$(git ls-remote "$remote" "refs/heads/$GITHUB_REF_NAME" | cut -f1) || tip=""
+          if [ "$tip" != "$GITHUB_SHA" ]; then exit 0; fi
+          open=$(gh pr list --base "$GITHUB_REF_NAME" --head "$branch" --state open --json number --jq '.[0].number // empty') || open=""
+          if [ -z "$open" ]; then exit 0; fi
+          # Never fails the job; a pull request left open is closed by hand.
+          if gh pr close "$open" --comment "Closed automatically: as of $(git rev-parse --short HEAD), every \`@deprecated\` tag on $GITHUB_REF_NAME has its record and its link."; then
+            git push "$remote" --delete "$branch" || echo "Could not delete $branch; delete it by hand"
+          else
+            echo "Could not close #$open; close it by hand"
           fi
