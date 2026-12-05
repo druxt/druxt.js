@@ -78,6 +78,11 @@ record, and `test/deprecations.test.js` fails when they disagree.
 `druxt-docgen` writes `modules/<package>/deprecations.md` and a
 `deprecations.json` beside it from the records.
 
+`yarn deprecations:sync` does steps 1 and 2 for a tag that has neither: it
+writes a first draft of the record from the tag, and links the tag to it. It
+only adds, so check what it wrote. The same sync runs when a tag reaches a
+release line, and opens a pull request with what it added.
+
 ## License
 
 [MIT](https://github.com/druxt/druxt.js/blob/HEAD/LICENSE)

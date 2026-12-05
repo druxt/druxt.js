@@ -50,6 +50,8 @@
     "lint:skills": "npx --yes agnix@0.56.1 --strict . && node scripts/skills/check-descriptions.mjs",
     "package": "siroc run yarn pack --workspaces",
     "perf:audit": "node scripts/perf-audit/index.mjs",
+    "deprecations:sync": "node scripts/deprecations/sync.mjs",
+    "deprecations:test": "node --test scripts/deprecations/test/*.test.mjs",
     "perf:audit:test": "node --test scripts/perf-audit/test/*.test.mjs",
     "release:check": "node scripts/release/check.mjs",
     "release:check:test": "node --test scripts/release/test/*.test.mjs",

@@ -1,0 +1,111 @@
+/**
+ * Works out what a new `@deprecated` tag is missing. It reads and writes no
+ * file, so `sync.mjs` and the unit tests share it.
+ */
+const TAG = /@deprecated in ([a-z-]+):(\d+\.\d+\.\d+) and is removed from [a-z-]+:(\d+\.\d+\.\d+)\.\n((?:[ \t]*\*(?!\/)(?![ \t]*@)[^\n]*\n)*)/
+const LINK = /(@see https:\/\/druxtjs\.org\/modules\/[a-z-]+\/deprecations)(?:#([a-z0-9-]+))?(?=\s)/
+
+// Reads the kind and the subject of a tag from the first line of code under its docblock.
+const describe = (line, file) => {
+  const base = file.split('/').pop().replace(/\.\w+$/, '')
+  // The file's path under the package's `src`, which no other file shares.
+  const where = file.replace(/^packages\/[^/]+\/src\//, '').replace(/\.\w+$/, '').replace(/\//g, '-')
+  const vue = file.endsWith('.vue')
+  let match
+  if ((match = line.match(/^class (\w+)/))) return { kind: 'class', name: match[1], subject: `\`${match[1]}\`` }
+  if ((match = line.match(/^(?:export )?const (\w+) =/) || line.match(/^export \{ (\w+) \}/))) {
+    return { kind: match[1].endsWith('Mixin') ? 'mixin' : line.startsWith('export {') ? 'class' : 'function', name: match[1], subject: `\`${match[1]}\`` }
+  }
+  if (vue && /^export default/.test(line)) return { kind: 'component', name: base, subject: `\`${base}\`` }
+  // A method's name alone is not its own: two files can each have a `getQuery`,
+  // and so can two files of one name in different directories.
+  if ((match = line.match(/^(?:async )?(\w+) ?\(/))) return { kind: 'method', name: `${where}-${match[1]}`, local: true, subject: `\`${match[1]}()\`` }
+  if ((match = line.match(/^(\w+):/))) return { kind: 'prop', name: `${where}-${match[1]}`, local: true, subject: vue ? `\`${base}\` \`${match[1]}\`` : `\`${match[1]}\`` }
+  // A docblock with no code of its own under it: an argument, an option or a behaviour.
+  return { kind: 'argument', name: base, subject: `\`${base}\`` }
+}
+
+/**
+ * Works out what to add, without touching a file.
+ *
+ * @param {object[]} registries - Each package's records, as `{ dir, package, module, deprecations }`.
+ * @param {object[]} sources - The source files, as `{ dir, file, text }`.
+ * @param {object} [names] - The npm name of each package directory, for a package with no records yet.
+ *
+ * @returns {{ registries: object[], sources: object[], changes: string[] }} The records and sources as they should be, and a line for each change.
+ */
+export const plan = (registries, sources, names = {}) => {
+  const changes = []
+  const out = registries.map((o) => ({ ...o, deprecations: { ...o.deprecations } }))
+  const registryOf = (dir) => {
+    let registry = out.find((o) => o.dir === dir)
+    if (!registry) {
+      registry = { dir, package: names[dir], module: dir, deprecations: {} }
+      out.push(registry)
+    }
+    return registry
+  }
+
+  const warned = new Set(sources.flatMap(({ dir, text }) => [...text.matchAll(/\bdeprecated\('([^']+)'\)/g)].map((match) => `${dir}:${match[1]}`)))
+
+  const inferred = new Set()
+  const linked = new Set(sources.flatMap(({ dir, text }) => [...text.matchAll(/\/deprecations#([a-z0-9-]+)/g)].map((match) => `${dir}:${match[1]}`)))
+  const updated = sources.map((source) => {
+    const text = source.text.replace(/\/\*\*[\s\S]*?\*\/(\n[ \t]*([^\n]*))?/g, (whole, after = '', line = '') => {
+      const tag = whole.match(TAG)
+      if (!tag) return whole
+
+      const registry = registryOf(source.dir)
+      const [, , since, removal, rest] = tag
+      const subject = describe(line.trim(), source.file)
+      const link = whole.match(LINK)
+      // The file's name is left out where it only repeats the module's, as `router.js` does.
+      let id = link && link[2]
+      if (!id) {
+        id = `${registry.module}-${subject.name}`.toLowerCase().replace(/[^a-z0-9-]/g, '').replace(new RegExp(`^${registry.module}-${registry.module}-`), `${registry.module}-`)
+        // A class or a mixin is tagged again where it is exported, and shares
+        // its record. A method or a prop is tagged once, so a second one with
+        // the same ID is another thing: two methods of one name in one file.
+        if (subject.local) {
+          // A record that isn't linked from a tag yet is this tag's own, written before the link was.
+          const taken = (candidate) => inferred.has(`${source.dir}:${candidate}`) || linked.has(`${source.dir}:${candidate}`)
+          let unique = id
+          for (let n = 2; taken(unique); n++) unique = `${id}-${n}`
+          id = unique
+          inferred.add(`${source.dir}:${id}`)
+        }
+      }
+      let block = whole
+
+      if (!link) {
+        const url = `https://druxtjs.org/modules/${registry.module}/deprecations#${id}`
+        block = block.replace(/([ \t]*)\*\/(?![\s\S]*\*\/)/, (close, indent) => `${indent}* @see ${url}\n${close}`)
+        changes.push(`${source.file}: linked the tag to ${id}`)
+      }
+      else if (!link[2]) {
+        block = block.replace(LINK, `$1#${id}`)
+        changes.push(`${source.file}: linked the tag to ${id}`)
+      }
+
+      if (!registry.deprecations[id]) {
+        const replacement = rest.split('\n').map((o) => o.replace(/^[ \t]*\*[ \t]*/, '')).filter(Boolean).join(' ')
+        registry.deprecations[id] = {
+          kind: subject.kind,
+          subject: subject.subject,
+          since,
+          removal,
+          // Nothing is printed for a record with no message, so one is written
+          // only when the package already warns for this ID.
+          message: warned.has(`${source.dir}:${id}`) ? `${subject.subject} is deprecated.` : null,
+          replacement: replacement || null,
+        }
+        changes.push(`${registry.package}: added the record ${id}, from ${source.file}`)
+      }
+
+      return block
+    })
+    return { ...source, text }
+  })
+
+  return { registries: out, sources: updated, changes }
+}
