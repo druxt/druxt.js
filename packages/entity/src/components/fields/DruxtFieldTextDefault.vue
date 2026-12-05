@@ -26,8 +26,7 @@
 </template>
 
 <script>
-import { deprecated } from 'druxt-entity'
-import { DruxtFieldMixin } from 'druxt-entity'
+import { deprecated, DruxtFieldMixin } from 'druxt-entity'
 
 /**
  * Renders a formatted text field's processed HTML.
@@ -41,6 +40,8 @@ export default {
   mixins: [DruxtFieldMixin],
 
   mounted() {
+    // A component that extends this one runs this hook too, and warns for itself.
+    if (this.$options.name !== 'DruxtFieldTextDefault') return
     deprecated('druxtfieldtextdefault')
   },
 

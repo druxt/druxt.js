@@ -26,8 +26,7 @@
 </template>
 
 <script>
-import { deprecated } from 'druxt-entity'
-import { DruxtFieldMixin } from 'druxt-entity'
+import { deprecated, DruxtFieldMixin } from 'druxt-entity'
 
 /**
  * Renders a basic string field's values as HTML.

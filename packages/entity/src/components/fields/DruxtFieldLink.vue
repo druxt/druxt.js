@@ -27,8 +27,7 @@
 </template>
 
 <script>
-import { deprecated } from 'druxt-entity'
-import { DruxtFieldMixin } from 'druxt-entity'
+import { deprecated, DruxtFieldMixin } from 'druxt-entity'
 
 /**
  * Renders a link field's items as HTML anchors or NuxtLink components.

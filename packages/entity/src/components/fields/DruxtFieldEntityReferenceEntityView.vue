@@ -66,6 +66,8 @@ export default {
   },
 
   mounted() {
+    // A component that extends this one runs this hook too, and warns for itself.
+    if (this.$options.name !== 'DruxtFieldEntityReferenceEntityView') return
     deprecated('druxtfieldentityreferenceentityview')
   },
 }

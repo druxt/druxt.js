@@ -25,35 +25,41 @@ resolved per field via the
 [component suggestion system](/explanation/component-resolution):
 
 1. **Field wrapper components**: DruxtField generates candidates from the
-   field's formatter and field name, most specific first, e.g. for an
-   `image` formatter on `field_image`:
+   field's formatter and field name, most specific first, e.g. for a
+   `text_default` formatter on `field_body`:
 
    ```text
-   DruxtFieldImageFieldImage   (formatter + field name)
-   DruxtFieldImage             (formatter only, same name as the deprecated default)
+   DruxtFieldTextDefaultFieldBody   (formatter + field name)
+   DruxtFieldTextDefault            (formatter only, same name as the deprecated default)
    ```
 
    Create the file, and auto-discovery does the rest:
-   `components/druxt/field/Image.vue` (all image fields) or
-   `components/druxt/field/image/FieldImage.vue` (one field). The wrapper
-   receives `value`, `schema` (including formatter `settings`),
+   `components/druxt/field/TextDefault.vue` (all fields with that formatter)
+   or `components/druxt/field/text-default/FieldBody.vue` (one field). The
+   wrapper receives `value`, `schema` (including formatter `settings`),
    `relationship` and `errors` as props:
 
    ```vue
-   <!-- components/druxt/field/Image.vue -->
+   <!-- components/druxt/field/TextDefault.vue -->
    <template>
-     <img :src="value.url" :alt="value.alt || schema.label.text" />
+     <!-- eslint-disable-next-line vue/no-v-html -->
+     <div v-if="value" v-html="value.processed" />
    </template>
 
    <script>
    export default {
      props: {
-       value: { type: [Object, Array], default: undefined },
+       value: { type: [Array, Object, String], default: undefined },
        schema: { type: Object, default: undefined },
      },
    };
    </script>
    ```
+
+   For a relationship field, such as an image, `value` is the JSON:API
+   relationship data (`{ data: { type, id, meta } }`) and not the file. Load
+   each item with `DruxtEntity`, or read it from the store, before rendering
+   it.
 
 2. **Slot rendering**: render the entity yourself and place fields
    directly, as covered in the [theming guide](/how-to/theming):

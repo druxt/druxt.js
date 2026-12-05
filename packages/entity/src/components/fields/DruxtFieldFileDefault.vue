@@ -27,8 +27,7 @@
 </template>
 
 <script>
-import { deprecated } from 'druxt-entity'
-import { DruxtFieldMixin } from 'druxt-entity'
+import { deprecated, DruxtFieldMixin } from 'druxt-entity'
 
 import { mapActions } from 'vuex'
 
@@ -61,6 +60,8 @@ export default {
   },
 
   mounted() {
+    // A component that extends this one runs this hook too, and warns for itself.
+    if (this.$options.name !== 'DruxtFieldFileDefault') return
     deprecated('druxtfieldfiledefault')
   },
 

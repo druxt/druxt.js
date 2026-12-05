@@ -28,8 +28,7 @@
 </template>
 
 <script>
-import { deprecated } from 'druxt-entity'
-import { DruxtFieldMixin } from 'druxt-entity'
+import { deprecated, DruxtFieldMixin } from 'druxt-entity'
 
 import { mapActions } from 'vuex'
 

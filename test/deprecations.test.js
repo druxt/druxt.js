@@ -78,10 +78,19 @@ describe('runtime deprecation warnings', () => {
     }
   })
 
+  // A warning call whose arguments mention a deprecation, on one line or wrapped.
+  const BARE = /\.warn\([^)]*?(deprecated|deprecation)/i
+
+  test('a warning written on one line or wrapped over several counts as printed without the helper', () => {
+    expect(BARE.test("console.warn('This API is deprecated.')")).toBe(true)
+    expect(BARE.test("console.warn(\n  'This API is deprecated.'\n)")).toBe(true)
+    expect(BARE.test("this.log.warn(err.message)\n// deprecated")).toBe(false)
+  })
+
   test('no deprecation is printed without the helper', () => {
     const bare = sources
       .filter(({ file }) => file !== 'packages/druxt/src/utils/deprecate.js')
-      .filter(({ text }) => /\.warn\([^\n]*(deprecated|deprecation)/i.test(text))
+      .filter(({ text }) => BARE.test(text))
       .map(({ file }) => file)
     expect(bare).toEqual([])
   })

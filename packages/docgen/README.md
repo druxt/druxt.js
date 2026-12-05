@@ -68,7 +68,8 @@ record, and `test/deprecations.test.js` fails when they disagree.
 3. Warn where it is used, through the package's own `src/deprecate.js`:
    `deprecated('druxtrouter-getresource')`. A component file imports it by
    package name (`import { deprecated } from 'druxt-router'`), as files under
-   `src/components` are copied into `dist/` one by one. Leave `console.warn`
+   `src/components` are copied into `dist/` one by one. The package's
+   `src/index.js` has to export `deprecated` for that import to work. Leave `console.warn`
    out of it: the helper adds the package name and the link, and prints once.
 4. For more than a sentence of explanation, add
    `packages/<package>/docs/deprecations/<id>.md`. It is shown under the entry.
