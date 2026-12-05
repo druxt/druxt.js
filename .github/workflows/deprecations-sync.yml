@@ -5,12 +5,10 @@ name: Deprecations sync
 # When such a tag reaches a release line, this opens a pull request that adds
 # what is missing, for a maintainer to read and merge.
 on:
+  # Every push, with no path filter: a run that finds the line has moved on
+  # leaves the sync to the run for the newer push, which has to exist.
   push:
     branches: ['*.x']
-    paths:
-      - 'packages/*/src/**'
-      - 'scripts/deprecations/**'
-      - '.github/workflows/deprecations-sync.yml'
   workflow_dispatch:
 
 permissions:
@@ -23,10 +21,6 @@ concurrency:
 
 jobs:
   sync:
-    # A push that is this job's own pull request landing has nothing left to add.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      !startsWith(github.event.head_commit.message, 'chore(deprecations)')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -41,6 +35,8 @@ jobs:
       # The script uses only Node's own modules, so nothing is installed.
       - name: Add what new tags are missing
         id: sync
+        # With pipefail, so a failure of the script is not hidden by tee.
+        shell: bash
         run: |
           node scripts/deprecations/sync.mjs | tee "$RUNNER_TEMP/sync.txt"
           if [ -n "$(git status --porcelain)" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
