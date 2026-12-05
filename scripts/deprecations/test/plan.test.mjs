@@ -90,9 +90,38 @@ test('two methods with one name in different files get IDs of their own', () => 
     source(tag('Use the pager query instead.'), 'packages/example/src/components/Pager.vue'),
   ])
   assert.deepEqual(Object.entries(registries[0].deprecations).map(([id, o]) => [id, o.replacement]), [
-    ['example-view-load', 'Use the view query instead.'],
-    ['example-pager-load', 'Use the pager query instead.'],
+    ['example-components-view-load', 'Use the view query instead.'],
+    ['example-components-pager-load', 'Use the pager query instead.'],
   ])
+})
+
+test('two files with one name in different directories get IDs of their own', () => {
+  const tag = (use) => `const thing = {\n  /**\n   * @deprecated in druxt-example:0.1.0 and is removed from druxt-example:2.0.0.\n   *   ${use}\n   */\n  load () {},\n}\n`
+  const { registries } = plan([registry()], [
+    source(tag('Use the client instead.'), 'packages/example/src/example.js'),
+    source(tag('Use the store instead.'), 'packages/example/src/stores/example.js'),
+  ])
+  assert.deepEqual(Object.entries(registries[0].deprecations).map(([id, o]) => [id, o.replacement]), [
+    ['example-load', 'Use the client instead.'],
+    ['example-stores-example-load', 'Use the store instead.'],
+  ])
+})
+
+test('two methods with one name in one file get IDs of their own', () => {
+  const tag = (use) => `  /**\n   * @deprecated in druxt-example:0.1.0 and is removed from druxt-example:2.0.0.\n   *   ${use}\n   */\n  load () {},\n`
+  const { registries, sources } = plan([registry()], [source(`const actions = {\n${tag('Use the action instead.')}}\nconst getters = {\n${tag('Use the getter instead.')}}\n`)])
+  assert.deepEqual(Object.entries(registries[0].deprecations).map(([id, o]) => [id, o.replacement]), [
+    ['example-load', 'Use the action instead.'],
+    ['example-load-2', 'Use the getter instead.'],
+  ])
+  assert.match(sources[0].text, /deprecations#example-load\n[\s\S]*deprecations#example-load-2\n/)
+})
+
+test('a tag with no link takes the record written for it by hand', () => {
+  const existing = { kind: 'method', subject: '`Example.load()`', since: '0.3.0', removal: '2.0.0', message: null, replacement: 'Use the client.' }
+  const { registries, sources } = plan([registry({ 'example-load': existing })], [source(method.replace('#example-load', ''))])
+  assert.deepEqual(registries[0].deprecations, { 'example-load': existing })
+  assert.match(sources[0].text, /deprecations#example-load\n/)
 })
 
 test('a tag that is not in the standard format is left for a person', () => {
