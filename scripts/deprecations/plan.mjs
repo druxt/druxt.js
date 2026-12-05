@@ -15,8 +15,9 @@ const describe = (line, file) => {
     return { kind: match[1].endsWith('Mixin') ? 'mixin' : line.startsWith('export {') ? 'class' : 'function', name: match[1], subject: `\`${match[1]}\`` }
   }
   if (vue && /^export default/.test(line)) return { kind: 'component', name: base, subject: `\`${base}\`` }
-  if ((match = line.match(/^(?:async )?(\w+) ?\(/))) return { kind: 'method', name: match[1], subject: `\`${match[1]}()\`` }
-  if ((match = line.match(/^(\w+):/))) return { kind: 'prop', name: `${vue ? base : ''}${match[1]}`, subject: vue ? `\`${base}\` \`${match[1]}\`` : `\`${match[1]}\`` }
+  // A method's name alone is not its own: two files can each have a `getQuery`.
+  if ((match = line.match(/^(?:async )?(\w+) ?\(/))) return { kind: 'method', name: `${base}-${match[1]}`, subject: `\`${match[1]}()\`` }
+  if ((match = line.match(/^(\w+):/))) return { kind: 'prop', name: `${base}-${match[1]}`, subject: vue ? `\`${base}\` \`${match[1]}\`` : `\`${match[1]}\`` }
   // A docblock with no code of its own under it: an argument, an option or a behaviour.
   return { kind: 'argument', name: base, subject: `\`${base}\`` }
 }
@@ -53,7 +54,8 @@ export const plan = (registries, sources, names = {}) => {
       const [, , since, removal, rest] = tag
       const subject = describe(line.trim(), source.file)
       const link = whole.match(LINK)
-      const id = (link && link[2]) || `${registry.module}-${subject.name}`.toLowerCase().replace(/[^a-z0-9-]/g, '')
+      // The file's name is left out where it only repeats the module's, as `router.js` does.
+      const id = (link && link[2]) || `${registry.module}-${subject.name}`.toLowerCase().replace(/[^a-z0-9-]/g, '').replace(new RegExp(`^${registry.module}-${registry.module}-`), `${registry.module}-`)
       let block = whole
 
       if (!link) {

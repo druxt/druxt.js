@@ -83,6 +83,18 @@ test('a record is written without a message when nothing warns for it yet', () =
   assert.equal(registries[0].deprecations['example-load'].message, null)
 })
 
+test('two methods with one name in different files get IDs of their own', () => {
+  const tag = (use) => `export default {\n  methods: {\n    /**\n     * @deprecated in druxt-example:0.1.0 and is removed from druxt-example:2.0.0.\n     *   ${use}\n     */\n    load () {},\n  },\n}\n`
+  const { registries } = plan([registry()], [
+    source(tag('Use the view query instead.'), 'packages/example/src/components/View.vue'),
+    source(tag('Use the pager query instead.'), 'packages/example/src/components/Pager.vue'),
+  ])
+  assert.deepEqual(Object.entries(registries[0].deprecations).map(([id, o]) => [id, o.replacement]), [
+    ['example-view-load', 'Use the view query instead.'],
+    ['example-pager-load', 'Use the pager query instead.'],
+  ])
+})
+
 test('a tag that is not in the standard format is left for a person', () => {
   const odd = method.replace('in druxt-example:0.3.0 and is removed from druxt-example:2.0.0.', 'since 0.3.0')
   const { registries, changes } = plan([registry()], [source(odd)])
