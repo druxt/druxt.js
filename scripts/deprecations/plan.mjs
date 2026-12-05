@@ -1,0 +1,90 @@
+/**
+ * Works out what a new `@deprecated` tag is missing. It reads and writes no
+ * file, so `sync.mjs` and the unit tests share it.
+ */
+const TAG = /@deprecated in ([a-z-]+):(\d+\.\d+\.\d+) and is removed from [a-z-]+:(\d+\.\d+\.\d+)\.\n((?:[ \t]*\*(?!\/)(?![ \t]*@)[^\n]*\n)*)/
+const LINK = /(@see https:\/\/druxtjs\.org\/modules\/[a-z-]+\/deprecations)(?:#([a-z0-9-]+))?(?=\s)/
+
+// Reads the kind and the subject of a tag from the first line of code under its docblock.
+const describe = (line, file) => {
+  const base = file.split('/').pop().replace(/\.\w+$/, '')
+  const vue = file.endsWith('.vue')
+  let match
+  if ((match = line.match(/^class (\w+)/))) return { kind: 'class', name: match[1], subject: `\`${match[1]}\`` }
+  if ((match = line.match(/^(?:export )?const (\w+) =/) || line.match(/^export \{ (\w+) \}/))) {
+    return { kind: match[1].endsWith('Mixin') ? 'mixin' : line.startsWith('export {') ? 'class' : 'function', name: match[1], subject: `\`${match[1]}\`` }
+  }
+  if (vue && /^export default/.test(line)) return { kind: 'component', name: base, subject: `\`${base}\`` }
+  if ((match = line.match(/^(?:async )?(\w+) ?\(/))) return { kind: 'method', name: match[1], subject: `\`${match[1]}()\`` }
+  if ((match = line.match(/^(\w+):/))) return { kind: 'prop', name: `${vue ? base : ''}${match[1]}`, subject: vue ? `\`${base}\` \`${match[1]}\`` : `\`${match[1]}\`` }
+  // A docblock with no code of its own under it: an argument, an option or a behaviour.
+  return { kind: 'argument', name: base, subject: `\`${base}\`` }
+}
+
+/**
+ * Works out what to add, without touching a file.
+ *
+ * @param {object[]} registries - Each package's records, as `{ dir, package, module, deprecations }`.
+ * @param {object[]} sources - The source files, as `{ dir, file, text }`.
+ * @param {object} [names] - The npm name of each package directory, for a package with no records yet.
+ *
+ * @returns {{ registries: object[], sources: object[], changes: string[] }} The records and sources as they should be, and a line for each change.
+ */
+export const plan = (registries, sources, names = {}) => {
+  const changes = []
+  const out = registries.map((o) => ({ ...o, deprecations: { ...o.deprecations } }))
+  const registryOf = (dir) => {
+    let registry = out.find((o) => o.dir === dir)
+    if (!registry) {
+      registry = { dir, package: names[dir], module: dir, deprecations: {} }
+      out.push(registry)
+    }
+    return registry
+  }
+
+  const warned = new Set(sources.flatMap(({ dir, text }) => [...text.matchAll(/\bdeprecated\('([^']+)'\)/g)].map((match) => `${dir}:${match[1]}`)))
+
+  const updated = sources.map((source) => {
+    const text = source.text.replace(/\/\*\*[\s\S]*?\*\/(\n[ \t]*([^\n]*))?/g, (whole, after = '', line = '') => {
+      const tag = whole.match(TAG)
+      if (!tag) return whole
+
+      const registry = registryOf(source.dir)
+      const [, , since, removal, rest] = tag
+      const subject = describe(line.trim(), source.file)
+      const link = whole.match(LINK)
+      const id = (link && link[2]) || `${registry.module}-${subject.name}`.toLowerCase().replace(/[^a-z0-9-]/g, '')
+      let block = whole
+
+      if (!link) {
+        const url = `https://druxtjs.org/modules/${registry.module}/deprecations#${id}`
+        block = block.replace(/([ \t]*)\*\/(?![\s\S]*\*\/)/, (close, indent) => `${indent}* @see ${url}\n${close}`)
+        changes.push(`${source.file}: linked the tag to ${id}`)
+      }
+      else if (!link[2]) {
+        block = block.replace(LINK, `$1#${id}`)
+        changes.push(`${source.file}: linked the tag to ${id}`)
+      }
+
+      if (!registry.deprecations[id]) {
+        const replacement = rest.split('\n').map((o) => o.replace(/^[ \t]*\*[ \t]*/, '')).filter(Boolean).join(' ')
+        registry.deprecations[id] = {
+          kind: subject.kind,
+          subject: subject.subject,
+          since,
+          removal,
+          // Nothing is printed for a record with no message, so one is written
+          // only when the package already warns for this ID.
+          message: warned.has(`${source.dir}:${id}`) ? `${subject.subject} is deprecated.` : null,
+          replacement: replacement || null,
+        }
+        changes.push(`${registry.package}: added the record ${id}, from ${source.file}`)
+      }
+
+      return block
+    })
+    return { ...source, text }
+  })
+
+  return { registries: out, sources: updated, changes }
+}

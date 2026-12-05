@@ -23,7 +23,8 @@ module.exports = {
     // test in isolation, same as any bin/ entry point.
     'packages/docgen/src/druxt-docgen/index.js'
   ],
-  moduleFileExtensions: ['js', 'json', 'vue'],
+  // `mjs` so a test can import a script from scripts/, which are ES modules.
+  moduleFileExtensions: ['js', 'mjs', 'json', 'vue'],
   // Anchored to <rootDir>, and pointed at the directories actually worth
   // skipping rather than at '/docs'. The bare pattern was a substring match on
   // the whole absolute path, so any checkout whose own directory contained
@@ -39,7 +40,8 @@ module.exports = {
   // the source and neither lines up.
   transform: {
     '^.+\\.(js)$': ['esbuild-jest', { sourcemap: true }],
-    '^.+\\.(mjs)$': ['esbuild-jest', { sourcemap: true }],
+    // esbuild-jest reads a file as text unless it knows the extension.
+    '^.+\\.(mjs)$': ['esbuild-jest', { sourcemap: true, loaders: { '.mjs': 'js' } }],
     '^.+\\.(vue)$': 'vue-jest'
   },
   transformIgnorePatterns: ['/node_modules/(?!(druxt))']
