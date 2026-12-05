@@ -1,5 +1,6 @@
 import 'regenerator-runtime/runtime'
 import { createLocalVue, shallowMount } from '@vue/test-utils'
+import { deprecate } from 'druxt'
 import Vuex from 'vuex'
 import mockAxios from 'jest-mock-axios'
 
@@ -187,5 +188,18 @@ describe('DruxtMenu', () => {
     pending.shift()()
     await data
     expect(wrapper.vm.model).toBe(before)
+  })
+
+  test('items - warns that the computed property is deprecated when it is read', async () => {
+    deprecate.reset()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const message = '[druxt-menu] The `items` computed property of `DruxtMenu` is deprecated. See https://druxtjs.org/modules/menu/deprecations#druxtmenu-items'
+    const wrapper = mountComponent()
+    await wrapper.vm.$options.fetch.call(wrapper.vm)
+    expect(warn).not.toHaveBeenCalledWith(message)
+
+    expect(wrapper.vm.items).toBe(wrapper.vm.model)
+    expect(warn).toHaveBeenCalledWith(message)
+    warn.mockRestore()
   })
 })

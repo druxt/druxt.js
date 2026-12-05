@@ -1,0 +1,30 @@
+{
+  "package": "druxt",
+  "module": "druxt",
+  "deprecations": {
+    "druxtstore-addresource-hash": {
+      "kind": "argument",
+      "subject": "`druxt/addResource` `hash` argument",
+      "since": "0.6.0",
+      "removal": null,
+      "message": "The `hash` argument for `druxt/addResource` is deprecated.",
+      "replacement": "Leave it out. The store keeps one composite record for each resource."
+    },
+    "druxtclass": {
+      "kind": "class",
+      "subject": "`DruxtClass`",
+      "since": "0.17.0",
+      "removal": "2.0.0",
+      "message": "`DruxtClass` is deprecated.",
+      "replacement": "Use `DruxtModule` instead."
+    },
+    "druxtcomponentmixin": {
+      "kind": "mixin",
+      "subject": "`DruxtComponentMixin`",
+      "since": "0.17.0",
+      "removal": "2.0.0",
+      "message": "`DruxtComponentMixin` is deprecated.",
+      "replacement": "Use `DruxtModule` instead."
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "package": "druxt-menu",
+  "module": "menu",
+  "deprecations": {
+    "druxtmenu-items": {
+      "kind": "prop",
+      "subject": "`DruxtMenu` `items` computed property",
+      "since": "0.11.0",
+      "removal": "2.0.0",
+      "message": "The `items` computed property of `DruxtMenu` is deprecated.",
+      "replacement": "Use the `model` property (`v-model`) instead."
+    }
+  }
+}

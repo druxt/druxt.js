@@ -57,3 +57,11 @@ export { DruxtRouterStore } from './stores/router'
   * </script>
   */
  export { DruxtRouterMixin } from './mixins/router'
+
+/**
+ * Warns, once, that something this package has deprecated is in use. The
+ * package's own components use it.
+ *
+ * @private
+ */
+export { deprecated } from './deprecate'

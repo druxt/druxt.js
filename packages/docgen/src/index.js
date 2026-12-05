@@ -8,6 +8,8 @@ import ncp from 'ncp'
 import path from 'path'
 import vueDocs from 'vue-docgen-api'
 
+import { buildDeprecations } from './deprecations'
+
 const cwd = path.join(__dirname, '..')
 
 // The git ref the generated source links point at. HEAD follows whatever the
@@ -54,6 +56,11 @@ class DruxtDocgen {
      * Generate the module page bodies from the package READMEs.
      */
     await this.generateModuleReadmes()
+
+    /**
+     * Generate each package's deprecations page from its deprecation records.
+     */
+    await this.generateDeprecations()
 
     /**
      * Copy external files to the generated files.
@@ -204,6 +211,43 @@ ${content.trim()}
 
 _Note: The contents of this file were automatically generated from the [\`packages/${pkg.__dir}/README.md\`](https://github.com/druxt/druxt.js/tree/${this.ref}/packages/${pkg.__dir}/README.md)._
 `)
+    }
+  }
+
+  /**
+   * Generate a deprecations page (`modules/<package>/deprecations.md`) and
+   * its data file (`deprecations.json`) for each package that has deprecation
+   * records, `src/deprecations.json`.
+   *
+   * Prose for the page is optional and sits beside the package:
+   * `docs/deprecations/_intro.md` goes above the entries, and
+   * `docs/deprecations/<id>.md` goes under the entry with that ID.
+   */
+  async generateDeprecations() {
+    consola.info('Generating deprecations pages')
+
+    const read = (file) => fs.readFileSync(file, 'utf8')
+    const apiRoutes = Object.fromEntries((this.apiPages || []).map((o) => [
+      o.file,
+      o.destination.slice(this.destination.length).replace(/\.md$/, '').replace(/\/index$/, ''),
+    ]))
+
+    for (const file of await globby('packages/*/src/deprecations.json')) {
+      const dir = file.split('/')[1]
+      const registry = JSON.parse(read(file))
+      const { version } = JSON.parse(read(`packages/${dir}/package.json`))
+      const sources = (await globby(`packages/${dir}/src/**/*.{js,vue}`)).map((source) => ({ file: source, text: read(source) }))
+
+      const docs = `packages/${dir}/docs/deprecations`
+      const prose = (name) => fs.existsSync(`${docs}/${name}.md`) ? read(`${docs}/${name}.md`).trim() : undefined
+      const descriptions = Object.fromEntries(Object.keys(registry.deprecations).map((id) => [id, prose(id)]))
+
+      const { data, page } = buildDeprecations({ registry, version, ref: this.ref, sources, apiRoutes, descriptions, intro: prose('_intro') })
+
+      const destination = `${this.destination}/modules/${registry.module}/deprecations`
+      mkdirp.sync(path.dirname(destination))
+      fs.writeFileSync(`${destination}.md`, page)
+      fs.writeFileSync(`${destination}.json`, `${JSON.stringify(data, null, 2)}\n`)
     }
   }
 

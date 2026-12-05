@@ -1,0 +1,96 @@
+import { buildDeprecations } from '../src/deprecations'
+
+const registry = {
+  package: 'druxt-example',
+  module: 'example',
+  deprecations: {
+    'example-old-method': {
+      kind: 'method', subject: '`Example.oldMethod()`', since: '0.3.0', removal: '2.0.0',
+      message: '`oldMethod` is deprecated.', replacement: 'Use `newMethod()` instead.',
+    },
+    'example-hash': {
+      kind: 'argument', subject: '`example/add` `hash` argument', since: '0.2.0', removal: null,
+      message: 'The `hash` argument is deprecated.', replacement: null,
+    },
+    'example-mixin': {
+      kind: 'mixin', subject: '`ExampleMixin`', since: '0.1.0', removal: '2.0.0',
+      message: null, replacement: 'Use `ExampleModule` instead.',
+    },
+  },
+}
+
+const sources = [
+  { file: 'packages/example/src/index.js', text: ' * @see https://druxtjs.org/modules/example/deprecations#example-old-method\n' },
+  { file: 'packages/example/src/example.js', text: " * @see https://druxtjs.org/modules/example/deprecations#example-old-method\n deprecated('example-old-method')\n" },
+  { file: 'packages/example/src/store.js', text: "if (hash) deprecated('example-hash')\n" },
+  { file: 'packages/example/src/mixin.js', text: ' * @see https://druxtjs.org/modules/example/deprecations#example-mixin\n' },
+]
+
+const build = (overrides = {}) => buildDeprecations({
+  registry,
+  version: '0.4.0',
+  ref: 'abc123',
+  sources,
+  apiRoutes: { 'packages/example/src/example.js': '/api/packages/example/example' },
+  descriptions: { 'example-hash': 'Before `0.2.0` the store took a hash.' },
+  intro: 'These go in `2.0.0`.',
+  ...overrides,
+})
+
+describe('buildDeprecations', () => {
+  test('writes the data file in the shape the site reads for every release line', () => {
+    const { data } = build()
+    expect(data).toMatchObject({ schema: 1, package: 'druxt-example', line: '0.x', version: '0.4.0', removed: [] })
+    expect(data.deprecations).toEqual([
+      {
+        id: 'example-old-method', code: null, kind: 'method', subject: '`Example.oldMethod()`', since: '0.3.0', removal: '2.0.0',
+        message: '`oldMethod` is deprecated.', replacement: 'Use `newMethod()` instead.', description: null,
+        source: 'packages/example/src/example.js', apiPage: '/api/packages/example/example',
+      },
+      {
+        id: 'example-hash', code: null, kind: 'argument', subject: '`example/add` `hash` argument', since: '0.2.0', removal: null,
+        message: 'The `hash` argument is deprecated.', replacement: null, description: 'Before `0.2.0` the store took a hash.',
+        source: 'packages/example/src/store.js', apiPage: null,
+      },
+      {
+        id: 'example-mixin', code: null, kind: 'mixin', subject: '`ExampleMixin`', since: '0.1.0', removal: '2.0.0',
+        message: null, replacement: 'Use `ExampleModule` instead.', description: null,
+        source: 'packages/example/src/mixin.js', apiPage: null,
+      },
+    ])
+  })
+
+  test('takes the source from the tagged file that warns, before one that only re-exports', () => {
+    expect(build().data.deprecations[0].source).toBe('packages/example/src/example.js')
+  })
+
+  test('has no source for a record no file mentions', () => {
+    expect(build({ sources: [] }).data.deprecations.map((o) => o.source)).toEqual([null, null, null])
+  })
+
+  test('writes a page with an entry for each record, anchored on its id', () => {
+    const { page } = build()
+    expect(page).toContain('title: DruxtExample deprecations')
+    expect(page).toContain('These go in `2.0.0`.')
+    expect(page).toContain('| [`Example.oldMethod()`](#example-old-method) | `0.3.0` | `2.0.0` | Use `newMethod()` instead. |')
+    expect(page).toContain('| [`example/add` `hash` argument](#example-hash) | `0.2.0` | Not set | |')
+    expect(page).toContain('<a id="example-old-method"></a>\n\n## `Example.oldMethod()`')
+    expect(page).toContain('> [druxt-example] `oldMethod` is deprecated. See https://druxtjs.org/modules/example/deprecations#example-old-method')
+    expect(page).toContain('**Deprecated in:** `druxt-example:0.3.0`  \n**Removed in:** `druxt-example:2.0.0`')
+    expect(page).toContain('Before `0.2.0` the store took a hash.')
+    expect(page).toContain('[API reference](/api/packages/example/example)')
+    expect(page).toContain('[`packages/example/src/example.js`](https://github.com/druxt/druxt.js/tree/abc123/packages/example/src/example.js)')
+    expect(page).toContain('packages/example/src/deprecations.json')
+  })
+
+  test('says so when a record prints no warning', () => {
+    const entry = build().page.split('<a id="example-mixin"></a>')[1]
+    expect(entry).toContain('Nothing is printed when it is used.')
+    expect(entry).not.toContain('> [druxt-example]')
+  })
+
+  test('titles the core package\'s page "Druxt core deprecations"', () => {
+    const { page } = build({ registry: { ...registry, package: 'druxt', module: 'druxt' } })
+    expect(page).toContain('title: Druxt core deprecations')
+  })
+})

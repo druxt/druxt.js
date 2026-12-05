@@ -1,5 +1,7 @@
 import Vue from 'vue'
 
+import { deprecated } from '../deprecate'
+
 const DruxtRouterStore = ({ store }) => {
   if (typeof store === 'undefined') {
     throw new TypeError('Vuex store not found.')
@@ -53,7 +55,7 @@ const DruxtRouterStore = ({ store }) => {
       /**
        * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
        *   Use the DruxtStore druxt/addResource mutation instead.
-       * @see https://druxtjs.org/modules/router/deprecations
+       * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-store-addentity
        * @see {@link https://druxtjs.org/api/packages/druxt/stores/druxt}
        *
        * @name addEntity
@@ -65,7 +67,7 @@ const DruxtRouterStore = ({ store }) => {
        * this.$store.commit('druxtRouter/addEntity', entity)
        */
       addEntity (state, entity) {
-        console.warn('[druxt-router] `druxtRouter/addEntity` is deprecated. See https://druxtjs.org/api/packages/druxt/stores/druxt')
+        deprecated('druxtrouter-store-addentity')
         if (!entity || typeof entity.id === 'undefined') {
           // @TODO - Error?
           return
@@ -203,7 +205,7 @@ const DruxtRouterStore = ({ store }) => {
        *
        * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
        *   Use the DruxtStore druxt/getResource action instead.
-       * @see https://druxtjs.org/modules/router/deprecations
+       * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-store-getentity
        * @see {@link https://druxtjs.org/api/packages/druxt/stores/druxt}
        *
        * @name getEntity
@@ -220,7 +222,7 @@ const DruxtRouterStore = ({ store }) => {
        * @todo Rename getEntity to getResource.
        */
       async getEntity ({ commit, state }, query) {
-        console.warn('[druxt-router] `druxtRouter/getEntity` is deprecated. See https://druxtjs.org/api/packages/druxt/stores/druxt')
+        deprecated('druxtrouter-store-getentity')
         if (typeof state.entities[query.id] !== 'undefined') {
           return state.entities[query.id]
         }
@@ -237,7 +239,7 @@ const DruxtRouterStore = ({ store }) => {
        *
        * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
        *   Use the DruxtStore druxt/getCollection action instead.
-       * @see https://druxtjs.org/modules/router/deprecations
+       * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-store-getresources
        * @see {@link https://druxtjs.org/api/packages/druxt/stores/druxt}
        *
        * @name getResources
@@ -256,7 +258,7 @@ const DruxtRouterStore = ({ store }) => {
        * })
        */
       async getResources (app, { resource, query }) {
-        console.warn('[druxt-router] `druxtRouter/getResources` is deprecated. See https://druxtjs.org/api/packages/druxt/stores/druxt')
+        deprecated('druxtrouter-store-getresources')
         const collection = await this.app.store.dispatch('druxt/getCollection', { type: resource, query })
         return collection.data || false
       },
