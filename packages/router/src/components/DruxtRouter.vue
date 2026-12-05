@@ -45,6 +45,10 @@ export default {
   /**
    * Nuxt middleware; gets and sets the current route, and processes redirects.
    *
+   * A redirect saved in Drupal, such as one from the Redirect module, is sent
+   * with the status it was saved with. The router's own redirects, from an
+   * alias spelling or the front page's path, are sent as a 302.
+   *
    * This can be disabled by setting the `druxt.router.middleware` option to
    * `false` in `nuxt.config.js`
    *
@@ -77,8 +81,15 @@ export default {
       return error(result.error)
     }
 
-    // Process redirect.
+    // Process redirect. A redirect saved in Drupal is sent with the status it
+    // was saved with. The router's own redirects, to the canonical path, have
+    // none and keep Nuxt's default of 302.
     if (result.redirect) {
+      const [saved] = (result.route || {}).redirect || []
+      const status = saved && saved.to === result.redirect ? Number(saved.status) : NaN
+      if (status >= 300 && status < 400) {
+        return redirect(status, result.redirect)
+      }
       redirect(result.redirect)
     }
   },
