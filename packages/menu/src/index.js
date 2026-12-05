@@ -42,3 +42,11 @@ export default DruxtMenuNuxtModule
  * @see {@link ./mixins/menu|DruxtMenuMixin}
  */
 export { DruxtMenuMixin } from './mixins/menu'
+
+/**
+ * Warns, once, that something this package has deprecated is in use. The
+ * package's own components use it.
+ *
+ * @private
+ */
+export { deprecated } from './deprecate'

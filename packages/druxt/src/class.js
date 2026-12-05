@@ -1,9 +1,11 @@
+import { deprecated } from './deprecate'
+
 /**
  * Druxt utility class.
  *
  * @deprecated in druxt:0.17.0 and is removed from druxt:2.0.0.
  *   Use DruxtModule instead.
- * @see https://druxtjs.org/modules/druxt/deprecations
+ * @see https://druxtjs.org/modules/druxt/deprecations#druxtclass
  * @private
  */
 class DruxtClass {
@@ -14,7 +16,9 @@ class DruxtClass {
    * import { DruxtClass } from 'druxt'
    * const druxt = new DruxtClass()
    */
-  constructor() {}
+  constructor() {
+    deprecated('druxtclass')
+  }
 
   /**
    * Get component data from available options.

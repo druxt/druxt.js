@@ -1,0 +1,78 @@
+{
+  "package": "druxt-router",
+  "module": "router",
+  "deprecations": {
+    "druxtrouter-addheaders": {
+      "kind": "method",
+      "subject": "`DruxtRouter.addHeaders()`",
+      "since": "0.18.0",
+      "removal": "2.0.0",
+      "message": "`addHeaders` is deprecated.",
+      "replacement": "Set headers with the `DruxtClient` axios options, or with `client.axios` interceptors."
+    },
+    "druxtrouter-buildqueryurl": {
+      "kind": "method",
+      "subject": "`DruxtRouter.buildQueryUrl()`",
+      "since": "0.18.0",
+      "removal": "2.0.0",
+      "message": "`buildQueryUrl` is deprecated.",
+      "replacement": "Use `client.buildQueryUrl(url, query)` instead."
+    },
+    "druxtrouter-checkpermissions": {
+      "kind": "method",
+      "subject": "`DruxtRouter.checkPermissions()`",
+      "since": "0.18.0",
+      "removal": "2.0.0",
+      "message": "`checkPermissions` is deprecated.",
+      "replacement": "Read the `meta.omitted` links of the JSON:API response instead."
+    },
+    "druxtrouter-getindex": {
+      "kind": "method",
+      "subject": "`DruxtRouter.getIndex()`",
+      "since": "0.18.0",
+      "removal": "2.0.0",
+      "message": "`getIndex` is deprecated.",
+      "replacement": "Use `client.getIndex(resource)` instead."
+    },
+    "druxtrouter-getresource": {
+      "kind": "method",
+      "subject": "`DruxtRouter.getResource()`",
+      "since": "0.18.0",
+      "removal": "2.0.0",
+      "message": "`getResource` is deprecated.",
+      "replacement": "Use `client.getResource(type, id)` instead."
+    },
+    "druxtrouter-getresources": {
+      "kind": "method",
+      "subject": "`DruxtRouter.getResources()`",
+      "since": "0.18.0",
+      "removal": "2.0.0",
+      "message": "`getResources` is deprecated.",
+      "replacement": "Use `client.getCollectionAll(resource, query)` instead."
+    },
+    "druxtrouter-store-addentity": {
+      "kind": "store-mutation",
+      "subject": "`druxtRouter/addEntity`",
+      "since": "0.18.0",
+      "removal": "2.0.0",
+      "message": "`druxtRouter/addEntity` is deprecated.",
+      "replacement": "Use the `druxt/addResource` mutation instead."
+    },
+    "druxtrouter-store-getentity": {
+      "kind": "store-action",
+      "subject": "`druxtRouter/getEntity`",
+      "since": "0.18.0",
+      "removal": "2.0.0",
+      "message": "`druxtRouter/getEntity` is deprecated.",
+      "replacement": "Use the `druxt/getResource` action instead."
+    },
+    "druxtrouter-store-getresources": {
+      "kind": "store-action",
+      "subject": "`druxtRouter/getResources`",
+      "since": "0.18.0",
+      "removal": "2.0.0",
+      "message": "`druxtRouter/getResources` is deprecated.",
+      "replacement": "Use the `druxt/getCollection` action instead."
+    }
+  }
+}

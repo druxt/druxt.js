@@ -1,4 +1,5 @@
 <script>
+import { deprecated } from 'druxt-entity'
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
 /**
@@ -79,7 +80,7 @@ export default {
     /**
      * @deprecated in druxt-entity:0.5.0 and is removed from druxt-entity:2.0.0.
      *   Use the component suggestion system instead.
-     * @see https://druxtjs.org/modules/entity/deprecations
+     * @see https://druxtjs.org/modules/entity/deprecations#druxtfield-options-prop
      */
     options: {
       type: Object,
@@ -201,6 +202,13 @@ export default {
       this.component.props.errors = this.errors
       this.component.propsData.errors = this.errors
     },
+  },
+
+  created() {
+    // The prop has a default, so only a value the parent passed counts.
+    if ('options' in (this.$options.propsData || {})) {
+      deprecated('druxtfield-options-prop')
+    }
   },
 
   /** DruxtModule settings */

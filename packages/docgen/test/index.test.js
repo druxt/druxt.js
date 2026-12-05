@@ -46,6 +46,7 @@ describe('DruxtDocgen', () => {
     docgen.generatePackageList = jest.fn()
     docgen.generateComponentsList = jest.fn()
     docgen.generateModuleReadmes = jest.fn()
+    docgen.generateDeprecations = jest.fn()
     docgen.copyFiles = jest.fn()
 
     await docgen.generateDocs()
@@ -62,6 +63,8 @@ describe('DruxtDocgen', () => {
     expect(docgen.generateComponentsList.mock.invocationCallOrder[0])
       .toBeLessThan(docgen.generateModuleReadmes.mock.invocationCallOrder[0])
     expect(docgen.generateModuleReadmes.mock.invocationCallOrder[0])
+      .toBeLessThan(docgen.generateDeprecations.mock.invocationCallOrder[0])
+    expect(docgen.generateDeprecations.mock.invocationCallOrder[0])
       .toBeLessThan(docgen.copyFiles.mock.invocationCallOrder[0])
   })
 
@@ -642,6 +645,52 @@ export default {
       expect(content).not.toContain('# druxt')
       expect(content).toContain('Core package.')
       expect(content).toContain('automatically generated')
+    })
+  })
+
+  describe('generateDeprecations', () => {
+    test('writes a page and a data file for a package that has deprecation records', async () => {
+      const registry = {
+        package: 'druxt-foo',
+        module: 'foo',
+        deprecations: {
+          'foo-old': { kind: 'method', subject: '`Foo.old()`', since: '0.2.0', removal: '2.0.0', message: '`old` is deprecated.', replacement: 'Use `Foo.fresh()` instead.' },
+        },
+      }
+      const files = {
+        'packages/foo/src/deprecations.json': JSON.stringify(registry),
+        'packages/foo/package.json': JSON.stringify({ name: 'druxt-foo', version: '0.3.0' }),
+        'packages/foo/src/foo.js': " * @see https://druxtjs.org/modules/foo/deprecations#foo-old\n deprecated('foo-old')\n",
+        'packages/foo/docs/deprecations/_intro.md': 'About these.\n',
+        'packages/foo/docs/deprecations/foo-old.md': 'It was slow.\n',
+      }
+      globby
+        .mockResolvedValueOnce(['packages/foo/src/deprecations.json'])
+        .mockResolvedValueOnce(['packages/foo/src/foo.js'])
+      fs.existsSync.mockImplementation((file) => file in files)
+      fs.readFileSync.mockImplementation((file) => files[file])
+      docgen.apiPages = [{ file: 'packages/foo/src/foo.js', destination: 'content/api/packages/foo/foo.md' }]
+
+      await docgen.generateDeprecations()
+
+      const written = Object.fromEntries(fs.writeFileSync.mock.calls)
+      expect(Object.keys(written)).toEqual(['content/modules/foo/deprecations.md', 'content/modules/foo/deprecations.json'])
+      expect(written['content/modules/foo/deprecations.md']).toContain('title: DruxtFoo deprecations')
+      expect(written['content/modules/foo/deprecations.md']).toContain('About these.')
+      expect(JSON.parse(written['content/modules/foo/deprecations.json'])).toMatchObject({
+        package: 'druxt-foo',
+        version: '0.3.0',
+        deprecations: [{ id: 'foo-old', description: 'It was slow.', source: 'packages/foo/src/foo.js', apiPage: '/api/packages/foo/foo' }],
+      })
+
+      fs.existsSync.mockImplementation(() => false)
+      fs.readFileSync.mockReset()
+    })
+
+    test('writes nothing when no package has deprecation records', async () => {
+      globby.mockResolvedValueOnce([])
+      await docgen.generateDeprecations()
+      expect(fs.writeFileSync).not.toHaveBeenCalled()
     })
   })
 })

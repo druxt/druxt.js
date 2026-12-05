@@ -45,6 +45,38 @@ Because the JSDoc is the public API reference, the monorepo's ESLint
 config enforces complete `@param` typing and descriptions - see the
 monorepo AGENTS.md for the rules and their rationale.
 
+## Deprecations
+
+A deprecation has one record, in its package's `src/deprecations.json`, keyed by
+an ID that stays the same once released. The console warning, the `@deprecated`
+tag and the package's deprecations page on the docs site all come from that
+record, and `test/deprecations.test.js` fails when they disagree.
+
+1. Add the record: `kind`, `subject`, `since`, `removal` (`null` when not
+   decided), `message` (the warning's sentence, or `null` when nothing can be
+   printed) and `replacement`.
+2. Tag the symbol, when it is one:
+
+   ```js
+   /**
+    * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
+    *   Use client.getResource(type, id) instead.
+    * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-getresource
+    */
+   ```
+
+3. Warn where it is used, through the package's own `src/deprecate.js`:
+   `deprecated('druxtrouter-getresource')`. A component file imports it by
+   package name (`import { deprecated } from 'druxt-router'`), as files under
+   `src/components` are copied into `dist/` one by one. Leave `console.warn`
+   out of it: the helper adds the package name and the link, and prints once.
+4. For more than a sentence of explanation, add
+   `packages/<package>/docs/deprecations/<id>.md`. It is shown under the entry.
+   `_intro.md` in the same directory is shown above the entries.
+
+`druxt-docgen` writes `modules/<package>/deprecations.md` and a
+`deprecations.json` beside it from the records.
+
 ## License
 
 [MIT](https://github.com/druxt/druxt.js/blob/HEAD/LICENSE)

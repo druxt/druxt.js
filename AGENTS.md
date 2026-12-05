@@ -172,6 +172,13 @@ named `@typedef` (see `addCollectionPayload` and siblings in
 inline breakdown. Consistency matters here more than most repos: the docs
 site is the entire public-facing reference for the framework.
 
+### Deprecating something
+
+A deprecation has one record in its package, which the console warning, the
+`@deprecated` tag and the generated deprecations page all come from. Follow the
+steps in `packages/docgen/README.md` under "Deprecations", and run
+`test/deprecations.test.js`, which fails when the three disagree.
+
 ## Skills
 
 The project workflow is written as skills in `.agents/skills/`, one directory

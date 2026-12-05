@@ -1,6 +1,7 @@
 import { createLocalVue, mount } from '@vue/test-utils'
 
 import { DruxtClass } from '../src/class'
+import { deprecate } from '../src/utils/deprecate'
 
 // Setup local vue instance.
 const localVue = createLocalVue()
@@ -84,5 +85,15 @@ describe('DruxtJS Class', () => {
     wrapper.vm.$options.name = 'DruxtTestModule'
     const moduleData = await druxt.getModuleData(wrapper.vm)
     expect(moduleData.name).toBe('druxt-test-module')
+  })
+
+  test('warns that it is deprecated, once', () => {
+    deprecate.reset()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    new DruxtClass()
+    new DruxtClass()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith('[druxt] `DruxtClass` is deprecated. See https://druxtjs.org/modules/druxt/deprecations#druxtclass')
+    warn.mockRestore()
   })
 })

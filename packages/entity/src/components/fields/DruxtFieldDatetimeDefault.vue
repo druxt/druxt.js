@@ -25,19 +25,20 @@
 </template>
 
 <script>
+import { deprecated } from 'druxt-entity'
 import { DruxtFieldMixin } from 'druxt-entity'
 
 /**
  * Renders a datetime field's values as plain text.
  * @deprecated in druxt-entity:0.16.0 and is removed from druxt-entity:2.0.0.
  *   Use a field wrapper component resolved by the component suggestion system instead.
- * @see https://druxtjs.org/modules/entity/deprecations
+ * @see https://druxtjs.org/modules/entity/deprecations#druxtfielddatetimedefault
  */
 export default {
   name: 'DruxtFieldDatetimeDefault',
   mixins: [DruxtFieldMixin],
   mounted() {
-    console.warn(`[druxt-entity] The ${this.$options._componentTag} component is deprecated. See https://entity.druxtjs.org/guide/deprecations.html`)
+    deprecated('druxtfielddatetimedefault')
   },
 }
 </script>

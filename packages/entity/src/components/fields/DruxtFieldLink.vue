@@ -27,13 +27,14 @@
 </template>
 
 <script>
+import { deprecated } from 'druxt-entity'
 import { DruxtFieldMixin } from 'druxt-entity'
 
 /**
  * Renders a link field's items as HTML anchors or NuxtLink components.
  * @deprecated in druxt-entity:0.16.0 and is removed from druxt-entity:2.0.0.
  *   Use a field wrapper component resolved by the component suggestion system instead.
- * @see https://druxtjs.org/modules/entity/deprecations
+ * @see https://druxtjs.org/modules/entity/deprecations#druxtfieldlink
  */
 export default {
   name: 'DruxtFieldLink',
@@ -97,7 +98,7 @@ export default {
   },
 
   mounted() {
-    console.warn(`[druxt-entity] The ${this.$options._componentTag} component is deprecated. See https://entity.druxtjs.org/guide/deprecations.html`)
+    deprecated('druxtfieldlink')
   },
 }
 </script>

@@ -31,6 +31,16 @@
     "yarn.lock"
   ],
   "useGitignore": true,
+  "ignoreRegExpList": [
+    "deprecations#[a-z0-9-]+",
+    "deprecated\\('[a-z0-9-]+'\\)"
+  ],
+  "overrides": [
+    {
+      "filename": "**/src/deprecations.json",
+      "ignoreRegExpList": ["\"[a-z0-9-]+\": \\{"]
+    }
+  ],
   "ignoreWords": [
     "Benabled",
     "Bfile",

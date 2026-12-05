@@ -33,3 +33,11 @@ export default DruxtEntityNuxtModule
  * @see {@link ./mixins/field|DruxtFieldMixin}
  */
 export * from './mixins'
+
+/**
+ * Warns, once, that something this package has deprecated is in use. The
+ * package's own components use it.
+ *
+ * @private
+ */
+export { deprecated } from './deprecate'

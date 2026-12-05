@@ -55,9 +55,16 @@ export default DruxtNuxtModule
 export { DruxtStore } from './stores/druxt'
 
 /**
+ * Warns, once, that something deprecated is in use. The Druxt modules share it.
+ *
+ * @private
+ */
+export { deprecate } from './utils/deprecate'
+
+/**
  * @deprecated in druxt:0.17.0 and is removed from druxt:2.0.0.
  *   Use DruxtModule instead.
- * @see https://druxtjs.org/modules/druxt/deprecations
+ * @see https://druxtjs.org/modules/druxt/deprecations#druxtclass
  * @private
  */
 export { DruxtClass } from './class'
