@@ -1,0 +1,94 @@
+name: Deprecations sync
+
+# A pull request may add a `@deprecated` tag without the record and the link
+# that go with it: the unit tests check the tree as the sync would leave it.
+# When such a tag reaches a release line, this opens a pull request that adds
+# what is missing, for a maintainer to read and merge.
+on:
+  push:
+    branches: ['*.x']
+    paths:
+      - 'packages/*/src/**'
+      - 'scripts/deprecations/**'
+      - '.github/workflows/deprecations-sync.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: deprecations-sync-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # A push that is this job's own pull request landing has nothing left to add.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      !startsWith(github.event.head_commit.message, 'chore(deprecations)')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      # The script uses only Node's own modules, so nothing is installed.
+      - name: Add what new tags are missing
+        id: sync
+        run: |
+          node scripts/deprecations/sync.mjs | tee "$RUNNER_TEMP/sync.txt"
+          if [ -n "$(git status --porcelain)" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Open a pull request if anything was added
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # One branch and one pull request per release line: each run replaces the last.
+          branch="chore/deprecations-sync/$GITHUB_REF_NAME"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          # The branch is shared, so only a run of the release line's current tip may write it: a
+          # re-run of an older push would overwrite a newer sync with an older tree.
+          tip=$(git ls-remote "$remote" "refs/heads/$GITHUB_REF_NAME" | cut -f1) || tip=""
+          if [ -z "$tip" ]; then
+            echo "Could not read the $GITHUB_REF_NAME tip; run yarn deprecations:sync by hand"
+            exit 0
+          elif [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "$GITHUB_REF_NAME has moved on to ${tip:0:8} since this run's commit; the run for it does the sync"
+            exit 0
+          fi
+          {
+            echo "Automatic sync after $(git rev-parse --short HEAD) merged to $GITHUB_REF_NAME: the records and links that new \`@deprecated\` tags were missing."
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/sync.txt"
+            echo '```'
+            echo
+            echo "Each new record is a first draft. Check its \`kind\`, \`subject\` and \`message\` before merging, and add a changeset if a published package now warns."
+          } > "$RUNNER_TEMP/body.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add packages
+          git commit -m "chore(deprecations): add the records new @deprecated tags are missing"
+          # Never fails the job; a rejected push or PR call just means the sync has to be run by hand.
+          if git push --force "$remote" "$branch"; then
+            if open=$(gh pr list --base "$GITHUB_REF_NAME" --head "$branch" --state open --json number --jq '.[0].number // empty'); then
+              if [ -n "$open" ]; then
+                gh pr edit "$open" --body-file "$RUNNER_TEMP/body.md" || true
+              else
+                gh pr create --base "$GITHUB_REF_NAME" --head "$branch" \
+                  --title "chore(deprecations): add the records new @deprecated tags are missing" \
+                  --body-file "$RUNNER_TEMP/body.md" ||
+                  echo "Could not open the pull request; run yarn deprecations:sync by hand"
+              fi
+            fi
+          else
+            echo "Could not push the sync; run yarn deprecations:sync by hand"
+          fi

@@ -7,6 +7,8 @@
 import fs from 'fs'
 import path from 'path'
 
+import { plan } from '../scripts/deprecations/plan.mjs'
+
 const root = path.resolve(__dirname, '..')
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
 const KINDS = ['class', 'component', 'mixin', 'method', 'prop', 'store-action', 'store-mutation', 'argument', 'option', 'function', 'composable', 'wrapper', 'behaviour']
@@ -20,11 +22,18 @@ const walk = (directory) => fs.readdirSync(path.join(root, directory), { withFil
 // docgen and test-utils are tooling, with nothing of their own to deprecate.
 const packages = fs.readdirSync(path.join(root, 'packages')).filter((dir) => !['docgen', 'test-utils'].includes(dir) && fs.existsSync(path.join(root, 'packages', dir, 'src')))
 
-const registries = packages
-  .filter((dir) => fs.existsSync(path.join(root, `packages/${dir}/src/deprecations.json`)))
-  .map((dir) => ({ dir, ...JSON.parse(read(`packages/${dir}/src/deprecations.json`)) }))
-const sources = packages
-  .flatMap((dir) => walk(`packages/${dir}/src`).filter((file) => /\.(js|vue)$/.test(file)).map((file) => ({ file, dir, text: read(file) })))
+// What is checked is the tree as `yarn deprecations:sync` would leave it. A new
+// tag with no record or link yet is not a failure: the sync adds those, and a
+// pull request for them is opened when the tag reaches the release line. What
+// the sync cannot settle still fails here.
+const names = Object.fromEntries(packages.map((dir) => [dir, JSON.parse(read(`packages/${dir}/package.json`)).name]))
+const { registries, sources } = plan(
+  packages
+    .filter((dir) => fs.existsSync(path.join(root, `packages/${dir}/src/deprecations.json`)))
+    .map((dir) => ({ dir, ...JSON.parse(read(`packages/${dir}/src/deprecations.json`)) })),
+  packages.flatMap((dir) => walk(`packages/${dir}/src`).filter((file) => /\.(js|vue)$/.test(file)).map((file) => ({ file, dir, text: read(file) }))),
+  names
+)
 
 // Each `@deprecated` tag, with the docblock lines after it up to the next tag
 // that isn't `@see`.
