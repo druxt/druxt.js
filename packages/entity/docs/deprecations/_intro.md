@@ -42,15 +42,21 @@ resolved per field via the
    ```vue
    <!-- components/druxt/field/TextDefault.vue -->
    <template>
-     <!-- eslint-disable-next-line vue/no-v-html -->
-     <div v-if="value" v-html="value.processed" />
+     <div>
+       <!-- eslint-disable-next-line vue/no-v-html -->
+       <div v-for="(item, key) of items" :key="key" v-html="item.processed" />
+     </div>
    </template>
 
    <script>
    export default {
      props: {
-       value: { type: [Array, Object, String], default: undefined },
+       value: { type: [Array, Object], default: undefined },
        schema: { type: Object, default: undefined },
+     },
+     computed: {
+       // A field with several values arrives as an array, one value as an object.
+       items: ({ value }) => (Array.isArray(value) ? value : [value]).filter((item) => item),
      },
    };
    </script>

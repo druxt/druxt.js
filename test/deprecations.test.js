@@ -71,6 +71,15 @@ describe('deprecation records', () => {
 })
 
 describe('runtime deprecation warnings', () => {
+  // The checks here, and the generated page's source links, read the ID out
+  // of the call, so it has to be written one way.
+  test("every warning passes its ID as a single-quoted string: deprecated('<id>')", () => {
+    const other = sources.flatMap(({ file, text }) =>
+      [...text.matchAll(/\bdeprecated\((?!'[a-z0-9-]+'\))[^\n]*/g)].map((match) => `${file}: ${match[0]}`)
+    )
+    expect(other).toEqual([])
+  })
+
   test('every warning names a record of its own package', () => {
     for (const call of calls) {
       const registry = registries.find((o) => o.dir === call.dir) || { deprecations: {} }
@@ -78,21 +87,34 @@ describe('runtime deprecation warnings', () => {
     }
   })
 
-  // A warning call whose arguments mention a deprecation, on one line or wrapped.
-  const BARE = /\.warn\([^)]*?(deprecated|deprecation)/i
+  // The arguments of each `.warn(` call, up to the bracket that closes it, so
+  // a call wrapped over several lines or with a call inside it is read whole.
+  const warnings = (text) => [...text.matchAll(/\.warn\(/g)].map(({ index }) => {
+    const start = index + '.warn('.length
+    let depth = 1
+    let end = start
+    while (end < text.length && depth > 0) {
+      if (text[end] === '(') depth++
+      if (text[end] === ')') depth--
+      end++
+    }
+    return text.slice(start, end - 1)
+  })
+  const bare = (text) => warnings(text).some((args) => /deprecated|deprecation/i.test(args))
 
-  test('a warning written on one line or wrapped over several counts as printed without the helper', () => {
-    expect(BARE.test("console.warn('This API is deprecated.')")).toBe(true)
-    expect(BARE.test("console.warn(\n  'This API is deprecated.'\n)")).toBe(true)
-    expect(BARE.test("this.log.warn(err.message)\n// deprecated")).toBe(false)
+  test('a warning on one line, wrapped, or with a call inside it counts as printed without the helper', () => {
+    expect(bare("console.warn('This API is deprecated.')")).toBe(true)
+    expect(bare("console.warn(\n  'This API is deprecated.'\n)")).toBe(true)
+    expect(bare("console.warn(\n  `API ${String('old')} is deprecated.`\n)")).toBe(true)
+    expect(bare("this.log.warn(err.message)\n// deprecated")).toBe(false)
   })
 
   test('no deprecation is printed without the helper', () => {
-    const bare = sources
+    const printed = sources
       .filter(({ file }) => file !== 'packages/druxt/src/utils/deprecate.js')
-      .filter(({ text }) => BARE.test(text))
+      .filter(({ text }) => bare(text))
       .map(({ file }) => file)
-    expect(bare).toEqual([])
+    expect(printed).toEqual([])
   })
 })
 
@@ -109,7 +131,8 @@ describe('@deprecated tags', () => {
       })
 
       test('says what to use instead', () => {
-        expect(tag.rest).toMatch(/^[ \t]*\*[ \t]+\S/)
+        // A line of its own under the tag, and not another tag such as `@see`.
+        expect(tag.rest).toMatch(/^[ \t]*\*[ \t]+[^@\s]/)
       })
 
       test('links to its record, and agrees with it', () => {
