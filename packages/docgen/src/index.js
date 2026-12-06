@@ -216,7 +216,7 @@ _Note: The contents of this file were automatically generated from the [\`packag
 
   /**
    * Generate a deprecations page (`modules/<package>/deprecations.md`) and
-   * its data file (`deprecations.json`) for each package that has deprecation
+   * its data file (`.deprecations.json`) for each package that has deprecation
    * records, `src/deprecations.json`.
    *
    * Prose for the page is optional and sits beside the package:
@@ -244,10 +244,12 @@ _Note: The contents of this file were automatically generated from the [\`packag
 
       const { data, page } = buildDeprecations({ registry, version, ref: this.ref, sources, apiRoutes, descriptions, intro: prose('_intro') })
 
-      const destination = `${this.destination}/modules/${registry.module}/deprecations`
-      mkdirp.sync(path.dirname(destination))
-      fs.writeFileSync(`${destination}.md`, page)
-      fs.writeFileSync(`${destination}.json`, `${JSON.stringify(data, null, 2)}\n`)
+      const directory = `${this.destination}/modules/${registry.module}`
+      mkdirp.sync(directory)
+      fs.writeFileSync(`${directory}/deprecations.md`, page)
+      // A hidden file. @nuxt/content turns every visible file in a content
+      // directory into a page, and a JSON file would take the path of the page.
+      fs.writeFileSync(`${directory}/.deprecations.json`, `${JSON.stringify(data, null, 2)}\n`)
     }
   }
 

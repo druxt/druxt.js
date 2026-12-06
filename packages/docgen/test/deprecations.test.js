@@ -89,6 +89,23 @@ describe('buildDeprecations', () => {
     expect(entry).not.toContain('> [druxt-example]')
   })
 
+  test('leaves the anchor out where the heading already gets the same id from its text', () => {
+    const same = {
+      ...registry,
+      deprecations: {
+        example: { kind: 'class', subject: '`Example`', since: '0.1.0', removal: '2.0.0', message: null, replacement: null },
+        'example-options-prop': { kind: 'prop', subject: '`Example` `options` prop', since: '0.1.0', removal: '2.0.0', message: null, replacement: null },
+        ...registry.deprecations,
+      },
+    }
+    const { page } = build({ registry: same })
+    expect(page).not.toContain('<a id="example"></a>')
+    expect(page).not.toContain('<a id="example-options-prop"></a>')
+    expect(page).toContain('\n\n## `Example`\n')
+    expect(page).toContain('| [`Example`](#example) |')
+    expect(page).toContain('<a id="example-old-method"></a>\n\n## `Example.oldMethod()`')
+  })
+
   test('titles the core package\'s page "Druxt core deprecations"', () => {
     const { page } = build({ registry: { ...registry, package: 'druxt', module: 'druxt' } })
     expect(page).toContain('title: Druxt core deprecations')

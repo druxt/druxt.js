@@ -674,10 +674,10 @@ export default {
       await docgen.generateDeprecations()
 
       const written = Object.fromEntries(fs.writeFileSync.mock.calls)
-      expect(Object.keys(written)).toEqual(['content/modules/foo/deprecations.md', 'content/modules/foo/deprecations.json'])
+      expect(Object.keys(written)).toEqual(['content/modules/foo/deprecations.md', 'content/modules/foo/.deprecations.json'])
       expect(written['content/modules/foo/deprecations.md']).toContain('title: DruxtFoo deprecations')
       expect(written['content/modules/foo/deprecations.md']).toContain('About these.')
-      expect(JSON.parse(written['content/modules/foo/deprecations.json'])).toMatchObject({
+      expect(JSON.parse(written['content/modules/foo/.deprecations.json'])).toMatchObject({
         package: 'druxt-foo',
         version: '0.3.0',
         deprecations: [{ id: 'foo-old', description: 'It was slow.', source: 'packages/foo/src/foo.js', apiPage: '/api/packages/foo/foo' }],

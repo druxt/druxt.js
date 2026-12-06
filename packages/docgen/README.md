@@ -75,8 +75,9 @@ record, and `test/deprecations.test.js` fails when they disagree.
    `packages/<package>/docs/deprecations/<id>.md`. It is shown under the entry.
    `_intro.md` in the same directory is shown above the entries.
 
-`druxt-docgen` writes `modules/<package>/deprecations.md` and a
-`deprecations.json` beside it from the records.
+`druxt-docgen` writes `modules/<package>/deprecations.md` from the records,
+and the same data as `.deprecations.json` beside it. The data file is hidden so
+that a content directory makes a page of the Markdown file alone.
 
 ## License
 

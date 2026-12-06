@@ -1,5 +1,10 @@
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1)
 
+// The id a Markdown renderer gives a heading from its text, as GitHub and the
+// docs site do. It is the text in lower case without punctuation, with a hyphen
+// for each space.
+const slug = (heading) => heading.toLowerCase().replace(/[^a-z0-9 _-]/g, '').replace(/ /g, '-')
+
 /**
  * Build a package's deprecations page and its data file from the package's
  * deprecation records, `src/deprecations.json`.
@@ -51,7 +56,8 @@ export const buildDeprecations = ({ registry, version, ref, sources, apiRoutes =
   const title = registry.module === 'druxt' ? 'Druxt core' : `Druxt${cap(registry.module)}`
   const versioned = (number) => `\`${registry.package}:${number}\``
   const entries = deprecations.map((o) => [
-    `<a id="${o.id}"></a>`,
+    // An anchor that repeats the heading's own id would put the id on the page twice.
+    slug(o.subject) !== o.id && `<a id="${o.id}"></a>`,
     `## ${o.subject}`,
     o.message ? `> [${registry.package}] ${o.message} See ${url(o.id)}` : 'Nothing is printed when it is used.',
     `**Deprecated in:** ${versioned(o.since)}  \n**Removed in:** ${o.removal ? versioned(o.removal) : 'Not set'}`,
