@@ -3,6 +3,8 @@
  * file, so `sync.mjs` and the unit tests share it.
  */
 const TAG = /@deprecated in ([a-z-]+):(\d+\.\d+\.\d+) and is removed from [a-z-]+:(\d+\.\d+\.\d+)\.\n((?:[ \t]*\*(?!\/)(?![ \t]*@)[^\n]*\n)*)/
+// A tag with the docblock lines that belong to it: up to the next tag that isn't `@see`.
+const SECTION = /^[^\n]*\n(?:[ \t]*\*(?!\/)(?![ \t]*@(?!see))[^\n]*\n)*/
 const LINK = /(@see https:\/\/druxtjs\.org\/modules\/[a-z-]+\/deprecations)(?:#([a-z0-9-]+))?(?=\s)/
 
 // Reads the kind and the subject of a tag from the first line of code under its docblock.
@@ -58,9 +60,17 @@ export const plan = (registries, sources, names = {}) => {
       const registry = registryOf(source.dir)
       const [, , since, removal, rest] = tag
       const subject = describe(line.trim(), source.file)
-      const link = whole.match(LINK)
+      // Only a link in the tag's own lines is the tag's. One above it, or under
+      // another tag, links something else.
+      const section = whole.slice(tag.index).match(SECTION)[0]
+      const link = section.match(LINK)
       // The file's name is left out where it only repeats the module's, as `router.js` does.
       let id = link && link[2]
+      // A class or a mixin is tagged again where it is exported. A tag for
+      // one that has a record takes that record, whatever its ID.
+      if (!id && !subject.local) {
+        id = Object.keys(registry.deprecations).find((key) => registry.deprecations[key].subject === subject.subject)
+      }
       if (!id) {
         id = `${registry.module}-${subject.name}`.toLowerCase().replace(/[^a-z0-9-]/g, '').replace(new RegExp(`^${registry.module}-${registry.module}-`), `${registry.module}-`)
         // A class or a mixin is tagged again where it is exported, and shares
@@ -83,12 +93,15 @@ export const plan = (registries, sources, names = {}) => {
         // read from: after another tag it would belong to that tag instead.
         const prose = rest.match(/^(?:[ \t]*\*[ \t]*\S[^\n]*\n)*/)[0]
         const at = tag.index + tag[0].length - rest.length + prose.length
-        const prefix = block.slice(block.lastIndexOf('\n', tag.index) + 1, tag.index)
+        // A tag on the line that opens the docblock has `/**` before it. The
+        // new line starts with ` * `, as a line inside the docblock does.
+        const before = block.slice(block.lastIndexOf('\n', tag.index) + 1, tag.index)
+        const prefix = before.replace(/\/\*\*[ \t]*$/, ' * ')
         block = `${block.slice(0, at)}${prefix}@see ${url}\n${block.slice(at)}`
         changes.push(`${source.file}: linked the tag to ${id}`)
       }
       else if (!link[2]) {
-        block = block.replace(LINK, `$1#${id}`)
+        block = `${block.slice(0, tag.index)}${section.replace(LINK, `$1#${id}`)}${block.slice(tag.index + section.length)}`
         changes.push(`${source.file}: linked the tag to ${id}`)
       }
 

@@ -152,3 +152,41 @@ export const load = (id) => id
   const { sources } = plan([registry()], [source(tagged)])
   assert.match(sources[0].text, /instead\.\n \* @see https:\/\/druxtjs\.org\/modules\/example\/deprecations#example-load\n \*\n \* @param/)
 })
+
+test('a link above the tag is not the tag\'s own, so the tag gets one', () => {
+  const above = `/**
+ * Loads a thing.
+ *
+ * @see https://druxtjs.org/modules/example/deprecations#example-other
+ * @deprecated in druxt-example:0.3.0 and is removed from druxt-example:2.0.0.
+ *   Use client.load(id) instead.
+ */
+export const load = (id) => id
+`
+  const { registries, sources } = plan([registry()], [source(above)])
+  assert.match(sources[0].text, /instead\.\n \* @see https:\/\/druxtjs\.org\/modules\/example\/deprecations#example-load\n \*\//)
+  assert.deepEqual(Object.keys(registries[0].deprecations), ['example-load'])
+})
+
+test('a new tag on a class that has a record takes that record', () => {
+  const existing = { kind: 'class', subject: '`ExampleClass`', since: '0.3.0', removal: '2.0.0', message: null, replacement: null }
+  const exported = `/**
+ * @deprecated in druxt-example:0.3.0 and is removed from druxt-example:2.0.0.
+ *   Use ExampleModule instead.
+ */
+export { ExampleClass } from './class'
+`
+  const { registries, sources } = plan([registry({ old: existing })], [source(exported, 'packages/example/src/index.js')])
+  assert.deepEqual(Object.keys(registries[0].deprecations), ['old'])
+  assert.match(sources[0].text, /deprecations#old\n/)
+})
+
+test('a tag on the line that opens the docblock gets a link on a line of its own', () => {
+  const opener = `/** @deprecated in druxt-example:0.3.0 and is removed from druxt-example:2.0.0.
+ *   Use client.load(id) instead.
+ */
+export const load = (id) => id
+`
+  const { sources } = plan([registry()], [source(opener)])
+  assert.match(sources[0].text, /instead\.\n \* @see https:\/\/druxtjs\.org\/modules\/example\/deprecations#example-load\n \*\//)
+})
