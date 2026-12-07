@@ -190,3 +190,49 @@ export const load = (id) => id
   const { sources } = plan([registry()], [source(opener)])
   assert.match(sources[0].text, /instead\.\n \* @see https:\/\/druxtjs\.org\/modules\/example\/deprecations#example-load\n \*\//)
 })
+
+const block = (code, link = '') => `/**
+ * @deprecated in druxt-example:0.3.0 and is removed from druxt-example:2.0.0.
+ *   Use something else instead.
+${link ? ` * @see https://druxtjs.org/modules/example/deprecations#${link}\n` : ''} */
+${code}
+`
+
+test('an exported class declaration is a class', () => {
+  for (const code of ['export class ExampleClass {}', 'export default class ExampleClass {}', 'class ExampleClass {}']) {
+    const { registries } = plan([registry()], [source(block(code, 'old'))])
+    assert.deepEqual([registries[0].deprecations.old.kind, registries[0].deprecations.old.subject], ['class', '`ExampleClass`'], code)
+  }
+})
+
+test('a docblock straight after another docblock is still read', () => {
+  const two = `/**\n * The module.\n */\n${block('export const load = (id) => id')}`
+  const { registries, sources } = plan([registry()], [source(two)])
+  assert.deepEqual(Object.keys(registries[0].deprecations), ['example-load'])
+  assert.match(sources[0].text, /deprecations#example-load\n/)
+})
+
+test('an unlinked method tag takes the one record written for its subject', () => {
+  const existing = { kind: 'method', subject: '`load()`', since: '0.3.0', removal: '2.0.0', message: null, replacement: null }
+  const code = `class Example {\n${block('load (id) {}')}}\n`
+  const { registries, sources } = plan([registry({ 'legacy-load': existing })], [source(code)])
+  assert.deepEqual(Object.keys(registries[0].deprecations), ['legacy-load'])
+  assert.match(sources[0].text, /deprecations#legacy-load\n/)
+})
+
+test('two unlinked methods of one name do not share the one record written for it', () => {
+  const existing = { kind: 'method', subject: '`load()`', since: '0.3.0', removal: '2.0.0', message: null, replacement: null }
+  const code = `class Example {\n${block('load (id) {}')}}\n`
+  const { registries } = plan([registry({ 'legacy-load': existing })], [source(code), source(code, 'packages/example/src/other.js')])
+  assert.deepEqual(Object.keys(registries[0].deprecations).sort(), ['example-load', 'example-other-load', 'legacy-load'])
+})
+
+test('a class and its export share one record, whichever file is read first', () => {
+  const declared = source(block('class ExampleClass {}'), 'packages/example/src/class.js')
+  const exported = source(block("export { ExampleClass } from './class'", 'old'), 'packages/example/src/index.js')
+  for (const order of [[declared, exported], [exported, declared]]) {
+    const { registries, sources } = plan([registry()], order)
+    assert.deepEqual(Object.keys(registries[0].deprecations), ['old'])
+    for (const { text } of sources) assert.match(text, /deprecations#old\n/)
+  }
+})

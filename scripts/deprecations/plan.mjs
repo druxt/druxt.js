@@ -5,6 +5,9 @@
 const TAG = /@deprecated in ([a-z-]+):(\d+\.\d+\.\d+) and is removed from [a-z-]+:(\d+\.\d+\.\d+)\.\n((?:[ \t]*\*(?!\/)(?![ \t]*@)[^\n]*\n)*)/
 // A tag with the docblock lines that belong to it: up to the next tag that isn't `@see`.
 const SECTION = /^[^\n]*\n(?:[ \t]*\*(?!\/)(?![ \t]*@(?!see))[^\n]*\n)*/
+// A docblock, and the line of code under it. The line is looked at and left
+// where it is, as it can be the opening of the next docblock.
+const DOCBLOCK = /\/\*\*[\s\S]*?\*\/(?=(\n[ \t]*([^\n]*))?)/g
 const LINK = /(@see https:\/\/druxtjs\.org\/modules\/[a-z-]+\/deprecations)(?:#([a-z0-9-]+))?(?=\s)/
 
 // Reads the kind and the subject of a tag from the first line of code under its docblock.
@@ -14,7 +17,7 @@ const describe = (line, file) => {
   const where = file.replace(/^packages\/[^/]+\/src\//, '').replace(/\.\w+$/, '').replace(/\//g, '-')
   const vue = file.endsWith('.vue')
   let match
-  if ((match = line.match(/^class (\w+)/))) return { kind: 'class', name: match[1], subject: `\`${match[1]}\`` }
+  if ((match = line.match(/^(?:export (?:default )?)?class (\w+)/))) return { kind: 'class', name: match[1], subject: `\`${match[1]}\`` }
   if ((match = line.match(/^(?:export )?const (\w+) =/) || line.match(/^export \{ (\w+) \}/))) {
     return { kind: match[1].endsWith('Mixin') ? 'mixin' : line.startsWith('export {') ? 'class' : 'function', name: match[1], subject: `\`${match[1]}\`` }
   }
@@ -52,8 +55,23 @@ export const plan = (registries, sources, names = {}) => {
 
   const inferred = new Set()
   const linked = new Set(sources.flatMap(({ dir, text }) => [...text.matchAll(/\/deprecations#([a-z0-9-]+)/g)].map((match) => `${dir}:${match[1]}`)))
+  // Read from the tags before anything is changed: the ID each subject is
+  // linked to somewhere, and how many tags for a subject have no link.
+  const explicit = {}
+  const unlinked = {}
+  for (const source of sources) {
+    for (const [whole, , line = ''] of source.text.matchAll(DOCBLOCK)) {
+      const tag = whole.match(TAG)
+      if (!tag) continue
+      const key = `${source.dir}:${describe(line.trim(), source.file).subject}`
+      const link = whole.slice(tag.index).match(SECTION)[0].match(LINK)
+      if (link && link[2]) explicit[key] = explicit[key] || link[2]
+      else unlinked[key] = (unlinked[key] || 0) + 1
+    }
+  }
+
   const updated = sources.map((source) => {
-    const text = source.text.replace(/\/\*\*[\s\S]*?\*\/(\n[ \t]*([^\n]*))?/g, (whole, after = '', line = '') => {
+    const text = source.text.replace(DOCBLOCK, (whole, after = '', line = '') => {
       const tag = whole.match(TAG)
       if (!tag) return whole
 
@@ -68,8 +86,17 @@ export const plan = (registries, sources, names = {}) => {
       let id = link && link[2]
       // A class or a mixin is tagged again where it is exported. A tag for
       // one that has a record takes that record, whatever its ID.
+      const key = `${source.dir}:${subject.subject}`
       if (!id && !subject.local) {
-        id = Object.keys(registry.deprecations).find((key) => registry.deprecations[key].subject === subject.subject)
+        // Failing that, the ID another tag for it is linked to, so the two
+        // share a record whichever file is read first.
+        id = Object.keys(registry.deprecations).find((o) => registry.deprecations[o].subject === subject.subject) || explicit[key]
+      }
+      // A method or a prop takes a record written for it by hand under any ID,
+      // where it is the only tag that could mean that record.
+      if (!id && subject.local && unlinked[key] === 1) {
+        const written = Object.keys(registry.deprecations).filter((o) => registry.deprecations[o].subject === subject.subject && !linked.has(`${source.dir}:${o}`))
+        if (written.length === 1) id = written[0]
       }
       if (!id) {
         id = `${registry.module}-${subject.name}`.toLowerCase().replace(/[^a-z0-9-]/g, '').replace(new RegExp(`^${registry.module}-${registry.module}-`), `${registry.module}-`)
