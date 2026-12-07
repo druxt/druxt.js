@@ -89,13 +89,17 @@ describe('runtime deprecation warnings', () => {
 
   // The arguments of each `.warn(` call, up to the bracket that closes it, so
   // a call wrapped over several lines or with a call inside it is read whole.
-  // The arguments of each `.warn(` call. A bracket inside a string is text, so
-  // the scan keeps track of the string or the template it is in.
+  // The arguments of each `.warn(` call. A bracket inside a string, a regular
+  // expression or a comment is text, so the scan keeps track of what it is in.
   const warnings = (text) => [...text.matchAll(/\.warn\(/g)].map(({ index }) => {
     const start = index + '.warn('.length
     // Each level is the bracket or the quote that opened it.
     const open = ['(']
     let end = start
+    // The last character of code read, which tells a regular expression from a division.
+    let last = '('
+    // Where a comment ends, or the end of the file for one that is never closed.
+    const until = (close, from) => text.includes(close, from) ? text.indexOf(close, from) : text.length - 1
     while (end < text.length && open.length) {
       const char = text[end]
       const inside = open[open.length - 1]
@@ -107,8 +111,16 @@ describe('runtime deprecation warnings', () => {
           end++
         }
       }
+      else if (char === '/' && text[end + 1] === '/') end = until('\n', end)
+      else if (char === '/' && text[end + 1] === '*') end = until('*/', end) + 1
+      else if (char === '/' && '(,=:?!&|[{;+-*%<>~^'.includes(last)) {
+        // To the closing slash, which is not one in a character class or after a backslash.
+        // A slash that opens nothing is read as a character of its own.
+        end += (text.slice(end).match(/^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])*\//) || ['/'])[0].length - 1
+      }
       else if (char === "'" || char === '"' || char === '`' || char === '(' || char === '{') open.push(char)
       else if (char === ')' || char === '}') open.pop()
+      if (text[end].trim()) last = text[end]
       end++
     }
     return text.slice(start, end - 1)
@@ -129,6 +141,15 @@ describe('runtime deprecation warnings', () => {
     expect(bare("console.warn(`Loading ( ${name})`) // deprecated")).toBe(false)
     expect(bare("console.warn(`Legacy ) ${String(')')} is deprecated.`)")).toBe(true)
     expect(bare("console.warn('It\\'s (') // deprecated")).toBe(false)
+  })
+
+  test('a bracket inside a regular expression or a comment is not read as one of the call\'s', () => {
+    expect(bare("console.warn(/[}]/.test(value) ? 'This API is deprecated.' : 'Other warning.')")).toBe(true)
+    expect(bare("console.warn(/[)]/.test(value) ? 'This API is deprecated.' : 'Other warning.')")).toBe(true)
+    expect(bare("console.warn(/\\//.test(value) ? 'Loading (' : 'Loaded') // deprecated")).toBe(false)
+    expect(bare("console.warn(total / count, 'per page') // deprecated")).toBe(false)
+    expect(bare("console.warn(\n  // not )\n  'This API is deprecated.'\n)")).toBe(true)
+    expect(bare("console.warn(/* not ) */ 'This API is deprecated.')")).toBe(true)
   })
 
   test('no deprecation is printed without the helper', () => {
