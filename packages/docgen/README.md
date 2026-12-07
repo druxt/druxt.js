@@ -79,6 +79,11 @@ record, and `test/deprecations.test.js` fails when they disagree.
 and the same data as `.deprecations.json` beside it. The data file is hidden so
 that a content directory makes a page of the Markdown file alone.
 
+`yarn deprecations:sync` does steps 1 and 2 for a tag that has neither: it
+writes a first draft of the record from the tag, and links the tag to it. It
+only adds, so check what it wrote. The same sync runs when a tag reaches a
+release line, and opens a pull request with what it added.
+
 ## License
 
 [MIT](https://github.com/druxt/druxt.js/blob/HEAD/LICENSE)

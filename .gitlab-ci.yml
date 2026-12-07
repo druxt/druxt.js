@@ -527,6 +527,7 @@ test:release:
     - corepack enable
     - yarn install --immutable
     - yarn release:check:test
+    - yarn deprecations:test
     - section_end "release-tests"
     - section_start "release-rehearsal" "Rehearsing a dev snapshot"
     - |
