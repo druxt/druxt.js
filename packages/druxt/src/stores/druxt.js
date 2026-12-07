@@ -2,6 +2,7 @@ import merge from 'deepmerge'
 import md5 from 'md5'
 import Vue from 'vue'
 
+import { deprecated } from '../deprecate'
 import { getDrupalJsonApiParams } from '../utils/getDrupalJsonApiParams'
 import { fieldsWithIncludes, includesFor, subIncludes, topIncludes } from '../utils/includes'
 
@@ -169,7 +170,7 @@ const DruxtStore = ({ store }) => {
        */
       addResource (state, { prefix, resource, hash }) {
         if (hash) {
-          console.warn('[druxt] The `hash` argument for `druxt/addResource` has been deprecated, see https://druxtjs.org/modules/druxt/deprecations#druxtstore-addresource-hash')
+          deprecated('druxtstore-addresource-hash')
         }
 
         const { id, type } = (resource || {}).data || {}

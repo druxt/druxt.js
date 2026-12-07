@@ -1,11 +1,12 @@
 import { DruxtClass } from 'druxt'
 import DruxtWrapper from 'druxt/dist/components/DruxtWrapper.vue'
+import { deprecated } from '../deprecate'
 
 /**
  * @name DruxtComponentMixin
  * @deprecated in druxt:0.17.0 and is removed from druxt:2.0.0.
  *   Use DruxtModule instead.
- * @see https://druxtjs.org/modules/druxt/deprecations
+ * @see https://druxtjs.org/modules/druxt/deprecations#druxtcomponentmixin
  * @private
  */
 const DruxtComponentMixin = {
@@ -55,7 +56,7 @@ const DruxtComponentMixin = {
    * </script>
    */
   async fetch() {
-    console.warn('DruxtComponentMixin is deprecated in favour of DruxtModule.')
+    deprecated('druxtcomponentmixin')
 
     // @todo - check for this.$druxt plugin.
     const druxt = new DruxtClass()

@@ -1,0 +1,158 @@
+{
+  "package": "druxt-entity",
+  "module": "entity",
+  "deprecations": {
+    "druxtfieldbasicstring": {
+      "kind": "component",
+      "subject": "`DruxtFieldBasicString`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldBasicString` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfielddatetimedefault": {
+      "kind": "component",
+      "subject": "`DruxtFieldDatetimeDefault`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldDatetimeDefault` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldentityreferenceentityview": {
+      "kind": "component",
+      "subject": "`DruxtFieldEntityReferenceEntityView`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldEntityReferenceEntityView` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldentityreferencelabel": {
+      "kind": "component",
+      "subject": "`DruxtFieldEntityReferenceLabel`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldEntityReferenceLabel` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldentityreferencerevisionsentityview": {
+      "kind": "component",
+      "subject": "`DruxtFieldEntityReferenceRevisionsEntityView`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldEntityReferenceRevisionsEntityView` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldfiledefault": {
+      "kind": "component",
+      "subject": "`DruxtFieldFileDefault`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldFileDefault` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldimage": {
+      "kind": "component",
+      "subject": "`DruxtFieldImage`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldImage` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldlink": {
+      "kind": "component",
+      "subject": "`DruxtFieldLink`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldLink` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldlistdefault": {
+      "kind": "component",
+      "subject": "`DruxtFieldListDefault`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldListDefault` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldnumberinteger": {
+      "kind": "component",
+      "subject": "`DruxtFieldNumberInteger`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldNumberInteger` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldresponsiveimage": {
+      "kind": "component",
+      "subject": "`DruxtFieldResponsiveImage`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldResponsiveImage` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldstring": {
+      "kind": "component",
+      "subject": "`DruxtFieldString`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldString` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldtextdefault": {
+      "kind": "component",
+      "subject": "`DruxtFieldTextDefault`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldTextDefault` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldtextsummaryortrimmed": {
+      "kind": "component",
+      "subject": "`DruxtFieldTextSummaryOrTrimmed`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldTextSummaryOrTrimmed` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldtexttrimmed": {
+      "kind": "component",
+      "subject": "`DruxtFieldTextTrimmed`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldTextTrimmed` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfieldtimestamp": {
+      "kind": "component",
+      "subject": "`DruxtFieldTimestamp`",
+      "since": "0.16.0",
+      "removal": "2.0.0",
+      "message": "The `DruxtFieldTimestamp` component is deprecated.",
+      "replacement": "Use a field wrapper component resolved by the component suggestion system instead."
+    },
+    "druxtfield-options-prop": {
+      "kind": "prop",
+      "subject": "`DruxtField` `options` prop",
+      "since": "0.5.0",
+      "removal": "2.0.0",
+      "message": "The `options` prop of `DruxtField` is deprecated and has no effect.",
+      "replacement": "Use the component suggestion system instead."
+    },
+    "druxtentitycomponentsuggestionmixin": {
+      "kind": "mixin",
+      "subject": "`DruxtEntityComponentSuggestionMixin`",
+      "since": "0.5.0",
+      "removal": "2.0.0",
+      "message": "`DruxtEntityComponentSuggestionMixin` is deprecated.",
+      "replacement": "Use `DruxtModule`'s component suggestion system instead."
+    },
+    "druxtentitycontextmixin": {
+      "kind": "mixin",
+      "subject": "`DruxtEntityContextMixin`",
+      "since": "0.5.0",
+      "removal": "2.0.0",
+      "message": null,
+      "replacement": "Use `DruxtModule` instead."
+    }
+  }
+}

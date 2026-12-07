@@ -1,3 +1,5 @@
+import { deprecated } from '../deprecate'
+
 /**
  * Provides a mechanism for rendering custom Vue.js components for targeted theming.
  *
@@ -8,7 +10,7 @@
  * @mixin
  * @deprecated in druxt-entity:0.5.0 and is removed from druxt-entity:2.0.0.
  *   Use DruxtModule's component suggestion system instead.
- * @see https://druxtjs.org/modules/entity/deprecations
+ * @see https://druxtjs.org/modules/entity/deprecations#druxtentitycomponentsuggestionmixin
  * @private
  *
  * @example @lang js
@@ -61,6 +63,10 @@
  * @todo Move DruxtEntityComponentSuggestionMixin to a common module.
  */
 const DruxtEntityComponentSuggestionMixin = {
+  created() {
+    deprecated('druxtentitycomponentsuggestionmixin')
+  },
+
   /**
    * Vue.js Computed properties.
    */

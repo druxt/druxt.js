@@ -7,7 +7,7 @@
  * @mixin
  * @deprecated in druxt-entity:0.5.0 and is removed from druxt-entity:2.0.0.
  *   Use DruxtModule instead.
- * @see https://druxtjs.org/modules/entity/deprecations
+ * @see https://druxtjs.org/modules/entity/deprecations#druxtentitycontextmixin
  * @private
  *
  * @example @lang vue

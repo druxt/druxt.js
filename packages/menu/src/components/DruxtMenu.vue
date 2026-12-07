@@ -1,4 +1,5 @@
 <script>
+import { deprecated } from 'druxt-menu'
 import merge from 'deepmerge'
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 import { mapActions, mapGetters, mapState } from 'vuex'
@@ -186,9 +187,12 @@ export default {
      * @type {objects[]}
      * @deprecated in druxt-menu:0.11.0 and is removed from druxt-menu:2.0.0.
      *   Use the model property (v-model) instead.
-     * @see https://druxtjs.org/modules/menu/deprecations
+     * @see https://druxtjs.org/modules/menu/deprecations#druxtmenu-items
      */
-    items: ({ model }) => model,
+    items: ({ model }) => {
+      deprecated('druxtmenu-items')
+      return model
+    },
 
     /**
      * The active route trail.
@@ -367,7 +371,7 @@ export default {
      */
     slots(h) {
       return {
-        default: (attrs) => (this.items || []).map((item) => h('DruxtMenuItem', {
+        default: (attrs) => (this.model || []).map((item) => h('DruxtMenuItem', {
           attrs,
           key: item.entity.id,
           props: {

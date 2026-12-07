@@ -7,6 +7,7 @@
 
 import { DruxtClient } from 'druxt'
 import Url from 'url-parse'
+import { deprecated } from './deprecate'
 
 /**
  * DruxtRouter class.
@@ -115,7 +116,7 @@ class DruxtRouter {
    *
    * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
    *   Set headers via the DruxtClient axios options, or client.axios interceptors instead.
-   * @see https://druxtjs.org/modules/router/deprecations
+   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-addheaders
    * @see {@link https://druxtjs.org/api/packages/druxt/client}
    *
    * @example @lang js
@@ -124,7 +125,7 @@ class DruxtRouter {
    * @param {object} headers - An object containing HTTP headers.
    */
   addHeaders (headers) {
-    console.warn('[druxt-router] `addHeaders` is deprecated. See http://druxtjs.org/api/client.')
+    deprecated('druxtrouter-addheaders')
     if (typeof headers === 'undefined') {
       return false
     }
@@ -137,7 +138,7 @@ class DruxtRouter {
    *
    * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
    *   Use client.buildQueryUrl(url, query) instead.
-   * @see https://druxtjs.org/modules/router/deprecations
+   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-buildqueryurl
    * @see {@link https://druxtjs.org/api/packages/druxt/client}
    *
    * @example @lang js
@@ -151,7 +152,7 @@ class DruxtRouter {
    * @return {string} The URL with query string.
    */
   buildQueryUrl (url, query) {
-    console.warn('[druxt-router] `buildQueryUrl` is deprecated. See http://druxtjs.org/api/client.')
+    deprecated('druxtrouter-buildqueryurl')
     return this.druxt.buildQueryUrl(url, query)
   }
 
@@ -160,7 +161,7 @@ class DruxtRouter {
    *
    * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
    *   Handle JSON:API meta.omitted links client-side instead.
-   * @see https://druxtjs.org/modules/router/deprecations
+   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-checkpermissions
    * @see {@link https://druxtjs.org/api/packages/druxt/client}
    *
    * @param {object} res - Axios GET request response object.
@@ -168,7 +169,7 @@ class DruxtRouter {
    * @private
    */
   checkPermissions (res) {
-    console.warn('[druxt-router] `checkPermissions` is deprecated. See http://druxtjs.org/api/client.')
+    deprecated('druxtrouter-checkpermissions')
     return this.druxt.checkPermissions(res)
   }
 
@@ -194,7 +195,7 @@ class DruxtRouter {
    *
    * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
    *   Use client.getIndex(resource) instead.
-   * @see https://druxtjs.org/modules/router/deprecations
+   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-getindex
    * @see {@link https://druxtjs.org/api/packages/druxt/client}
    *
    * @example @lang js
@@ -205,7 +206,7 @@ class DruxtRouter {
    * @returns {object} The resource index object or the specified resource.
    */
   async getIndex (resource) {
-    console.warn('[druxt-router] `getIndex` is deprecated. See http://druxtjs.org/api/client.')
+    deprecated('druxtrouter-getindex')
     this.index = await this.druxt.getIndex(resource)
     return this.index
   }
@@ -264,7 +265,7 @@ class DruxtRouter {
    *
    * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
    *   Use client.getResource(type, id) instead.
-   * @see https://druxtjs.org/modules/router/deprecations
+   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-getresource
    * @see {@link https://druxtjs.org/api/packages/druxt/client}
    *
    * @example @lang js
@@ -277,7 +278,7 @@ class DruxtRouter {
    * @returns {object} The JSON:API resource data.
    */
   async getResource (query = {}) {
-    console.warn('[druxt-router] `getResource` is deprecated. See http://druxtjs.org/api/client.')
+    deprecated('druxtrouter-getresource')
     const resource = await this.druxt.getResource(query.type, query.id)
     return resource.data || false
   }
@@ -287,7 +288,7 @@ class DruxtRouter {
    *
    * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
    *   Use client.getCollectionAll(resource, query) instead.
-   * @see https://druxtjs.org/modules/router/deprecations
+   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-getresources
    * @see {@link https://druxtjs.org/api/packages/druxt/client}
    *
    * @todo Add fine-grained pagination.
@@ -305,7 +306,7 @@ class DruxtRouter {
    * @return {object[]} Array of resources.
    */
   async getResources (resource, query, options = {}) {
-    console.warn('[druxt-router] `getResources` is deprecated. See http://druxtjs.org/api/client.')
+    deprecated('druxtrouter-getresources')
     let resources = { data: [] }
     if (options.all) {
       const collections = await this.druxt.getCollectionAll(resource, query)

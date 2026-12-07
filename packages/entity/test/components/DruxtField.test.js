@@ -1,5 +1,6 @@
 import 'regenerator-runtime/runtime'
 import { createLocalVue, mount } from '@vue/test-utils'
+import { deprecate } from 'druxt'
 import { getMockResource } from 'druxt-test-utils'
 import Vuex from 'vuex'
 import mockAxios from 'jest-mock-axios'
@@ -568,5 +569,21 @@ describe('DruxtField', () => {
     textarea.element.value = 'Test'
     textarea.trigger('input')
     expect(wrapper.vm.model).toBe('Test')
+  })
+
+  test('options - warns only when the deprecated prop is passed', async () => {
+    deprecate.reset()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const { data: entity } = await getMockResource('node--page')
+    const message = '[druxt-entity] The `options` prop of `DruxtField` is deprecated and has no effect. See https://druxtjs.org/modules/entity/deprecations#druxtfield-options-prop'
+
+    await mountComponent({ entity, field: 'title' })
+    expect(warn).not.toHaveBeenCalledWith(message)
+
+    const schema = require('../../../../test/__fixtures__/schemas/node--page--default--view.json')
+    const fieldSchema = schema.fields.find((o) => o.id === 'title')
+    mount(DruxtField, { localVue, mocks, store, propsData: { options: {}, schema: { config: schema.config, ...fieldSchema }, value: entity.attributes.title } })
+    expect(warn).toHaveBeenCalledWith(message)
+    warn.mockRestore()
   })
 })
