@@ -89,13 +89,26 @@ describe('runtime deprecation warnings', () => {
 
   // The arguments of each `.warn(` call, up to the bracket that closes it, so
   // a call wrapped over several lines or with a call inside it is read whole.
+  // The arguments of each `.warn(` call. A bracket inside a string is text, so
+  // the scan keeps track of the string or the template it is in.
   const warnings = (text) => [...text.matchAll(/\.warn\(/g)].map(({ index }) => {
     const start = index + '.warn('.length
-    let depth = 1
+    // Each level is the bracket or the quote that opened it.
+    const open = ['(']
     let end = start
-    while (end < text.length && depth > 0) {
-      if (text[end] === '(') depth++
-      if (text[end] === ')') depth--
+    while (end < text.length && open.length) {
+      const char = text[end]
+      const inside = open[open.length - 1]
+      if (inside === "'" || inside === '"' || inside === '`') {
+        if (char === '\\') end++
+        else if (char === inside) open.pop()
+        else if (inside === '`' && char === '$' && text[end + 1] === '{') {
+          open.push('{')
+          end++
+        }
+      }
+      else if (char === "'" || char === '"' || char === '`' || char === '(' || char === '{') open.push(char)
+      else if (char === ')' || char === '}') open.pop()
       end++
     }
     return text.slice(start, end - 1)
@@ -107,6 +120,15 @@ describe('runtime deprecation warnings', () => {
     expect(bare("console.warn(\n  'This API is deprecated.'\n)")).toBe(true)
     expect(bare("console.warn(\n  `API ${String('old')} is deprecated.`\n)")).toBe(true)
     expect(bare("this.log.warn(err.message)\n// deprecated")).toBe(false)
+  })
+
+  test('a bracket inside a string is not read as the end or the middle of the call', () => {
+    expect(bare("console.warn('Loading (') // deprecated")).toBe(false)
+    expect(bare("console.warn('Legacy ) is deprecated.')")).toBe(true)
+    expect(bare('console.warn("Loading (") // deprecated')).toBe(false)
+    expect(bare("console.warn(`Loading ( ${name})`) // deprecated")).toBe(false)
+    expect(bare("console.warn(`Legacy ) ${String(')')} is deprecated.`)")).toBe(true)
+    expect(bare("console.warn('It\\'s (') // deprecated")).toBe(false)
   })
 
   test('no deprecation is printed without the helper', () => {
