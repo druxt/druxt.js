@@ -153,25 +153,32 @@ const varyKey = (axios, vary, url) => {
       return null
     }
   }
-  // A header's value in a map, by its name in any case. An object there is a per-method map, which is passed over.
-  const read = (map, name) => {
-    const match = Object.entries(map || {}).find(([key, item]) => key.toLowerCase() === name && (Array.isArray(item) || typeof item !== 'object' || item === null))
-    return match ? match[1] : undefined
-  }
-  // The probe starts with the defaults flattened to the top level, as Axios 1 hands them over. Axios 0.x hands
-  // over the `common` and GET maps instead, and merges them in as the request leaves. A top-level value that
-  // changed is the one sent. With no top-level value, a map value an interceptor set is. A top-level value left
-  // as it started, beside a map value that changed, could be either: the probe's copy, or the interceptor's own
-  // write of the same value.
   const UNCERTAIN = {}
   // The headers were copied, so an array is the same when its values are.
   const same = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && JSON.stringify(a) === JSON.stringify(b))
+  // A header's value in a map, by its name in any case. An object there is a per-method map, which is passed over.
+  // A name spelt two ways with two values is uncertain: Axios 1 sends the later one, and the browser adapter of
+  // Axios 0.x sends both.
+  const read = (map, name) => {
+    const matches = Object.entries(map || {}).filter(([key, item]) => key.toLowerCase() === name && (Array.isArray(item) || typeof item !== 'object' || item === null))
+    if (matches.some(([, item]) => !same(item, matches[0][1]))) return UNCERTAIN
+    return matches.length ? matches[0][1] : undefined
+  }
+  // The probe starts with the defaults flattened to the top level, as Axios 1 hands them over. Axios 0.x hands
+  // over the `common` and GET maps instead, and merges them in as the request leaves. A top-level value that
+  // changed is the one sent, unless it was deleted while a map still holds one, which Axios 0.x would send. With
+  // no top-level value, a map value an interceptor set is. A top-level value left as it started, beside a map
+  // value that changed, could be either: the probe's copy, or the interceptor's own write of the same value.
   const effective = (name) => {
     const top = read(sent, name)
-    if (!same(top, read(initial, name))) return top
-    for (const map of ['get', 'common']) {
-      const value = read(sent[map], name)
-      if (!same(value, read((initial || {})[map], name))) return top === undefined ? value : UNCERTAIN
+    const maps = ['get', 'common'].map((map) => [read(sent[map], name), read((initial || {})[map], name)])
+    if (top === UNCERTAIN || maps.some(([value]) => value === UNCERTAIN)) return UNCERTAIN
+    if (!same(top, read(initial, name))) {
+      const held = maps.some(([value]) => value !== undefined && value !== false && value !== null)
+      return top === undefined && held ? UNCERTAIN : top
+    }
+    for (const [value, before] of maps) {
+      if (!same(value, before)) return top === undefined ? value : UNCERTAIN
     }
     return top
   }
@@ -514,7 +521,8 @@ export const parseCacheLifetime = (headers, vary = []) => {
   // A header the site lists in `cache.vary` keeps entries apart, so a response that varies by it can be stored.
   const kept = ['cookie', 'x-consumer-id', 'accept-encoding', 'origin', ...vary.map((name) => String(name).toLowerCase())]
   const varies = header('vary').toLowerCase().split(',').map((v) => v.trim()).filter(Boolean)
-  if (varies.some((v) => !kept.includes(v))) return 0
+  // `*` is every header there is, so no later request matches, whatever the site lists.
+  if (varies.some((v) => v === '*' || !kept.includes(v))) return 0
 
   const seconds = (name) => {
     const directive = directives.find((d) => d.startsWith(`${name}=`))

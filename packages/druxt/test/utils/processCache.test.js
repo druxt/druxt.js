@@ -906,6 +906,39 @@ describe('processCache - vary', () => {
     expect(language('es').get('key')).toBe(undefined)
   })
 
+  test('a listed header an interceptor adds under a second spelling turns the cache off', () => {
+    // Axios 1 sends the later spelling, and the browser adapter of Axios 0.x sends both values.
+    const again = (value) => ({
+      ...intercepted((config) => { config.headers['accept-language'] = value; return config }),
+      defaults: { headers: { common: { 'Accept-Language': 'en' } } },
+    })
+    expect(processCache('vary', { axios: again('es'), vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: again('es') })).not.toBeNull()
+
+    // The same value under both spellings is that value.
+    processCache('vary', { axios: again('en'), vary: ['Accept-Language'] }).set('key', 'en', 60)
+    expect(language('en').get('key')).toBe('en')
+  })
+
+  test('a default an interceptor deletes from the request alone turns the cache off, as it may still be sent', () => {
+    // Axios 0.x merges the common map in after the interceptors, so the default is sent. Axios 1 sends none.
+    const deletes = (common) => ({
+      ...intercepted((config) => {
+        delete config.headers['Accept-Language']
+        if (common) delete config.headers.common['Accept-Language']
+        return config
+      }),
+      defaults: { headers: { common: { 'Accept-Language': 'en' } } },
+    })
+    expect(processCache('vary', { axios: deletes(), vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: deletes() })).not.toBeNull()
+
+    // Deleted from both, it is sent by neither version.
+    processCache('vary', { axios: deletes(true), vary: ['Accept-Language'] }).set('key', 'none', 60)
+    expect(language().get('key')).toBe('none')
+    expect(language('en').get('key')).toBe(undefined)
+  })
+
   test('an interceptor the probe cannot run turns the cache off for a site that lists headers', () => {
     const instance = intercepted({ fulfilled: async (config) => config })
     const responses = []
@@ -1007,5 +1040,11 @@ describe('processCache - vary', () => {
     expect(parseCacheLifetime(headers)).toBe(0)
     expect(parseCacheLifetime(headers, ['accept-language'])).toBe(60)
     expect(parseCacheLifetime({ ...headers, vary: 'Accept-Language, User-Agent' }, ['Accept-Language'])).toBe(0)
+  })
+
+  test('parseCacheLifetime never stores a response that varies by everything, even with `*` listed', () => {
+    const headers = { 'cache-control': 'max-age=60', vary: '*' }
+    expect(parseCacheLifetime(headers, ['*'])).toBe(0)
+    expect(parseCacheLifetime({ ...headers, vary: 'Accept-Language, *' }, ['Accept-Language', '*'])).toBe(0)
   })
 })
