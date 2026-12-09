@@ -1,6 +1,10 @@
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import template from 'lodash/template'
+import Vuex from 'vuex'
+import { createLocalVue } from '@vue/test-utils'
+
+import { DruxtSchemaStore } from '../../src/stores/schema'
 
 const source = readFileSync(resolve(__dirname, '../../templates/plugin.js'), 'utf8')
 
@@ -137,6 +141,27 @@ describe('druxt-schema plugin template', () => {
       const hook = jest.fn(async () => { throw new Error('The languages could not be read.') })
       const druxtSchema = plugin({ refresh: true, server: true, files: { 'labels/es': spanish }, hook })
       expect(await druxtSchema.labels('es')).toStrictEqual(spanish)
+    })
+
+    test('in one store, the built labels while they cannot be regenerated, and the regenerated ones after a flush', async () => {
+      createLocalVue().use(Vuex)
+      const regenerated = { 'node--recipe': { field_difficulty: { label: 'Dificultad', description: 'Regenerated' } } }
+      const hook = jest.fn(async () => { throw new Error('The languages could not be read.') })
+      const store = new Vuex.Store()
+      store.$druxtSchema = plugin({ refresh: true, server: true, files: { 'labels/es': spanish }, hook })
+      DruxtSchemaStore({ store })
+
+      expect(await store.dispatch('druxtSchema/getLabels', 'es')).toStrictEqual(spanish)
+      expect(hook).toHaveBeenCalledTimes(1)
+
+      // Drupal answers again. The store keeps the built labels until its next flush, as it does a built schema.
+      hook.mockImplementation(async (id) => (id === 'labels/es' ? regenerated : null))
+      expect(await store.dispatch('druxtSchema/getLabels', 'es')).toStrictEqual(spanish)
+      expect(hook).toHaveBeenCalledTimes(1)
+
+      store.commit('druxtSchema/flushSchemas')
+      expect(await store.dispatch('druxtSchema/getLabels', 'es')).toStrictEqual(regenerated)
+      expect(hook).toHaveBeenCalledTimes(2)
     })
 
     test('in the browser, the built labels when the server route fails', async () => {
