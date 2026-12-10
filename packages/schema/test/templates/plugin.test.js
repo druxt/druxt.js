@@ -1,6 +1,10 @@
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import template from 'lodash/template'
+import Vuex from 'vuex'
+import { createLocalVue } from '@vue/test-utils'
+
+import { DruxtSchemaStore } from '../../src/stores/schema'
 
 const source = readFileSync(resolve(__dirname, '../../templates/plugin.js'), 'utf8')
 
@@ -113,5 +117,65 @@ describe('druxt-schema plugin template', () => {
     await expect(plugin({ refresh: true, server: true, files, hook: async () => false }).import('node--page--default--view')).rejects.toThrow('No Druxt schema')
     // Marked, so a component can tell a missing display from a failed load.
     await expect(plugin({ refresh: true, server: true, files, hook: async () => false }).import('node--page--default--view')).rejects.toMatchObject({ code: 'DRUXT_SCHEMA_MISSING' })
+  })
+  describe('labels', () => {
+    const spanish = { 'node--recipe': { field_difficulty: { label: 'Dificultad', description: null } } }
+
+    test('without refresh, the built labels file', async () => {
+      const druxtSchema = plugin({ refresh: false, files: { 'labels/es': spanish }, fetch: jest.fn() })
+      expect(await druxtSchema.labels('es')).toStrictEqual(spanish)
+    })
+
+    test('none for a language without a labels file', async () => {
+      const druxtSchema = plugin({ refresh: false, files: {}, fetch: jest.fn() })
+      expect(await druxtSchema.labels('en')).toStrictEqual({})
+    })
+
+    test('on the server, the held labels', async () => {
+      const hook = jest.fn(async (id) => (id === 'labels/es' ? { held: true } : null))
+      const druxtSchema = plugin({ refresh: true, server: true, files: { 'labels/es': spanish }, hook })
+      expect(await druxtSchema.labels('es')).toStrictEqual({ held: true })
+    })
+
+    test('on the server, the built labels when they cannot be regenerated', async () => {
+      const hook = jest.fn(async () => { throw new Error('The languages could not be read.') })
+      const druxtSchema = plugin({ refresh: true, server: true, files: { 'labels/es': spanish }, hook })
+      expect(await druxtSchema.labels('es')).toStrictEqual(spanish)
+    })
+
+    test('in one store, the built labels while they cannot be regenerated, and the regenerated ones after a flush', async () => {
+      createLocalVue().use(Vuex)
+      const regenerated = { 'node--recipe': { field_difficulty: { label: 'Dificultad', description: 'Regenerated' } } }
+      const hook = jest.fn(async () => { throw new Error('The languages could not be read.') })
+      const store = new Vuex.Store()
+      store.$druxtSchema = plugin({ refresh: true, server: true, files: { 'labels/es': spanish }, hook })
+      DruxtSchemaStore({ store })
+
+      expect(await store.dispatch('druxtSchema/getLabels', 'es')).toStrictEqual(spanish)
+      expect(hook).toHaveBeenCalledTimes(1)
+
+      // Drupal answers again. The store keeps the built labels until its next flush, as it does a built schema.
+      hook.mockImplementation(async (id) => (id === 'labels/es' ? regenerated : null))
+      expect(await store.dispatch('druxtSchema/getLabels', 'es')).toStrictEqual(spanish)
+      expect(hook).toHaveBeenCalledTimes(1)
+
+      store.commit('druxtSchema/flushSchemas')
+      expect(await store.dispatch('druxtSchema/getLabels', 'es')).toStrictEqual(regenerated)
+      expect(hook).toHaveBeenCalledTimes(2)
+    })
+
+    test('in the browser, the built labels when the server route fails', async () => {
+      const fetch = jest.fn(async () => ({ ok: false, status: 502, headers: { get: () => null } }))
+      const druxtSchema = plugin({ refresh: true, files: { 'labels/es': spanish }, fetch })
+      expect(await druxtSchema.labels('es')).toStrictEqual(spanish)
+    })
+
+    test('in the browser, the server route', async () => {
+      const fetch = jest.fn(async (url) => (url === '/site/_druxt/schema/labels%2Fes'
+        ? { ok: true, json: async () => ({ route: true }) }
+        : { ok: false, status: 404, headers: { get: () => null } }))
+      const druxtSchema = plugin({ refresh: true, files: { 'labels/es': spanish }, fetch })
+      expect(await druxtSchema.labels('es')).toStrictEqual({ route: true })
+    })
   })
 })
