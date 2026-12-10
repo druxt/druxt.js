@@ -11,7 +11,12 @@ export default {
   mixins: [DruxtEntityMixin],
   computed: {
     title: ({ entity }) => entity.attributes.title,
-    to: ({ entity }) => ['/', entity.attributes.path.langcode, entity.attributes.path.alias].join(''),
+    to: ({ $druxt, entity }) => {
+      // Under the URL prefix Drupal serves the language at, which needn't be its langcode.
+      const { alias, langcode } = entity.attributes.path
+      const prefix = $druxt.urlPrefix(langcode)
+      return prefix ? `/${prefix}${alias}` : alias
+    },
   },
   druxt: {
     query: {
