@@ -212,6 +212,32 @@ class DruxtRouter {
   }
 
   /**
+   * The language URL prefix a path starts with, from the `prefixes` option, or an empty string.
+   *
+   * @example @lang js
+   * // With the prefixes { en: '', es: 'spanish' }:
+   * router.pathPrefix('/spanish/recipes') // 'spanish'
+   * router.pathPrefix('/recipes') // ''
+   *
+   * @param {string} path - The path.
+   * @returns {string} The prefix, as the path writes it.
+   */
+  pathPrefix (path) {
+    const prefixes = (this.druxt.options || {}).prefixes || this.options.prefixes || {}
+    const segment = String(path).split(/[/?#]/)[1] || ''
+    // A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two are compared decoded. The prefix is
+    // returned as the path writes it.
+    const decode = (text) => {
+      try {
+        return decodeURIComponent(text)
+      } catch {
+        return text
+      }
+    }
+    return segment && Object.values(prefixes).filter((o) => o).map(decode).includes(decode(segment)) ? segment : ''
+  }
+
+  /**
    * Get redirect data for a given route.
    *
    * @example @lang js
@@ -227,9 +253,12 @@ class DruxtRouter {
    * @returns {boolean|string} The redirect path or false.
    */
   getRedirect (path, route = {}) {
-    // The URL prefix the route's language is served under, which needn't be its langcode.
+    // The URL prefix the route's language is served under, which needn't be its langcode. A released Decoupled
+    // Router reports no langcode, and was asked under the path's own prefix, so that prefix is the route's.
     const langcode = (route.props || {}).langcode || ''
-    const prefix = typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode
+    const prefix = !langcode
+      ? this.pathPrefix(Url(path).pathname)
+      : typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode
 
     // Redirect to route provided redirect.
     if (((route.redirect || [])[0] || {}).to) {
@@ -348,7 +377,11 @@ class DruxtRouter {
   async getRoute (path = '/') {
     // @TODO - Add validation/error handling.
     // Only the path goes to Drupal. A query or hash isn't part of what it resolves, and would be read as the endpoint's own.
-    const url = `/router/translate-path?path=${String(path).split(/[?#]/)[0] || '/'}`
+    const pathname = String(path).split(/[?#]/)[0] || '/'
+    // Asked under the path's language prefix, as Decoupled Router resolves an unprefixed request in the default
+    // language. The path keeps its prefix, as Drupal reads it with one.
+    const prefix = this.pathPrefix(pathname)
+    const url = `${prefix ? `/${prefix}` : ''}/router/translate-path?path=${pathname}`
 
     const response = await this.druxt.get(url, {
       // Prevent invalid routes (404) from throwing validation errors.
