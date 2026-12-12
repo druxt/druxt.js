@@ -119,6 +119,10 @@ describe('DruxtMenu server cache', () => {
     }
   })
 
+  test.each([['constructor'], ['__proto__']])('a prefix of %s is a menu with no items', async (prefix) => {
+    expect(await requestMenu().get('main', undefined, prefix)).toEqual({ entities: [] })
+  })
+
   test('a client without the cache area option still works', async () => {
     // An older druxt, whose getCollectionAll() takes no cache area.
     const druxtClient = {
