@@ -119,8 +119,12 @@ describe('DruxtMenu server cache', () => {
     }
   })
 
-  test.each([['constructor'], ['__proto__']])('a prefix of %s is a menu with no items', async (prefix) => {
+  // Every name an object inherits, as a prefix is read as a key of the index.
+  test.each(Object.getOwnPropertyNames(Object.prototype))('a prefix of %s is a menu with no items', async (prefix) => {
+    const inherited = Object.getOwnPropertyNames(Object.prototype)
     expect(await requestMenu().get('main', undefined, prefix)).toEqual({ entities: [] })
+    expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(inherited)
+    expect(Object.keys(Object)).toEqual([])
   })
 
   test('a client without the cache area option still works', async () => {
