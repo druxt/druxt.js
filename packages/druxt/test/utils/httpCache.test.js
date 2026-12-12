@@ -201,6 +201,21 @@ describe('cachedRequest', () => {
     }
   })
 
+  test('a reader whose vary option names a header is not answered with an answer stored without it', async () => {
+    const send = sender()
+    const varied = { ...options, vary: ['Accept-Language'] }
+    await cachedRequest(options, request({ 'accept-language': 'en' }), send)
+    // Stored by a client that does not vary by language, so it may be in any.
+    await cachedRequest(varied, request({ 'accept-language': 'es' }), send)
+    expect(send).toHaveBeenCalledTimes(2)
+    // Its own answer is kept for each language, and serves the other client too.
+    await cachedRequest(varied, request({ 'accept-language': 'es' }), send)
+    await cachedRequest(options, request({ 'accept-language': 'es' }), send)
+    expect(send).toHaveBeenCalledTimes(2)
+    await cachedRequest(varied, request({ 'accept-language': 'en' }), send)
+    expect(send).toHaveBeenCalledTimes(3)
+  })
+
   test('a fresh answer that may not be kept takes the old one out', async () => {
     await cachedRequest(options, request(), sender({ body: '"old"' }))
     const closed = sender({ body: '"new"', headers: { 'cache-control': 'no-store' } })

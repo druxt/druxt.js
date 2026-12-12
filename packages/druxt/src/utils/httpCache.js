@@ -202,16 +202,17 @@ export const cachedRequest = async (options, request, send, { bypass } = {}) => 
   const asked = { method: 'GET', url: request.url, headers }
   const answers = (entry) => entry.policy.satisfiesWithoutRevalidation(asked)
   const live = (entry) => entry.expires > Date.now()
-  // This reader's own limit, which may be shorter than that of the client
-  // that stored the answer.
+  // This reader's own settings, which may not be those of the client that
+  // stored the answer: a shorter limit, or a header the answer varies by.
   const young = (entry) => !(ttl > 0) || Date.now() - entry.stored < ttl * 1000
+  const parted = (entry) => varies.every((header) => entry.names.includes(header))
   const kept = (area) => [area.main.get(request.url) || [], area.probation.get(request.url) || []]
   const except = (list, entry) => list.filter((other) => other !== entry)
 
   if (!bypass) {
     const area = areaOf(LRUCache, name, maxSize)
     const [read, unread] = kept(area)
-    const held = [...read, ...unread].find((entry) => live(entry) && young(entry) && answers(entry))
+    const held = [...read, ...unread].find((entry) => live(entry) && young(entry) && parted(entry) && answers(entry))
     if (held) {
       // Read, so it is kept in the main store, and first among the answers for
       // its URL: the cap on them drops the ones nobody reads.
@@ -238,16 +239,17 @@ export const cachedRequest = async (options, request, send, { bypass } = {}) => 
   // The consumers module varies every response by X-Consumer-ID, and the
   // site's own list names any header Drupal varies by without saying so.
   const varied = [lower.vary, 'x-consumer-id', ...varies].flat().filter(Boolean).join(', ')
+  const names = varied.split(',').map((header) => header.trim().toLowerCase())
   const made = () => {
     // A response that sets a cookie was made for one visitor, and one that
     // varies by everything answers no other request.
-    if (typeof response.body !== 'string' || lower['set-cookie'] || varied.split(',').some((header) => header.trim() === '*')) return
+    if (typeof response.body !== 'string' || lower['set-cookie'] || names.includes('*')) return
     const policy = new CachePolicy(asked, { status: 200, headers: { ...lower, vary: varied } }, { shared: true })
     const life = Math.min(policy.timeToLive(), ttl > 0 ? ttl * 1000 : Infinity)
     if (!policy.storable() || !(life > 0)) return
     const { body } = response
     const size = byteSize(body) + 2 * request.url.length + textOf(headers) + textOf(lower) + ENTRY_COST
-    return { policy, vary: lower.vary, body, size, stored: Date.now(), expires: Date.now() + life, started }
+    return { policy, vary: lower.vary, names, body, size, stored: Date.now(), expires: Date.now() + life, started }
   }
   const entry = made()
 
