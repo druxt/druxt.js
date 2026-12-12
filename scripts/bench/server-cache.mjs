@@ -16,8 +16,8 @@
  * release, read from its file as an ES module. Run each copy in its own process: every copy of the cache shares one
  * store on `globalThis`. Each request's consumer is sent as its `X-Consumer-ID` header, as the client sends it.
  *
- * A document is text of its size, so the bytes held are the bytes the cache counts against `maxSize`, not the
- * process's heap. A miss is timed without the sender, which answers at once.
+ * Each document is text of the size Drupal would send, and the bytes held are those the cache counts against
+ * `maxSize`, not the process's heap. The sender answers at once, so the time of a miss is the cache's own.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -37,13 +37,13 @@ for (let i = 2; i < process.argv.length; i += 2) {
   }
   args[name] = process.argv[i + 1]
 }
-/** Returns a flag's value as a number above zero. Throws an error that includes the flag's name otherwise, before any work starts. */
+// Returns a flag's value as a number above zero. Throws an error that includes the flag's name otherwise, before any work starts.
 const positive = (flag, value) => {
   const number = Number(value)
   if (!Number.isFinite(number) || number <= 0) throw new Error(`--${flag} takes a number above zero, not "${value}".`)
   return number
 }
-/** Returns a flag's value as a whole number above zero, for a count of runs or requests. */
+// Returns a flag's value as a whole number above zero, for a count of runs or requests.
 const count = (flag, value) => {
   const number = positive(flag, value)
   if (!Number.isInteger(number)) throw new Error(`--${flag} takes a whole number, not "${value}".`)
@@ -56,7 +56,7 @@ const REQUESTS = count('requests', args.requests)
 const require = createRequire(path.join(root, 'packages/druxt/package.json'))
 const source = fs.readFileSync(path.resolve(args.cache), 'utf8')
   .replace(/import\('([^']+)'\)/g, (_, name) => `import(${JSON.stringify(pathToFileURL(require.resolve(name)).href)})`)
-const cache = await import(`data:text/javascript,${encodeURIComponent(source)}`)
+let cache
 
 const MB = 1024 * 1024
 const KB = 1024
@@ -69,7 +69,7 @@ const WARM_UP = 0.25
 // How often, in misses, the bytes held are read for the peak.
 const SAMPLE_EVERY = 16
 
-/** A seeded generator of numbers in [0, 1): mulberry32. */
+// A seeded generator of numbers in [0, 1): mulberry32.
 const random = (seed) => () => {
   seed = (seed + 0x6D2B79F5) | 0
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
@@ -77,7 +77,7 @@ const random = (seed) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
-/** Picks 0 to n - 1, rank r with weight 1 / (r + 1)^s. */
+// Picks 0 to n - 1, rank r with weight 1 / (r + 1)^s.
 const ranked = (n, s, next) => {
   const cdf = new Float64Array(n)
   let sum = 0
@@ -95,7 +95,7 @@ const ranked = (n, s, next) => {
   }
 }
 
-/** Builds a site's documents. Their sizes are spread evenly on a log scale from 2 KB to 200 KB, and their popularity is independent of size. */
+// Builds a site's documents. Their sizes are spread evenly on a log scale from 2 KB to 200 KB, and their popularity is independent of size.
 const site = (count, next) => {
   const sizes = Array.from({ length: count }, () => Math.round(2 * KB * 100 ** next()))
   // Rank to document: a shuffle, so the most read document is not the smallest or the largest.
@@ -184,7 +184,7 @@ const WORKLOADS = {
   },
 }
 
-/** The bytes and entries the area holds, and the consumers they are kept for. */
+// The bytes and entries the area holds, and the consumers they are kept for.
 const held = () => {
   const urls = Object.values(cache.dumpHttpCache()[AREA] || {})
   const sizes = urls.flat()
@@ -197,7 +197,7 @@ const percentile = (values, p) => {
 }
 const median = (values) => percentile(values, 0.5)
 
-/** One run of a workload at one `maxSize`. */
+// One run of a workload at one `maxSize`.
 const run = async (id, maxSize, seed) => {
   const next = random(seed)
   const docs = site(DOCUMENTS, next)
@@ -255,49 +255,57 @@ const run = async (id, maxSize, seed) => {
   }
 }
 
-const ids = args.only ? args.only.split(',') : Object.keys(WORKLOADS)
-const results = []
-const started = performance.now()
-for (const id of ids) {
-  for (const maxSize of SIZES) {
-    const runs = []
-    for (let r = 0; r < RUNS; r++) runs.push(await run(id, maxSize, 1000 + r))
-    // The workload is seeded per run. The counts differ only with the seed, and the timings differ with the machine.
-    const spread = (pick) => ({ median: median(runs.map(pick)), min: Math.min(...runs.map(pick)), max: Math.max(...runs.map(pick)) })
-    results.push({
-      workload: id,
-      title: WORKLOADS[id].title,
-      maxSize,
-      hit: spread((r) => r.hit),
-      hits: Object.fromEntries(Object.keys(runs[0].hits).map((group) => [group, median(runs.map((r) => r.hits[group] ?? 0))])),
-      peak: spread((r) => r.peak),
-      final: spread((r) => r.final),
-      evictions: spread((r) => r.evictions),
-      urls: spread((r) => r.urls),
-      get: { p50: spread((r) => r.get.p50), p99: spread((r) => r.get.p99) },
-      set: { p50: spread((r) => r.set.p50), p99: spread((r) => r.set.p99) },
-    })
+const main = async () => {
+  cache = await import(`data:text/javascript,${encodeURIComponent(source)}`)
+  const ids = args.only ? args.only.split(',') : Object.keys(WORKLOADS)
+  const results = []
+  const started = performance.now()
+  for (const id of ids) {
+    for (const maxSize of SIZES) {
+      const runs = []
+      for (let r = 0; r < RUNS; r++) runs.push(await run(id, maxSize, 1000 + r))
+      // The workload is seeded per run. The counts differ only with the seed, and the timings differ with the machine.
+      const spread = (pick) => ({ median: median(runs.map(pick)), min: Math.min(...runs.map(pick)), max: Math.max(...runs.map(pick)) })
+      results.push({
+        workload: id,
+        title: WORKLOADS[id].title,
+        maxSize,
+        hit: spread((r) => r.hit),
+        hits: Object.fromEntries(Object.keys(runs[0].hits).map((group) => [group, median(runs.map((r) => r.hits[group] ?? 0))])),
+        peak: spread((r) => r.peak),
+        final: spread((r) => r.final),
+        evictions: spread((r) => r.evictions),
+        urls: spread((r) => r.urls),
+        get: { p50: spread((r) => r.get.p50), p99: spread((r) => r.get.p99) },
+        set: { p50: spread((r) => r.set.p50), p99: spread((r) => r.set.p99) },
+      })
+    }
   }
+  const seconds = (performance.now() - started) / 1000
+
+  const machine = `${os.cpus()[0]?.model || os.arch()} (${os.cpus().length} cores, ${os.arch()}), ${os.platform()} ${os.release()}, Node ${process.version}`
+  const label = args.label || path.relative(root, path.resolve(args.cache))
+  const percent = (n) => `${(n * 100).toFixed(1)}%`
+  const mb = (n) => (n / MB).toFixed(1)
+  const us = (s) => `${(s.median * 1000).toFixed(2)} (${(s.min * 1000).toFixed(2)}-${(s.max * 1000).toFixed(2)})`
+
+  console.log(`# Server cache benchmark: ${label}\n`)
+  console.log(`${machine}. ${RUNS} runs of ${REQUESTS} requests per workload, ${seconds.toFixed(0)} s in all.`)
+  console.log('Times in microseconds, the median over the runs with their range; hit rates after the first')
+  console.log(`${WARM_UP * 100}% of requests.\n`)
+  console.log('| workload | maxSize | hit rate | hit rate per group | peak MB | final MB | evictions | URLs | hit p50 | hit p99 | miss p50 | miss p99 |')
+  console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+  for (const r of results) {
+    const groups = Object.entries(r.hits).map(([name, hit]) => `${name} ${percent(hit)}`).join(', ')
+    console.log(`| ${r.workload} | ${mb(r.maxSize)} MB | ${percent(r.hit.median)} | ${groups} | ${mb(r.peak.median)} | ${mb(r.final.median)} | ${r.evictions.median} | ${r.urls.median} | ${us(r.get.p50)} | ${us(r.get.p99)} | ${us(r.set.p50)} | ${us(r.set.p99)} |`)
+  }
+  console.log('')
+  for (const id of ids) console.log(`- ${id}: ${WORKLOADS[id].title}`)
+
+  if (args.json) fs.writeFileSync(args.json, `${JSON.stringify({ label, machine, runs: RUNS, requests: REQUESTS, seconds, results }, null, 2)}\n`)
 }
-const seconds = (performance.now() - started) / 1000
 
-const machine = `${os.cpus()[0]?.model || os.arch()} (${os.cpus().length} cores, ${os.arch()}), ${os.platform()} ${os.release()}, Node ${process.version}`
-const label = args.label || path.relative(root, path.resolve(args.cache))
-const percent = (n) => `${(n * 100).toFixed(1)}%`
-const mb = (n) => (n / MB).toFixed(1)
-const us = (s) => `${(s.median * 1000).toFixed(2)} (${(s.min * 1000).toFixed(2)}-${(s.max * 1000).toFixed(2)})`
-
-console.log(`# Server cache benchmark: ${label}\n`)
-console.log(`${machine}. ${RUNS} runs of ${REQUESTS} requests per workload, ${seconds.toFixed(0)} s in all.`)
-console.log('Times in microseconds, the median over the runs with their range; hit rates after the first')
-console.log(`${WARM_UP * 100}% of requests.\n`)
-console.log('| workload | maxSize | hit rate | hit rate per group | peak MB | final MB | evictions | URLs | hit p50 | hit p99 | miss p50 | miss p99 |')
-console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
-for (const r of results) {
-  const groups = Object.entries(r.hits).map(([name, hit]) => `${name} ${percent(hit)}`).join(', ')
-  console.log(`| ${r.workload} | ${mb(r.maxSize)} MB | ${percent(r.hit.median)} | ${groups} | ${mb(r.peak.median)} | ${mb(r.final.median)} | ${r.evictions.median} | ${r.urls.median} | ${us(r.get.p50)} | ${us(r.get.p99)} | ${us(r.set.p50)} | ${us(r.set.p99)} |`)
-}
-console.log('')
-for (const id of ids) console.log(`- ${id}: ${WORKLOADS[id].title}`)
-
-if (args.json) fs.writeFileSync(args.json, `${JSON.stringify({ label, machine, runs: RUNS, requests: REQUESTS, seconds, results }, null, 2)}\n`)
+main().catch((error) => {
+  console.error(error)
+  process.exit(1)
+})
