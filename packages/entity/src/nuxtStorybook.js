@@ -30,7 +30,9 @@ export default async function ({ stories }) {
   const entityTypes = Array.from(new Set(schemas.map((o) => o.attributes.targetEntityType)))
     .map((entity) => ({
       entity,
-      bundles: Array.from(new Set(schemas.filter((o) => o.attributes.targetEntityType === entity).map((o) => o.attributes.bundle))),
+      bundles: Array.from(new Set(
+        schemas.filter((o) => o.attributes.targetEntityType === entity).map((o) => o.attributes.bundle)
+      )),
     })
   )
 

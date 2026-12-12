@@ -1,5 +1,6 @@
 /* global globalThis */
-// The generation druxt moves on each cache clear, shared across module copies through this symbol.
+// The generation druxt moves on each cache clear, shared across module copies
+// through this symbol.
 const GENERATION = Symbol.for('druxt.processCacheGeneration')
 const clears = () => (globalThis[GENERATION] || { value: 0 }).value
 
@@ -18,7 +19,8 @@ export const parseSchemaId = (id) => {
 }
 
 /**
- * A hold for schemas regenerated from one Drupal site, kept until the next cache clear.
+ * A hold for schemas regenerated from one Drupal site, kept until the next
+ * cache clear.
  *
  * Each hold has its own schemas and generator, so refreshes for different sites
  * never share them. Each clear starts a new generator, as a generator keeps the

@@ -9,10 +9,12 @@ export const runtime = { isServer: () => typeof window === 'undefined' }
 // Each entry holds the request promise, so concurrent callers share one fetch.
 const menuCache = new WeakMap()
 
-// The process cache's generation, which druxt moves on each clear, shared through this symbol.
+// The process cache's generation, which druxt moves on each clear, shared
+// through this symbol.
 const GENERATION = Symbol.for('druxt.processCacheGeneration')
 
-// How long each menu result may be cached: the shortest Cache-Control lifetime of its pages.
+// How long each menu result may be cached: the shortest Cache-Control lifetime
+// of its pages.
 const lifetimes = new WeakMap()
 
 /**
@@ -136,7 +138,8 @@ class DruxtMenu {
   /**
    * Gets the menu items JSON:API resources using the configured method.
    *
-   * Results are cached per client and process, keyed by prefix, method and the query the settings build.
+   * Results are cached per client and process, keyed by prefix, method and the
+   * query the settings build.
    *
    * @example @lang js
    * const menu = await druxtMenu.get('main')
@@ -148,7 +151,8 @@ class DruxtMenu {
   async get(menuName, settings, prefix) {
     if (!menuCache.has(this.druxt)) menuCache.set(this.druxt, new Map())
     const cache = menuCache.get(this.druxt)
-    // The client's clearCache() moves its generation on, which empties these results.
+    // The client's clearCache() moves its generation on, which empties these
+    // results.
     const generation = this.druxt.cacheGeneration || 0
     if (cache.generation !== generation) {
       cache.clear()
@@ -163,33 +167,38 @@ class DruxtMenu {
     if (!cache.has(cacheKey)) {
       const request = (async () => {
         // A menu fetched by an earlier server request without credentials. The
-        // cache is asked with the URL the menu comes from, which an interceptor may look at.
+        // cache is asked with the URL the menu comes from, which an interceptor
+        // may look at.
         const url = typeof this.druxt.processCache === 'function' ? await this.menuUrl(menuName, prefix, jsonApiMenuItems, query) : undefined
         const processCache = (scope) => typeof this.druxt.processCache === 'function' ? this.druxt.processCache(scope, url) : null
         const sharedKey = JSON.stringify([this.druxt.indexKey, cacheKey])
         const shared = processCache('menu')
         const stored = shared && shared.get(sharedKey)
         if (stored) return stored
-        // Taken whether or not the cache may be used yet, as the response can make it usable.
+        // Taken whether or not the cache may be used yet, as the response can
+        // make it usable.
         const clears = globalThis[GENERATION]
         const since = clears ? clears.value : (shared ? shared.generation : undefined)
-        // The fetch takes the query the key was built from, so settings changed meanwhile cannot part them.
+        // The fetch takes the query the key was built from, so settings changed
+        // meanwhile cannot part them.
         const result = await (jsonApiMenuItems
           ? this.getJsonApiMenuItems(menuName, settings, prefix, query)
           : this.getMenuLinkContent(menuName, settings, prefix, query))
         // Asked again once resolved: the request may have shown credentials.
         const after = processCache('menu')
         // No record means the fetch failed, so nothing is written and an
-        // earlier entry stays. A recorded 0 is Drupal refusing, which set() keeps.
-        // The write is also dropped when the cache was cleared while the request
-        // was in flight: the result was fetched before the clear and predates it.
+        // earlier entry stays. A recorded 0 is Drupal refusing, which set()
+        // keeps. The write is also dropped when the cache was cleared while the
+        // request was in flight: the result was fetched before the clear and
+        // predates it.
         if (after && lifetimes.has(result)) after.set(sharedKey, result, lifetimes.get(result), since)
         return result
       })()
       cache.set(cacheKey, request)
       // A failed request is dropped so the next call retries.
       request.catch(() => cache.delete(cacheKey))
-      // A browser keeps one client for the whole tab, so a result would outlive a login: share it only in flight.
+      // A browser keeps one client for the whole tab, so a result would outlive
+      // a login: share it only in flight.
       if (!runtime.isServer()) {
         const drop = () => { if (cache.get(cacheKey) === request) cache.delete(cacheKey) }
         request.then(drop, drop)
@@ -215,7 +224,8 @@ class DruxtMenu {
     const endpoint = `${prefix || ''}${this.druxt.options.endpoint}`
     let href
     if (jsonApiMenuItems) {
-      // getJsonApiMenuItems() adds the resource to the index with this href when the index has none.
+      // getJsonApiMenuItems() adds the resource to the index with this href
+      // when the index has none.
       const index = (await this.druxt.getIndex(undefined, prefix)) || {}
       href = (index[`menu_items--${menuName}`] || {}).href || `${endpoint}/menu_items/${menuName}`
     } else {
@@ -273,8 +283,10 @@ class DruxtMenu {
   /**
    * Gets menu items via the Drupal JSON:API Menu Items module.
    *
-   * - This method gets all menu items, but requires the JSON:API Menu Items module.
-   * - This method is used by the `get()` method when the `jsonApiMenuItems` option is set.
+   * - This method gets all menu items, but requires the JSON:API Menu Items
+   *   module.
+   * - This method is used by the `get()` method when the `jsonApiMenuItems`
+   *   option is set.
    *
    * @see {@link https://www.drupal.org/project/jsonapi_menu_items|JSON:API Menu Items}
    *

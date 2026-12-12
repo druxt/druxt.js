@@ -170,8 +170,11 @@ export default {
 
       const fields = {}
       for (const field of schema.fields || []) {
-        const relationship = !!((field.settings || {}).storage || {}).target_type || !!(model.relationships || {})[field.id]
-        const value = relationship ? ((model || {}).relationships || {})[field.id] : ((model || {}).attributes || {})[field.id]
+        const relationship = !!((field.settings || {}).storage || {}).target_type ||
+          !!(model.relationships || {})[field.id]
+        const value = relationship
+          ? ((model || {}).relationships || {})[field.id]
+          : ((model || {}).attributes || {})[field.id]
 
         // Filter out empty fields if not using the Form schema type.
         // @todo - Make this configurable?
@@ -371,7 +374,8 @@ export default {
 
       if (this.uuid && !this.value) {
         // A value the parent sets while the request is pending wins over the
-        // response, and a language switch leaves it for the fetch the switch starts.
+        // response, and a language switch leaves it for the fetch the switch
+        // starts.
         const value = this.value
         const lang = this.lang
 
@@ -423,7 +427,8 @@ export default {
 
       // Start with the `nuxt.config.js` `druxt.settings.entity` settings and
       // merge the Wrapper component settings on top.
-      let mergedSettings = merge(($druxt.settings || {}).entity || {}, wrapperSettings || {}, { arrayMerge: (dest, src) => src })
+      const arrayMerge = (dest, src) => src
+      let mergedSettings = merge(($druxt.settings || {}).entity || {}, wrapperSettings || {}, { arrayMerge })
       // Merge the DruxtEntity component `settings` property on top.
       mergedSettings = merge(mergedSettings || {}, settings || {}, { arrayMerge: (dest, src) => src })
 
@@ -571,9 +576,9 @@ export default {
  */
 
 /**
- * Provides settings for the Entity module, via the `nuxt.config.js` `druxt.entity`,
- * the wrapper component `druxt` object or the DruxtEntity component `settings`
- * property.
+ * Provides settings for the Entity module, via the `nuxt.config.js`
+ * `druxt.entity`, the wrapper component `druxt` object or the DruxtEntity
+ * component `settings` property.
  *
  * @typedef {object} ModuleSettings
  * @param {object} query - Entity query settings:

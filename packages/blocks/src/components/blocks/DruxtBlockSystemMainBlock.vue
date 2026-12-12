@@ -10,7 +10,8 @@ import { DruxtBlocksBlockMixin } from 'druxt-blocks'
 /**
  * System Main block.
  *
- * _This component is intended to be rendered by the `<DruxtBlock />` component._
+ * _This component is intended to be rendered by the `<DruxtBlock />`
+ * component._
  *
  * - Renders the `<Nuxt />` component.
  *

@@ -145,7 +145,8 @@ export default {
           route = false
         }
 
-        // If this route has a label and doesn't resolve to the current path, add to the crumbs.
+        // If this route has a label and doesn't resolve to the current path,
+        // add to the crumbs.
         if (route.label && route.resolvedPath !== path) {
           crumbs.push({ to, text: route.label })
         }

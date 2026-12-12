@@ -1,5 +1,6 @@
 // Bundled into the Nuxt module, which registers it as a function. A file under
-// server-middleware/ is copied into dist/ on its own and could not import the process cache.
+// server-middleware/ is copied into dist/ on its own and could not import the
+// process cache.
 import { resetProcessCache } from '../utils/processCache'
 
 // Compares in time that depends on the caller's input alone: the loop runs its
@@ -16,8 +17,8 @@ const safeEqual = (input, secret) => {
 /**
  * Server middleware that empties the process cache when Drupal asks.
  *
- * Accepts `POST` with the secret in the `X-Druxt-Secret` header, never in the URL,
- * so it stays out of access logs.
+ * Accepts `POST` with the secret in the `X-Druxt-Secret` header, never in the
+ * URL, so it stays out of access logs.
  *
  * @param {string} secret - The shared secret, from `druxt.cache.secret`.
  *

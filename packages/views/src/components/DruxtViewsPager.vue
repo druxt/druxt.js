@@ -139,7 +139,8 @@ export default {
     /**
      * Provides the scoped slots object for the Module render function.
      *
-     * The `default` slot will render basic pagination based on the JSON:API links.
+     * The `default` slot will render basic pagination based on the JSON:API
+     * links.
      *
      * @param {Function} h - The Vue createElement function.
      * @return {ScopedSlots} The Scoped slots object.

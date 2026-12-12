@@ -17,7 +17,8 @@ const DruxtViewsStore = ({ store }) => {
   /**
    * The druxt/views Vuex module.
    *
-   * Provides a Vuex state object, mutations and actions for interacting with JSON:API Views.
+   * Provides a Vuex state object, mutations and actions for interacting with
+   * JSON:API Views.
    *
    * @module druxt/views
    *
@@ -49,7 +50,8 @@ const DruxtViewsStore = ({ store }) => {
        * @param {addResultsPayload} payload - The mutation payload.
        *
        * @example @lang js
-       * this.$store.commit('druxt/views/addResults', { results, viewId, displayId, prefix, hash })
+       * this.$store.commit('druxt/views/addResults', { results, viewId,
+       * displayId, prefix, hash })
        */
       addResults (state, { results, viewId, displayId, prefix, hash }) {
         if (!results || !viewId || !displayId || !hash) return
@@ -71,7 +73,8 @@ const DruxtViewsStore = ({ store }) => {
        * this.$store.commit('druxt/views/flushResults', {})
        *
        * // Flush target results.
-       * this.$store.commit('druxt/views/flushResults', { viewId, displayId, prefix, hash })
+       * this.$store.commit('druxt/views/flushResults', { viewId, displayId,
+       * prefix, hash })
        */
       flushResults (state, { viewId, displayId, prefix, hash }) {
         generation.value += 1
@@ -79,7 +82,9 @@ const DruxtViewsStore = ({ store }) => {
         else if (viewId && !displayId && !prefix && !hash) Vue.set(state.results, viewId, {})
         else if (viewId && displayId && !prefix && !hash) Vue.set(state.results[viewId], displayId, {})
         else if (viewId && displayId && prefix && !hash) Vue.set(state.results[viewId][displayId], prefix, {})
-        else if (viewId && displayId && (prefix || prefix === undefined) && hash) Vue.set(state.results[viewId][displayId][prefix], hash, {})
+        else if (viewId && displayId && (prefix || prefix === undefined) && hash) {
+          Vue.set(state.results[viewId][displayId][prefix], hash, {})
+        }
       },
     },
 
@@ -103,7 +108,8 @@ const DruxtViewsStore = ({ store }) => {
        * @return {object|boolean} The JSON:API Views results resource, or false where the request failed with nothing cached.
        *
        * @example @lang js
-       * const { data, meta, links } = await this.$store.dispatch('druxt/views/getResults', {
+       * const { data, meta, links } = await
+       * this.$store.dispatch('druxt/views/getResults', {
        *   viewId,
        *   displayId,
        *   query,

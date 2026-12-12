@@ -189,7 +189,8 @@ export default {
   watch: {
     $route() {
       const path = this.$route.fullPath
-      if (this.$store.state.druxtRouter.routes[path] && this.$store.state.druxtRouter.route !== this.$store.state.druxtRouter.routes[path]) {
+      const { routes, route } = this.$store.state.druxtRouter
+      if (routes[path] && route !== routes[path]) {
         this.$store.commit('druxtRouter/setRoute', path)
       }
     },

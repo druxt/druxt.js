@@ -11,7 +11,8 @@ const extendComponent = (component) => ({ ...component, isAsync: false })
  * - Adds Nuxt plugin.
  * - Adds Nuxt Storybook integration.
  *
- * The module function should not be used directly, but rather installed via your Nuxt configuration file.
+ * The module function should not be used directly, but rather installed via
+ * your Nuxt configuration file.
  *
  * Options are set on the root level `druxt` Nuxt config object.
  *

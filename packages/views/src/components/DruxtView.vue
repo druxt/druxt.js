@@ -59,7 +59,8 @@ export default {
      * @default []
      *
      * @example
-     * <DruxtView :arguments="[1, 2, 3]" display-id="block_1" view-id="articles_aside" />
+     * <DruxtView :arguments="[1, 2, 3]" display-id="block_1"
+     * view-id="articles_aside" />
      */
     arguments: {
       type: Array,
@@ -279,7 +280,8 @@ export default {
      * @type {boolean}
      */
     showSorts() {
-      return !!(((((this.display || {}).display_options || {}).exposed_form || {}).options || {}).expose_sort_order && this.sorts.length)
+      const { options = {} } = ((this.display || {}).display_options || {}).exposed_form || {}
+      return !!((options || {}).expose_sort_order && this.sorts.length)
     },
 
     /**
@@ -506,7 +508,8 @@ export default {
      */
     async fetchConfig() {
       if (!this.view && (this.uuid || this.viewId)) {
-        // A language switch while a request runs leaves its result for the fetch the switch starts.
+        // A language switch while a request runs leaves its result for the
+        // fetch the switch starts.
         const lang = this.lang
         if (this.uuid) {
           const view = await this.getResource({
@@ -543,7 +546,8 @@ export default {
         // Build query.
         const query = this.getQuery(settings)
 
-        // Execute the request. A language switch while a request runs leaves its result for the fetch the switch starts.
+        // Execute the request. A language switch while a request runs leaves
+        // its result for the fetch the switch starts.
         const lang = this.lang
         const resource = await this.getResults({
           displayId: this.displayId,
@@ -586,7 +590,8 @@ export default {
 
       // Start with the `nuxt.config.js` `druxt.settings.views` settings and
       // merge the Wrapper component settings on top.
-      let mergedSettings = merge(($druxt.settings || {}).views || {}, wrapperSettings || {}, { arrayMerge: (dest, src) => src })
+      const arrayMerge = (dest, src) => src
+      let mergedSettings = merge(($druxt.settings || {}).views || {}, wrapperSettings || {}, { arrayMerge })
       // Merge the DruxtViews component `settings` property on top.
       mergedSettings = merge(mergedSettings || {}, settings || {}, { arrayMerge: (dest, src) => src })
 

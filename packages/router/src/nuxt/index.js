@@ -13,11 +13,13 @@ const extendComponent = (component) => ({ ...component, isAsync: false })
  * - Adds the Druxt router plugin.
  * - Adds the Druxt router Vuex store.
  *
- * The module function should not be used directly, but rather installed via your Nuxt configuration file.
+ * The module function should not be used directly, but rather installed via
+ * your Nuxt configuration file.
  *
  * Options are set on the root level `druxt` Nuxt config object.
  *
- * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal module.
+ * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal
+ * module.
  *
  * @see https://druxtjs.org/modules/router
  * @see https://druxtjs.org/explanation/nuxt-for-drupal-developers

@@ -14,7 +14,8 @@ import { DruxtBlocksBlockMixin } from 'druxt-blocks'
 /**
  * Block Content block.
  *
- * _This component is intended to be rendered by the `<DruxtBlock />` component._
+ * _This component is intended to be rendered by the `<DruxtBlock />`
+ * component._
  *
  * - Renders Block Content JSON:API resources via the DruxtEntity component.
  *

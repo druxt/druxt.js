@@ -14,7 +14,8 @@ import { parseSchemaId } from './utils/hold'
 /**
  * The DruxtSchema class.
  *
- * Builds Druxt Schema objects using Drupal JSON:API Entity Form and View Display mode data.
+ * Builds Druxt Schema objects using Drupal JSON:API Entity Form and View
+ * Display mode data.
  */
 class DruxtSchema {
   /**
@@ -158,8 +159,8 @@ class DruxtSchema {
   /**
    * The IDs of every enabled display, as the build reads them.
    *
-   * Read once for the life of this instance, which the schema refresh replaces on
-   * each cache clear.
+   * Read once for the life of this instance, which the schema refresh replaces
+   * on each cache clear.
    *
    * @returns {Promise<Set<string>>} Schema IDs, `<entity type>--<bundle>--<mode>--<view|form>`.
    */
@@ -181,11 +182,12 @@ class DruxtSchema {
   /**
    * Generates one schema by its ID.
    *
-   * The ID's entity type and bundle must be a resource type in the JSON:API index,
-   * so only schemas the build could have generated are generated.
+   * The ID's entity type and bundle must be a resource type in the JSON:API
+   * index, so only schemas the build could have generated are generated.
    *
    * @example @lang js
-   * const schema = await this.$druxtSchema.getSchemaById('node--page--default--view')
+   * const schema = await
+   * this.$druxtSchema.getSchemaById('node--page--default--view')
    *
    * @param {string} id - The schema ID, `<entity type>--<bundle>--<mode>--<view|form>`.
    *
@@ -199,7 +201,8 @@ class DruxtSchema {
     const resource = index[[parts.entityType, parts.bundle].join('--')]
     if (!resource) return false
 
-    // Only a display that exists and is enabled, so an invented mode never reaches Drupal.
+    // Only a display that exists and is enabled, so an invented mode never
+    // reaches Drupal.
     if (!(await this.getDisplayIds()).has(id)) return false
 
     const schema = await this.getSchema({ ...parts, filter: this.options.schema.filter, ...resource })

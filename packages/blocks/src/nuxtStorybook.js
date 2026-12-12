@@ -49,7 +49,8 @@ export default async function ({ stories }) {
 
   // DruxtBlockRegion instance stories.
   themes.forEach((theme) => {
-    const regions = Array.from(new Set(blocks.filter((o) => o.attributes.theme === theme).map((o) => o.attributes.region)))
+    const themed = blocks.filter((o) => o.attributes.theme === theme)
+    const regions = Array.from(new Set(themed.map((o) => o.attributes.region)))
     regions.forEach((region) => {
       addTemplate({
         src: resolve(__dirname, `../templates/druxt-block-region.instance.stories.js`),

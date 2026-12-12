@@ -1,7 +1,8 @@
 import { DruxtEntityContextMixin } from './context'
 
 /**
- * Provides Vue.js properties to render a DruxtEntity or DruxtEntityForm Wrapper component.
+ * Provides Vue.js properties to render a DruxtEntity or DruxtEntityForm Wrapper
+ * component.
  *
  * @mixin
  * @see https://druxtjs.org/modules/entity

@@ -1,6 +1,7 @@
 <script>
 /**
- * Renders the specified Druxt module component, with support for wrapper and inner elements.
+ * Renders the specified Druxt module component, with support for wrapper and
+ * inner elements.
  *
  * @example @lang vue
  * <Druxt

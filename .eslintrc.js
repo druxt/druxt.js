@@ -22,23 +22,27 @@ module.exports = {
     'jsdoc/check-param-names': 'error',
     'jsdoc/valid-types': 'error',
     'jsdoc/require-param-type': 'error',
-    'jsdoc/require-param-description': 'error',
-    // Comments wrap at 80 columns and code at 120, the two rulers in
-    // .vscode/settings.json. A JSDoc tag line may run on, as its description
-    // is one entry in the API reference, and so may a URL or a long string.
-    // A warning for now: lines written before the rule are wrapped as they are
-    // next changed.
-    'max-len': ['warn', {
-      code: 120,
-      comments: 80,
-      ignoreUrls: true,
-      ignoreStrings: true,
-      ignoreTemplateLiterals: true,
-      ignoreRegExpLiterals: true,
-      ignorePattern: '^\\s*\\*\\s*@'
-    }]
+    'jsdoc/require-param-description': 'error'
   },
   overrides: [
+    {
+      // Package source wraps comments at 80 columns and code at 120, the two
+      // rulers in .vscode/settings.json. A JSDoc tag line may run on, as its
+      // description is one entry in the API reference, and so may a URL or a
+      // long string. Tests, scripts and examples are not held to it.
+      files: ['packages/*/src/**/*.js', 'packages/*/src/**/*.vue'],
+      rules: {
+        'max-len': ['error', {
+          code: 120,
+          comments: 80,
+          ignoreUrls: true,
+          ignoreStrings: true,
+          ignoreTemplateLiterals: true,
+          ignoreRegExpLiterals: true,
+          ignorePattern: '^\\s*\\*\\s*@'
+        }]
+      }
+    },
     {
       files: ['*.test.js', '**/__tests__/**/*.js', 'test/**/*.js'],
       env: { jest: true }

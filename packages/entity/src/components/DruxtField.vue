@@ -35,7 +35,7 @@ const imageAttrs = (meta = {}) => {
  *     },
  *     type: 'basic_string'
  *   }"
- *   value="A wholesome pasta bake is the ultimate comfort food. This delicious bake is super quick to prepare and an ideal midweek meal for all the family."
+ *   value="A wholesome pasta bake is the ultimate comfort food."
  * />
  */
 export default {

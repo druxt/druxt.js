@@ -13,7 +13,8 @@ import { DruxtBlocksBlockMixin } from 'druxt-blocks'
 /**
  * Menu block.
  *
- * _This component is intended to be rendered by the `<DruxtBlock />` component._
+ * _This component is intended to be rendered by the `<DruxtBlock />`
+ * component._
  *
  * - Renders a Menu block component.
  *

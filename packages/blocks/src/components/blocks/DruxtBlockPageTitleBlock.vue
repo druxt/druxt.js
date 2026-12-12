@@ -10,7 +10,8 @@ import { DruxtBlocksBlockMixin } from 'druxt-blocks'
 /**
  * Page Title block.
  *
- * _This component is intended to be rendered by the `<DruxtBlock />` component._
+ * _This component is intended to be rendered by the `<DruxtBlock />`
+ * component._
  *
  * - Renders the Page title using the DruxtJS Router label data.
  *

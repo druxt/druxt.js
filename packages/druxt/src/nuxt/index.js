@@ -37,13 +37,16 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
     ...(this.options || {}).druxt,
   }
 
-  // Share responses between server requests that carry no credentials, for as long as Drupal allows, in production only.
+  // Share responses between server requests that carry no credentials, for as
+  // long as Drupal allows, in production only.
   if (options.cache !== false) {
     options.cache = this.options.dev ? false : { ...options.cache }
   }
 
-  // Let Drupal empty the process cache. The secret is taken out of the options, which the plugins send to the browser.
-  // The handler takes the secret, so it is registered as a function rather than by path like the template middleware.
+  // Let Drupal empty the process cache. The secret is taken out of the options,
+  // which the plugins send to the browser. The handler takes the secret, so it
+  // is registered as a function rather than by path like the template
+  // middleware.
   const { secret, ...cache } = options.cache || {}
   if (options.cache) options.cache = cache
   if (options.cache && secret) {
@@ -128,7 +131,8 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
     this.addModule('@nuxtjs/axios')
   }
 
-  // Transpile axios: 1.0 to 1.13 publish an ESM main that vue-server-renderer require()s, breaking SSR (#658).
+  // Transpile axios: 1.0 to 1.13 publish an ESM main that vue-server-renderer
+  // require()s, breaking SSR (#658).
   this.options.build = this.options.build || {}
   this.options.build.transpile = this.options.build.transpile || []
   if (!this.options.build.transpile.includes('axios')) {
@@ -239,17 +243,21 @@ export { DruxtNuxtModule }
  * @property {boolean} [proxy.api] - Proxy the JSON:API.
  * @property {(boolean|string)} [proxy.files] - Proxy Drupal's site files directory. Provide String to specify multi-site path.
  * @property {(object|boolean)} [cache] - Server-side cache of the JSON:API index and menus, and with `cache.content` every other response, shared between
- *   requests that do not send an Authorization header, basic auth or a session cookie. Each response is kept for
- *   as long as Drupal's `Cache-Control` header allows, which is never on a site whose page cache max-age is 0.
- *   Off under `nuxt dev`. `false` turns it off.
+ *   requests that do not send an Authorization header, basic auth or a session
+ *   cookie. Each response is kept for as long as Drupal's `Cache-Control`
+ *   header allows, which is never on a site whose page cache max-age is 0. Off
+ *   under `nuxt dev`. `false` turns it off.
  * @property {boolean} [cache.content=false] - Also keep entities, collections, views and route lookups, under the
- *   same rules. Pair it with a clear from Drupal, as content changes far more often than menus.
+ *   same rules. Pair it with a clear from Drupal, as content changes far more
+ *   often than menus.
  * @property {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, measured as stored JSON.
- *   Past it the least recently used go first, and a response larger than the limit is not kept.
+ *   Past it the least recently used go first, and a response larger than the
+ *   limit is not kept.
  * @property {number} [cache.ttl] - Seconds a cached response may live at most. It shortens Drupal's lifetime,
  *   never extends it.
  * @property {string} [cache.secret] - Turns on `POST /_druxt/cache/clear`, which empties the cache when the
- *   `X-Druxt-Secret` header matches. It stays on the server and is never sent to the browser.
+ *   `X-Druxt-Secret` header matches. It stays on the server and is never sent
+ *   to the browser.
  * @property {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the name of the backend's session
  *   cookie. A request with a matching cookie never uses the cache.
  *

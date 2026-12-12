@@ -1,4 +1,5 @@
-// Helpers for JSON:API include paths, such as `field_media,field_media.field_media_image`.
+// Helpers for JSON:API include paths, such as
+// `field_media,field_media.field_media_image`.
 
 /**
  * The paths an include names.
@@ -31,7 +32,8 @@ export const topIncludes = (include) => Array.from(new Set(includePaths(include)
  * The paths below one relationship, relative to it.
  *
  * @example @lang js
- * subIncludes('media,media.image,media.image.file', 'media') // 'image,image.file'
+ * subIncludes('media,media.image,media.image.file', 'media') //
+ * 'image,image.file'
  *
  * @param {string|string[]} [include] - The include.
  * @param {string} key - The relationship.

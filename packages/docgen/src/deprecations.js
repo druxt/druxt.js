@@ -56,7 +56,8 @@ export const buildDeprecations = ({ registry, version, ref, sources, apiRoutes =
   const title = registry.module === 'druxt' ? 'Druxt core' : `Druxt${cap(registry.module)}`
   const versioned = (number) => `\`${registry.package}:${number}\``
   const entries = deprecations.map((o) => [
-    // An anchor that repeats the heading's own id would put the id on the page twice.
+    // An anchor that repeats the heading's own id would put the id on the page
+    // twice.
     slug(o.subject) !== o.id && `<a id="${o.id}"></a>`,
     `## ${o.subject}`,
     o.message ? `> [${registry.package}] ${o.message} See ${url(o.id)}` : 'Nothing is printed when it is used.',

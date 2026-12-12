@@ -152,7 +152,9 @@ export default {
           query: new DrupalJsonApiParams()
             .addFilter('theme', this.theme || this.defaultTheme)
             .addFields(type, ['region']),
-        }).then((resources) => resources.data.map((resource) => resource.attributes.region).filter((v, i, s) => s.indexOf(v) === i))
+        }).then((resources) => resources.data
+          .map((resource) => resource.attributes.region)
+          .filter((v, i, s) => s.indexOf(v) === i))
       }
     },
 

@@ -11,7 +11,8 @@ import { parseSchemaId } from '../utils/hold'
  * @returns {Function} A Connect handler.
  */
 export const schemaHandler = (getSchema) => async (req, res) => {
-  // Every answer, a missing schema included, can change with the next clear, so none is cached.
+  // Every answer, a missing schema included, can change with the next clear, so
+  // none is cached.
   res.setHeader('Cache-Control', 'no-store')
 
   if (req.method !== 'GET') {
@@ -40,7 +41,8 @@ export const schemaHandler = (getSchema) => async (req, res) => {
   }
 
   if (!schema) {
-    // Tells a browser that Drupal has no such schema, as against a host without this route.
+    // Tells a browser that Drupal has no such schema, as against a host without
+    // this route.
     res.statusCode = 404
     res.setHeader('X-Druxt-Schema', 'missing')
     return res.end()

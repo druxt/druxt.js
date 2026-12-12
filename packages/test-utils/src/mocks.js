@@ -19,7 +19,8 @@ export const getMockCollection = async (resourceType, query) => {
 }
 
 export const getMockResource = async (resourceType, query) => {
-  const collection = await getMockCollection(resourceType, new DrupalJsonApiParams().initialize(query).addFields(resourceType, []).addPageLimit(1))
+  const params = new DrupalJsonApiParams().initialize(query).addFields(resourceType, []).addPageLimit(1)
+  const collection = await getMockCollection(resourceType, params)
   const resource = await druxt.getResource(resourceType, collection.data[0].id, query)
   mockAxios.reset()
   resetIndexCache()

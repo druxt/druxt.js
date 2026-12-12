@@ -18,7 +18,8 @@ const DruxtRouterStore = ({ store }) => {
   /**
    * The druxtRouter Vuex module.
    *
-   * Provides a Vuex state object, mutations and actions for interacting with the Drupal JSON:API.
+   * Provides a Vuex state object, mutations and actions for interacting with
+   * the Drupal JSON:API.
    *
    * @name druxtRouter
    * @module druxtRouter
@@ -165,16 +166,17 @@ const DruxtRouterStore = ({ store }) => {
        * @action get=route
        * @param {string} path The router path.
        * @return {object} The route and redirect information, or `{ error, route }` when the
-       *   route has an error with a status code, such as a 403 or 404. The active route and
-       *   redirect are not set in that case.
+       *   route has an error with a status code, such as a 403 or 404. The
+       *   active route and redirect are not set in that case.
        *
        * @example @lang js
-       * const { redirect, route } = await this.$store.dispatch('druxtRouter/get', '/')
+       * const { redirect, route } = await
+       * this.$store.dispatch('druxtRouter/get', '/')
        *
        * @example @lang js
        * // A missing path returns the error, for the caller to render.
-       * const { error } = await this.$store.dispatch('druxtRouter/get', '/missing')
-       * if (error) this.$nuxt.error(error)
+       * const { error } = await this.$store.dispatch('druxtRouter/get',
+       * '/missing') if (error) this.$nuxt.error(error)
        */
       async get ({ commit, dispatch }, path) {
         // Get route by path from 'getRoute'.
@@ -217,7 +219,8 @@ const DruxtRouterStore = ({ store }) => {
        * @return {object} The Drupal entity JSON:API resource data.
        *
        * @example @lang js
-       * const entity = await this.$store.dispatch('druxtRouter/getEntity', { type: 'node--article', id })
+       * const entity = await this.$store.dispatch('druxtRouter/getEntity', {
+       * type: 'node--article', id })
        *
        * @todo Rename getEntity to getResource.
        */
@@ -250,9 +253,9 @@ const DruxtRouterStore = ({ store }) => {
        *
        * @example @lang js
        * // Load currently published Articles.
-       * const query = new DrupalJsonApiParams()
-       * query.addFilter('status', '1')
-       * const resources = await this.$store.dispatch('druxtRouter/getResources', {
+       * const query = new DrupalJsonApiParams() query.addFilter('status', '1')
+       * const resources = await
+       * this.$store.dispatch('druxtRouter/getResources', {
        *   resource: 'node--article',
        *   query
        * })
@@ -296,7 +299,8 @@ const DruxtRouterStore = ({ store }) => {
           const message = ((err.response || {}).data || {}).message || err.message
           route = { error: { statusCode, message } }
 
-          // Store only a 4xx from the backend, so a transient failure is retried.
+          // Store only a 4xx from the backend, so a transient failure is
+          // retried.
           if (statusCode < 400 || statusCode >= 500 || !err.response) return route
         }
 

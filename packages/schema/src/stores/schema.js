@@ -16,7 +16,8 @@ const DruxtSchemaStore = ({ store }) => {
   /**
    * The druxtSchema Vuex module.
    *
-   * Provides a Vuex state object, mutations and actions for interacting with the Druxt Schemas.
+   * Provides a Vuex state object, mutations and actions for interacting with
+   * the Druxt Schemas.
    *
    * @name druxtSchema
    * @module druxtSchema
@@ -80,7 +81,8 @@ const DruxtSchemaStore = ({ store }) => {
        * @returns {Schema} The Druxt Schema object.
        *
        * @example @lang js
-       * const schema = await this.$store.dispatch('druxtSchema/get', { resourceType: 'node--page' })
+       * const schema = await this.$store.dispatch('druxtSchema/get', {
+       * resourceType: 'node--page' })
        */
       async get({ state, commit }, resource = {}) {
         resource = {

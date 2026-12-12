@@ -176,7 +176,8 @@ export default {
         .addSort('weight')
         .addFields(type, ['drupal_internal__id', 'visibility', 'weight'])
 
-      // A language switch while a request runs leaves its result for the fetch the switch starts.
+      // A language switch while a request runs leaves its result for the fetch
+      // the switch starts.
       const lang = this.lang
       const collection = await this.getCollection({
         prefix: lang,

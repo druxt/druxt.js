@@ -35,7 +35,8 @@ const isComparable = (value, seen = new WeakSet()) => {
 
   if (Array.isArray(value)) return value.every((item) => item !== undefined && isComparable(item, seen))
 
-  // A Map, a Set, a Date or any class instance writes as something other than itself.
+  // A Map, a Set, a Date or any class instance writes as something other than
+  // itself.
   const prototype = Object.getPrototypeOf(value)
   if (prototype !== Object.prototype && prototype !== null) return false
 
@@ -204,8 +205,8 @@ export default {
       return false
     }
 
-    // The language this fetch is for. A switch while it runs leaves its result unused, as the fetch the switch
-    // starts follows this one.
+    // The language this fetch is for. A switch while it runs leaves its result
+    // unused, as the fetch the switch starts follows this one.
     const lang = this.lang
 
     // Fetch configuration.
@@ -264,9 +265,10 @@ export default {
     // Build wrapper component propsData.
     component = { ...component, ...this.getModulePropsData(wrapperData.props) }
 
-    // Set component data, and the wrapper's props with it, so a fetch that ends early leaves both as they were.
-    // The props are on the instance rather than in data(), so they are not copied into the server rendered
-    // payload once per module.
+    // Set component data, and the wrapper's props with it, so a fetch that ends
+    // early leaves both as they were. The props are on the instance rather than
+    // in data(), so they are not copied into the server rendered payload once
+    // per module.
     this.wrapperProps = wrapperData.props || {}
     this.component = component
   },
@@ -311,7 +313,8 @@ export default {
 
     // Nuxt 2 doesn't re-run fetch() when a component's own props change, so a
     // reused instance would keep the propsData its first fetch() built. Rebuild
-    // it in place instead of refetching: the data is unchanged, the props are not.
+    // it in place instead of refetching: the data is unchanged, the props are
+    // not.
     modulePropsData: {
       deep: true,
       handler(to) {
@@ -472,7 +475,9 @@ export default {
      * {
      *   $attrs: { entity: {}, fields: {}, langcode: 'en', schema: {} },
      *   props: { value: {} },
-     *   propsData: { entity: {}, fields: {}, langcode: 'en', schema: {}, value: {} },
+     *   propsData: {
+     *     entity: {}, fields: {}, langcode: 'en', schema: {}, value: {},
+     *   },
      * }
      *
      * @param {object} wrapperProps - Props registered by the wrapper component.
@@ -655,7 +660,8 @@ export default {
  */
 
 /* eslint-disable jsdoc/valid-types --
-   the property is Vue's `is`; the namepath parser rejects that word in any spelling */
+   the property is Vue's `is`; the namepath parser rejects that word in any
+   spelling */
 /**
  * The wrapper component and propsData to be rendered.
  *

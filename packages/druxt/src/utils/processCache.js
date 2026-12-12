@@ -1,6 +1,7 @@
 /* global globalThis */
-// Process-wide cache for server-side responses to requests that carry no credentials.
-// Held on globalThis so every copy of this module in the process shares one cache.
+// Process-wide cache for server-side responses to requests that carry no
+// credentials. Held on globalThis so every copy of this module in the process
+// shares one cache.
 const SCOPES = Symbol.for('druxt.processCache')
 const scopes = globalThis[SCOPES] || (globalThis[SCOPES] = new Map())
 
@@ -12,8 +13,9 @@ const generation = globalThis[GENERATION] || (globalThis[GENERATION] = { value: 
 /**
  * The process cache's generation, which moves on each clear.
  *
- * Take it as a request starts and pass it to a handle's `set()`, so the value is dropped when a clear came while the
- * request was in flight. It is there whether or not the cache may be used when the request starts.
+ * Take it as a request starts and pass it to a handle's `set()`, so the value
+ * is dropped when a clear came while the request was in flight. It is there
+ * whether or not the cache may be used when the request starts.
  *
  * @returns {number}
  */
@@ -68,8 +70,8 @@ const jsonSize = (value) => {
   }
 }
 
-// Axios instances seen sending credentials, instances a response has passed the watch on, and the patterns watched
-// on each.
+// Axios instances seen sending credentials, instances a response has passed the
+// watch on, and the patterns watched on each.
 const credentialed = new WeakSet()
 const seen = new WeakSet()
 const watched = new WeakMap()
@@ -140,14 +142,17 @@ export const hasCredentials = (axios, sessionCookie = DRUPAL_SESSION_COOKIE, url
 }
 
 /**
- * Whether the cache may be used for a request on an instance. The instance mustn't send credentials, as
- * `hasCredentials` reads them. Nor may it have a request interceptor the probe passes over, such as an async one,
- * until a response has passed the watch on the instance. That response shows the request as it went out. The
- * interceptors run once.
+ * Whether the cache may be used for a request on an instance. The instance
+ * mustn't send credentials, as `hasCredentials` reads them. An instance with a
+ * request interceptor the probe passes over, such as an async one, is also
+ * kept off the cache until a response has passed the watch on it. That
+ * response shows the request as it went out. The interceptors run once.
  *
- * Once a response has passed, a request to another URL may be answered from the cache, so no request goes out for
- * the watch to see. An interceptor the probe passes over is taken to add the same credentials to every request on
- * the instance. One that adds them for some URLs only must add them synchronously, where the probe sees them.
+ * Once a response has passed, a request to another URL may be answered from the
+ * cache, so no request goes out for the watch to see. An interceptor the probe
+ * passes over is taken to add the same credentials to every request on the
+ * instance. One that adds them for some URLs only must add them synchronously,
+ * where the probe sees them.
  *
  * @param {object} axios - The Axios instance.
  * @param {string} sessionCookie - A pattern for the session cookie name.
@@ -278,7 +283,8 @@ const probeInterceptors = (axios, sessionCookie, url) => {
   manager.forEach((handler) => {
     if (!handler || typeof handler.fulfilled !== 'function') return
     if (typeof handler.runWhen === 'function') {
-      // A predicate that throws here is kept, so the probe never fails a request.
+      // A predicate that throws here is kept, so the probe never fails a
+      // request.
       let refused = false
       try {
         refused = handler.runWhen(config) === false
@@ -322,8 +328,8 @@ const probeInterceptors = (axios, sessionCookie, url) => {
  *
  * Clients sharing an instance may each configure a different session cookie.
  * One interceptor is registered, against every pattern registered on the
- * instance, so a cookie only the second client would recognise is still seen.
- * A pattern registered after a response makes the instance unseen again, until a
+ * instance, so a cookie only the second client would recognise is still seen. A
+ * pattern registered after a response makes the instance unseen again, until a
  * response has been checked against it.
  *
  * @param {object} axios - The Axios instance.
@@ -335,7 +341,8 @@ export const watchCredentials = (axios, sessionCookie = DRUPAL_SESSION_COOKIE) =
 
   const registered = watched.get(axios)
   if (registered) {
-    // No response has been checked against a new pattern, so the instance is unseen again.
+    // No response has been checked against a new pattern, so the instance is
+    // unseen again.
     if (!registered.has(sessionCookie)) seen.delete(axios)
     registered.add(sessionCookie)
     return
@@ -343,8 +350,9 @@ export const watchCredentials = (axios, sessionCookie = DRUPAL_SESSION_COOKIE) =
   const patterns = new Set([sessionCookie])
   watched.set(axios, patterns)
 
-  // `sent` only for a request that went out. A request interceptor's rejection reaches the error handler with
-  // the config it was given, before anything is sent, so it shows credentials but not the request as sent.
+  // `sent` only for a request that went out. A request interceptor's rejection
+  // reaches the error handler with the config it was given, before anything is
+  // sent, so it shows credentials but not the request as sent.
   const mark = (config, sent) => {
     if (config && sent) seen.add(axios)
     for (const pattern of patterns) {
@@ -356,8 +364,12 @@ export const watchCredentials = (axios, sessionCookie = DRUPAL_SESSION_COOKIE) =
   }
   interceptors.use(
     (response) => { mark((response || {}).config, true); return response },
-    // Axios gives an error `request` once the request is sent, and `response` once it is answered.
-    (error) => { mark((error || {}).config, !!(error && (error.request || error.response))); return Promise.reject(error) }
+    // Axios gives an error `request` once the request is sent, and `response`
+    // once it is answered.
+    (error) => {
+      mark((error || {}).config, !!(error && (error.request || error.response)))
+      return Promise.reject(error)
+    }
   )
 }
 
@@ -376,7 +388,8 @@ export const watchCredentials = (axios, sessionCookie = DRUPAL_SESSION_COOKIE) =
  * @returns {number} Seconds the response may be kept, 0 when it may not.
  */
 export const parseCacheLifetime = (headers) => {
-  // Every key that names the header, whatever its case, joined as a list header is.
+  // Every key that names the header, whatever its case, joined as a list header
+  // is.
   const header = (name) => Object.entries(headers || {})
     .filter(([key]) => key.toLowerCase() === name)
     .map(([, value]) => String(value))
@@ -386,11 +399,11 @@ export const parseCacheLifetime = (headers) => {
   if (directives.some((d) => ['private', 'no-store', 'no-cache'].includes(d))) return 0
 
   // The cache is keyed by URL alone, so a response that varies by a header the
-  // visitor's browser sends, such as Accept-Language, cannot be stored. A header
-  // the site's own client sends the same way on every request tells no variants
-  // apart, and Drupal names four of those on cacheable responses: Cookie,
-  // which its own page cache also ignores without a session; X-Consumer-ID,
-  // which no browser sets and which keys a client's own entries;
+  // visitor's browser sends, such as Accept-Language, cannot be stored. A
+  // header the site's own client sends the same way on every request tells no
+  // variants apart, and Drupal names four of those on cacheable responses:
+  // Cookie, which its own page cache also ignores without a session;
+  // X-Consumer-ID, which no browser sets and which keys a client's own entries;
   // Accept-Encoding, harmless since the decoded document is what is stored; and
   // Origin, which Drupal's CORS adds whenever it is on and which the site's
   // server does not send, so every answer is the one for no origin. A client
@@ -421,12 +434,11 @@ export const parseCacheLifetime = (headers) => {
  *
  * Returns null in a browser, when the Axios instance sends credentials, and
  * when an interceptor the probe can't run may add them, until a response has
- * shown that it doesn't. An
- * entry with no lifetime, such as a response Drupal marks `no-cache`, is never
- * stored. Each entry lives for the lifetime it is stored with, which comes from
- * the response's Cache-Control.
- * Store a value only after its request has resolved, and ask for the cache
- * again at that point: the request may have shown the instance to be credentialed.
+ * shown that it doesn't. An entry with no lifetime, such as a response Drupal
+ * marks `no-cache`, is never stored. Each entry lives for the lifetime it is
+ * stored with, which comes from the response's Cache-Control. Store a value
+ * only after its request has resolved, and ask for the cache again at that
+ * point: the request may have shown the instance to be credentialed.
  *
  * @param {string} scope - The cache scope, e.g. 'index'.
  * @param {object} options - The cache options.
@@ -447,12 +459,14 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
   const consumer = consumerId(axios)
   if (!consumers.has(consumer)) consumers.set(consumer, new Map())
   const entries = consumers.get(consumer)
-  // A ttl caps what may be kept, so 0 keeps nothing; without one, Drupal's lifetime stands.
+  // A ttl caps what may be kept, so 0 keeps nothing; without one, Drupal's
+  // lifetime stands.
   const cap = (seconds) => (typeof ttl === 'number' ? Math.min(seconds, ttl) : seconds)
   const taken = generation.value
 
   const expired = (entry, now = Date.now()) => now - entry.created >= entry.seconds * 1000
-  // The running size of the entries, kept on the map so every handle and copy of the module agrees.
+  // The running size of the entries, kept on the map so every handle and copy
+  // of the module agrees.
   const total = () => entries[SIZE] || 0
   const remove = (key) => {
     const entry = entries.get(key)
@@ -461,7 +475,8 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
     entries.delete(key)
   }
   const bounded = typeof maxSize === 'number'
-  // Keeps the scope within `maxSize`: expired entries go first, then the least recently used.
+  // Keeps the scope within `maxSize`: expired entries go first, then the least
+  // recently used.
   const bound = () => {
     if (!bounded || total() <= maxSize) return
     const now = Date.now()
@@ -478,7 +493,8 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
     // the cache was cleared while the request was in flight.
     generation: taken,
 
-    // The reader's cap applies too, so a shorter ttl never serves an older entry.
+    // The reader's cap applies too, so a shorter ttl never serves an older
+    // entry.
     get(key) {
       const entry = entries.get(key)
       if (!entry) return undefined
@@ -488,7 +504,8 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
         return undefined
       }
       if (Date.now() - entry.created >= cap(entry.seconds) * 1000) return undefined
-      // A Map keeps insertion order, so moving a read entry to the end keeps the oldest first.
+      // A Map keeps insertion order, so moving a read entry to the end keeps
+      // the oldest first.
       entries.delete(key)
       entries.set(key, entry)
       return entry.value
@@ -512,7 +529,8 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
       remove(key)
       if (cap(seconds) > 0) {
         const size = sizeOf(value)
-        // A value larger than the whole limit would empty the scope and still not fit.
+        // A value larger than the whole limit would empty the scope and still
+        // not fit.
         if (bounded && size > maxSize) return value
         entries.set(key, { value, seconds: cap(seconds), created: Date.now(), size })
         entries[SIZE] = total() + size

@@ -15,8 +15,8 @@ const resourceCache = new WeakMap()
  * @class
  *
  * @example @lang js
- * const schema = new Schema({ entityType: 'node', bundle: 'page' }, { druxtSchema })
- * const data = await schema.generate()
+ * const schema = new Schema({ entityType: 'node', bundle: 'page' }, {
+ * druxtSchema }) const data = await schema.generate()
  *
  * @see {@link https://druxtjs.org/modules/schema|Schema module guide}
  */
@@ -95,7 +95,8 @@ class Schema {
   }
 
   /**
-   * Gets a collection of JSON:API resources, using preloaded data where available.
+   * Gets a collection of JSON:API resources, using preloaded data where
+   * available.
    *
    * @param {string} resource - The JSON:API resource type.
    * @param {string|object} query - A correctly formatted JSON:API query string or object.
@@ -121,7 +122,8 @@ class Schema {
   }
 
   /**
-   * Generates the Form schema fields, using the Entity Form Display, Field Config and Field Storage Config resources.
+   * Generates the Form schema fields, using the Entity Form Display, Field
+   * Config and Field Storage Config resources.
    *
    * @returns {object|boolean} The generated schema, or false if the display configuration is unavailable.
    */
@@ -158,7 +160,8 @@ class Schema {
         ...config.attributes
       }
 
-      let storage = { attributes: {}, ...fieldStorageConfig.data.find(element => element.attributes.field_name === field) }
+      const found = fieldStorageConfig.data.find(element => element.attributes.field_name === field)
+      let storage = { attributes: {}, ...found }
       storage = {
         cardinality: null,
         settings: {},
@@ -204,7 +207,8 @@ class Schema {
   }
 
   /**
-   * Generates the View schema fields, using the Entity View Display and Field Config resources.
+   * Generates the View schema fields, using the Entity View Display and Field
+   * Config resources.
    *
    * @returns {object|boolean} The generated schema, or false if the display configuration is unavailable.
    */

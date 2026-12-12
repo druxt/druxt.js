@@ -12,7 +12,8 @@ const extendComponent = (component) => ({ ...component, isAsync: false })
  * - Adds default configuration for @nuxtjs/proxy.
  * - Enables Vuex store.
  *
- * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal module.
+ * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal
+ * module.
  *
  * @see {@link https://druxtjs.org/explanation/nuxt-for-drupal-developers|Nuxt for Drupal developers}
  *
@@ -56,8 +57,8 @@ const DruxtSiteNuxtModule = async function (moduleOptions = {}) {
     await this.addModule(module)
   }
 
-  // Add default layout.
-  // fs is loaded at call time via the Nuxt resolver, so client bundles never see it (#545).
+  // Add default layout. fs is loaded at call time via the Nuxt resolver, so
+  // client bundles never see it (#545).
   const { existsSync } = this.nuxt.resolver.requireModule('fs')
   if (!(await existsSync(resolve(this.options.srcDir, this.options.dir.layouts))) && options.site.layout) {
     this.addLayout(resolve(__dirname, './layouts/default.vue'), 'default')
