@@ -16,7 +16,7 @@ const call = (handler, { method = 'POST', headers = {}, url = '/' } = {}) => {
 describe('cache clear endpoint', () => {
   beforeEach(async () => {
     clearHttpCache()
-    await cachedRequest({ area: 'index', maxSize: 1024 }, indexRequest, send)
+    await cachedRequest({ area: 'index', maxSize: 1024 * 1024 }, indexRequest, send)
   })
 
   const stored = () => Object.keys(dumpHttpCache().index || {})

@@ -56,6 +56,33 @@ describe('DruxtClient server cache', () => {
       expect(indexes()).toHaveLength(2)
     })
 
+    test('a client with the cache off does not use that of another on the same Axios instance', async () => {
+      const instance = server.instance()
+      const on = new DruxtClient(server.baseUrl, { axios: instance, cache: { content: true } })
+      const off = new DruxtClient(server.baseUrl, { axios: instance, cache: false })
+      await on.get(url())
+      await off.get(url())
+      await off.get(url())
+      expect(asked()).toHaveLength(3)
+      await on.get(url())
+      expect(asked()).toHaveLength(3)
+    })
+
+    test('a request the site makes on the Axios instance itself is left alone', async () => {
+      const client = render()
+      await client.get(url())
+      await client.axios.get(url())
+      await client.axios.get(url())
+      expect(asked()).toHaveLength(3)
+    })
+
+    test('a visitor reloading the page is answered from the cache', async () => {
+      await render().get(url())
+      await render({ headers: { 'cache-control': 'no-cache', pragma: 'no-cache' } }).get(url())
+      await render().get(url())
+      expect(asked()).toHaveLength(1)
+    })
+
     test('off without cache.content, apart from the index', async () => {
       await render({ options: {} }).getResource('node--article', article)
       await render({ options: {} }).getResource('node--article', article)
@@ -437,9 +464,16 @@ describe('DruxtClient server cache', () => {
 
     test('cache.maxSize bounds an area, and the least recently used go', async () => {
       const ids = server.drupal.handle('GET', `${server.baseUrl}/jsonapi/node/article?page[limit]=4`).body.data.map((item) => item.id)
-      const one = JSON.stringify(server.drupal.handle('GET', `${server.baseUrl}${titles(ids[0])}`).body).length
-      const options = { content: true, maxSize: Math.round(one * 2.5) }
-      for (const id of ids) await render({ options }).get(titles(id))
+      // What one answer takes, with its URL, its headers and its fixed cost.
+      await render().get(titles(ids[0]))
+      const [[one]] = Object.values(cache.dumpHttpCache().content)
+      cache.clearHttpCache()
+      // Each is read twice, so it leaves probation for the main store.
+      const options = { content: true, maxSize: Math.round(one * 2.5 / 0.9) }
+      for (const id of ids) {
+        await render({ options }).get(titles(id))
+        await render({ options }).get(titles(id))
+      }
       const held = Object.keys(cache.dumpHttpCache().content)
       expect(held).toHaveLength(2)
       expect(held.every((key) => ids.slice(2).some((id) => key.includes(id)))).toBe(true)

@@ -93,6 +93,16 @@ describe('DruxtMenu server cache', () => {
     expect(asked()).toHaveLength(2)
   })
 
+  test('a clear while the index is fetched does not fail the menu', async () => {
+    const menu = requestMenu()
+    server.answers.delay = 50
+    const inFlight = menu.get('main')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    menu.druxt.clearCache()
+    const { entities } = await inFlight
+    expect(entities.length).toBeGreaterThan(0)
+  })
+
   test('a client without the cache area option still works', async () => {
     // An older druxt, whose getCollectionAll() takes no cache area.
     const druxtClient = {

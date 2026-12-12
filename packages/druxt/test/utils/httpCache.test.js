@@ -36,7 +36,7 @@ describe('cachedRequest', () => {
     await cachedRequest(options, request(), send)
     expect(send).toHaveBeenCalledTimes(3)
     expect(Object.keys(dumpHttpCache())).toEqual(['index', 'menu', 'content'])
-    expect(dumpHttpCache().content).toEqual({ 'https://drupal.test/jsonapi/node/1': [byteSize('{"n":1}')] })
+    expect(Object.keys(dumpHttpCache().content)).toEqual(['https://drupal.test/jsonapi/node/1'])
   })
 
   test('sends anything but a GET, and keeps nothing of it', async () => {
@@ -130,6 +130,112 @@ describe('cachedRequest', () => {
     await cachedRequest(options, request(), send)
     await cachedRequest(options, request(), send)
     expect(send).toHaveBeenCalledTimes(2)
+    // It could never answer a request, so it takes no room either.
+    expect(dumpHttpCache().content || {}).toEqual({})
+  })
+
+  test.each([
+    ['Cache-Control: no-cache', { 'cache-control': 'no-cache' }],
+    ['Cache-Control: max-age=0', { 'cache-control': 'max-age=0' }],
+    ['Pragma: no-cache', { pragma: 'no-cache' }],
+  ])('a visitor reloading the page, with %s, is answered from the cache', async (_, reload) => {
+    const send = sender()
+    await cachedRequest(options, request(), send)
+    for (let n = 0; n < 3; n++) await cachedRequest(options, request(reload), send)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(dumpHttpCache().content['https://drupal.test/jsonapi/node/1']).toHaveLength(1)
+  })
+
+  test('an answer to a reload is kept for the next visitor', async () => {
+    const send = sender()
+    await cachedRequest(options, request({ 'cache-control': 'no-cache' }), send)
+    await cachedRequest(options, request(), send)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  test('an answer counts its URL, its headers and a fixed cost against the limit', async () => {
+    const url = `https://drupal.test/jsonapi/node/article?filter[title]=${'x'.repeat(500)}`
+    await cachedRequest(options, request({ 'x-consumer-id': 'y'.repeat(300) }, url), sender())
+    const [size] = dumpHttpCache().content[url]
+    expect(size).toBeGreaterThan(byteSize('{"n":1}') + 500 + 300 + 1000)
+  })
+
+  test('small answers fill an area by what they take in memory', async () => {
+    const tight = { maxSize: 100 * 1000 }
+    const send = sender({ body: '{"data":[]}' })
+    for (let n = 0; n < 1000; n++) {
+      const page = request({}, `https://drupal.test/jsonapi/node/article?filter[title]=${n}`)
+      await cachedRequest(tight, page, send)
+      await cachedRequest(tight, page, send)
+    }
+    // Each takes about a kilobyte, though its body is eleven bytes.
+    expect(Object.keys(dumpHttpCache().content).length).toBeLessThan(100)
+  })
+
+  test('answers for one URL that outgrow the area lose the one read least recently, not all', async () => {
+    const send = sender({ body: 'x'.repeat(200 * 1000) })
+    const held = []
+    for (const id of ['1', '2', '3', '4', '5', '6']) {
+      await cachedRequest(options, request({ 'x-consumer-id': id }), send)
+      await cachedRequest(options, request({ 'x-consumer-id': id }), send)
+      held.push(dumpHttpCache().content['https://drupal.test/jsonapi/node/1'].length)
+    }
+    expect(held).toEqual([1, 2, 3, 4, 4, 4])
+    await cachedRequest(options, request({ 'x-consumer-id': '6' }), send)
+    await cachedRequest(options, request({ 'x-consumer-id': '3' }), send)
+    expect(send).toHaveBeenCalledTimes(6)
+  })
+
+  test('a fresh answer that may not be kept takes the old one out', async () => {
+    await cachedRequest(options, request(), sender({ body: '"old"' }))
+    const closed = sender({ body: '"new"', headers: { 'cache-control': 'no-store' } })
+    expect((await cachedRequest(options, request(), closed, { bypass: true })).entry).toBeUndefined()
+    expect(dumpHttpCache().content || {}).toEqual({})
+    // The other answers for the URL are left.
+    const varied = { 'cache-control': 'public, max-age=300', vary: 'Accept-Language' }
+    await cachedRequest(options, request({ 'accept-language': 'en' }), sender({ headers: varied }))
+    await cachedRequest(options, request({ 'accept-language': 'es' }), sender({ headers: varied }))
+    await cachedRequest(options, request({ 'accept-language': 'es' }), sender({ headers: { ...varied, 'set-cookie': 'a=1' } }), { bypass: true })
+    const send = sender()
+    await cachedRequest(options, request({ 'accept-language': 'en' }), send)
+    expect(send).not.toHaveBeenCalled()
+    await cachedRequest(options, request({ 'accept-language': 'es' }), send)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  test('a failed refresh leaves the answer that is kept', async () => {
+    const send = sender()
+    await cachedRequest(options, request(), send)
+    await cachedRequest(options, request(), sender({ status: 503 }), { bypass: true })
+    await cachedRequest(options, request(), send)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  test('an answer larger than the area is not said to be kept', async () => {
+    const answer = await cachedRequest({ maxSize: 2000 }, request(), sender({ body: 'x'.repeat(5000) }))
+    expect(answer.entry).toBeUndefined()
+    expect(lifetimeOf(answer)).toBe(0)
+  })
+
+  test('cookies part visitors when the vary option names Cookie', async () => {
+    const send = sender()
+    const varied = { ...options, vary: ['Cookie'] }
+    for (const language of ['en', 'es', 'en']) await cachedRequest(varied, request({ cookie: `language=${language}` }), send)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  test(`a URL has ${MAX_VARIANTS} answers at most, read or not`, async () => {
+    const send = sender({ headers: { 'Cache-Control': 'public, max-age=300', Vary: 'X-N' } })
+    for (let n = 0; n < MAX_VARIANTS; n++) {
+      await cachedRequest(options, request({ 'x-n': String(n) }), send)
+      await cachedRequest(options, request({ 'x-n': String(n) }), send)
+    }
+    for (let n = 0; n < 5; n++) await cachedRequest(options, request({ 'x-n': `new${n}` }), send)
+    expect(dumpHttpCache().content['https://drupal.test/jsonapi/node/1']).toHaveLength(MAX_VARIANTS)
+    // All but one of the answers that were read are still there.
+    send.mockClear()
+    for (let n = 1; n < MAX_VARIANTS; n++) await cachedRequest(options, request({ 'x-n': String(n) }), send)
+    expect(send).not.toHaveBeenCalled()
   })
 
   test(`keeps ${MAX_VARIANTS} answers for a URL at most, the newest`, async () => {
@@ -171,8 +277,9 @@ describe('cachedRequest', () => {
   })
 
   describe('probation', () => {
-    // Room for one unread answer of 50 bytes, and for many that have been read.
-    const small = { maxSize: 1000 }
+    // An answer of 50 bytes takes about 1,200 with its URL, headers and fixed
+    // cost: room for one unread, and for many that have been read.
+    const small = { maxSize: 20 * 1000 }
     const page = (n) => request({}, `https://drupal.test/jsonapi/node/${n}`)
     const send = sender({ body: 'x'.repeat(50) })
     const sent = async (target) => {
@@ -204,11 +311,11 @@ describe('cachedRequest', () => {
       await cachedRequest(small, page(1), sender({ body: 'y'.repeat(50) }), { bypass: true })
       for (let n = 2; n < 20; n++) await sent(page(n))
       expect((await cachedRequest(small, page(1), send)).body).toBe('y'.repeat(50))
-      expect(dumpHttpCache().content[page(1).url]).toEqual([50])
+      expect(dumpHttpCache().content[page(1).url]).toHaveLength(1)
     })
 
     test('an answer too large for probation is kept, when the area has room for it', async () => {
-      const large = sender({ body: 'x'.repeat(500) })
+      const large = sender({ body: 'x'.repeat(5000) })
       await cachedRequest(small, page(1), large)
       await sent(page(2))
       await sent(page(3))
@@ -242,6 +349,25 @@ describe('hasCredentials', () => {
     [{}, undefined, false],
   ])('%j with the pattern %s: %s', (headers, pattern, expected) => {
     expect(hasCredentials(headers, pattern)).toBe(expected)
+  })
+})
+
+describe('byteSize', () => {
+  test('counts UTF-8 bytes', () => {
+    expect(byteSize('')).toBe(0)
+    expect(byteSize('a\u00e9\u20ac\ud83d\ude00')).toBe(1 + 2 + 3 + 4)
+    // A surrogate with no partner is three bytes, as an encoder writes it.
+    expect(byteSize('\ud83d')).toBe(3)
+  })
+
+  test('does not need Buffer, which webpack would add to a browser bundle', () => {
+    const { Buffer } = global
+    delete global.Buffer
+    try {
+      expect(byteSize('a\u00e9')).toBe(3)
+    } finally {
+      global.Buffer = Buffer
+    }
   })
 })
 
@@ -279,33 +405,34 @@ describe('derive', () => {
 
 describe('cacheAxios', () => {
   beforeEach(() => clearHttpCache())
-  const settings = () => ({ ...options, content: true })
+  // What the client puts on each of its requests.
+  const druxtCache = { options: { ...options, content: true } }
   // An instance with an adapter of its own, as Axios 0.x has.
   const instance = (answer = {}) => {
     const adapter = jest.fn(async (config) => ({ status: 200, headers: { 'cache-control': 'public, max-age=300' }, data: '{}', config, ...answer }))
     return { adapter, defaults: { adapter }, getUri: ({ url }) => url }
   }
-  const get = (axios, config = {}) => axios.defaults.adapter({ method: 'get', url: '/jsonapi/node/1', baseURL: 'https://drupal.test/', headers: {}, ...config })
+  const get = (axios, config = {}) => axios.defaults.adapter({ method: 'get', url: '/jsonapi/node/1', baseURL: 'https://drupal.test/', headers: {}, druxtCache, ...config })
 
   test('wraps the adapter once', () => {
     const axios = instance()
-    expect(cacheAxios(axios, settings)).toBe(true)
+    expect(cacheAxios(axios)).toBe(true)
     const wrapped = axios.defaults.adapter
-    expect(cacheAxios(axios, settings)).toBe(true)
+    expect(cacheAxios(axios)).toBe(true)
     expect(axios.defaults.adapter).toBe(wrapped)
   })
 
   test('an instance with no adapter is left alone', () => {
-    expect(cacheAxios({ defaults: {} }, settings)).toBe(null)
-    expect(cacheAxios({}, settings)).toBe(null)
+    expect(cacheAxios({ defaults: {} })).toBe(null)
+    expect(cacheAxios({})).toBe(null)
   })
 
   test('adapters Axios 1 names are resolved by its getAdapter()', async () => {
     const inner = instance()
     const axios = { defaults: { adapter: ['xhr', 'http', 'fetch'] }, getUri: ({ url }) => url }
-    expect(cacheAxios({ defaults: { adapter: ['http'] } }, settings)).toBe(false)
+    expect(cacheAxios({ defaults: { adapter: ['http'] } })).toBe(false)
     const getAdapter = jest.fn(() => inner.adapter)
-    expect(cacheAxios(axios, settings, getAdapter)).toBe(true)
+    expect(cacheAxios(axios, getAdapter)).toBe(true)
     await get(axios)
     await get(axios)
     expect(getAdapter).toHaveBeenCalledWith(['xhr', 'http', 'fetch'])
@@ -314,32 +441,72 @@ describe('cacheAxios', () => {
 
   test('joins the base URL when getUri() leaves it out, and reads AxiosHeaders', async () => {
     const axios = instance()
-    cacheAxios(axios, settings)
+    cacheAxios(axios)
     await get(axios, { headers: { toJSON: () => ({ Accept: 'application/json', 'X-Off': false, 'X-None': null }) } })
     await get(axios, { url: 'https://other.test/jsonapi/node/1' })
     expect(Object.keys(dumpHttpCache().content).sort()).toEqual(['https://drupal.test/jsonapi/node/1', 'https://other.test/jsonapi/node/1'])
   })
 
   test.each([
-    ['the cache is off', {}, () => false],
-    ['cache.content is off and the request names no area', {}, () => options],
-    ['the method is not GET', { method: 'post' }, settings],
-    ['the response is not text', { responseType: 'arraybuffer' }, settings],
-    ['validateStatus refuses a 200', { validateStatus: () => false }, settings],
-    ['the request has basic auth', { auth: { username: 'a', password: 'b' } }, settings],
-  ])('goes to Drupal every time when %s', async (_, config, current) => {
+    ['the request is not one of a client with the cache on', { druxtCache: undefined }],
+    ['cache.content is off and the request names no area', { druxtCache: { options } }],
+    ['the method is not GET', { method: 'post' }],
+    ['the response is not text', { responseType: 'arraybuffer' }],
+    ['validateStatus refuses a 200', { validateStatus: () => false }],
+    ['the request has basic auth', { auth: { username: 'a', password: 'b' } }],
+  ])('goes to Drupal every time when %s', async (_, config) => {
     const axios = instance()
-    cacheAxios(axios, current)
+    cacheAxios(axios)
     await get(axios, config)
     await get(axios, config)
     expect(axios.adapter).toHaveBeenCalledTimes(2)
   })
 
+  test('an area keeps the response without cache.content', async () => {
+    const axios = instance()
+    cacheAxios(axios)
+    await get(axios, { druxtCache: { options, area: 'menu' } })
+    await get(axios, { druxtCache: { options, area: 'menu' } })
+    expect(axios.adapter).toHaveBeenCalledTimes(1)
+  })
+
+  test('a request with a base URL of its own is not answered with the instance\'s', async () => {
+    const axios = instance()
+    // A newer Axios fills in the instance's base URL when getUri() is given none.
+    axios.getUri = ({ url, baseURL = 'https://drupal.test' }) => `${baseURL}${url}`
+    cacheAxios(axios)
+    await get(axios, { baseURL: 'https://drupal.test' })
+    await get(axios, { baseURL: 'https://other.test' })
+    expect(axios.adapter).toHaveBeenCalledTimes(2)
+    expect(Object.keys(dumpHttpCache().content).sort()).toEqual(['https://drupal.test/jsonapi/node/1', 'https://other.test/jsonapi/node/1'])
+  })
+
+  test.each([
+    ['a session cookie in a list', { cookie: ['_ga=1', 'SESS0123abc=1'] }],
+    ['an Authorization header in a list', { authorization: ['Bearer token'] }],
+  ])('%s is credentials', async (_, headers) => {
+    const axios = instance()
+    cacheAxios(axios)
+    await get(axios)
+    await get(axios, { headers })
+    await get(axios, { headers })
+    expect(axios.adapter).toHaveBeenCalledTimes(3)
+  })
+
+  test('a header with a list of values is read as one value', async () => {
+    const axios = instance({ headers: { 'cache-control': 'public, max-age=300', vary: 'Accept-Language' } })
+    cacheAxios(axios)
+    await get(axios, { headers: { 'accept-language': ['en', 'es'] } })
+    await get(axios, { headers: { 'accept-language': ['en', 'es'] } })
+    await get(axios, { headers: { 'accept-language': ['es'] } })
+    expect(axios.adapter).toHaveBeenCalledTimes(2)
+  })
+
   test('a hit is a response Axios can settle', async () => {
     const axios = instance()
-    cacheAxios(axios, settings)
+    cacheAxios(axios)
     const sent = await get(axios)
-    const config = { method: 'get', url: '/jsonapi/node/1', baseURL: 'https://drupal.test/', headers: {} }
+    const config = { method: 'get', url: '/jsonapi/node/1', baseURL: 'https://drupal.test/', headers: {}, druxtCache }
     const hit = await axios.defaults.adapter(config)
     expect(hit).toEqual({ data: '{}', status: 200, statusText: 'OK', headers: expect.any(Object), config, entry: sent.entry })
     // The headers Drupal sent, and how old the answer is.
@@ -348,7 +515,7 @@ describe('cacheAxios', () => {
 
   test('a hit has the Vary header Drupal sent', async () => {
     const axios = instance({ headers: { 'cache-control': 'public, max-age=300', vary: 'Cookie' } })
-    cacheAxios(axios, settings)
+    cacheAxios(axios)
     await get(axios)
     expect((await get(axios)).headers.vary).toBe('Cookie')
   })

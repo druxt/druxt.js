@@ -179,8 +179,7 @@ class DruxtClient {
     // Put the server cache under the instance, where it sees each request as
     // it is sent.
     if (this.options.cache) {
-      const settings = () => this.options.cache && { maxSize: DEFAULT_MAX_SIZE, ...this.options.cache }
-      if (cacheAxios(this.axios, settings, axios.getAdapter) === false) {
+      if (cacheAxios(this.axios, axios.getAdapter) === false) {
         this.log.warn('The server cache is off: the adapter of this Axios instance cannot be wrapped.')
       }
     }
@@ -462,16 +461,16 @@ class DruxtClient {
    */
   async get(url, options) {
     const { bypassCache, cacheArea, ...config } = options || {}
-    // Read by the cache under Axios. An area keeps the response without
-    // `cache.content`.
-    if (this.options.cache && (bypassCache || cacheArea)) {
-      config.druxtCache = { ...(bypassCache && { bypass: true }), ...(cacheArea && { area: cacheArea }) }
-    }
     // Options that were all the client's own leave nothing for Axios.
     const own = options && Object.keys(options).length > 0 && !Object.keys(config).length
+    // Read by the cache under Axios, which leaves a request without it alone.
+    // An area keeps the response without `cache.content`.
+    const cache = this.options.cache && {
+      druxtCache: { options: { maxSize: DEFAULT_MAX_SIZE, ...this.options.cache }, bypass: !!bypassCache, area: cacheArea }
+    }
 
     try {
-      const res = await this.axios.get(url, options && !own ? config : undefined)
+      const res = await this.axios.get(url, cache ? { ...config, ...cache } : options && !own ? config : undefined)
       // Kept with the response, so its lifetime and cache entry can be read
       // later.
       if (res && res.data && typeof res.data === 'object') lifetimes.set(res.data, res)
@@ -796,8 +795,9 @@ export { DruxtClient }
   * @param {object} [cache] - Server-side cache shared between requests that do not send credentials, each
   *   response kept for as long as its Cache-Control allows. Off by default. The Nuxt module turns it on in production.
   * @param {boolean} [cache.content=false] - Also keep entities, collections, views and route lookups, not only the index and menus.
-  * @param {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, measured as stored JSON.
+  * @param {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, each counted with its URL and headers.
   * @param {number} [cache.ttl] - Seconds a cached response may live at most. It never extends Cache-Control.
+  * @param {string[]} [cache.vary] - Request headers that change Drupal's answer when its `Vary` header does not name them.
   * @param {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the session cookie name.
   * @param {boolean} [debug=false] - Enable Debug mode for verbose console log messages.
   * @param {string} [endpoint=jsonapi] - The JSON:API endpoint.

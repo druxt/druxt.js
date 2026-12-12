@@ -116,15 +116,22 @@ export default {
   cookie skips the cache, and `nuxt dev` runs without it. The cache reads each
   request as Axios sends it, so a token that a request interceptor adds counts
   too, whether or not the interceptor is `async`.
+- Only requests Druxt makes use the cache. A request the site makes on
+  `$axios` itself always goes to its server.
 - A response is kept once for each value of the request headers its `Vary`
   header names, and each `X-Consumer-ID` has its own copies. List a header in
   `cache.vary` when Drupal's answer depends on it and its `Vary` header
   doesn't say so, such as `['Accept-Language']` on a site that picks the
-  language from the browser.
+  language from the browser. Any other request header leaves the answer as it
+  is. Cookies other than the session cookie do too, unless `cache.vary` lists
+  `Cookie`.
+- A visitor who reloads the page is answered from the cache like any other.
 - Only successful responses are kept. A `bypassCache` dispatch fetches afresh
   and stores the result.
-- A full cache area takes about twice `cache.maxSize` in server memory, and a
-  response larger than the limit is not kept. A tenth of an area holds
+- `cache.maxSize` counts each response with its URL, its headers and about a
+  kilobyte for the record of it. A full cache area can take up to twice the
+  limit in server memory when the text is mostly non-Latin, and a response
+  larger than the limit is not kept. A tenth of an area holds
   responses that have been asked for once, so a run of requests that are never
   repeated cannot push out the pages visitors read.
 - Clear it with `druxt/clearCache`, or from Drupal with

@@ -40,14 +40,35 @@ const load = () => {
 }
 
 /**
- * The bytes a text takes as UTF-8, which is what a cache area's size counts.
+ * The bytes a text takes as UTF-8.
+ *
+ * Counted from its UTF-16 code units, not with Buffer, which webpack would
+ * add to the browser bundle this file is part of.
  *
  * @param {string} text - The text to measure.
  *
  * @returns {number} The size in bytes.
  * @private
  */
-export const byteSize = (text) => Buffer.byteLength(text)
+export const byteSize = (text) => {
+  let bytes = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code < 0x80) bytes += 1
+    else if (code < 0x800) bytes += 2
+    // A high surrogate and the low one after it are one four-byte character.
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      bytes += 4
+      i++
+    } else bytes += 3
+  }
+  return bytes
+}
+
+// Bytes an answer takes in memory besides its texts, for the policy that
+// reads its headers and its record in the store. Measured on Node 24.
+const ENTRY_COST = 1024
+const textOf = (headers) => Object.entries(headers).reduce((sum, [name, value]) => sum + name.length + String(value).length, 0)
 
 // The share of an area's size that holds answers nobody has read yet.
 const PROBATION = 0.1
@@ -83,7 +104,8 @@ const areaOf = (LRUCache, name, maxSize) => {
 }
 
 /**
- * Stores the answers kept for a URL, until the last of them expires.
+ * Stores the answers kept for a URL in one store, until the last of them
+ * expires.
  *
  * @param {object} store - One of an area's stores.
  * @param {string} url - The URL.
@@ -91,9 +113,32 @@ const areaOf = (LRUCache, name, maxSize) => {
  * @private
  */
 const put = (store, url, variants) => {
-  const kept = variants.slice(0, MAX_VARIANTS)
+  const now = store.peek(url) || []
+  if (now.length === variants.length && now.every((entry, i) => entry === variants[i])) return
+  const kept = [...variants]
+  const size = () => kept.reduce((sum, entry) => sum + entry.size, 1)
+  // lru-cache drops a value larger than the store whole, so the answers read
+  // least recently go first.
+  while (kept.length && size() > store.maxSize) kept.pop()
   if (!kept.length) return store.delete(url)
   store.set(url, kept, { ttl: Math.max(1, Math.max(...kept.map((variant) => variant.expires)) - Date.now()) })
+}
+
+/**
+ * Stores the answers kept for a URL, MAX_VARIANTS of them at most.
+ *
+ * @param {{main: object, probation: object}} area - The area's stores.
+ * @param {string} url - The URL.
+ * @param {object[]} read - The answers that have been read, most recently used first.
+ * @param {object[]} unread - The answers on probation, newest first.
+ * @private
+ */
+const write = (area, url, read, unread) => {
+  // A new answer always has a place, so a URL with a full set of read
+  // answers gives up the one read least recently.
+  const main = read.slice(0, unread.length ? MAX_VARIANTS - 1 : MAX_VARIANTS)
+  put(area.main, url, main)
+  put(area.probation, url, unread.slice(0, MAX_VARIANTS - main.length))
 }
 
 /**
@@ -146,67 +191,81 @@ export const cachedRequest = async (options, request, send, { bypass } = {}) => 
   if (hasCredentials(request.headers, sessionCookie)) return send()
 
   const { LRUCache, CachePolicy } = await load()
-  // Drupal varies by Cookie. A request this far has no session, and its other
-  // cookies do not change the answer.
+  const varies = vary.map((header) => String(header).toLowerCase())
   const headers = { ...request.headers }
-  delete headers.cookie
+  // Drupal varies by Cookie. A request this far has no session, and its other
+  // cookies do not change the answer, unless the site says they do.
+  if (!varies.includes('cookie')) delete headers.cookie
+  // A visitor's reload is not a reason to ask Drupal again: `bypass` is.
+  delete headers['cache-control']
+  delete headers.pragma
   const asked = { method: 'GET', url: request.url, headers }
   const answers = (entry) => entry.policy.satisfiesWithoutRevalidation(asked)
   const live = (entry) => entry.expires > Date.now()
+  const kept = (area) => [area.main.get(request.url) || [], area.probation.get(request.url) || []]
+  const except = (list, entry) => list.filter((other) => other !== entry)
 
-  const { main, probation } = areaOf(LRUCache, name, maxSize)
-  const find = (store) => (store.get(request.url) || []).find((entry) => live(entry) && answers(entry))
-  const promoted = !bypass && find(main)
-  const held = promoted || (!bypass && find(probation))
-  if (held) {
-    // Read, so it is kept in the main store, and first among the answers for
-    // its URL: the cap on them drops the ones nobody reads.
-    if (!promoted) put(probation, request.url, probation.get(request.url).filter((entry) => entry !== held))
-    const read = main.get(request.url) || []
-    if (read[0] !== held) put(main, request.url, [held, ...read.filter((entry) => entry !== held)])
-    // The headers as a cache sends them on, with an Age, and with the Vary
-    // Drupal sent in place of the one the entry is matched by.
-    const sent = held.policy.responseHeaders()
-    if (held.vary === undefined) delete sent.vary
-    else sent.vary = held.vary
-    return { status: 200, headers: sent, body: held.body, entry: held }
+  if (!bypass) {
+    const area = areaOf(LRUCache, name, maxSize)
+    const [read, unread] = kept(area)
+    const held = [...read, ...unread].find((entry) => live(entry) && answers(entry))
+    if (held) {
+      // Read, so it is kept in the main store, and first among the answers for
+      // its URL: the cap on them drops the ones nobody reads.
+      if (read[0] !== held) write(area, request.url, [held, ...except(read, held)], except(unread, held))
+      // The headers as a cache sends them on, with an Age, and with the Vary
+      // Drupal sent in place of the one the entry is matched by.
+      const sent = held.policy.responseHeaders()
+      if (held.vary === undefined) delete sent.vary
+      else sent.vary = held.vary
+      return { status: 200, headers: sent, body: held.body, entry: held }
+    }
   }
 
   const since = generation.value
   const started = ++state.sequence
   const response = await send()
   // Only a 200 is kept: a stored 404 would hide a page published after it.
-  if (!response || response.status !== 200 || typeof response.body !== 'string') return response
+  if (!response || response.status !== 200) return response
   // A clear while the request was in flight: the answer predates it.
   if (since !== generation.value) return response
 
   const lower = {}
   for (const [key, value] of Object.entries(response.headers || {})) lower[key.toLowerCase()] = value
-  // A response that sets a cookie was made for one visitor.
-  if (lower['set-cookie']) return response
   // The consumers module varies every response by X-Consumer-ID, and the
   // site's own list names any header Drupal varies by without saying so.
-  const varied = [lower.vary, 'x-consumer-id', ...vary].flat().filter(Boolean).join(', ')
-  const policy = new CachePolicy(asked, { status: 200, headers: { ...lower, vary: varied } }, { shared: true })
-  const life = Math.min(policy.timeToLive(), ttl > 0 ? ttl * 1000 : Infinity)
-  if (!policy.storable() || !(life > 0)) return response
+  const varied = [lower.vary, 'x-consumer-id', ...varies].flat().filter(Boolean).join(', ')
+  const made = () => {
+    // A response that sets a cookie was made for one visitor, and one that
+    // varies by everything answers no other request.
+    if (typeof response.body !== 'string' || lower['set-cookie'] || varied.split(',').some((header) => header.trim() === '*')) return
+    const policy = new CachePolicy(asked, { status: 200, headers: { ...lower, vary: varied } }, { shared: true })
+    const life = Math.min(policy.timeToLive(), ttl > 0 ? ttl * 1000 : Infinity)
+    if (!policy.storable() || !(life > 0)) return
+    const { body } = response
+    const size = byteSize(body) + 2 * request.url.length + textOf(headers) + textOf(lower) + ENTRY_COST
+    return { policy, vary: lower.vary, body, size, expires: Date.now() + life, started }
+  }
+  const entry = made()
 
   // Read again, as another request may have stored while this one was out.
   const area = areaOf(LRUCache, name, maxSize)
-  const kept = (store) => store.get(request.url) || []
+  const [read, unread] = kept(area)
   // A request that started later, such as a bypass, has the fresher answer.
-  const fresher = (entry) => answers(entry) && entry.started > started
-  if ([...kept(area.main), ...kept(area.probation)].some(fresher)) return response
-  const { body } = response
-  const entry = { policy, vary: lower.vary, body, size: byteSize(body), expires: Date.now() + life, started }
+  if ([...read, ...unread].some((other) => answers(other) && other.started > started)) return response
+  // The answer this one replaces goes, even when this one may not be kept.
+  const others = (list) => list.filter((other) => live(other) && !answers(other))
+  if (!entry) {
+    write(area, request.url, others(read), others(unread))
+    return response
+  }
   // An answer that replaces one already read stays in the main store, and so
   // does one too large for probation. Any other starts on probation.
-  const known = kept(area.main).some(answers) || entry.size >= area.probation.maxSize
-  const [into, other] = known ? [area.main, area.probation] : [area.probation, area.main]
-  const others = (store) => kept(store).filter((variant) => live(variant) && !answers(variant))
-  put(into, request.url, [entry, ...others(into)])
-  if (kept(other).some(answers)) put(other, request.url, others(other))
-  return { ...response, entry }
+  if (read.some(answers) || entry.size >= area.probation.maxSize) write(area, request.url, [entry, ...others(read)], others(unread))
+  else write(area, request.url, others(read), [entry, ...others(unread)])
+  // One larger than the area has room for is not kept.
+  const stored = [area.main, area.probation].some((store) => (store.peek(request.url) || []).includes(entry))
+  return stored ? { ...response, entry } : response
 }
 
 // Values built from cached responses, such as the JSON:API index.
@@ -266,16 +325,21 @@ const TEXT_RESPONSES = [undefined, 'json', 'text']
  * Puts the cache under an Axios instance.
  *
  * It wraps the instance's adapter, which gets each request after every
- * interceptor has run, so the headers read are the headers sent.
+ * interceptor has run, so the headers read are the headers sent. Only a
+ * request whose config has `druxtCache` uses the cache, so each client keeps
+ * its own settings on an instance it shares, and the site's other requests
+ * are left alone.
+ *
+ * `config.druxtCache` holds `options`, the cache options, `area`, and
+ * `bypass`.
  *
  * @param {object} axios - The Axios instance.
- * @param {function} settings - Returns the cache options for now, or a falsy value when the cache is off.
  * @param {function} [getAdapter] - Axios 1's `getAdapter()`, which resolves the adapters it names.
  *
  * @returns {?boolean} False when the instance's adapter cannot be wrapped, and null when it has none.
  * @private
  */
-export const cacheAxios = (axios, settings, getAdapter) => {
+export const cacheAxios = (axios, getAdapter) => {
   const original = (axios.defaults || {}).adapter
   if (original && original.druxtCache) return true
   // Axios 1 names its adapters, and only its own getAdapter() resolves them.
@@ -286,8 +350,7 @@ export const cacheAxios = (axios, settings, getAdapter) => {
   if (!inner) return original ? false : null
 
   const adapter = async (config) => {
-    const options = settings()
-    const { area, bypass } = config.druxtCache || {}
+    const { options, area, bypass } = config.druxtCache || {}
     const cacheable = options && (area || options.content) &&
       String(config.method).toUpperCase() === 'GET' &&
       TEXT_RESPONSES.includes(config.responseType) &&
@@ -300,15 +363,19 @@ export const cacheAxios = (axios, settings, getAdapter) => {
     const raw = typeof given.toJSON === 'function' ? given.toJSON() : given
     const headers = {}
     for (const [key, value] of Object.entries(raw)) {
-      const unset = value === undefined || value === null || value === false
-      if (!unset && typeof value !== 'object') headers[key.toLowerCase()] = String(value)
+      const name = key.toLowerCase()
+      // A list of values is sent as one header, so it is read as one.
+      if (Array.isArray(value)) headers[name] = value.join(name === 'cookie' ? '; ' : ', ')
+      else if (value !== undefined && value !== null && value !== false && typeof value !== 'object') headers[name] = String(value)
     }
     // Basic auth is credentials, whatever the header would hold.
     if (config.auth) headers.authorization = 'Basic'
-    const path = axios.getUri({ url: config.url, params: config.params, paramsSerializer: config.paramsSerializer })
+    // The base URL of this request, which may not be the instance's.
+    const { baseURL, allowAbsoluteUrls } = config
+    const path = axios.getUri({ url: config.url, params: config.params, paramsSerializer: config.paramsSerializer, baseURL, allowAbsoluteUrls })
     // An older Axios leaves the base URL out of getUri().
-    const absolute = /^[a-z][a-z\d+.-]*:\/\//i.test(path) || !config.baseURL
-    const url = absolute ? path : `${String(config.baseURL).replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`
+    const absolute = /^[a-z][a-z\d+.-]*:\/\//i.test(path) || !baseURL
+    const url = absolute ? path : `${String(baseURL).replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`
 
     let sent
     const send = async () => {

@@ -18,6 +18,8 @@ export default {
 
 The cache now reads each request as Axios sends it, after every request interceptor has run. An Axios instance with an `async` request interceptor can use the cache from its first request. A header or token that an interceptor adds is seen whichever way it is added.
 
+`cache.maxSize` now counts each response with its URL and headers, and about a kilobyte for the record of it, so many small responses can no longer take far more memory than the limit. Only requests Druxt makes use the cache, and a visitor's reload is answered from it like any other request.
+
 A tenth of each cache area now holds responses that have been asked for once. A run of requests that are never repeated can no longer push out the pages visitors read, and a site gets more hits from the same `cache.maxSize`.
 
 `DruxtClient.processCache()` is deprecated and returns `null`. A module that kept its own results there can fetch with `DruxtClient.get()` and the new `cacheArea` option, which keeps the responses without `cache.content`.
