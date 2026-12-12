@@ -753,7 +753,7 @@ describe('processCache - maxSize across a scope', () => {
     now.mockRestore()
   })
 
-  test('drops a partition once eviction empties it, so it counts for nothing against MAX_PARTITIONS', () => {
+  test('drops a partition once eviction empties it, and it no longer counts towards MAX_PARTITIONS', () => {
     handle('c0').set('key', 'x'.repeat(60), 300)
     handle('c1').set('key', 'x'.repeat(60), 300)
     expect(stored().partitions).toBe(1)
@@ -794,7 +794,7 @@ describe('processCache - maxSize across a scope', () => {
     expect(stored()).toStrictEqual({ bytes: 0, partitions: 0 })
   })
 
-  test('takes each scope\'s limit apart from the others', () => {
+  test('applies each scope\'s limit separately', () => {
     handle('c0').set('a', 'x'.repeat(60), 300)
     processCache('other', { axios: axios({ 'x-consumer-id': 'c0' }), maxSize: 100, sizeOf: (value) => String(value).length }).set('a', 'x'.repeat(60), 300)
     expect(handle('c0').get('a')).toBeDefined()

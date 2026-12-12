@@ -36,7 +36,7 @@ for (let i = 2; i < process.argv.length; i += 2) {
   }
   args[name] = process.argv[i + 1]
 }
-/** A flag's value as a number above zero, or an error naming the flag before any work starts. */
+/** Returns a flag's value as a number above zero. Throws an error that includes the flag's name otherwise, before any work starts. */
 const positive = (flag, value) => {
   const number = Number(value)
   if (!Number.isFinite(number) || number <= 0) throw new Error(`--${flag} takes a number above zero, not "${value}".`)
@@ -44,7 +44,7 @@ const positive = (flag, value) => {
 }
 const RUNS = positive('runs', args.runs)
 const REQUESTS = positive('requests', args.requests)
-// The file is an ES module in a package Node reads as CommonJS, and imports nothing, so it is loaded from its text.
+// The file is an ES module in a package that Node reads as CommonJS. It has no imports, which lets it be loaded from its text.
 const source = fs.readFileSync(path.resolve(args.cache), 'utf8')
 const module = await import(`data:text/javascript,${encodeURIComponent(source)}`)
 // A client's consumer is the X-Consumer-ID it sends.
@@ -91,7 +91,7 @@ const ranked = (n, s, next) => {
   }
 }
 
-/** A site's documents: sizes spread evenly on a log scale from 2 KB to 200 KB, popularity independent of size. */
+/** Builds a site's documents. Their sizes are spread evenly on a log scale from 2 KB to 200 KB, and their popularity is independent of size. */
 const site = (count, next) => {
   const sizes = Array.from({ length: count }, () => Math.round(2 * KB * 100 ** next()))
   // Rank to document: a shuffle, so the most read document is not the smallest or the largest.
@@ -111,8 +111,8 @@ const POPULARITY = 0.9
 const REFRESH = 0.01
 
 /**
- * The workloads. Each request is `[group, consumer, key, size, refresh]`: the group names the partition in the
- * results, and the attacker's thousands of consumers count as one group.
+ * The workloads. Each request is `[group, consumer, key, size, refresh]`: the group is the label of the
+ * partition in the results, and the attacker's thousands of consumers count as one group.
  */
 const WORKLOADS = {
   a: {
@@ -259,7 +259,7 @@ const started = performance.now()
 for (const id of ids) {
   for (const maxSize of SIZES) {
     const runs = Array.from({ length: RUNS }, (_, r) => run(id, maxSize, 1000 + r))
-    // The workload is seeded per run, so the counts differ only with the seed; the timings differ with the machine.
+    // The workload is seeded per run. The counts differ only with the seed, and the timings differ with the machine.
     const spread = (pick) => ({ median: median(runs.map(pick)), min: Math.min(...runs.map(pick)), max: Math.max(...runs.map(pick)) })
     results.push({
       workload: id,
