@@ -57,7 +57,8 @@ export const byteSize = (text) => {
     if (code < 0x80) bytes += 1
     else if (code < 0x800) bytes += 2
     // A high surrogate and the low one after it are one four-byte character.
-    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+    // Either on its own is encoded as the three-byte U+FFFD.
+    else if (code >= 0xd800 && code <= 0xdbff && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
       bytes += 4
       i++
     } else bytes += 3

@@ -9153,6 +9153,7 @@ __metadata:
     eslint-plugin-nuxt: 2.0.0
     eslint-plugin-vue: 7.20.0
     eslint-plugin-yml: ^1.19.1
+    fast-check: 4.11.0
     husky: 8.0.3
     jest: 29.7.0
     jest-environment-jsdom: ^29.7.0
@@ -10557,6 +10558,15 @@ __metadata:
   version: 1.4.1
   resolution: "extsprintf@npm:1.4.1"
   checksum: a2f29b241914a8d2bad64363de684821b6b1609d06ae68d5b539e4de6b28659715b5bea94a7265201603713b7027d35399d10b0548f09071c5513e65e8323d33
+  languageName: node
+  linkType: hard
+
+"fast-check@npm:4.11.0":
+  version: 4.11.0
+  resolution: "fast-check@npm:4.11.0"
+  dependencies:
+    pure-rand: ^8.0.0
+  checksum: 521bdd22fd68b45eae7d52a650dd2bcaef6ddba8f02ddc2ca37ba53700dcb5239cb10edad0ee12ccd9d0f5b4a172df14a2ae491a328a08717126b3abc9d7af51
   languageName: node
   linkType: hard
 
@@ -17146,6 +17156,13 @@ __metadata:
   version: 7.0.1
   resolution: "pure-rand@npm:7.0.1"
   checksum: 4f543b97a487857a791b8e4c139aad54937397dc8177f1353f7da88556bfa40f5c32bfce3856843b1c3fc3a00b8472cceb22957c10b21c14e59e36a02ec9353b
+  languageName: node
+  linkType: hard
+
+"pure-rand@npm:^8.0.0":
+  version: 8.4.2
+  resolution: "pure-rand@npm:8.4.2"
+  checksum: 84bb2d24e817539eb65a44a2ffb76c8e097d97e14275e59abdf3e86a69784c7bee7fc258f9a12222acd5699772ffdfaa5272bce37526713483e508eebd0c4b23
   languageName: node
   linkType: hard
 
