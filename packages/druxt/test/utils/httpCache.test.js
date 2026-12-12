@@ -186,6 +186,33 @@ describe('cachedRequest', () => {
     expect(send).toHaveBeenCalledTimes(6)
   })
 
+  test('an expired language variant is fetched again while a fresher variant still answers', async () => {
+    jest.useFakeTimers()
+    try {
+      const english = request({ 'accept-language': 'en' })
+      const spanish = request({ 'accept-language': 'es' })
+      const vary = 'Accept-Language'
+      const short = sender({ body: 'old English', headers: { 'cache-control': 'public, max-age=1', vary } })
+      const long = sender({ body: 'Spanish', headers: { 'cache-control': 'public, max-age=60', vary } })
+      await cachedRequest(options, english, short)
+      await cachedRequest(options, spanish, long)
+      // Read both so expiration is tested with the variants in the same store.
+      expect((await cachedRequest(options, english, short)).body).toBe('old English')
+      expect((await cachedRequest(options, spanish, long)).body).toBe('Spanish')
+      expect(short).toHaveBeenCalledTimes(1)
+      expect(long).toHaveBeenCalledTimes(1)
+
+      jest.advanceTimersByTime(1000)
+      const fresh = sender({ body: 'fresh English', headers: { 'cache-control': 'public, max-age=60', vary } })
+      expect((await cachedRequest(options, english, fresh)).body).toBe('fresh English')
+      expect((await cachedRequest(options, spanish, fresh)).body).toBe('Spanish')
+      expect((await cachedRequest(options, english, fresh)).body).toBe('fresh English')
+      expect(fresh).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   test('a reader with a shorter ttl is not answered with an answer older than it', async () => {
     jest.useFakeTimers()
     try {
@@ -497,6 +524,20 @@ describe('cacheAxios', () => {
     cacheAxios(axios)
     await get(axios, config)
     await get(axios, config)
+    expect(axios.adapter).toHaveBeenCalledTimes(2)
+  })
+
+  test('a binary request to a cached URL reads and writes no cached answer', async () => {
+    const axios = instance()
+    const bytes = Buffer.from([0, 1, 255])
+    axios.adapter
+      .mockResolvedValueOnce({ status: 200, headers: { 'cache-control': 'public, max-age=300' }, data: 'cached text' })
+      .mockResolvedValueOnce({ status: 200, headers: { 'cache-control': 'public, max-age=300' }, data: bytes })
+    cacheAxios(axios)
+
+    expect((await get(axios, { responseType: 'text' })).data).toBe('cached text')
+    expect((await get(axios, { responseType: 'arraybuffer' })).data).toBe(bytes)
+    expect((await get(axios, { responseType: 'text' })).data).toBe('cached text')
     expect(axios.adapter).toHaveBeenCalledTimes(2)
   })
 

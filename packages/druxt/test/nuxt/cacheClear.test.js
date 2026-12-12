@@ -22,11 +22,24 @@ describe('cache clear endpoint', () => {
   const stored = () => Object.keys(dumpHttpCache().index || {})
   const handler = cacheClearHandler('correct-horse-battery')
 
-  test('clears the server cache for the right secret', () => {
+  test('clears every cache area for the right secret', async () => {
+    const options = { maxSize: 1024 * 1024 }
+    const menu = { ...indexRequest, url: 'https://drupal.test/jsonapi/menu_items/main' }
+    const content = { ...indexRequest, url: 'https://drupal.test/jsonapi/node/article' }
+    const fetch = jest.fn(send)
+    await cachedRequest({ ...options, area: 'menu' }, menu, fetch)
+    await cachedRequest(options, content, fetch)
+    expect((await cachedRequest({ ...options, area: 'menu' }, menu, fetch)).body).toBe('{}')
+    expect((await cachedRequest(options, content, fetch)).body).toBe('{}')
+    expect(fetch).toHaveBeenCalledTimes(2)
+
     const res = call(handler, { headers: { 'x-druxt-secret': 'correct-horse-battery' } })
     expect(res.statusCode).toBe(204)
     expect(res.end).toHaveBeenCalled()
-    expect(stored()).toEqual([])
+    expect(dumpHttpCache()).toEqual({})
+    await cachedRequest({ ...options, area: 'menu' }, menu, fetch)
+    await cachedRequest(options, content, fetch)
+    expect(fetch).toHaveBeenCalledTimes(4)
   })
 
   test('refuses a missing, wrong or query-string secret', () => {
