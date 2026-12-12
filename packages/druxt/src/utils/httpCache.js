@@ -239,7 +239,10 @@ export const cachedRequest = async (options, request, send, { bypass } = {}) => 
   // The consumers module varies every response by X-Consumer-ID, and the
   // site's own list names any header Drupal varies by without saying so.
   const varied = [lower.vary, 'x-consumer-id', ...varies].flat().filter(Boolean).join(', ')
+  // The headers this answer is told apart by. Cookie is not one of them when
+  // the request's cookies were dropped.
   const names = varied.split(',').map((header) => header.trim().toLowerCase())
+    .filter((header) => header !== 'cookie' || varies.includes('cookie'))
   const made = () => {
     // A response that sets a cookie was made for one visitor, and one that
     // varies by everything answers no other request.

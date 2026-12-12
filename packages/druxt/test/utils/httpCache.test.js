@@ -216,6 +216,14 @@ describe('cachedRequest', () => {
     expect(send).toHaveBeenCalledTimes(3)
   })
 
+  test('a reader that varies by Cookie is not answered with an answer stored with its cookies ignored', async () => {
+    const send = sender({ headers: { 'cache-control': 'public, max-age=300', vary: 'Cookie' } })
+    await cachedRequest(options, request({ cookie: 'language=en' }), send)
+    // It has no cookie of its own, as the stored request had none once its cookie was dropped.
+    await cachedRequest({ ...options, vary: ['Cookie'] }, request(), send)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
   test('a fresh answer that may not be kept takes the old one out', async () => {
     await cachedRequest(options, request(), sender({ body: '"old"' }))
     const closed = sender({ body: '"new"', headers: { 'cache-control': 'no-store' } })
