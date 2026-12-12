@@ -34,14 +34,15 @@ export const nextRequest = () => ++sequence.value
 // The running size of a consumer's entries, held on its map of entries.
 const SIZE = Symbol.for('druxt.processCacheSize')
 
-// A scope's entries in the order they were last used, the least recently used first. It also counts their total size
-// and the writes since expired entries were last swept, and keeps a time no entry expires before. It's held on the
+// A scope's entries in the order they were last used, the least recently used
+// first. It also counts their total size and the writes since expired entries
+// were last swept, and keeps a time no entry expires before. It's held on the
 // scope's map of consumers.
 const ORDER = Symbol.for('druxt.processCacheOrder')
 
 /**
- * The most partitions a cache scope keeps, one for each consumer. A new one past it evicts the least recently used,
- * entries and all.
+ * The most partitions a cache scope keeps, one for each consumer. A new one
+ * past it evicts the least recently used, entries and all.
  */
 export const MAX_PARTITIONS = 32
 
@@ -53,7 +54,8 @@ const scopeOf = (scope) => {
   return consumers
 }
 
-// Removes an entry from its scope, and its consumer's partition with it once that holds nothing.
+// Removes an entry from its scope, and its consumer's partition with it once
+// that holds nothing.
 const drop = (consumers, entry) => {
   const order = consumers[ORDER]
   if (!order.entries.delete(entry)) return
@@ -476,13 +478,15 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
   const consumers = scopeOf(scope)
   const order = consumers[ORDER]
   const consumer = consumerId(axios)
-  // The consumer's entries, made the scope's most recently used partition. A new one past MAX_PARTITIONS evicts the
-  // least recently used, entries and all. A read makes none, so a miss leaves the scope as it was.
+  // The consumer's entries, made the scope's most recently used partition. A
+  // new one past MAX_PARTITIONS evicts the least recently used, entries and
+  // all. A read makes none, so a miss leaves the scope as it was.
   const partition = (create) => {
     const held = consumers.get(consumer)
     if (!held && !create) return undefined
     const entries = held || new Map()
-    // A Map keeps insertion order, so moving the consumer to the end keeps the least recently used first.
+    // A Map keeps insertion order, so moving the consumer to the end keeps the
+    // least recently used first.
     consumers.delete(consumer)
     if (!held) {
       for (const [key, evicted] of consumers) {
@@ -500,10 +504,11 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
 
   const expired = (entry, now = Date.now()) => now - entry.created >= entry.seconds * 1000
   const bounded = typeof maxSize === 'number'
-  // Keeps the scope within `maxSize`. Expired entries go first, and then the least recently used, whoever holds them.
-  // The sweep for expired entries reads them all, so it runs only when one may have expired: `order.expires` is a
-  // time none expires before. A scope another copy of the module wrote to has none, and is swept once it has stored
-  // as many values as it holds.
+  // Keeps the scope within `maxSize`. Expired entries go first, and then the
+  // least recently used, whoever holds them. The sweep for expired entries
+  // reads them all, so it runs only when one may have expired: `order.expires`
+  // is a time none expires before. A scope another copy of the module wrote to
+  // has none, and is swept once it has stored as many values as it holds.
   const bound = () => {
     if (!bounded || order.size <= maxSize) return
     const now = Date.now()
@@ -538,7 +543,8 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
         return undefined
       }
       if (Date.now() - entry.created >= cap(entry.seconds) * 1000) return undefined
-      // A Map keeps insertion order, so moving a read entry to the end keeps the least recently used first.
+      // A Map keeps insertion order, so moving a read entry to the end keeps
+      // the least recently used first.
       order.entries.delete(entry)
       order.entries.set(entry, true)
       return entry.value
@@ -563,8 +569,8 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
       if (earlier) drop(consumers, earlier)
       if (cap(seconds) <= 0) return value
       const size = sizeOf(value)
-      // A value larger than the whole limit would empty the scope and still not fit. Only what is kept makes a
-      // partition.
+      // A value larger than the whole limit would empty the scope and still not
+      // fit. Only what is kept makes a partition.
       if (bounded && size > maxSize) return value
       const entries = partition(true)
       const entry = { value, seconds: cap(seconds), created: Date.now(), size, key, consumer }
@@ -573,7 +579,8 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
       order.entries.set(entry, true)
       order.size += size
       order.writes += 1
-      // Only a scope whose every entry this copy has seen can say when the first one expires.
+      // Only a scope whose every entry this copy has seen can say when the
+      // first one expires.
       if (order.expires !== undefined || order.entries.size === 1) {
         order.expires = Math.min(order.expires === undefined ? Infinity : order.expires, entry.created + entry.seconds * 1000)
       }
