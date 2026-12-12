@@ -126,9 +126,13 @@ describe('cachedRequest, for any run of requests', () => {
 
 describe('byteSize, for any text', () => {
   test('is the length of its UTF-8 encoding', () => {
-    fc.assert(fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (text) => {
+    // Text as Unicode has it, and text from any code units, where half of a
+    // surrogate pair may stand alone.
+    const units = fc.array(fc.integer({ min: 0, max: 0xffff }), { maxLength: 200 }).map((codes) => String.fromCharCode(...codes))
+    fc.assert(fc.property(fc.oneof(fc.string({ unit: 'binary', maxLength: 200 }), units), (text) => {
       expect(byteSize(text)).toBe(Buffer.byteLength(text))
-    }))
+    // A high surrogate with no low one after it.
+    }), { examples: [['\uD800\u0100']] })
   })
 })
 
