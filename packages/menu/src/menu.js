@@ -1,4 +1,3 @@
-/* global globalThis */
 import { DruxtClient } from 'druxt'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 
@@ -9,11 +8,9 @@ export const runtime = { isServer: () => typeof window === 'undefined' }
 // Each entry holds the request promise, so concurrent callers share one fetch.
 const menuCache = new WeakMap()
 
-// The process cache's generation, which druxt moves on each clear, shared through this symbol.
-const GENERATION = Symbol.for('druxt.processCacheGeneration')
-
-// How long each menu result may be cached: the shortest Cache-Control lifetime of its pages.
-const lifetimes = new WeakMap()
+// The server cache keeps a menu's pages in an area of their own, so menus are
+// kept without `cache.content`.
+const MENU_AREA = { cacheArea: 'menu' }
 
 /**
  * DruxtMenu class.
@@ -161,31 +158,10 @@ class DruxtMenu {
       : this.buildMenuLinkContentQuery(menuName, settings)
     const cacheKey = JSON.stringify([prefix || '', menuName, jsonApiMenuItems, query.getQueryString()])
     if (!cache.has(cacheKey)) {
-      const request = (async () => {
-        // A menu fetched by an earlier server request without credentials. The
-        // cache is asked with the URL the menu comes from, which an interceptor may look at.
-        const url = typeof this.druxt.processCache === 'function' ? await this.menuUrl(menuName, prefix, jsonApiMenuItems, query) : undefined
-        const processCache = (scope) => typeof this.druxt.processCache === 'function' ? this.druxt.processCache(scope, url) : null
-        const sharedKey = JSON.stringify([this.druxt.indexKey, cacheKey])
-        const shared = processCache('menu')
-        const stored = shared && shared.get(sharedKey)
-        if (stored) return stored
-        // Taken whether or not the cache may be used yet, as the response can make it usable.
-        const clears = globalThis[GENERATION]
-        const since = clears ? clears.value : (shared ? shared.generation : undefined)
-        // The fetch takes the query the key was built from, so settings changed meanwhile cannot part them.
-        const result = await (jsonApiMenuItems
-          ? this.getJsonApiMenuItems(menuName, settings, prefix, query)
-          : this.getMenuLinkContent(menuName, settings, prefix, query))
-        // Asked again once resolved: the request may have shown credentials.
-        const after = processCache('menu')
-        // No record means the fetch failed, so nothing is written and an
-        // earlier entry stays. A recorded 0 is Drupal refusing, which set() keeps.
-        // The write is also dropped when the cache was cleared while the request
-        // was in flight: the result was fetched before the clear and predates it.
-        if (after && lifetimes.has(result)) after.set(sharedKey, result, lifetimes.get(result), since)
-        return result
-      })()
+      // The fetch takes the query the key was built from, so settings changed meanwhile cannot part them.
+      const request = jsonApiMenuItems
+        ? this.getJsonApiMenuItems(menuName, settings, prefix, query)
+        : this.getMenuLinkContent(menuName, settings, prefix, query)
       cache.set(cacheKey, request)
       // A failed request is dropped so the next call retries.
       request.catch(() => cache.delete(cacheKey))
@@ -197,48 +173,6 @@ class DruxtMenu {
     }
 
     return cache.get(cacheKey)
-  }
-
-  /**
-   * The URL a menu's first page is fetched from, with its query.
-   *
-   * @private
-   *
-   * @param {string} menuName - The menu name.
-   * @param {string} prefix - The JSON:API endpoint prefix or langcode.
-   * @param {boolean} jsonApiMenuItems - Whether the menu comes from the JSON:API Menu Items module.
-   * @param {DrupalJsonApiParams} query - The query the menu is fetched with.
-   *
-   * @returns {string} The URL, or the JSON:API endpoint when the index has none.
-   */
-  async menuUrl(menuName, prefix, jsonApiMenuItems, query) {
-    const endpoint = `${prefix || ''}${this.druxt.options.endpoint}`
-    let href
-    if (jsonApiMenuItems) {
-      // getJsonApiMenuItems() adds the resource to the index with this href when the index has none.
-      const index = (await this.druxt.getIndex(undefined, prefix)) || {}
-      href = (index[`menu_items--${menuName}`] || {}).href || `${endpoint}/menu_items/${menuName}`
-    } else {
-      href = ((await this.druxt.getIndex('menu_link_content--menu_link_content', prefix)) || {}).href
-    }
-    if (!href) return endpoint
-    return typeof this.druxt.buildQueryUrl === 'function' ? this.druxt.buildQueryUrl(href, query) : href
-  }
-
-  /**
-   * Records how long a menu result may be cached.
-   *
-   * @private
-   *
-   * @param {object} result - The menu result.
-   * @param {object[]} collections - The JSON:API collections the result was built from.
-   *
-   * @returns {object} The result.
-   */
-  withLifetime(result, collections) {
-    const lifetime = (collection) => typeof this.druxt.cacheLifetime === 'function' ? this.druxt.cacheLifetime(collection) : 0
-    lifetimes.set(result, collections.length ? Math.min(...collections.map(lifetime)) : 0)
-    return result
   }
 
   /**
@@ -259,7 +193,7 @@ class DruxtMenu {
     const resource = 'menu_link_content--menu_link_content'
 
     const entities = []
-    const collections = await this.druxt.getCollectionAll(resource, query, prefix)
+    const collections = await this.druxt.getCollectionAll(resource, query, prefix, MENU_AREA)
     for (const collection of collections) {
       // getCollection() returns false for a resource missing from the index.
       for (const entity of (collection || {}).data || []) {
@@ -267,7 +201,7 @@ class DruxtMenu {
       }
     }
 
-    return this.withLifetime({ entities }, collections)
+    return { entities }
   }
 
   /**
@@ -303,7 +237,7 @@ class DruxtMenu {
     const entities = []
     let collections = []
     try {
-      collections = await this.druxt.getCollectionAll(menuItemsResource, query, prefix)
+      collections = await this.druxt.getCollectionAll(menuItemsResource, query, prefix, MENU_AREA)
     } catch(e) {
       return { entities }
     }
@@ -322,7 +256,7 @@ class DruxtMenu {
       }
     }
 
-    return this.withLifetime({ entities }, collections)
+    return { entities }
   }
 }
 

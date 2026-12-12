@@ -110,20 +110,23 @@ export default {
 | `cache.ttl`           | `number`  |                     | Seconds a response may be kept at most. `0` keeps nothing.          |
 | `cache.secret`        | `string`  |                     | Turns on `POST /_druxt/cache/clear`.                                |
 | `cache.sessionCookie` | `string`  | `'S?SESS[0-9a-f]+'` | A pattern for the session cookie name, for a proxy that renames it. |
+| `cache.vary`          | `array`   | `[]`                | Request headers that change Drupal's answer, see below.             |
 
-- A request with an `Authorization` header or a Drupal session cookie skips
-  the cache, and `nuxt dev` runs without it.
-- A request interceptor that is `async` or returns a promise keeps its Axios
-  instance away from the cache until a response shows the request went out
-  without credentials. A token on the Axios defaults doesn't.
-- After that response, the instance's other requests use the cache too, so an
-  `async` interceptor must add the same credentials to every request. One that
-  adds them for some URLs only should add them synchronously, where Druxt sees
-  them before the lookup.
+- A request with an `Authorization` header, basic auth or a Drupal session
+  cookie skips the cache, and `nuxt dev` runs without it. The cache reads each
+  request as Axios sends it, so a token that a request interceptor adds counts
+  too, whether or not the interceptor is `async`.
+- A response is kept once for each value of the request headers its `Vary`
+  header names, and each `X-Consumer-ID` has its own copies. List a header in
+  `cache.vary` when Drupal's answer depends on it and its `Vary` header
+  doesn't say so, such as `['Accept-Language']` on a site that picks the
+  language from the browser.
 - Only successful responses are kept. A `bypassCache` dispatch fetches afresh
   and stores the result.
-- A full cache area takes about three times `cache.maxSize` in server memory,
-  and a response larger than the limit is not kept.
+- A full cache area takes about twice `cache.maxSize` in server memory, and a
+  response larger than the limit is not kept. A tenth of an area holds
+  responses that have been asked for once, so a run of requests that are never
+  repeated cannot push out the pages visitors read.
 - Clear it with `druxt/clearCache`, or from Drupal with
   `POST /_druxt/cache/clear` and the secret in an `X-Druxt-Secret` header.
   Each Nuxt process has its own cache to clear.

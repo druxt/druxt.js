@@ -26,6 +26,15 @@
     // (packages/entity).
     "druxt-blocks",
     "deepmerge",
+    // The server cache in packages/druxt/src/utils/httpCache.js loads these
+    // with a dynamic `import()`, so a browser bundle keeps them out of its
+    // first chunk. This knip version does not trace that import.
+    "http-cache-semantics",
+    "lru-cache",
+    // Axios 1 under another name, which
+    // packages/druxt/test/client.cache.axios1.test.js loads with
+    // `jest.requireActual()` to run the server cache under it.
+    "axios-1",
     // Registered by Nuxt module *name string*
     // (`this.addModule(['druxt', ...])` /
     // `this.addModule(['druxt-router/nuxt', ...])` in
