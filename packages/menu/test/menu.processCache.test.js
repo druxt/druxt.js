@@ -38,6 +38,25 @@ describe('DruxtMenu process cache', () => {
     menuCalls = 0
   })
 
+  test('a menu whose pages were sent with different listed headers is not stored', async () => {
+    // The instance's language changed between the first page and the second.
+    const mixed = (variants) => {
+      const menu = requestMenu(() => ({ ...handle, variant: variants[0] }), [300, 300])
+      const pages = menu.druxt.getCollectionAll
+      menu.druxt.getCollectionAll = async (...args) => (await pages.call(menu.druxt, ...args)).map((page, i) => ({ ...page, variant: variants[i] }))
+      menu.druxt.cacheVariant = (collection) => collection.variant
+      return menu
+    }
+    const es = '\naccept-language: es'
+    const result = await mixed([es, '\naccept-language: en']).get('main')
+    expect(result.entities.length).toBeGreaterThan(0)
+    expect(store.size).toBe(0)
+
+    // Pages that agree with the partition are stored.
+    await mixed([es, es]).get('main')
+    expect(store.size).toBe(1)
+  })
+
   test('a menu survives between requests', async () => {
     const menu = requestMenu()
     const first = await menu.get('main')

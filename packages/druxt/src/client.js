@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { stringify } from 'querystring'
 import consola from 'consola'
-import { byteSize, isProbe, nextRequest, parseCacheLifetime, processCache, processCacheGeneration, resetProcessCache, watchCredentials } from './utils/processCache'
+import { byteSize, isProbe, nextRequest, parseCacheLifetime, processCache, processCacheGeneration, requestVariant, resetProcessCache, sentVariant, watchCredentials } from './utils/processCache'
 
 // Shared JSON:API index cache. Keyed by the Axios instance, which carries the
 // credentials, then by base URL, endpoint and resource config, so clients on
@@ -237,16 +237,18 @@ class DruxtClient {
    *
    * @param {string} scope - The cache scope, e.g. 'index', 'menu' or 'content'.
    * @param {string} [url] - The URL of the request the cache is asked for. The JSON:API endpoint by default.
+   * @param {string} [partition] - (Optional) The `partition` of the cache handle that was taken as the request started. Pass it when asking again after the request has resolved.
+   * @param {object} [request] - (Optional) The request's own options, such as a timeout, which a request interceptor may read.
    *
    * @returns {?object} The cache, or null when it must not be used.
    */
-  processCache(scope, url = this.options.endpoint) {
+  processCache(scope, url = this.options.endpoint, partition, request) {
     if (!this.options.cache) return null
-    const { ttl, sessionCookie, maxSize = DEFAULT_MAX_SIZE, content } = this.options.cache
+    const { ttl, sessionCookie, maxSize = DEFAULT_MAX_SIZE, content, vary } = this.options.cache
     if (scope === 'content' && !content) return null
     // A content entry holds its document as text already, so its size is that text's bytes.
     const sizeOf = scope === 'content' ? (value) => byteSize(value.body) : undefined
-    return processCache(scope, { axios: this.axios, ttl, sessionCookie, maxSize, sizeOf, url })
+    return processCache(scope, { axios: this.axios, ttl, sessionCookie, maxSize, sizeOf, url, vary, partition, request })
   }
 
   /**
@@ -261,6 +263,20 @@ class DruxtClient {
     if (!record) return 0
     // Counted from when the response arrived, not from when it is stored.
     return Math.max(0, record.seconds - Math.floor((Date.now() - record.at) / 1000))
+  }
+
+  /**
+   * The values of the headers in `cache.vary` that a document's request was
+   * sent with. Compare it with the `variant` of a process cache handle before
+   * storing something built from the document.
+   *
+   * @param {object} document - A JSON:API document returned by this client.
+   *
+   * @returns {?string} The values, `null` when they can't be read, and undefined for a document this client didn't fetch.
+   */
+  cacheVariant(document) {
+    const record = document && typeof document === 'object' && lifetimes.get(document)
+    return record ? record.variant : undefined
   }
 
   /**
@@ -474,25 +490,38 @@ class DruxtClient {
     // Only a 200 is stored, so a caller whose validateStatus refuses one goes to Drupal.
     const cacheable = Object.keys(config).every((option) => CACHE_SAFE_OPTIONS.includes(option)) &&
       (typeof config.validateStatus !== 'function' || config.validateStatus(200))
-    const before = cacheable ? this.processCache('content', url) : null
+    const before = cacheable ? this.processCache('content', url, undefined, config) : null
     const key = JSON.stringify([this.indexKey, url])
     if (before && !bypassCache) {
       const stored = before.get(key)
-      if (stored) return this.storedResponse(stored)
+      if (stored) return this.storedResponse(stored, before.variant)
     }
 
     try {
       // Its place in the order requests started in, which a timestamp cannot give two requests in one millisecond.
       const started = nextRequest()
+      // An interceptor may set a header differently each time it runs. The
+      // request can then be sent with other values for the headers in
+      // `cache.vary` than the lookup expected. `expected` is the lookup's own
+      // reading where there was a lookup, because a second probe could differ
+      // from it. It is compared with the values read from the response's
+      // request config. When they differ, the response gets a lifetime of 0
+      // and is not stored here.
+      const { vary } = this.options.cache || {}
+      const expected = before ? before.variant : requestVariant(this.axios, vary, url, config)
       const res = await this.axios.get(url, options ? config : undefined)
-      const seconds = parseCacheLifetime((res || {}).headers)
+      const variant = sentVariant((res || {}).config, vary)
+      const asExpected = typeof expected === 'string' && variant === expected
+      const seconds = asExpected ? parseCacheLifetime((res || {}).headers, vary) : 0
       const at = Date.now()
-      // Kept with its arrival time, so the lifetime read later is what is left of it.
-      if (res && res.data && typeof res.data === 'object') lifetimes.set(res.data, { seconds, at })
+      // Kept with its arrival time, so the lifetime read later is what is left
+      // of it, and with the values it was sent with. An index or a menu built
+      // from the document checks those against its own partition.
+      if (res && res.data && typeof res.data === 'object') lifetimes.set(res.data, { seconds, at, variant })
 
       // Asked again once resolved, as the request may have shown the instance to be credentialed.
       // Only a 200 is kept: a stored 404 would hide a page published after it.
-      const after = before && this.processCache('content', url)
+      const after = before && this.processCache('content', url, before.partition)
       // A request that started later, such as a bypass, may have stored its fresher answer already.
       const current = after && after.get(key)
       if (after && !(current && current.started > started) && res && res.status === 200 && res.data && typeof res.data === 'object') {
@@ -513,12 +542,13 @@ class DruxtClient {
    *
    * @private
    * @param {object} stored - The stored entry.
+   * @param {string} [variant] - The `variant` of the cache handle the entry was read from.
    *
    * @returns {object} A response with a fresh copy of the stored document.
    */
-  storedResponse(stored) {
+  storedResponse(stored, variant) {
     const data = JSON.parse(stored.body)
-    lifetimes.set(data, { seconds: stored.seconds, at: stored.at })
+    lifetimes.set(data, { seconds: stored.seconds, at: stored.at, variant })
     // Only a 200 is stored.
     return { data, status: 200, headers: { ...stored.headers } }
   }
@@ -615,12 +645,20 @@ class DruxtClient {
       const started = this.indexCache.generation
       let request = this.indexRequests[key]
       if (!request) {
+        // Take the partition before the request starts, and store the result
+        // there, because the instance's headers may change while the request
+        // is in flight. The partition is undefined while the cache may not be
+        // used. In that case the handle taken after the response works out
+        // its own partition.
+        const { partition, variant } = this.processCache('index', url) || {}
         request = this.indexRequests[key] = this.fetchIndex(prefix)
+        request.partition = partition
+        request.variant = variant
         // The process cache's generation as the request starts, which a call joining it later shares. Taken
         // whether or not the cache may be used yet, as the response can make it usable.
         request.since = processCacheGeneration()
       }
-      const { since } = request
+      const { since, partition, variant } = request
       let fetched
       try {
         fetched = await request
@@ -633,9 +671,13 @@ class DruxtClient {
         return resource ? fetched.index[resource] || false : fetched.index
       }
       this.index[prefix] = fetched.index
-      const shared = this.processCache('index', url)
+      const shared = this.processCache('index', url, partition)
+      // The index is stored only when every document it was built from was
+      // sent with the values its partition is keyed by. An interceptor may
+      // have answered differently for the lookup and for a request.
+      const wanted = variant !== undefined ? variant : (shared || {}).variant
       // Dropped when the process cache was cleared while the request was in flight.
-      if (shared) shared.set(key, fetched.index, fetched.lifetime, since)
+      if (shared && fetched.variant === wanted) shared.set(key, fetched.index, fetched.lifetime, since)
     }
 
     return resource ? this.index[prefix][resource] || false : this.index[prefix]
@@ -647,7 +689,7 @@ class DruxtClient {
    * @private
    * @param {string} [prefix] - (Optional) The JSON:API endpoint prefix or langcode.
    *
-   * @returns {{index: object, lifetime: number}} The index, and the seconds it may be cached from its Cache-Control.
+   * @returns {{index: object, lifetime: number, variant: ?string}} The index, the seconds it may be cached from its Cache-Control, and the values of the listed headers its documents were sent with.
    */
   async fetchIndex(prefix) {
     const url = [prefix, this.options.endpoint].join('')
@@ -704,7 +746,10 @@ class DruxtClient {
       }
     }
 
-    return { index, lifetime: Math.min(...documents.map((document) => this.cacheLifetime(document))) }
+    // The values the documents were sent with, or `null` when they differ.
+    const variants = documents.map((document) => this.cacheVariant(document))
+    const variant = variants.every((item) => item === variants[0]) ? variants[0] : null
+    return { index, lifetime: Math.min(...documents.map((document) => this.cacheLifetime(document))), variant }
   }
 
   /**
@@ -841,6 +886,7 @@ export { DruxtClient }
   * @param {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, measured as stored JSON.
   * @param {number} [cache.ttl] - Seconds a cached response may live at most. It never extends Cache-Control.
   * @param {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the session cookie name.
+  * @param {string[]} [cache.vary] - Request headers that change Drupal's answer, such as `Accept-Language`. Entries are stored separately for each value a request sends for them.
   * @param {boolean} [debug=false] - Enable Debug mode for verbose console log messages.
   * @param {string} [endpoint=jsonapi] - The JSON:API endpoint.
   * @param {string} [jsonapiResourceConfig=jsonapi_resource_config--jsonapi_resource_config] -

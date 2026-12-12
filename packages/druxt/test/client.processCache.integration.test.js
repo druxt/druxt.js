@@ -25,6 +25,9 @@ const axios = jest.requireActual('axios')
 const answers = { headers: {}, delay: 0 }
 const cacheable = { 'Cache-Control': 'public, max-age=300' }
 
+// The Accept-Language each request arrived with, in the order they arrived.
+const sent = []
+
 let drupal
 let server
 let baseUrl
@@ -34,6 +37,7 @@ beforeAll(async () => {
   // The mock's own HTTP server is an ES module, which this suite cannot load,
   // so this one hands each request to the mock and sends back its answer.
   server = http.createServer((req, res) => {
+    sent.push({ path: req.url, language: req.headers['accept-language'] })
     const { status, headers, body } = drupal.handle(req.method, `${baseUrl}${req.url}`, req.headers)
     setTimeout(() => {
       res.writeHead(status, headers)
@@ -50,6 +54,7 @@ beforeAll(async () => {
 afterAll(() => new Promise((resolve) => server.close(resolve)))
 
 beforeEach(() => {
+  sent.length = 0
   cache.resetProcessCache()
   answers.headers = cacheable
   answers.delay = 0
@@ -157,5 +162,56 @@ describe('DruxtClient process cache, against a server', () => {
     await render({ headers: { 'Accept-Language': 'en' } }).getResource('node--article', article)
     await render({ headers: { 'Accept-Language': 'en' } }).getResource('node--article', article)
     expect(asked()).toHaveLength(2)
+  })
+
+  test('a response is not kept when its request left with another value of a listed header than the lookup saw', async () => {
+    answers.headers = { ...cacheable, Vary: 'Accept-Language' }
+    const options = { content: true, vary: ['Accept-Language'] }
+    const withInterceptor = (language) => {
+      const client = render({ options })
+      client.axios.interceptors.request.use((config) => { config.headers['Accept-Language'] = language(); return config })
+      return client
+    }
+
+    // An interceptor that answers differently each time it runs: the lookup sees one language, and the request
+    // leaves with the other.
+    let runs = 0
+    await withInterceptor(() => (++runs % 2 ? 'es' : 'en')).getResource('node--article', article)
+    expect(dump().content || {}).toEqual({})
+    expect(dump().index || {}).toEqual({})
+
+    // With an interceptor that sets the same value every time, the response is
+    // stored in the partition for that value.
+    cache.resetProcessCache()
+    await withInterceptor(() => 'es').getResource('node--article', article)
+    expect(Object.keys(dump().content)).toEqual(['\naccept-language: es'])
+  })
+
+  test('whatever an interceptor answers from one run to the next, a response is kept only under the language it was sent with', async () => {
+    answers.headers = { ...cacheable, Vary: 'Accept-Language' }
+    // The language of the last request for a path, as the server saw it.
+    const languageOf = (path) => (sent.filter((request) => request.path.split('?')[0] === path).pop() || {}).language
+    // The interceptor answers `en` for a number of runs, then `es` for as many, and so on.
+    for (const content of [true, false]) {
+      for (const length of [1, 2, 3, 4, 5]) {
+        cache.resetProcessCache()
+        sent.length = 0
+        let runs = 0
+        const client = render({ options: { content, vary: ['Accept-Language'] } })
+        client.axios.interceptors.request.use((config) => {
+          config.headers['Accept-Language'] = Math.floor(runs++ / length) % 2 ? 'es' : 'en'
+          return config
+        })
+        await client.getResource('node--article', article)
+        for (const scope of ['content', 'index']) {
+          for (const [partition, paths] of Object.entries(dump()[scope] || {})) {
+            // An index entry is keyed by the client and the prefix, and comes from the endpoint.
+            for (const path of scope === 'index' ? ['/jsonapi'] : paths) {
+              expect([scope, length, partition]).toEqual([scope, length, `\naccept-language: ${languageOf(path)}`])
+            }
+          }
+        }
+      }
+    }
   })
 })

@@ -1,5 +1,5 @@
 /* global globalThis */
-import { MAX_PARTITIONS, byteSize, configHasCredentials, hasCredentials, isProbe, parseCacheLifetime, processCache, resetProcessCache, runtime, watchCredentials } from '../../src/utils/processCache'
+import { MAX_PARTITIONS, byteSize, configHasCredentials, hasCredentials, isProbe, parseCacheLifetime, processCache, requestVariant, resetProcessCache, runtime, sentVariant, watchCredentials } from '../../src/utils/processCache'
 
 const axios = (common = {}) => ({ defaults: { headers: { common } } })
 
@@ -805,5 +805,292 @@ describe('processCache - maxSize across a scope', () => {
     processCache('other', { axios: axios({ 'x-consumer-id': 'c0' }), maxSize: 100, sizeOf: (value) => String(value).length }).set('a', 'x'.repeat(60), 300)
     expect(handle('c0').get('a')).toBeDefined()
     expect(processCache('other', { axios: axios({ 'x-consumer-id': 'c0' }) }).get('a')).toBeDefined()
+  })
+})
+
+describe('processCache - vary', () => {
+  const { isServer } = runtime
+  const language = (value, vary = ['Accept-Language']) => processCache('vary', {
+    axios: axios(value === undefined ? {} : { 'Accept-Language': value }),
+    vary,
+  })
+  beforeEach(() => {
+    resetProcessCache()
+    runtime.isServer = () => true
+  })
+  afterAll(() => { runtime.isServer = isServer })
+
+  test('keeps entries apart for clients that send a listed header differently', () => {
+    language('es').set('key', 'es', 60)
+    expect(language('en').get('key')).toBe(undefined)
+    expect(language('es').get('key')).toBe('es')
+  })
+
+  test('shares entries for a header the site does not list', () => {
+    language('es', []).set('key', 'es', 60)
+    expect(language('en', []).get('key')).toBe('es')
+  })
+
+  test('shares entries for values that differ only in case and spacing', () => {
+    language('es-ES,  es;q=0.9').set('key', 'es', 60)
+    expect(language('ES-es, es;Q=0.9').get('key')).toBe('es')
+  })
+
+  test('a listed header the client does not send adds nothing', () => {
+    language(undefined).set('key', 'none', 60)
+    expect(processCache('vary', { axios: axios() }).get('key')).toBe('none')
+  })
+
+  test('names a header in any case, wherever Axios holds it', () => {
+    processCache('vary', { axios: { defaults: { headers: { get: { 'accept-language': 'es' } } } }, vary: ['ACCEPT-LANGUAGE'] }).set('key', 'es', 60)
+    expect(language('es').get('key')).toBe('es')
+    expect(language('en').get('key')).toBe(undefined)
+  })
+
+  test('keeps a consumer\'s entries apart as before', () => {
+    processCache('vary', { axios: axios({ 'X-Consumer-ID': 'one', 'Accept-Language': 'es' }), vary: ['Accept-Language'] }).set('key', 'one', 60)
+    expect(language('es').get('key')).toBe(undefined)
+  })
+
+  test('a header a request interceptor sets keeps entries apart too', () => {
+    const sets = (value) => processCache('vary', {
+      axios: intercepted((config) => ({ ...config, headers: { ...config.headers, 'Accept-Language': value } })),
+      vary: ['Accept-Language'],
+    })
+    sets('es').set('key', 'es', 60)
+    expect(sets('en').get('key')).toBe(undefined)
+    expect(sets('es').get('key')).toBe('es')
+    // The same partition as a client whose defaults send it.
+    expect(language('es').get('key')).toBe('es')
+  })
+
+  test('a header an interceptor sets among the common ones keeps entries apart too', () => {
+    // Axios 0.x hands interceptors the headers with their `common` map, and merges it in as the request leaves.
+    const sets = (value) => processCache('vary', {
+      axios: intercepted((config) => { config.headers.common['Accept-Language'] = value; return config }),
+      vary: ['Accept-Language'],
+    })
+    sets('es').set('key', 'es', 60)
+    expect(sets('en').get('key')).toBe(undefined)
+    expect(sets('es').get('key')).toBe('es')
+    expect(language('es').get('key')).toBe('es')
+  })
+
+  test('a default an interceptor changes among the common ones turns the cache off, as either may be sent', () => {
+    // Axios 0.x sends the changed common value, unless the interceptor also set the header on the request to the
+    // value it had, which the probe can't tell from the copy it started with. Axios 1 sends the default.
+    const changes = (also) => ({
+      ...intercepted((config) => {
+        config.headers.common['Accept-Language'] = 'es'
+        if (also) config.headers['Accept-Language'] = also
+        return config
+      }),
+      defaults: { headers: { common: { 'Accept-Language': 'en' } } },
+    })
+    expect(processCache('vary', { axios: changes(), vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: changes('en'), vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: changes() })).not.toBeNull()
+
+    // A default held as an array is compared by its values.
+    const listed = {
+      ...intercepted((config) => { config.headers.common['Accept-Language'] = 'es'; return config }),
+      defaults: { headers: { common: { 'Accept-Language': ['en'] } } },
+    }
+    expect(processCache('vary', { axios: listed, vary: ['Accept-Language'] })).toBeNull()
+    const untouched = { ...intercepted((config) => config), defaults: { headers: { common: { 'Accept-Language': ['en'] } } } }
+    expect(processCache('vary', { axios: untouched, vary: ['Accept-Language'] })).not.toBeNull()
+
+    // A header set on the request to another value is the one sent, whatever the common one became.
+    processCache('vary', { axios: changes('de'), vary: ['Accept-Language'] }).set('key', 'de', 60)
+    expect(language('de').get('key')).toBe('de')
+    expect(language('es').get('key')).toBe(undefined)
+  })
+
+  test('a listed header an interceptor adds under a second spelling turns the cache off', () => {
+    // Axios 1 sends the later spelling, and the browser adapter of Axios 0.x sends both values.
+    const again = (value) => ({
+      ...intercepted((config) => { config.headers['accept-language'] = value; return config }),
+      defaults: { headers: { common: { 'Accept-Language': 'en' } } },
+    })
+    expect(processCache('vary', { axios: again('es'), vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: again('es') })).not.toBeNull()
+
+    // The same value under both spellings is that value.
+    processCache('vary', { axios: again('en'), vary: ['Accept-Language'] }).set('key', 'en', 60)
+    expect(language('en').get('key')).toBe('en')
+  })
+
+  test('a default an interceptor deletes from the request alone turns the cache off, as it may still be sent', () => {
+    // Axios 0.x merges the common map in after the interceptors, so the default is sent. Axios 1 sends none.
+    const deletes = (common) => ({
+      ...intercepted((config) => {
+        delete config.headers['Accept-Language']
+        if (common) delete config.headers.common['Accept-Language']
+        return config
+      }),
+      defaults: { headers: { common: { 'Accept-Language': 'en' } } },
+    })
+    expect(processCache('vary', { axios: deletes(), vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: deletes() })).not.toBeNull()
+
+    // Deleted from both, it is sent by neither version.
+    processCache('vary', { axios: deletes(true), vary: ['Accept-Language'] }).set('key', 'none', 60)
+    expect(language().get('key')).toBe('none')
+    expect(language('en').get('key')).toBe(undefined)
+  })
+
+  test('an interceptor the probe cannot run turns the cache off for a site that lists headers', () => {
+    const instance = intercepted({ fulfilled: async (config) => config })
+    const responses = []
+    instance.interceptors.response = { use: (ok) => responses.push(ok) }
+    watchCredentials(instance)
+    // Until a response shows the request went out without credentials, the cache is off whatever the site lists.
+    expect(processCache('vary', { axios: instance })).toBeNull()
+
+    // After it, the interceptor may still set a listed header, and the probe can't say to what.
+    responses[0]({ config: { headers: {} } })
+    expect(processCache('vary', { axios: instance, vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: instance, vary: [] })).not.toBeNull()
+    expect(processCache('vary', { axios: instance })).not.toBeNull()
+  })
+
+  test('a header sent as an array is a value, not an absent header', () => {
+    const list = (value) => processCache('vary', { axios: axios({ 'Accept-Language': value }), vary: ['Accept-Language'] })
+    list(['es']).set('key', 'es', 60)
+    expect(list(['en']).get('key')).toBe(undefined)
+    expect(processCache('vary', { axios: axios(), vary: ['Accept-Language'] }).get('key')).toBe(undefined)
+    expect(list(['es']).get('key')).toBe('es')
+    // One value in an array is the value alone.
+    expect(language('es').get('key')).toBe('es')
+  })
+
+  test('a header a GET override turns off is not sent, so it adds nothing', () => {
+    const off = (value) => processCache('vary', {
+      axios: { defaults: { headers: { common: { 'Accept-Language': 'es' }, get: { 'Accept-Language': value } } } },
+      vary: ['Accept-Language'],
+    })
+    for (const value of [false, null]) {
+      resetProcessCache()
+      off(value).set('key', 'none', 60)
+      expect(language('es').get('key')).toBe(undefined)
+      expect(language(undefined).get('key')).toBe('none')
+    }
+  })
+
+  test('a value keeps its case, apart from a header whose values HTTP compares without it', () => {
+    const variant = (value) => processCache('vary', { axios: axios({ 'X-Variant': value }), vary: ['X-Variant'] })
+    variant('Blue').set('key', 'Blue', 60)
+    expect(variant('blue').get('key')).toBe(undefined)
+    expect(variant(' Blue ').get('key')).toBe('Blue')
+
+    // A language range is compared without regard to case.
+    language('es-ES').set('key', 'es', 60)
+    expect(language('ES-es').get('key')).toBe('es')
+
+    // A media type's parameter may not be, nor the spacing inside a quoted one.
+    const accept = (value) => processCache('vary', { axios: axios({ Accept: value }), vary: ['Accept'] })
+    accept('application/example;variant=Blue').set('key', 'Blue', 60)
+    expect(accept('application/example;variant=blue').get('key')).toBe(undefined)
+    accept('application/example;title="a  b"').set('key', 'two spaces', 60)
+    expect(accept('application/example;title="a b"').get('key')).toBe(undefined)
+  })
+
+  test('a header a request transform sets is the one that counts', () => {
+    // Axios runs request transforms after the interceptors, with the headers to change. A site's own may have any
+    // name, Axios's included.
+    function transformRequest (data, headers) { headers['Accept-Language'] = 'es'; return data }
+    const transformed = { defaults: { headers: { common: { 'Accept-Language': 'en' } }, transformRequest: [transformRequest] } }
+    processCache('vary', { axios: transformed, vary: ['Accept-Language'] }).set('key', 'es', 60)
+    expect(language('en').get('key')).toBe(undefined)
+    expect(language('es').get('key')).toBe('es')
+
+    // One a request interceptor adds counts too.
+    const added = {
+      ...intercepted((config) => ({ ...config, transformRequest: [transformRequest] })),
+      defaults: { headers: { common: { 'Accept-Language': 'en' } } },
+    }
+    expect(processCache('vary', { axios: added, vary: ['Accept-Language'] }).get('key')).toBe('es')
+  })
+
+  test('an Axios instance with its own request transform is cached', () => {
+    const real = jest.requireActual('axios').create({ headers: { common: { 'Accept-Language': 'es' } } })
+    expect(real.defaults.transformRequest.length).toBeGreaterThan(0)
+    processCache('vary', { axios: real, vary: ['Accept-Language'] }).set('key', 'es', 60)
+    expect(language('es').get('key')).toBe('es')
+  })
+
+  test('a request transform is given what the one before it returned', () => {
+    const real = jest.requireActual('axios').create({
+      headers: { common: { 'Accept-Language': 'en' } },
+      transformRequest: [() => 'es', (data, headers) => { headers['Accept-Language'] = data || 'en'; return data }],
+    })
+    processCache('vary', { axios: real, vary: ['Accept-Language'] }).set('key', 'es', 60)
+    expect(language('es').get('key')).toBe('es')
+    expect(language('en').get('key')).toBe(undefined)
+  })
+
+  test('a request transform that fails on the probe turns the cache off for a site that lists headers', () => {
+    const instance = { defaults: { headers: { common: {} }, transformRequest: [() => { throw new Error('no') }] } }
+    expect(processCache('vary', { axios: instance, vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: instance })).not.toBeNull()
+  })
+
+  test('an option of the request that an interceptor reads is part of the probe', () => {
+    const byTimeout = () => intercepted((config) => {
+      config.headers['Accept-Language'] = config.timeout > 1000 ? 'en' : 'es'
+      return config
+    })
+    processCache('vary', { axios: byTimeout(), vary: ['Accept-Language'], request: { timeout: 5000 } }).set('key', 'en', 60)
+    expect(language('en').get('key')).toBe('en')
+    expect(processCache('vary', { axios: byTimeout(), vary: ['Accept-Language'] }).get('key')).toBe(undefined)
+  })
+
+  test('a header that an interceptor sets to false on the headers class is not sent', () => {
+    // Axios 1 doesn't send a header whose value was set to `false`.
+    const off = { ...intercepted((config) => { config.headers.set('Accept-Language', false); return config }), defaults: { headers: { common: { 'Accept-Language': 'en' } } } }
+    processCache('vary', { axios: off, vary: ['Accept-Language'] }).set('key', 'none', 60)
+    expect(language(undefined).get('key')).toBe('none')
+    expect(language('en').get('key')).toBe(undefined)
+  })
+
+  test('a GET default an interceptor deletes from the request alone turns the cache off, as it may still be sent', () => {
+    // Axios 0.x merges the GET map in after the interceptors, as it does the common one.
+    const deletes = { ...intercepted((config) => { delete config.headers['Accept-Language']; return config }), defaults: { headers: { get: { 'Accept-Language': 'en' } } } }
+    expect(processCache('vary', { axios: deletes, vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: deletes })).not.toBeNull()
+  })
+
+  test('sentVariant reads what a request left with, in the form its partition is named in', () => {
+    const vary = ['Accept-Language']
+    const instance = axios({ 'Accept-Language': 'es-ES,  es;q=0.9' })
+    expect(sentVariant({ headers: { 'accept-language': 'ES-es, es;Q=0.9' } }, vary)).toBe(requestVariant(instance, vary))
+    expect(sentVariant({ headers: { 'Accept-Language': ['en'] } }, vary)).toBe(requestVariant(axios({ 'Accept-Language': 'en' }), vary))
+    // Axios 1 holds a request's headers in a class.
+    expect(sentVariant({ headers: { toJSON: () => ({ 'Accept-Language': 'en' }) } }, vary)).toBe('\naccept-language: en')
+    // A request that sent none shares the partition of a client that sends none.
+    expect(sentVariant({ headers: {} }, vary)).toBe(requestVariant(axios(), vary))
+
+    // With no config to read, or a header spelt two ways with two values, it can't be told.
+    expect(sentVariant(undefined, vary)).toBeNull()
+    expect(sentVariant({ headers: { 'Accept-Language': 'en', 'accept-language': 'es' } }, vary)).toBeNull()
+
+    // Nothing is listed, or the code runs in a browser, where nothing is stored.
+    expect(sentVariant(undefined, [])).toBe('')
+    runtime.isServer = () => false
+    expect(sentVariant(undefined, vary)).toBe('')
+    expect(requestVariant(instance, vary)).toBe('')
+  })
+
+  test('parseCacheLifetime stores a response that varies by a listed header', () => {
+    const headers = { 'cache-control': 'max-age=60', vary: 'Accept-Encoding, Accept-Language' }
+    expect(parseCacheLifetime(headers)).toBe(0)
+    expect(parseCacheLifetime(headers, ['accept-language'])).toBe(60)
+    expect(parseCacheLifetime({ ...headers, vary: 'Accept-Language, User-Agent' }, ['Accept-Language'])).toBe(0)
+  })
+
+  test('parseCacheLifetime never stores a response that varies by everything, even with `*` listed', () => {
+    const headers = { 'cache-control': 'max-age=60', vary: '*' }
+    expect(parseCacheLifetime(headers, ['*'])).toBe(0)
+    expect(parseCacheLifetime({ ...headers, vary: 'Accept-Language, *' }, ['Accept-Language', '*'])).toBe(0)
   })
 })
