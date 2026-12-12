@@ -85,11 +85,12 @@ describe('cachedRequest, for any run of requests', () => {
         const send = jest.fn(async () => ({ status: 200, headers: { ...CACHEABLE }, body: 'x'.repeat(length) }))
         const request = (consumer) => ({ method: 'GET', url: 'https://drupal.test/jsonapi/node/1', headers: { 'x-consumer-id': String(consumer) } })
         let size = Infinity
-        // Each is read twice, so it leaves probation for the main store.
+        // Each is read twice, so it leaves probation for the main store. The
+        // size is the last answer's, and none when that one was not kept.
         for (let consumer = 0; consumer < consumers; consumer++) {
           const { entry } = await cachedRequest(options, request(consumer), send)
           await cachedRequest(options, request(consumer), send)
-          if (entry) size = entry.size
+          size = entry ? entry.size : Infinity
         }
 
         const [answers = []] = held()
@@ -107,7 +108,8 @@ describe('cachedRequest, for any run of requests', () => {
           expect(send).not.toHaveBeenCalled()
         }
       }
-    ))
+    // The last answer here is a byte larger than the others and does not fit.
+    ), { examples: [[11, 3842, 5555]] })
   })
 
   test('keeps a body as it was sent, whatever its text', async () => {
