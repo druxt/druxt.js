@@ -1,5 +1,38 @@
 # druxt
 
+## 0.26.0 - 2026-12-12
+
+### Minor Changes
+
+- The built files now come with source maps, so a debugger attached to a Nuxt build or server steps through the original source and not the bundle. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  VS Code ignores source maps inside `node_modules` by default. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages in total, and nothing to what a browser downloads.
+
+- A deprecation warning now links to its own entry on the deprecations page, and is printed once instead of on every use. `DruxtClass` warns that it is deprecated, as `DruxtComponentMixin` already did. ([#1101](https://github.com/druxt/druxt.js/issues/1101), [`4caf0fd`](https://github.com/druxt/druxt.js/commit/4caf0fd669da97140f8b10fad36cffb155d6a661))
+
+  The deprecations page is generated from the same records the warnings print, so the two say the same thing.
+
+### Patch Changes
+
+- `cache.maxSize` now limits each cache area as a whole. Before, the limit applied to each consumer separately, and a site whose requests send several `X-Consumer-ID` values could use several times the size it set. ([#1016](https://github.com/druxt/druxt.js/issues/1016), [`1b77ddc`](https://github.com/druxt/druxt.js/commit/1b77ddc20a29bd0977c539572884692d6b4a2abe))
+
+  A site with one consumer isn't affected. On a site with several consumers, they now share the limit, and the busiest consumers get the most room. Such a site may need a larger `cache.maxSize` to keep its hit rate. A cache area keeps at most 32 consumers. Beyond that, it drops the least recently used one.
+
+- A signed-in request whose token comes from an `async` request interceptor, or one that returns a promise, no longer gets a response cached for anonymous visitors. Druxt couldn't see such a token before the cache lookup. ([#1064](https://github.com/druxt/druxt.js/issues/1064), [`678c4cf`](https://github.com/druxt/druxt.js/commit/678c4cfb7b91664e01fbd6f1d6d608bb55c86cd6))
+
+  The server cache now waits for the first response on an Axios instance with such an interceptor before using it. A site using `@nuxtjs/auth-next` sends the first request of each server render to Drupal. As before, a token on the Axios defaults turns the cache off from the first request. `@nuxtjs/auth-next` puts it there unless `token.global` is off.
+
+- `druxt` now declares `express`, which its development tooling loads. Before, creating a component from Vue DevTools worked only on a site where another package had installed `express` and `body-parser`. ([#1095](https://github.com/druxt/druxt.js/issues/1095), [`44ca0f5`](https://github.com/druxt/druxt.js/commit/44ca0f51a86d0d96fa635039a659d2a9f15db02a))
+- A view, entity, block or menu shows the new language after a client-side language switch, even when the switch comes while the previous fetch is still running. ([#940](https://github.com/druxt/druxt.js/issues/940), [`2651ff7`](https://github.com/druxt/druxt.js/commit/2651ff765ebc324cc868e4f7bb4db495e9fa8959))
+
+  The previous language's result is dropped when it arrives after the switch, rather than shown until the new language loads.
+
+  Sites that carry a patch adding a `lang` watcher to `DruxtView` (druxt-views) or `DruxtEntity` (druxt-entity) can drop it.
+
+- The devel template middleware, used by the Vue DevTools integration in development, now answers a request it can't use with an error. Before, such a request was never answered and could end the development server. ([#1091](https://github.com/druxt/druxt.js/issues/1091), [`ea89009`](https://github.com/druxt/druxt.js/commit/ea890095db18217ed04e342451b748210ad76656))
+
+  A component created from DevTools is also written correctly when it has a slot named by a string, or more than one mixin.
+
 ## 0.25.2 - 2026-11-22
 
 ### Patch Changes
