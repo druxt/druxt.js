@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { stringify } from 'querystring'
 import consola from 'consola'
-import { byteSize, isProbe, nextRequest, parseCacheLifetime, processCache, processCacheGeneration, resetProcessCache, watchCredentials } from './utils/processCache'
+import { byteSize, isProbe, nextRequest, parseCacheLifetime, processCache, processCacheGeneration, requestVariant, resetProcessCache, sentVariant, watchCredentials } from './utils/processCache'
 
 // Shared JSON:API index cache. Keyed by the Axios instance, which carries the
 // credentials, then by base URL, endpoint and resource config, so clients on
@@ -485,8 +485,14 @@ class DruxtClient {
     try {
       // Its place in the order requests started in, which a timestamp cannot give two requests in one millisecond.
       const started = nextRequest()
+      // What the lookup took the request to leave with for the headers in `cache.vary`, against what it left with.
+      // An interceptor may answer differently each time it runs. A response sent with other values has no
+      // lifetime, so it is kept nowhere: not here, nor in an index or a menu built from it.
+      const { vary } = this.options.cache || {}
+      const expected = requestVariant(this.axios, vary, url)
       const res = await this.axios.get(url, options ? config : undefined)
-      const seconds = parseCacheLifetime((res || {}).headers, (this.options.cache || {}).vary)
+      const asExpected = expected !== null && sentVariant((res || {}).config, vary) === expected
+      const seconds = asExpected ? parseCacheLifetime((res || {}).headers, vary) : 0
       const at = Date.now()
       // Kept with its arrival time, so the lifetime read later is what is left of it.
       if (res && res.data && typeof res.data === 'object') lifetimes.set(res.data, { seconds, at })

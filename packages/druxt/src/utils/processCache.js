@@ -184,14 +184,56 @@ const varyKey = (axios, vary, url) => {
   }
   const values = vary.map((name) => String(name).toLowerCase()).sort().map((name) => [name, effective(name)])
   if (values.some(([, value]) => value === UNCERTAIN)) return null
-  return values
-    .map(([name, raw]) => {
-      if (raw === undefined || raw === false || raw === null) return ''
-      const value = String(Array.isArray(raw) ? raw.join(', ') : raw).trim()
-      if (!CASE_INSENSITIVE_HEADERS.includes(name)) return `\n${name}: ${value}`
-      return `\n${name}: ${value.toLowerCase().replace(/\s+/g, ' ').replace(/\s*([,;=])\s*/g, '$1')}`
-    })
-    .join('')
+  return variantOf(values)
+}
+
+// Listed headers and their values, as the text a partition key holds for them.
+const variantOf = (values) => values
+  .map(([name, raw]) => {
+    if (raw === undefined || raw === false || raw === null) return ''
+    const value = String(Array.isArray(raw) ? raw.join(', ') : raw).trim()
+    if (!CASE_INSENSITIVE_HEADERS.includes(name)) return `\n${name}: ${value}`
+    return `\n${name}: ${value.toLowerCase().replace(/\s+/g, ' ').replace(/\s*([,;=])\s*/g, '$1')}`
+  })
+  .join('')
+
+/**
+ * The values a request is expected to leave with for the headers a site lists in `cache.vary`, which its cache
+ * partition is named for. Take it as the request starts, and compare it with `sentVariant()` of the response.
+ *
+ * @param {object} axios - The Axios instance.
+ * @param {string[]} [vary] - The headers the site lists in `cache.vary`.
+ * @param {string} [url] - The URL of the request about to be made.
+ *
+ * @returns {?string} The values, empty off the server or with nothing listed, or `null` when they can't be told.
+ */
+export const requestVariant = (axios, vary, url) => runtime.isServer() ? varyKey(axios, vary, url) : ''
+
+/**
+ * The values a request left with for the headers a site lists in `cache.vary`, read from the config its response holds.
+ *
+ * An interceptor may answer differently each time it runs, so a request can leave with another value than the
+ * lookup saw. A response whose two values differ belongs to no partition the lookup named, and must not be stored.
+ *
+ * @param {object} config - The request config a response holds.
+ * @param {string[]} [vary] - The headers the site lists in `cache.vary`.
+ *
+ * @returns {?string} The values, in the form `requestVariant()` gives, or `null` when they can't be told.
+ */
+export const sentVariant = (config, vary) => {
+  if (!runtime.isServer() || !vary || !vary.length) return ''
+  let headers = (config || {}).headers
+  if (!headers || typeof headers !== 'object') return null
+  // Axios 1 holds them in a class.
+  if (typeof headers.toJSON === 'function') headers = headers.toJSON()
+  const values = []
+  for (const name of vary.map((item) => String(item).toLowerCase()).sort()) {
+    const matches = Object.entries(headers || {}).filter(([key, item]) => key.toLowerCase() === name && (Array.isArray(item) || typeof item !== 'object' || item === null))
+    // A name spelt two ways with two values could be sent as either.
+    if (matches.some(([, item]) => JSON.stringify(item) !== JSON.stringify(matches[0][1]))) return null
+    values.push([name, matches.length ? matches[0][1] : undefined])
+  }
+  return variantOf(values)
 }
 
 const headersHaveCredentials = (headers, sessionCookie) => {

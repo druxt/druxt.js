@@ -158,4 +158,25 @@ describe('DruxtClient process cache, against a server', () => {
     await render({ headers: { 'Accept-Language': 'en' } }).getResource('node--article', article)
     expect(asked()).toHaveLength(2)
   })
+
+  test('a response is not kept when its request left with another value of a listed header than the lookup saw', async () => {
+    answers.headers = { ...cacheable, Vary: 'Accept-Language' }
+    const options = { content: true, vary: ['Accept-Language'] }
+    const withInterceptor = (language) => {
+      const client = render({ options })
+      client.axios.interceptors.request.use((config) => { config.headers['Accept-Language'] = language(); return config })
+      return client
+    }
+
+    // An interceptor that answers differently each time it runs: the lookup sees one language, and the request
+    // leaves with the other.
+    let runs = 0
+    await withInterceptor(() => (++runs % 2 ? 'es' : 'en')).getResource('node--article', article)
+    expect(dump().content || {}).toEqual({})
+    expect(dump().index || {}).toEqual({})
+
+    // One that always answers the same is kept, under what it sent.
+    await withInterceptor(() => 'es').getResource('node--article', article)
+    expect(Object.keys(dump().content)).toEqual(['\naccept-language: es'])
+  })
 })

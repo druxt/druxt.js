@@ -1,5 +1,5 @@
 /* global globalThis */
-import { MAX_PARTITIONS, byteSize, configHasCredentials, hasCredentials, isProbe, parseCacheLifetime, processCache, resetProcessCache, runtime, watchCredentials } from '../../src/utils/processCache'
+import { MAX_PARTITIONS, byteSize, configHasCredentials, hasCredentials, isProbe, parseCacheLifetime, processCache, requestVariant, resetProcessCache, runtime, sentVariant, watchCredentials } from '../../src/utils/processCache'
 
 const axios = (common = {}) => ({ defaults: { headers: { common } } })
 
@@ -1033,6 +1033,27 @@ describe('processCache - vary', () => {
     const instance = { defaults: { headers: { common: {} }, transformRequest: [() => { throw new Error('no') }] } }
     expect(processCache('vary', { axios: instance, vary: ['Accept-Language'] })).toBeNull()
     expect(processCache('vary', { axios: instance })).not.toBeNull()
+  })
+
+  test('sentVariant reads what a request left with, in the form its partition is named in', () => {
+    const vary = ['Accept-Language']
+    const instance = axios({ 'Accept-Language': 'es-ES,  es;q=0.9' })
+    expect(sentVariant({ headers: { 'accept-language': 'ES-es, es;Q=0.9' } }, vary)).toBe(requestVariant(instance, vary))
+    expect(sentVariant({ headers: { 'Accept-Language': ['en'] } }, vary)).toBe(requestVariant(axios({ 'Accept-Language': 'en' }), vary))
+    // Axios 1 holds a request's headers in a class.
+    expect(sentVariant({ headers: { toJSON: () => ({ 'Accept-Language': 'en' }) } }, vary)).toBe('\naccept-language: en')
+    // A request that sent none shares the partition of a client that sends none.
+    expect(sentVariant({ headers: {} }, vary)).toBe(requestVariant(axios(), vary))
+
+    // With no config to read, or a header spelt two ways with two values, it can't be told.
+    expect(sentVariant(undefined, vary)).toBeNull()
+    expect(sentVariant({ headers: { 'Accept-Language': 'en', 'accept-language': 'es' } }, vary)).toBeNull()
+
+    // Nothing is listed, or the code runs in a browser, where nothing is stored.
+    expect(sentVariant(undefined, [])).toBe('')
+    runtime.isServer = () => false
+    expect(sentVariant(undefined, vary)).toBe('')
+    expect(requestVariant(instance, vary)).toBe('')
   })
 
   test('parseCacheLifetime stores a response that varies by a listed header', () => {
