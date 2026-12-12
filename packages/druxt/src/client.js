@@ -485,9 +485,11 @@ class DruxtClient {
     try {
       // Its place in the order requests started in, which a timestamp cannot give two requests in one millisecond.
       const started = nextRequest()
-      // What the lookup took the request to leave with for the headers in `cache.vary`, against what it left with.
-      // An interceptor may answer differently each time it runs. A response sent with other values has no
-      // lifetime, so it is kept nowhere: not here, nor in an index or a menu built from it.
+      // What the lookup took the request to leave with for the headers in
+      // `cache.vary`, against what it left with. An interceptor may answer
+      // differently each time it runs. A response sent with other values has no
+      // lifetime, so it is kept nowhere: not here, nor in an index or a menu
+      // built from it.
       const { vary } = this.options.cache || {}
       const expected = requestVariant(this.axios, vary, url)
       const res = await this.axios.get(url, options ? config : undefined)
@@ -622,8 +624,10 @@ class DruxtClient {
       const started = this.indexCache.generation
       let request = this.indexRequests[key]
       if (!request) {
-        // The partition the request starts in, which the result is stored in, as the instance's headers may change
-        // while it is in flight. None while the cache may not be used, and the response's handle then finds its own.
+        // The partition the request starts in, which the result is stored in,
+        // as the instance's headers may change while it is in flight. None
+        // while the cache may not be used, and the response's handle then finds
+        // its own.
         const { partition } = this.processCache('index', url) || {}
         request = this.indexRequests[key] = this.fetchIndex(prefix)
         request.partition = partition

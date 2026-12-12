@@ -181,7 +181,8 @@ class DruxtMenu {
           ? this.getJsonApiMenuItems(menuName, settings, prefix, query)
           : this.getMenuLinkContent(menuName, settings, prefix, query))
         // Asked again once resolved: the request may have shown credentials.
-        // The result goes where the request started, as the headers may have changed since.
+        // The result goes where the request started, as the headers may have
+        // changed since.
         const after = processCache('menu', shared ? shared.partition : undefined)
         // No record means the fetch failed, so nothing is written and an
         // earlier entry stays. A recorded 0 is Drupal refusing, which set() keeps.
