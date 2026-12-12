@@ -126,29 +126,34 @@ const consumerId = (axios) => {
   return ''
 }
 
-// Headers whose values HTTP compares without regard to case, and whose list
-// spacing means nothing. `Accept` isn't one: a media type's parameter can be
-// case-sensitive, and quoted.
+// Headers whose values HTTP compares without regard to case, and where spacing
+// in a list has no meaning. `Accept` is not included, because a media type's
+// parameter can be case-sensitive and can be quoted.
 const CASE_INSENSITIVE_HEADERS = ['accept-charset', 'accept-encoding', 'accept-language']
 
-// The values a client sends for the headers a site lists in `cache.vary`, as a
-// partition key beside its consumer. They are read from the headers a GET
-// request leaves with: the instance's defaults merged as Axios merges them, so
-// a header a GET override turns off counts as not sent, then run through the
-// request interceptors and the request transforms, as Axios runs them. Names
-// are matched in any case, and an array is its values joined. Values stay as
-// sent, since a backend may tell `Blue` from `blue`, apart from the headers
-// HTTP compares without case. With no listed header sent, a client shares its
-// consumer's partition. `null` when the probe can't tell what is sent. That is
-// an instance with an interceptor it can't run or a transform that fails on it,
-// and a listed header whose value two versions of Axios would send differently.
+// Returns the part of a partition key that comes from `cache.vary`: the value
+// the client sends for each listed header. A client that sends none of the
+// listed headers gets an empty string, and shares its consumer's partition.
+//
+// The values are read from the headers a GET request would be sent with. The
+// instance's defaults are merged the way Axios merges them, which means a
+// header that a GET override turns off counts as not sent. The request
+// interceptors and the request transforms then run on them, as in Axios.
+//
+// Header names match in any case, and an array value is joined into one
+// string. Values are compared as sent, because a backend may treat `Blue` and
+// `blue` differently. The exception is the headers HTTP compares without case.
+//
+// Returns `null` when the sent value is unknown. That happens when an
+// interceptor can't be run, when a transform throws, and when two versions of
+// Axios would send different values for a listed header.
 const varyKey = (axios, vary, url) => {
   if (!vary || !vary.length) return ''
   const { config, skipped, initial } = probeRequest(axios, url)
   if (skipped) return null
   const sent = (config || {}).headers || {}
-  // Axios calls each transform on the config, with the headers and with the
-  // data the one before it returned.
+  // Axios calls each transform with the config as `this`. It passes the
+  // headers, and the data that the previous transform returned.
   let data = (config || {}).data
   for (const transform of [].concat((config || {}).transformRequest || [])) {
     if (typeof transform !== 'function') continue
@@ -159,25 +164,30 @@ const varyKey = (axios, vary, url) => {
     }
   }
   const UNCERTAIN = {}
-  // The headers were copied, so an array is the same when its values are.
+  // The headers were copied. An array is compared by its values, because a
+  // copy is never the same object as the original.
   const same = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && JSON.stringify(a) === JSON.stringify(b))
-  // A header's value in a map, by its name in any case. An object there is a
-  // per-method map, which is passed over. Where the name is spelt two ways
-  // with two values, the result is uncertain: Axios 1 sends the later one, and
-  // the browser adapter of Axios 0.x sends both.
+  // Reads a header's value from a map, matching its name in any case. An
+  // object value is a per-method map, and is skipped. A name spelt two ways
+  // with two different values gives UNCERTAIN, because Axios 1 sends the later
+  // value and the browser adapter of Axios 0.x sends both.
   const read = (map, name) => {
     const matches = Object.entries(map || {}).filter(([key, item]) => key.toLowerCase() === name && (Array.isArray(item) || typeof item !== 'object' || item === null))
     if (matches.some(([, item]) => !same(item, matches[0][1]))) return UNCERTAIN
     return matches.length ? matches[0][1] : undefined
   }
-  // The probe starts with the defaults flattened to the top level, as Axios 1
-  // hands them over. Axios 0.x hands over the `common` and GET maps instead,
-  // and merges them in as the request leaves. A top-level value that changed is
-  // the one sent, unless it was deleted while a map still holds one, which
-  // Axios 0.x would send. With no top-level value, a map value an interceptor
-  // set is. A top-level value left as it started, beside a map value that
-  // changed, could be either: the probe's copy, or the interceptor's own write
-  // of the same value.
+  // Works out the value a header is sent with. The probe starts with the
+  // defaults flattened to the top level, which is how Axios 1 passes them to
+  // an interceptor. Axios 0.x passes the `common` and GET maps instead, and
+  // merges them in as the request leaves. The cases are:
+  // - The top-level value changed. That value is sent. If it was deleted
+  //   while a map still has a value, Axios 0.x would send the map's value,
+  //   and the result is UNCERTAIN.
+  // - The top-level value is unchanged and a map value changed. With no
+  //   top-level value, the map value is sent. Otherwise the result is
+  //   UNCERTAIN: the top-level value may be the probe's own copy, or the
+  //   interceptor may have written the same value itself.
+  // - Neither changed. The top-level value is sent.
   const effective = (name) => {
     const top = read(sent, name)
     const maps = ['get', 'common'].map((map) => [read(sent[map], name), read((initial || {})[map], name)])
@@ -196,7 +206,7 @@ const varyKey = (axios, vary, url) => {
   return variantOf(values)
 }
 
-// Listed headers and their values, as the text a partition key holds for them.
+// Formats listed headers and their values as the text used in a partition key.
 const variantOf = (values) => values
   .map(([name, raw]) => {
     if (raw === undefined || raw === false || raw === null) return ''
@@ -207,41 +217,44 @@ const variantOf = (values) => values
   .join('')
 
 /**
- * The values a request is expected to leave with for the headers a site lists
- * in `cache.vary`, which its cache partition is named for. Take it as the
- * request starts, and compare it with `sentVariant()` of the response.
+ * Returns the values a request is expected to send for the headers a site
+ * lists in `cache.vary`. A cache partition is keyed by these values. Call it
+ * as the request starts, and compare the result with `sentVariant()` of the
+ * response.
  *
  * @param {object} axios - The Axios instance.
  * @param {string[]} [vary] - The headers the site lists in `cache.vary`.
  * @param {string} [url] - The URL of the request about to be made.
  *
- * @returns {?string} The values, empty off the server or with nothing listed, or `null` when they can't be told.
+ * @returns {?string} The values. An empty string in a browser or when no header is listed, and `null` when the values are unknown.
  */
 export const requestVariant = (axios, vary, url) => runtime.isServer() ? varyKey(axios, vary, url) : ''
 
 /**
- * The values a request left with for the headers a site lists in `cache.vary`,
- * read from the config its response holds.
+ * Returns the values a request was sent with for the headers a site lists in
+ * `cache.vary`. They are read from the request config on the response.
  *
- * An interceptor may answer differently each time it runs, so a request can
- * leave with another value than the lookup saw. A response whose two values
- * differ belongs to no partition the lookup named, and must not be stored.
+ * An interceptor may set a header differently each time it runs, and a request
+ * can then be sent with a different value from the one the lookup expected.
+ * Such a response doesn't belong in the partition the lookup used, and must
+ * not be stored.
  *
- * @param {object} config - The request config a response holds.
+ * @param {object} config - The request config from a response.
  * @param {string[]} [vary] - The headers the site lists in `cache.vary`.
  *
- * @returns {?string} The values, in the form `requestVariant()` gives, or `null` when they can't be told.
+ * @returns {?string} The values, in the same form as `requestVariant()`, or `null` when they are unknown.
  */
 export const sentVariant = (config, vary) => {
   if (!runtime.isServer() || !vary || !vary.length) return ''
   let headers = (config || {}).headers
   if (!headers || typeof headers !== 'object') return null
-  // Axios 1 holds them in a class.
+  // Axios 1 keeps headers in an AxiosHeaders object.
   if (typeof headers.toJSON === 'function') headers = headers.toJSON()
   const values = []
   for (const name of vary.map((item) => String(item).toLowerCase()).sort()) {
     const matches = Object.entries(headers || {}).filter(([key, item]) => key.toLowerCase() === name && (Array.isArray(item) || typeof item !== 'object' || item === null))
-    // A name spelt two ways with two values could be sent as either.
+    // When a name is spelt two ways with two different values, either one
+    // could have been sent.
     if (matches.some(([, item]) => JSON.stringify(item) !== JSON.stringify(matches[0][1]))) return null
     values.push([name, matches.length ? matches[0][1] : undefined])
   }
@@ -430,21 +443,22 @@ const probeInterceptors = (axios, sessionCookie, url) => {
 }
 
 /**
- * The config a GET request leaves with, as far as the probe can tell: the
- * defaults, flattened as Axios flattens them, run through the request
- * interceptors.
+ * Builds the config a GET request would be sent with, as far as the probe can
+ * work out. It starts from the instance's defaults, flattened the way Axios
+ * flattens them, and runs the request interceptors on them.
  *
  * @param {object} axios - The Axios instance.
  * @param {string} url - The URL of the request about to be made.
  *
- * @returns {{config: object, skipped: boolean, initial: object}} The config, whether an interceptor was passed over, whose changes the config then lacks, and the headers as they were before the interceptors.
+ * @returns {{config: object, skipped: boolean, initial: object}} The config, whether an interceptor was skipped, and the headers as they were before the interceptors ran. The config lacks the changes of a skipped interceptor.
  * @private
  */
 const probeRequest = (axios, url) => {
   const defaults = copy({ ...((axios || {}).defaults || {}) })
   // Own properties only, so headers held in a class are copied too.
   const headers = probeHeaders(flattenHeaders(copy({ ...(((axios || {}).defaults || {}).headers || {}) })))
-  // The headers before any interceptor ran, to tell what one changed.
+  // A copy of the headers before any interceptor runs. Comparing against it
+  // shows what an interceptor changed.
   const initial = copy({ ...headers })
   let config = { ...defaults, headers, method: 'get', url, [PROBE]: true }
   let skipped = false
@@ -545,11 +559,11 @@ export const watchCredentials = (axios, sessionCookie = DRUPAL_SESSION_COOKIE) =
  * in a cache in front of Drupal (`Age`) is taken off, and no directive means 0.
  * A `Vary` on any request header other than `Cookie`, `X-Consumer-ID`,
  * `Accept-Encoding`, `Origin` or one the site lists in `cache.vary` also
- * forbids storing, as the cache key holds nothing that could tell variants
- * apart.
+ * forbids storing, because the cache key has no part that separates the
+ * variants.
  *
  * @param {object} [headers] - The response headers.
- * @param {string[]} [vary] - The request headers the cache keeps entries apart by, from `cache.vary`.
+ * @param {string[]} [vary] - The request headers listed in `cache.vary`. The cache stores a separate entry for each value of them.
  *
  * @returns {number} Seconds the response may be kept, 0 when it may not.
  */
@@ -572,13 +586,13 @@ export const parseCacheLifetime = (headers, vary = []) => {
   // Accept-Encoding, harmless since the decoded document is what is stored; and
   // Origin, which Drupal's CORS adds whenever it is on and which the site's
   // server does not send, so every answer is the one for no origin. A client
-  // that does send one doesn't use the cache at all (see hasCredentials). A
-  // header the site lists in `cache.vary` keeps entries apart, so a response
-  // that varies by it can be stored.
+  // that does send one doesn't use the cache at all (see hasCredentials). The
+  // cache stores a separate entry for each value of a header the site lists in
+  // `cache.vary`, which makes a response that varies by it safe to store.
   const kept = ['cookie', 'x-consumer-id', 'accept-encoding', 'origin', ...vary.map((name) => String(name).toLowerCase())]
   const varies = header('vary').toLowerCase().split(',').map((v) => v.trim()).filter(Boolean)
-  // `*` is every header there is, so no later request matches, whatever the
-  // site lists.
+  // `Vary: *` means the response varies by every header. No later request can
+  // match it, whatever the site lists.
   if (varies.some((v) => v === '*' || !kept.includes(v))) return 0
 
   const seconds = (name) => {
@@ -619,18 +633,18 @@ export const parseCacheLifetime = (headers, vary = []) => {
  * @param {number} [options.maxSize] - The maximum size of the scope, across all of its consumers, in bytes of stored JSON. When the scope is over it, expired entries are evicted first, then the least recently used entries of any consumer. A value larger than the whole limit is not stored.
  * @param {Function} [options.sizeOf] - Measures a value for `maxSize`. The bytes of its JSON by default.
  * @param {string} [options.url] - The URL of the request the cache is asked for, which the request interceptors are probed with.
- * @param {string[]} [options.vary] - Request headers that change Drupal's answer, such as `Accept-Language`. A client's
- *   entries are kept apart by what it sends for each, as by its consumer.
- * @param {string} [options.partition] - The `partition` of a handle taken as the request started, for the handle taken once it has resolved.
+ * @param {string[]} [options.vary] - Request headers that change Drupal's answer, such as `Accept-Language`. Entries are stored separately for each value a client sends for them, as they are for each consumer.
+ * @param {string} [options.partition] - The `partition` of the handle that was taken as the request started. Pass it when taking a second handle after the request has resolved.
  *
  * @returns {?{get: Function, set: Function, partition: string}} The cache, or `null` when it must not be used.
  */
 export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf = jsonSize, url, vary, partition: given } = {}) => {
   if (!runtime.isServer() || !anonymous(axios, sessionCookie, url)) return null
 
-  // A client's partition is its consumer, and what it sends for each header in
-  // `vary`. A handle taken once a request has resolved is given the partition
-  // the request started in, as the instance's headers may have changed.
+  // A partition is named after the client's consumer ID and the values it
+  // sends for the headers in `vary`. A handle taken after a request has
+  // resolved is passed the partition the request started in, because the
+  // instance's headers may have changed in the meantime.
   let consumer = given
   if (consumer === undefined) {
     const variant = varyKey(axios, vary, url)
@@ -699,8 +713,8 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
     // the cache was cleared while the request was in flight.
     generation: taken,
 
-    // The partition this handle reads and writes, for the handle taken once the
-    // request has resolved.
+    // The partition this handle reads from and writes to. Pass it when taking
+    // a second handle after the request has resolved.
     partition: consumer,
 
     // The reader's cap applies too, so a shorter ttl never serves an older entry.

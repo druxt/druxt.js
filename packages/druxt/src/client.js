@@ -237,7 +237,7 @@ class DruxtClient {
    *
    * @param {string} scope - The cache scope, e.g. 'index', 'menu' or 'content'.
    * @param {string} [url] - The URL of the request the cache is asked for. The JSON:API endpoint by default.
-   * @param {string} [partition] - (Optional) The `partition` of the cache taken as the request started, when asking again once it has resolved.
+   * @param {string} [partition] - (Optional) The `partition` of the cache handle that was taken as the request started. Pass it when asking again after the request has resolved.
    *
    * @returns {?object} The cache, or null when it must not be used.
    */
@@ -485,11 +485,12 @@ class DruxtClient {
     try {
       // Its place in the order requests started in, which a timestamp cannot give two requests in one millisecond.
       const started = nextRequest()
-      // What the lookup took the request to leave with for the headers in
-      // `cache.vary`, against what it left with. An interceptor may answer
-      // differently each time it runs. A response sent with other values has no
-      // lifetime, so it is kept nowhere: not here, nor in an index or a menu
-      // built from it.
+      // An interceptor may set a header differently each time it runs. The
+      // request can then be sent with other values for the headers in
+      // `cache.vary` than the lookup expected. `expected` is compared with the
+      // values read from the response's request config. When they differ, the
+      // response gets a lifetime of 0. It is then not stored here, and an
+      // index or a menu built from it is not stored either.
       const { vary } = this.options.cache || {}
       const expected = requestVariant(this.axios, vary, url)
       const res = await this.axios.get(url, options ? config : undefined)
@@ -624,10 +625,11 @@ class DruxtClient {
       const started = this.indexCache.generation
       let request = this.indexRequests[key]
       if (!request) {
-        // The partition the request starts in, which the result is stored in,
-        // as the instance's headers may change while it is in flight. None
-        // while the cache may not be used, and the response's handle then finds
-        // its own.
+        // Take the partition before the request starts, and store the result
+        // there, because the instance's headers may change while the request
+        // is in flight. The partition is undefined while the cache may not be
+        // used. In that case the handle taken after the response works out
+        // its own partition.
         const { partition } = this.processCache('index', url) || {}
         request = this.indexRequests[key] = this.fetchIndex(prefix)
         request.partition = partition
@@ -856,7 +858,7 @@ export { DruxtClient }
   * @param {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, measured as stored JSON.
   * @param {number} [cache.ttl] - Seconds a cached response may live at most. It never extends Cache-Control.
   * @param {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the session cookie name.
-  * @param {string[]} [cache.vary] - Request headers that change Drupal's answer, such as `Accept-Language`. Entries are kept apart by what a request sends for each.
+  * @param {string[]} [cache.vary] - Request headers that change Drupal's answer, such as `Accept-Language`. Entries are stored separately for each value a request sends for them.
   * @param {boolean} [debug=false] - Enable Debug mode for verbose console log messages.
   * @param {string} [endpoint=jsonapi] - The JSON:API endpoint.
   * @param {string} [jsonapiResourceConfig=jsonapi_resource_config--jsonapi_resource_config] -

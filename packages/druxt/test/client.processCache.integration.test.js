@@ -175,7 +175,8 @@ describe('DruxtClient process cache, against a server', () => {
     expect(dump().content || {}).toEqual({})
     expect(dump().index || {}).toEqual({})
 
-    // One that always answers the same is kept, under what it sent.
+    // With an interceptor that sets the same value every time, the response is
+    // stored in the partition for that value.
     await withInterceptor(() => 'es').getResource('node--article', article)
     expect(Object.keys(dump().content)).toEqual(['\naccept-language: es'])
   })
