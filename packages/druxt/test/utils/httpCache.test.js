@@ -186,6 +186,21 @@ describe('cachedRequest', () => {
     expect(send).toHaveBeenCalledTimes(6)
   })
 
+  test('a reader with a shorter ttl is not answered with an answer older than it', async () => {
+    jest.useFakeTimers()
+    try {
+      const send = sender()
+      await cachedRequest({ ...options, ttl: 300 }, request(), send)
+      jest.advanceTimersByTime(2000)
+      await cachedRequest({ ...options, ttl: 300 }, request(), send)
+      expect(send).toHaveBeenCalledTimes(1)
+      await cachedRequest({ ...options, ttl: 1 }, request(), send)
+      expect(send).toHaveBeenCalledTimes(2)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   test('a fresh answer that may not be kept takes the old one out', async () => {
     await cachedRequest(options, request(), sender({ body: '"old"' }))
     const closed = sender({ body: '"new"', headers: { 'cache-control': 'no-store' } })

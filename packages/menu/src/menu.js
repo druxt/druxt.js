@@ -232,8 +232,10 @@ class DruxtMenu {
     await this.druxt.getIndex(undefined, prefix)
     // A clear while the index was fetched leaves the client without one, so
     // it is fetched again.
-    if (!(this.druxt.index || {})[prefix]) await this.druxt.getIndex(undefined, prefix)
-    const index = this.druxt.index[prefix]
+    // Read as the client's own property, as a prefix may be any text.
+    const held = () => Object.prototype.hasOwnProperty.call(this.druxt.index || {}, prefix) && this.druxt.index[prefix]
+    if (!held()) await this.druxt.getIndex(undefined, prefix)
+    const index = held() || {}
     if (!(index[menuItemsResource] || {}).href) {
       index[menuItemsResource] = { href: `${prefix || ''}${this.druxt.options.endpoint}/menu_items/${menuName}` }
     }

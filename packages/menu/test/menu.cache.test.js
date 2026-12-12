@@ -103,6 +103,22 @@ describe('DruxtMenu server cache', () => {
     expect(entities.length).toBeGreaterThan(0)
   })
 
+  test('a prefix that names the prototype adds nothing to every object', async () => {
+    const druxtClient = {
+      options: { endpoint: '/jsonapi' },
+      index: {},
+      getIndex: async () => ({}),
+      getCollectionAll: jest.fn(async () => [{ data: [] }]),
+    }
+    const menu = new DruxtMenu(server.baseUrl, { druxtClient, menu: { jsonApiMenuItems: true } })
+    try {
+      await menu.get('main', undefined, '__proto__')
+      expect({}['menu_items--main']).toBeUndefined()
+    } finally {
+      delete Object.prototype['menu_items--main']
+    }
+  })
+
   test('a client without the cache area option still works', async () => {
     // An older druxt, whose getCollectionAll() takes no cache area.
     const druxtClient = {
