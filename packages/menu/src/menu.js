@@ -15,6 +15,10 @@ const GENERATION = Symbol.for('druxt.processCacheGeneration')
 // How long each menu result may be cached: the shortest Cache-Control lifetime of its pages.
 const lifetimes = new WeakMap()
 
+// The values of the `cache.vary` headers each menu result's pages were sent
+// with, or `null` when its pages differ.
+const variants = new WeakMap()
+
 /**
  * DruxtMenu class.
  *
@@ -188,7 +192,13 @@ class DruxtMenu {
         // earlier entry stays. A recorded 0 is Drupal refusing, which set() keeps.
         // The write is also dropped when the cache was cleared while the request
         // was in flight: the result was fetched before the clear and predates it.
-        if (after && lifetimes.has(result)) after.set(sharedKey, result, lifetimes.get(result), since)
+        // A menu is also not stored when a page of it was sent with other
+        // values for the headers in `cache.vary` than the partition is keyed
+        // by. The instance's headers may have changed between two pages.
+        const wanted = (shared || after || {}).variant
+        const sent = variants.get(result)
+        const matches = sent === undefined || wanted === undefined || sent === wanted
+        if (after && matches && lifetimes.has(result)) after.set(sharedKey, result, lifetimes.get(result), since)
         return result
       })()
       cache.set(cacheKey, request)
@@ -243,6 +253,10 @@ class DruxtMenu {
   withLifetime(result, collections) {
     const lifetime = (collection) => typeof this.druxt.cacheLifetime === 'function' ? this.druxt.cacheLifetime(collection) : 0
     lifetimes.set(result, collections.length ? Math.min(...collections.map(lifetime)) : 0)
+    if (typeof this.druxt.cacheVariant === 'function' && collections.length) {
+      const sent = collections.map((collection) => this.druxt.cacheVariant(collection))
+      variants.set(result, sent.every((item) => item === sent[0]) ? sent[0] : null)
+    }
     return result
   }
 

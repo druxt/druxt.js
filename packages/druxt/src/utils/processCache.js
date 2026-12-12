@@ -147,9 +147,9 @@ const CASE_INSENSITIVE_HEADERS = ['accept-charset', 'accept-encoding', 'accept-l
 // Returns `null` when the sent value is unknown. That happens when an
 // interceptor can't be run, when a transform throws, and when two versions of
 // Axios would send different values for a listed header.
-const varyKey = (axios, vary, url) => {
+const varyKey = (vary, probe) => {
   if (!vary || !vary.length) return ''
-  const { config, skipped, initial } = probeRequest(axios, url)
+  const { config, skipped, initial, layer } = probe()
   if (skipped) return null
   const sent = (config || {}).headers || {}
   // Axios calls each transform with the config as `this`. It passes the
@@ -190,7 +190,7 @@ const varyKey = (axios, vary, url) => {
   // - Neither changed. The top-level value is sent.
   const effective = (name) => {
     const top = read(sent, name)
-    const maps = ['get', 'common'].map((map) => [read(sent[map], name), read((initial || {})[map], name)])
+    const maps = [[read(layer, name), read(layer, name)], [read(sent.common, name), read((initial || {}).common, name)]]
     if (top === UNCERTAIN || maps.some(([value]) => value === UNCERTAIN)) return UNCERTAIN
     if (!same(top, read(initial, name))) {
       const held = maps.some(([value]) => value !== undefined && value !== false && value !== null)
@@ -225,10 +225,11 @@ const variantOf = (values) => values
  * @param {object} axios - The Axios instance.
  * @param {string[]} [vary] - The headers the site lists in `cache.vary`.
  * @param {string} [url] - The URL of the request about to be made.
+ * @param {object} [request] - The request's own options, which an interceptor may read.
  *
  * @returns {?string} The values. An empty string in a browser or when no header is listed, and `null` when the values are unknown.
  */
-export const requestVariant = (axios, vary, url) => runtime.isServer() ? varyKey(axios, vary, url) : ''
+export const requestVariant = (axios, vary, url, request) => runtime.isServer() ? varyKey(vary, () => probeRequest(axios, url, request)) : ''
 
 /**
  * Returns the values a request was sent with for the headers a site lists in
@@ -321,16 +322,18 @@ export const hasCredentials = (axios, sessionCookie = DRUPAL_SESSION_COOKIE, url
  *
  * @param {object} axios - The Axios instance.
  * @param {string} sessionCookie - A pattern for the session cookie name.
- * @param {string} url - The URL of the request about to be made.
+ * @param {Function} probe - Returns the result of `probeRequest()` for the request about to be made.
  *
  * @returns {boolean}
  * @private
  */
-const anonymous = (axios, sessionCookie = DRUPAL_SESSION_COOKIE, url = '') => {
+const anonymous = (axios, sessionCookie = DRUPAL_SESSION_COOKIE, probe) => {
   if (!axios) return true
   if (credentialed.has(axios) || configHasCredentials(axios.defaults, sessionCookie)) return false
-  const { credentials, skipped } = probeInterceptors(axios, sessionCookie, url)
-  return !credentials && !(skipped && !seen.has(axios))
+  const manager = (axios.interceptors || {}).request
+  if (!manager || typeof manager.forEach !== 'function') return true
+  const { config, skipped } = probe()
+  return !configHasCredentials(config, sessionCookie) && !(skipped && !seen.has(axios))
 }
 
 /** Marks a probe config, so an interceptor can tell it from a request. */
@@ -383,11 +386,14 @@ const flattenHeaders = (headers) => {
 const probeHeaders = (headers) => {
   const find = (name) => Object.keys(headers).find((key) => key.toLowerCase() === String(name).toLowerCase())
   const methods = {
-    set(name, value) {
+    // As AxiosHeaders does: `false` turns the header off, and a header that
+    // is off stays off unless `rewrite` is true.
+    set(name, value, rewrite) {
       if (name && typeof name === 'object') {
-        for (const [key, item] of Object.entries(name)) methods.set(key, item)
-      } else if (value !== undefined && value !== false) {
+        for (const [key, item] of Object.entries(name)) methods.set(key, item, value)
+      } else if (value !== undefined) {
         const key = find(name)
+        if (key && headers[key] === false && rewrite !== true) return headers
         if (key && key !== name) delete headers[key]
         headers[name] = value
       }
@@ -449,21 +455,26 @@ const probeInterceptors = (axios, sessionCookie, url) => {
  *
  * @param {object} axios - The Axios instance.
  * @param {string} url - The URL of the request about to be made.
+ * @param {object} [request] - The request's own options, such as a timeout, which an interceptor may read.
  *
- * @returns {{config: object, skipped: boolean, initial: object}} The config, whether an interceptor was skipped, and the headers as they were before the interceptors ran. The config lacks the changes of a skipped interceptor.
+ * @returns {{config: object, skipped: boolean, initial: object, layer: object}} The config, whether an interceptor was skipped, the headers as they were before the interceptors ran, and the instance's GET defaults. The config lacks the changes of a skipped interceptor.
  * @private
  */
-const probeRequest = (axios, url) => {
+const probeRequest = (axios, url, request = {}) => {
   const defaults = copy({ ...((axios || {}).defaults || {}) })
   // Own properties only, so headers held in a class are copied too.
   const headers = probeHeaders(flattenHeaders(copy({ ...(((axios || {}).defaults || {}).headers || {}) })))
   // A copy of the headers before any interceptor runs. Comparing against it
   // shows what an interceptor changed.
   const initial = copy({ ...headers })
-  let config = { ...defaults, headers, method: 'get', url, [PROBE]: true }
+  // The GET defaults. Axios 0.x merges them in as the request leaves, after
+  // the interceptors. They can't be kept on the probe's headers, because
+  // `get` is a method of the headers class there.
+  const layer = copy({ ...((((axios || {}).defaults || {}).headers || {}).get || {}) })
+  let config = { ...defaults, ...copy({ ...request }), headers, method: 'get', url, [PROBE]: true }
   let skipped = false
   const manager = ((axios || {}).interceptors || {}).request
-  if (!manager || typeof manager.forEach !== 'function') return { config, skipped, initial }
+  if (!manager || typeof manager.forEach !== 'function') return { config, skipped, initial, layer }
 
   const handlers = []
   manager.forEach((handler) => {
@@ -500,7 +511,7 @@ const probeRequest = (axios, url) => {
     }
     if (next) config = next
   }
-  return { config, skipped, initial }
+  return { config, skipped, initial, layer }
 }
 
 /**
@@ -634,20 +645,27 @@ export const parseCacheLifetime = (headers, vary = []) => {
  * @param {Function} [options.sizeOf] - Measures a value for `maxSize`. The bytes of its JSON by default.
  * @param {string} [options.url] - The URL of the request the cache is asked for, which the request interceptors are probed with.
  * @param {string[]} [options.vary] - Request headers that change Drupal's answer, such as `Accept-Language`. Entries are stored separately for each value a client sends for them, as they are for each consumer.
+ * @param {object} [options.request] - The request's own options, such as a timeout, which a request interceptor may read.
  * @param {string} [options.partition] - The `partition` of the handle that was taken as the request started. Pass it when taking a second handle after the request has resolved.
  *
  * @returns {?{get: Function, set: Function, partition: string}} The cache, or `null` when it must not be used.
  */
-export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf = jsonSize, url, vary, partition: given } = {}) => {
-  if (!runtime.isServer() || !anonymous(axios, sessionCookie, url)) return null
+export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf = jsonSize, url, vary, partition: given, request } = {}) => {
+  if (!runtime.isServer()) return null
+  // The interceptors run once for a lookup. The credentials and the listed
+  // headers are read from the same run, as a second run may differ.
+  let probed
+  const probe = () => probed || (probed = probeRequest(axios, url, request))
+  if (!anonymous(axios, sessionCookie, probe)) return null
 
   // A partition is named after the client's consumer ID and the values it
   // sends for the headers in `vary`. A handle taken after a request has
   // resolved is passed the partition the request started in, because the
   // instance's headers may have changed in the meantime.
   let consumer = given
+  let variant
   if (consumer === undefined) {
-    const variant = varyKey(axios, vary, url)
+    variant = varyKey(vary, probe)
     if (variant === null) return null
     consumer = consumerId(axios) + variant
   }
@@ -716,6 +734,11 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
     // The partition this handle reads from and writes to. Pass it when taking
     // a second handle after the request has resolved.
     partition: consumer,
+
+    // The values of the listed headers the lookup expects the request to be
+    // sent with. Compare them with `sentVariant()` of the response before
+    // storing it. Undefined on a handle that was passed its partition.
+    variant,
 
     // The reader's cap applies too, so a shorter ttl never serves an older entry.
     get(key) {

@@ -1035,6 +1035,31 @@ describe('processCache - vary', () => {
     expect(processCache('vary', { axios: instance })).not.toBeNull()
   })
 
+  test('an option of the request that an interceptor reads is part of the probe', () => {
+    const byTimeout = () => intercepted((config) => {
+      config.headers['Accept-Language'] = config.timeout > 1000 ? 'en' : 'es'
+      return config
+    })
+    processCache('vary', { axios: byTimeout(), vary: ['Accept-Language'], request: { timeout: 5000 } }).set('key', 'en', 60)
+    expect(language('en').get('key')).toBe('en')
+    expect(processCache('vary', { axios: byTimeout(), vary: ['Accept-Language'] }).get('key')).toBe(undefined)
+  })
+
+  test('a header that an interceptor sets to false on the headers class is not sent', () => {
+    // Axios 1 doesn't send a header whose value was set to `false`.
+    const off = { ...intercepted((config) => { config.headers.set('Accept-Language', false); return config }), defaults: { headers: { common: { 'Accept-Language': 'en' } } } }
+    processCache('vary', { axios: off, vary: ['Accept-Language'] }).set('key', 'none', 60)
+    expect(language(undefined).get('key')).toBe('none')
+    expect(language('en').get('key')).toBe(undefined)
+  })
+
+  test('a GET default an interceptor deletes from the request alone turns the cache off, as it may still be sent', () => {
+    // Axios 0.x merges the GET map in after the interceptors, as it does the common one.
+    const deletes = { ...intercepted((config) => { delete config.headers['Accept-Language']; return config }), defaults: { headers: { get: { 'Accept-Language': 'en' } } } }
+    expect(processCache('vary', { axios: deletes, vary: ['Accept-Language'] })).toBeNull()
+    expect(processCache('vary', { axios: deletes })).not.toBeNull()
+  })
+
   test('sentVariant reads what a request left with, in the form its partition is named in', () => {
     const vary = ['Accept-Language']
     const instance = axios({ 'Accept-Language': 'es-ES,  es;q=0.9' })
