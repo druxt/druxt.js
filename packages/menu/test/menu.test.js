@@ -74,6 +74,33 @@ describe('DruxtMenu class', () => {
     expect((await menu.get('main')).entities).toStrictEqual([])
   })
 
+  test.each([false, true])('get - keeps valid items from incomplete collections (jsonApiMenuItems: %s)', async (jsonApiMenuItems) => {
+    const prefix = '/es'
+    const resource = jsonApiMenuItems ? 'menu_items--main' : 'menu_link_content--menu_link_content'
+    const indexed = { href: '/es/jsonapi/custom-menu' }
+    const first = { id: 'home', attributes: { url: '/es' } }
+    const last = { id: 'about', attributes: { url: '/es/about', parent: 'home' } }
+    const index = { [prefix]: { [resource]: indexed } }
+    const druxtClient = {
+      options: { endpoint: '/jsonapi' },
+      index,
+      getIndex: jest.fn(async () => index[prefix]),
+      getCollectionAll: jest.fn(async () => [{ data: [first] }, false, {}, { data: [last] }]),
+    }
+    const menu = new DruxtMenu(baseUrl, { druxtClient, menu: { jsonApiMenuItems } })
+
+    const { entities } = await menu.get('main', undefined, prefix)
+    expect(entities.map(({ id }) => id)).toEqual(['home', 'about'])
+    expect(druxtClient.getCollectionAll).toHaveBeenCalledWith(resource, expect.anything(), prefix, { cacheArea: 'menu' })
+    if (jsonApiMenuItems) {
+      expect(index[prefix][resource].href).toBe('/es/jsonapi/custom-menu')
+      expect(entities.map(({ attributes: { link, parent } }) => [link.uri, parent])).toEqual([
+        ['internal:/es', null],
+        ['internal:/es/about', 'home'],
+      ])
+    }
+  })
+
   test('get - concurrent requests share one fetch', async () => {
     const menu = new DruxtMenu(baseUrl, { menu: { jsonApiMenuItems: true } })
     menu.getJsonApiMenuItems = jest.fn()

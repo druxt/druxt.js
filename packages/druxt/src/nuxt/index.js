@@ -244,12 +244,13 @@ export { DruxtNuxtModule }
  *   Off under `nuxt dev`. `false` turns it off.
  * @property {boolean} [cache.content=false] - Also keep entities, collections, views and route lookups, under the
  *   same rules. Pair it with a clear from Drupal, as content changes far more often than menus.
- * @property {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, measured as stored JSON.
+ * @property {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, each counted with its URL and headers.
  *   Past it the least recently used go first, and a response larger than the limit is not kept.
  * @property {number} [cache.ttl] - Seconds a cached response may live at most. It shortens Drupal's lifetime,
  *   never extends it.
  * @property {string} [cache.secret] - Turns on `POST /_druxt/cache/clear`, which empties the cache when the
  *   `X-Druxt-Secret` header matches. It stays on the server and is never sent to the browser.
+ * @property {string[]} [cache.vary] - Request headers that change Drupal's answer when its `Vary` header does not name them.
  * @property {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the name of the backend's session
  *   cookie. A request with a matching cookie never uses the cache.
  *

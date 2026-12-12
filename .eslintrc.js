@@ -26,7 +26,8 @@ module.exports = {
   },
   overrides: [
     {
-      files: ['*.test.js', '**/__tests__/**/*.js', 'test/**/*.js'],
+      // A package's test helpers call jest's globals too.
+      files: ['*.test.js', '**/__tests__/**/*.js', 'test/**/*.js', 'packages/*/test/helpers/**/*.js'],
       env: { jest: true }
     },
     {

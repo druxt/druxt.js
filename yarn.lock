@@ -6186,6 +6186,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"axios-1@npm:axios@1.18.1, axios@npm:^1.13.5":
+  version: 1.18.1
+  resolution: "axios@npm:1.18.1"
+  dependencies:
+    follow-redirects: ^1.16.0
+    form-data: ^4.0.5
+    https-proxy-agent: ^5.0.1
+    proxy-from-env: ^2.1.0
+  checksum: e7a0c1f73f3d17ef5c5b09259b6aae0c1d841fe3b4ef76964ac5aca97b1cf30724cdedb9a514ccc435682dc690f4486580c5babfe897fbcbd500627bd2e86f6d
+  languageName: node
+  linkType: hard
+
 "axios-retry@npm:^3.1.9":
   version: 3.9.1
   resolution: "axios-retry@npm:3.9.1"
@@ -6224,18 +6236,6 @@ __metadata:
     form-data: ^4.0.4
     proxy-from-env: ^1.1.0
   checksum: ff260939e4e3835d9ae1bacbfadcb48b1d53ba38e7aa53869cd6c69c7c04fa2e3799236dfc0557f56ccecdc866adf1abab693ad8df6ee374818520d68b1e7814
-  languageName: node
-  linkType: hard
-
-"axios@npm:^1.13.5":
-  version: 1.18.1
-  resolution: "axios@npm:1.18.1"
-  dependencies:
-    follow-redirects: ^1.16.0
-    form-data: ^4.0.5
-    https-proxy-agent: ^5.0.1
-    proxy-from-env: ^2.1.0
-  checksum: e7a0c1f73f3d17ef5c5b09259b6aae0c1d841fe3b4ef76964ac5aca97b1cf30724cdedb9a514ccc435682dc690f4486580c5babfe897fbcbd500627bd2e86f6d
   languageName: node
   linkType: hard
 
@@ -9184,6 +9184,7 @@ __metadata:
     "@nuxtjs/proxy": ^2.1.0
     "@storybook/addon-docs": ^6.5.16
     "@vue/devtools-api": ^6.6.4
+    axios-1: "npm:axios@1.18.1"
     chalk: ^4.1.2
     consola: ^2.15.3
     core-js: ^3.50.0
@@ -9192,7 +9193,9 @@ __metadata:
     druxt-test-utils: ^0.2.16
     express: ^4.22.2
     express-rate-limit: ^7.5.1
+    http-cache-semantics: 4.3.0
     launch-editor: ^2.14.1
+    lru-cache: 7.18.3
     md5: ^2.3.0
     querystring: ^0.2.1
     scule: ^0.3.2
@@ -11874,6 +11877,13 @@ __metadata:
   version: 1.0.5
   resolution: "html-void-elements@npm:1.0.5"
   checksum: 1a56f4f6cfbeb994c21701ff72b4b7f556fe784a70e5e554d1566ff775af83b91ea93f10664f039a67802d9f7b40d4a7f1ed20312bab47bd88d89bd792ea84ca
+  languageName: node
+  linkType: hard
+
+"http-cache-semantics@npm:4.3.0":
+  version: 4.3.0
+  resolution: "http-cache-semantics@npm:4.3.0"
+  checksum: ca72a39d6a1a45b1cb1ddb37c9bac9ce69737a20e2f37cbf9866198424c370686c0bb19f125813e15da256a2f9d526a0fdfc7236b1f078826f2742ab95c93040
   languageName: node
   linkType: hard
 
@@ -14706,6 +14716,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lru-cache@npm:7.18.3, lru-cache@npm:^7.7.1":
+  version: 7.18.3
+  resolution: "lru-cache@npm:7.18.3"
+  checksum: e550d772384709deea3f141af34b6d4fa392e2e418c1498c078de0ee63670f1f46f5eee746e8ef7e69e1c895af0d4224e62ee33e66a543a14763b0f2e74c1356
+  languageName: node
+  linkType: hard
+
 "lru-cache@npm:^10.0.1, lru-cache@npm:^10.2.0":
   version: 10.4.3
   resolution: "lru-cache@npm:10.4.3"
@@ -14735,13 +14752,6 @@ __metadata:
   dependencies:
     yallist: ^4.0.0
   checksum: f97f499f898f23e4585742138a22f22526254fdba6d75d41a1c2526b3b6cc5747ef59c5612ba7375f42aca4f8461950e925ba08c991ead0651b4918b7c978297
-  languageName: node
-  linkType: hard
-
-"lru-cache@npm:^7.7.1":
-  version: 7.18.3
-  resolution: "lru-cache@npm:7.18.3"
-  checksum: e550d772384709deea3f141af34b6d4fa392e2e418c1498c078de0ee63670f1f46f5eee746e8ef7e69e1c895af0d4224e62ee33e66a543a14763b0f2e74c1356
   languageName: node
   linkType: hard
 

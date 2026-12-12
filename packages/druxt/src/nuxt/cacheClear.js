@@ -1,6 +1,6 @@
 // Bundled into the Nuxt module, which registers it as a function. A file under
 // server-middleware/ is copied into dist/ on its own and could not import the process cache.
-import { resetProcessCache } from '../utils/processCache'
+import { clearHttpCache } from '../utils/httpCache'
 
 // Compares in time that depends on the caller's input alone: the loop runs its
 // length, and the secret's content and length only feed the accumulator. Node's
@@ -35,7 +35,7 @@ export const cacheClearHandler = (secret) => (req, res) => {
     return res.end()
   }
 
-  resetProcessCache()
+  clearHttpCache()
   res.statusCode = 204
   res.end()
 }

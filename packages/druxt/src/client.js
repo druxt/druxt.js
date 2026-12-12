@@ -1,7 +1,8 @@
 import axios from 'axios'
 import { stringify } from 'querystring'
 import consola from 'consola'
-import { byteSize, isProbe, nextRequest, parseCacheLifetime, processCache, processCacheGeneration, resetProcessCache, watchCredentials } from './utils/processCache'
+import { deprecated } from './deprecate'
+import { cacheAxios, clearHttpCache, derive, lifetimeOf } from './utils/httpCache'
 
 // Shared JSON:API index cache. Keyed by the Axios instance, which carries the
 // credentials, then by base URL, endpoint and resource config, so clients on
@@ -10,18 +11,19 @@ import { byteSize, isProbe, nextRequest, parseCacheLifetime, processCache, proce
 // concurrent clients share one fetch.
 const indexCache = new WeakMap()
 
-// How long each fetched document may be cached, from its Cache-Control header.
+// The response each fetched document came in, which says how long it may be
+// cached and which cache entry it is.
 const lifetimes = new WeakMap()
 
-// The default for `cache.maxSize`, in bytes of stored JSON. Each process cache
+// The default for `cache.maxSize`, in bytes of stored JSON. Each server cache
 // scope may grow to 50 MB.
 const DEFAULT_MAX_SIZE = 50 * 1024 * 1024
 
-// Request options that never change the response, so a request with only these may use the content cache.
-const CACHE_SAFE_OPTIONS = ['validateStatus', 'timeout']
-
-// The extra get() argument a bypass needs, and none otherwise.
-const requestOptions = ({ bypassCache } = {}) => (bypassCache ? [{ bypassCache: true }] : [])
+// The extra get() argument a bypass or a cache area needs, and none otherwise.
+const requestOptions = ({ bypassCache, cacheArea } = {}) => {
+  const options = { ...(bypassCache && { bypassCache: true }), ...(cacheArea && { cacheArea }) }
+  return Object.keys(options).length ? [options] : []
+}
 
 /**
  * Whether a query value is an object or array to serialize in bracket notation.
@@ -150,8 +152,7 @@ class DruxtClient {
       const log = this.log
       // @TODO - Add test coverage.
       this.axios.interceptors.request.use((config) => {
-        // The process cache runs request interceptors on a probe; it is not a request.
-        if (!isProbe(config)) log.info(config.url)
+        log.info(config.url)
         return config
       }, (error) => {
         log.error(error)
@@ -175,8 +176,13 @@ class DruxtClient {
     // A leading slash, so a prefix joins the endpoint as `/es/api` however it was given.
     this.options.endpoint = `/${String(this.options.endpoint).replace(/^\/+/, '')}`
 
-    // See credentials an interceptor adds, so the process cache is withheld from this instance.
-    if (this.options.cache) watchCredentials(this.axios, this.options.cache.sessionCookie)
+    // Put the server cache under the instance, where it sees each request as
+    // it is sent.
+    if (this.options.cache) {
+      if (cacheAxios(this.axios, axios.getAdapter) === false) {
+        this.log.warn('The server cache is off: the adapter of this Axios instance cannot be wrapped.')
+      }
+    }
 
     // Share the index between clients on the same Axios instance, base URL,
     // endpoint and resource config.
@@ -220,33 +226,22 @@ class DruxtClient {
     // A request in flight predates the clear: later callers start their own.
     for (const key of Object.keys(this.indexRequests)) delete this.indexRequests[key]
     this.indexCache.generation += 1
-    resetProcessCache()
+    clearHttpCache()
     this.cacheGeneration += 1
   }
 
   /**
    * Get the process cache for a scope.
    *
-   * The cache holds server-side responses between requests, each for as long
-   * as its Cache-Control header allows. It is off unless the `cache` option is
-   * set, and it is skipped for any request that sends an Authorization header,
-   * basic auth or a session cookie.
+   * @deprecated in druxt:0.26.0 and is removed from druxt:2.0.0.
+   *   Fetch with `get()`, which the server cache keeps the response of.
+   * @see https://druxtjs.org/modules/druxt/deprecations#druxtclient-processcache
    *
-   * The `content` scope, which holds every other GET response, is also off
-   * unless `cache.content` is set.
-   *
-   * @param {string} scope - The cache scope, e.g. 'index', 'menu' or 'content'.
-   * @param {string} [url] - The URL of the request the cache is asked for. The JSON:API endpoint by default.
-   *
-   * @returns {?object} The cache, or null when it must not be used.
+   * @returns {null} Always `null`, the answer for a cache that must not be used.
    */
-  processCache(scope, url = this.options.endpoint) {
-    if (!this.options.cache) return null
-    const { ttl, sessionCookie, maxSize = DEFAULT_MAX_SIZE, content } = this.options.cache
-    if (scope === 'content' && !content) return null
-    // A content entry holds its document as text already, so its size is that text's bytes.
-    const sizeOf = scope === 'content' ? (value) => byteSize(value.body) : undefined
-    return processCache(scope, { axios: this.axios, ttl, sessionCookie, maxSize, sizeOf, url })
+  processCache() {
+    deprecated('druxtclient-processcache')
+    return null
   }
 
   /**
@@ -257,10 +252,7 @@ class DruxtClient {
    * @returns {number} Seconds, from the response's Cache-Control. 0 when it may not be cached or is unknown.
    */
   cacheLifetime(document) {
-    const record = document && typeof document === 'object' && lifetimes.get(document)
-    if (!record) return 0
-    // Counted from when the response arrived, not from when it is stored.
-    return Math.max(0, record.seconds - Math.floor((Date.now() - record.at) / 1000))
+    return lifetimeOf(document && typeof document === 'object' && lifetimes.get(document))
   }
 
   /**
@@ -452,75 +444,42 @@ class DruxtClient {
    * Execute an Axios GET request, with permission checking and error handling.
    *
    * With `cache.content` set, a response to a request without credentials is
-   * kept in the process cache for as long as its Cache-Control allows, and
-   * the next server request for the same URL is answered from it.
+   * kept on the server for as long as its Cache-Control allows, and the next
+   * server request for the same URL is answered from it. The cache wraps the
+   * Axios adapter, so it reads the request as it is sent, after every
+   * interceptor.
    *
    * @example @lang js
    * const res = await this.$druxt.get('/jsonapi/node/article')
    *
    * @param {string} url - The URL to GET.
    * @param {object} [options] - An Axios options object.
-   * @param {boolean} [options.bypassCache] - Fetch from Drupal even when the process cache holds the URL, and store the fresh response.
+   * @param {boolean} [options.bypassCache] - Fetch from Drupal even when the server cache holds the URL, and store the fresh response.
+   * @param {string} [options.cacheArea] - A cache area of the caller's own, such as `menu`. Its responses are kept without `cache.content`.
    *
    * @returns {object} The Axios response.
    */
   async get(url, options) {
-    const { bypassCache, ...config } = options || {}
-
-    // The key is the backend and the URL alone, so a request whose own options
-    // could change the response, such as headers, auth, params or a baseURL,
-    // is never read from or stored. It may carry credentials, or ask for a
-    // variant such as another language, consumer, query or backend.
-    // Only a 200 is stored, so a caller whose validateStatus refuses one goes to Drupal.
-    const cacheable = Object.keys(config).every((option) => CACHE_SAFE_OPTIONS.includes(option)) &&
-      (typeof config.validateStatus !== 'function' || config.validateStatus(200))
-    const before = cacheable ? this.processCache('content', url) : null
-    const key = JSON.stringify([this.indexKey, url])
-    if (before && !bypassCache) {
-      const stored = before.get(key)
-      if (stored) return this.storedResponse(stored)
+    const { bypassCache, cacheArea, ...config } = options || {}
+    // Options that were all the client's own leave nothing for Axios.
+    const own = options && Object.keys(options).length > 0 && !Object.keys(config).length
+    // Read by the cache under Axios, which leaves a request without it alone.
+    // An area keeps the response without `cache.content`.
+    const cache = this.options.cache && {
+      druxtCache: { options: { maxSize: DEFAULT_MAX_SIZE, ...this.options.cache }, bypass: !!bypassCache, area: cacheArea }
     }
 
     try {
-      // Its place in the order requests started in, which a timestamp cannot give two requests in one millisecond.
-      const started = nextRequest()
-      const res = await this.axios.get(url, options ? config : undefined)
-      const seconds = parseCacheLifetime((res || {}).headers)
-      const at = Date.now()
-      // Kept with its arrival time, so the lifetime read later is what is left of it.
-      if (res && res.data && typeof res.data === 'object') lifetimes.set(res.data, { seconds, at })
-
-      // Asked again once resolved, as the request may have shown the instance to be credentialed.
-      // Only a 200 is kept: a stored 404 would hide a page published after it.
-      const after = before && this.processCache('content', url)
-      // A request that started later, such as a bypass, may have stored its fresher answer already.
-      const current = after && after.get(key)
-      if (after && !(current && current.started > started) && res && res.status === 200 && res.data && typeof res.data === 'object') {
-        // Stored as text, so no caller can change what the next request reads.
-        const value = { body: JSON.stringify(res.data), headers: { ...res.headers }, seconds, at, started }
-        after.set(key, value, seconds, before.generation)
-      }
+      const res = await this.axios.get(url, cache ? { ...config, ...cache } : options && !own ? config : undefined)
+      // Kept with the response, so its lifetime and cache entry can be read
+      // later.
+      if (res && res.data && typeof res.data === 'object') lifetimes.set(res.data, res)
 
       return res
     } catch(err) {
       // Throw formatted error.
       this.error(err, { url })
     }
-  }
-
-  /**
-   * Builds a response from a process cache entry.
-   *
-   * @private
-   * @param {object} stored - The stored entry.
-   *
-   * @returns {object} A response with a fresh copy of the stored document.
-   */
-  storedResponse(stored) {
-    const data = JSON.parse(stored.body)
-    lifetimes.set(data, { seconds: stored.seconds, at: stored.at })
-    // Only a 200 is stored.
-    return { data, status: 200, headers: { ...stored.headers } }
   }
 
   /**
@@ -598,16 +557,6 @@ class DruxtClient {
    * @returns {object} The resource index object or the specified resource.
    */
   async getIndex(resource, prefix) {
-    // The URL fetchIndex() asks for, which the cache probes with.
-    const url = [prefix, this.options.endpoint].join('')
-    if (!(this.index || {})[prefix]) {
-      // An index fetched by an earlier server request without credentials.
-      const shared = this.processCache('index', url)
-      const sharedKey = [this.indexKey, prefix || ''].join(':')
-      const stored = shared && shared.get(sharedKey)
-      if (stored) this.index[prefix] = stored
-    }
-
     if (!(this.index || {})[prefix]) {
       // Concurrent callers, on this client or another sharing the index,
       // wait on one request. A failed request is dropped so the next call retries.
@@ -616,11 +565,7 @@ class DruxtClient {
       let request = this.indexRequests[key]
       if (!request) {
         request = this.indexRequests[key] = this.fetchIndex(prefix)
-        // The process cache's generation as the request starts, which a call joining it later shares. Taken
-        // whether or not the cache may be used yet, as the response can make it usable.
-        request.since = processCacheGeneration()
       }
-      const { since } = request
       let fetched
       try {
         fetched = await request
@@ -633,9 +578,6 @@ class DruxtClient {
         return resource ? fetched.index[resource] || false : fetched.index
       }
       this.index[prefix] = fetched.index
-      const shared = this.processCache('index', url)
-      // Dropped when the process cache was cleared while the request was in flight.
-      if (shared) shared.set(key, fetched.index, fetched.lifetime, since)
     }
 
     return resource ? this.index[prefix][resource] || false : this.index[prefix]
@@ -647,11 +589,38 @@ class DruxtClient {
    * @private
    * @param {string} [prefix] - (Optional) The JSON:API endpoint prefix or langcode.
    *
-   * @returns {{index: object, lifetime: number}} The index, and the seconds it may be cached from its Cache-Control.
+   * @returns {{index: object}} The index.
    */
   async fetchIndex(prefix) {
     const url = [prefix, this.options.endpoint].join('')
-    const { data } = await this.get(url)
+    const { data } = await this.get(url, { cacheArea: 'index' })
+    // Built once for as long as the cache answers with the same responses.
+    const entryOf = (document) => (lifetimes.get(document) || {}).entry
+    const resourceConfig = (data.links || {})[this.options.jsonapiResourceConfig]
+    let config
+    if (resourceConfig) {
+      try {
+        config = (await this.get(stripOrigin(resourceConfig.href, urlPath(this.options.baseUrl)), { cacheArea: 'index' })).data
+      } catch(err) {
+        this.log.warn(err.message)
+      }
+    }
+    const documents = [data, config].filter(Boolean)
+    const index = derive(`index:${this.indexKey}`, documents.map(entryOf), () => this.buildIndex(data, config, url))
+    return { index }
+  }
+
+  /**
+   * Builds the index from the JSON:API entry point and the resource config.
+   *
+   * @private
+   * @param {object} data - The JSON:API entry point document.
+   * @param {object} [config] - The JSON:API resource config collection.
+   * @param {string} url - The URL the entry point was fetched from, for an error.
+   *
+   * @returns {object} The index.
+   */
+  buildIndex(data, config, url) {
     let index = data.links
 
     // Throw error if index is invalid.
@@ -671,20 +640,8 @@ class DruxtClient {
 
     // Use JSON:API resource config to decorate the index.
     // @TODO - Add test coverage.
-    // The merged index lives no longer than any response it was built from.
-    const documents = [data]
-    if (index[this.options.jsonapiResourceConfig]) {
-      let resources = []
-
-      // Get JSON:API resource config if permissions setup correctly.
-      try {
-        const config = (await this.get(index[this.options.jsonapiResourceConfig].href)).data
-        resources = config.data
-        documents.push(config)
-      } catch(err) {
-        this.log.warn(err.message)
-      }
-
+    if (config) {
+      const resources = config.data
       for (const resourceType in resources) {
         const resource = resources[resourceType]
         const internal = resource.attributes.drupal_internal__id.split('--')
@@ -704,7 +661,7 @@ class DruxtClient {
       }
     }
 
-    return { index, lifetime: Math.min(...documents.map((document) => this.cacheLifetime(document))) }
+    return index
   }
 
   /**
@@ -838,8 +795,9 @@ export { DruxtClient }
   * @param {object} [cache] - Server-side cache shared between requests that do not send credentials, each
   *   response kept for as long as its Cache-Control allows. Off by default. The Nuxt module turns it on in production.
   * @param {boolean} [cache.content=false] - Also keep entities, collections, views and route lookups, not only the index and menus.
-  * @param {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, measured as stored JSON.
+  * @param {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, each counted with its URL and headers.
   * @param {number} [cache.ttl] - Seconds a cached response may live at most. It never extends Cache-Control.
+  * @param {string[]} [cache.vary] - Request headers that change Drupal's answer when its `Vary` header does not name them.
   * @param {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the session cookie name.
   * @param {boolean} [debug=false] - Enable Debug mode for verbose console log messages.
   * @param {string} [endpoint=jsonapi] - The JSON:API endpoint.

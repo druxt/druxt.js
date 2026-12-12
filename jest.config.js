@@ -38,10 +38,12 @@ module.exports = {
   // Source maps, so a failure's stack trace and a debugger's breakpoints land on
   // the line in the source file. Without them esbuild's output is shorter than
   // the source and neither lines up.
+  // The `node12` target turns a dynamic `import()` into a `require()`, as
+  // jest cannot run one. The server cache loads its libraries that way.
   transform: {
-    '^.+\\.(js)$': ['esbuild-jest', { sourcemap: true }],
+    '^.+\\.(js)$': ['esbuild-jest', { sourcemap: true, target: 'node12' }],
     // esbuild-jest reads a file as text unless it knows the extension.
-    '^.+\\.(mjs)$': ['esbuild-jest', { sourcemap: true, loaders: { '.mjs': 'js' } }],
+    '^.+\\.(mjs)$': ['esbuild-jest', { sourcemap: true, target: 'node12', loaders: { '.mjs': 'js' } }],
     '^.+\\.(vue)$': 'vue-jest'
   },
   transformIgnorePatterns: ['/node_modules/(?!(druxt))']
