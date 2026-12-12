@@ -34,6 +34,41 @@ export const nextRequest = () => ++sequence.value
 // The running size of a consumer's entries, held on its map of entries.
 const SIZE = Symbol.for('druxt.processCacheSize')
 
+// The key of a record stored on each scope's map of consumers. The record
+// lists every entry in the scope, least recently used first, and their total
+// size. It also tracks when to check for expired entries: the number of writes
+// since the last check, and the earliest time at which an entry can expire.
+const ORDER = Symbol.for('druxt.processCacheOrder')
+
+/**
+ * The maximum number of partitions in a cache scope. Each consumer has one
+ * partition. Adding a partition beyond this limit evicts the least recently
+ * used partition and all of its entries.
+ */
+export const MAX_PARTITIONS = 32
+
+// Returns a scope's map of consumers. Creates the map, and the record of the
+// order of its entries, when the scope is new.
+const scopeOf = (scope) => {
+  if (!scopes.has(scope)) scopes.set(scope, new Map())
+  const consumers = scopes.get(scope)
+  if (!consumers[ORDER]) consumers[ORDER] = { entries: new Map(), size: 0, writes: 0 }
+  return consumers
+}
+
+// Removes an entry from its scope. Also removes the consumer's partition when
+// that was its last entry.
+const drop = (consumers, entry) => {
+  const order = consumers[ORDER]
+  if (!order.entries.delete(entry)) return
+  order.size -= entry.size
+  const entries = consumers.get(entry.consumer)
+  if (!entries || entries.get(entry.key) !== entry) return
+  entries.delete(entry.key)
+  entries[SIZE] = (entries[SIZE] || 0) - entry.size
+  if (!entries.size) consumers.delete(entry.consumer)
+}
+
 /**
  * The size of a string in UTF-8 bytes.
  *
@@ -433,7 +468,7 @@ export const parseCacheLifetime = (headers) => {
  * @param {object} options.axios - The Axios instance the request uses.
  * @param {number} [options.ttl] - Seconds an entry may live at most. It shortens a lifetime, never extends one, and 0 keeps nothing.
  * @param {string} [options.sessionCookie] - A pattern for the session cookie name.
- * @param {number} [options.maxSize] - The size the scope keeps per consumer at most, in bytes of stored JSON. Past it, expired entries go first, then the least recently used, and a value larger than the whole limit is not stored.
+ * @param {number} [options.maxSize] - The maximum size of the scope, across all of its consumers, in bytes of stored JSON. When the scope is over it, expired entries are evicted first, then the least recently used entries of any consumer. A value larger than the whole limit is not stored.
  * @param {Function} [options.sizeOf] - Measures a value for `maxSize`. The bytes of its JSON by default.
  * @param {string} [options.url] - The URL of the request the cache is asked for, which the request interceptors are probed with.
  *
@@ -442,33 +477,60 @@ export const parseCacheLifetime = (headers) => {
 export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf = jsonSize, url } = {}) => {
   if (!runtime.isServer() || !anonymous(axios, sessionCookie, url)) return null
 
-  if (!scopes.has(scope)) scopes.set(scope, new Map())
-  const consumers = scopes.get(scope)
+  const consumers = scopeOf(scope)
+  const order = consumers[ORDER]
   const consumer = consumerId(axios)
-  if (!consumers.has(consumer)) consumers.set(consumer, new Map())
-  const entries = consumers.get(consumer)
+  // Returns this consumer's map of entries, and marks it as the most recently
+  // used partition in the scope. With `create`, a consumer that has no
+  // partition yet gets one. That evicts the least recently used partitions,
+  // and their entries, to stay within MAX_PARTITIONS. Without `create`, such a
+  // consumer gets undefined and the scope doesn't change, which is how a read
+  // that misses avoids adding a partition.
+  const partition = (create) => {
+    const held = consumers.get(consumer)
+    if (!held && !create) return undefined
+    const entries = held || new Map()
+    // A Map iterates in insertion order. Deleting the consumer here and adding
+    // it again below moves it to the end, which leaves the least recently used
+    // partition first.
+    consumers.delete(consumer)
+    if (!held) {
+      for (const [key, evicted] of consumers) {
+        if (consumers.size < MAX_PARTITIONS) break
+        for (const entry of evicted.values()) drop(consumers, entry)
+        consumers.delete(key)
+      }
+    }
+    consumers.set(consumer, entries)
+    return entries
+  }
   // A ttl caps what may be kept, so 0 keeps nothing; without one, Drupal's lifetime stands.
   const cap = (seconds) => (typeof ttl === 'number' ? Math.min(seconds, ttl) : seconds)
   const taken = generation.value
 
   const expired = (entry, now = Date.now()) => now - entry.created >= entry.seconds * 1000
-  // The running size of the entries, kept on the map so every handle and copy of the module agrees.
-  const total = () => entries[SIZE] || 0
-  const remove = (key) => {
-    const entry = entries.get(key)
-    if (!entry) return
-    entries[SIZE] = total() - entry.size
-    entries.delete(key)
-  }
   const bounded = typeof maxSize === 'number'
-  // Keeps the scope within `maxSize`: expired entries go first, then the least recently used.
+  // Evicts entries until the scope is within `maxSize`. Expired entries are
+  // evicted first, then the least recently used entries of any consumer.
+  // Checking for expired entries reads every entry in the scope. The check
+  // only runs once `order.expires` has passed, which is the earliest time at
+  // which an entry can expire. A scope that another copy of this module has
+  // written to has no `order.expires`. That scope is checked after as many
+  // writes as it has entries.
   const bound = () => {
-    if (!bounded || total() <= maxSize) return
+    if (!bounded || order.size <= maxSize) return
     const now = Date.now()
-    for (const [key, entry] of entries) if (expired(entry, now)) remove(key)
-    for (const key of entries.keys()) {
-      if (total() <= maxSize) break
-      remove(key)
+    if (order.expires === undefined ? order.writes >= order.entries.size : now >= order.expires) {
+      order.writes = 0
+      order.expires = Infinity
+      for (const entry of [...order.entries.keys()]) {
+        if (expired(entry, now)) drop(consumers, entry)
+        else order.expires = Math.min(order.expires, entry.created + entry.seconds * 1000)
+      }
+    }
+    for (const entry of order.entries.keys()) {
+      if (order.size <= maxSize) break
+      drop(consumers, entry)
     }
   }
 
@@ -480,17 +542,19 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
 
     // The reader's cap applies too, so a shorter ttl never serves an older entry.
     get(key) {
-      const entry = entries.get(key)
+      const entries = partition(false)
+      const entry = entries && entries.get(key)
       if (!entry) return undefined
       // Past its own lifetime the entry is no use to any reader, so it goes.
       if (expired(entry)) {
-        remove(key)
+        drop(consumers, entry)
         return undefined
       }
       if (Date.now() - entry.created >= cap(entry.seconds) * 1000) return undefined
-      // A Map keeps insertion order, so moving a read entry to the end keeps the oldest first.
-      entries.delete(key)
-      entries.set(key, entry)
+      // A Map iterates in insertion order. Moving the entry that was read to
+      // the end leaves the least recently used entry first.
+      order.entries.delete(entry)
+      order.entries.set(entry, true)
       return entry.value
     },
 
@@ -509,15 +573,30 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
      */
     set(key, value, seconds, since) {
       if (since !== undefined && since !== generation.value) return value
-      remove(key)
-      if (cap(seconds) > 0) {
-        const size = sizeOf(value)
-        // A value larger than the whole limit would empty the scope and still not fit.
-        if (bounded && size > maxSize) return value
-        entries.set(key, { value, seconds: cap(seconds), created: Date.now(), size })
-        entries[SIZE] = total() + size
-        bound()
+      const earlier = (consumers.get(consumer) || new Map()).get(key)
+      if (earlier) drop(consumers, earlier)
+      // Not `<= 0`, which a lifetime that is not a number would pass.
+      if (!(cap(seconds) > 0)) return value
+      const size = sizeOf(value)
+      // A value larger than the whole limit can never fit, and making room for
+      // it would evict every other entry. It is not stored. The check comes
+      // before `partition(true)`, which means a rejected value doesn't add a
+      // partition.
+      if (bounded && size > maxSize) return value
+      const entries = partition(true)
+      const entry = { value, seconds: cap(seconds), created: Date.now(), size, key, consumer }
+      entries.set(key, entry)
+      entries[SIZE] = (entries[SIZE] || 0) + size
+      order.entries.set(entry, true)
+      order.size += size
+      order.writes += 1
+      // `order.expires` is only reliable when this copy of the module has seen
+      // every entry in the scope. Otherwise it is left undefined, and `bound()`
+      // counts writes instead.
+      if (order.expires !== undefined || order.entries.size === 1) {
+        order.expires = Math.min(order.expires === undefined ? Infinity : order.expires, entry.created + entry.seconds * 1000)
       }
+      bound()
       return value
     },
   }

@@ -13,7 +13,8 @@ const indexCache = new WeakMap()
 // How long each fetched document may be cached, from its Cache-Control header.
 const lifetimes = new WeakMap()
 
-// The size a process cache scope keeps per consumer when `cache.maxSize` is not set: 50 MB of stored JSON.
+// The default for `cache.maxSize`, in bytes of stored JSON. Each process cache
+// scope may grow to 50 MB.
 const DEFAULT_MAX_SIZE = 50 * 1024 * 1024
 
 // Request options that never change the response, so a request with only these may use the content cache.
