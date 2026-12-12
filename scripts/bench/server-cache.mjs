@@ -1,33 +1,34 @@
 /**
- * A benchmark for the process cache in `packages/druxt/src/utils/processCache.js`.
+ * A benchmark for the server cache in `packages/druxt/src/utils/httpCache.js`.
  *
- * It drives the real `processCache()` the way the client's cache does: each request takes a handle for its consumer,
- * reads the document, and on a miss stores what Drupal would have answered. The workloads are seeded, so every run
- * sends the same requests in the same order, and each one runs at the 50 MB default `maxSize` and at a small one
- * that forces eviction. For each it prints the hit rate overall and per partition, the bytes held (peak and final),
- * the evictions, and the time a get and a set take, median and p99, over several runs to show the machine's spread.
+ * It drives the real `cachedRequest()` the way the client's cache does: each request is sent with its consumer's
+ * headers, and on a miss a sender answers with a document of the size Drupal would have sent. The workloads are
+ * seeded, so every run sends the same requests in the same order, and each one runs at the 50 MB default `maxSize`
+ * and at a small one that forces eviction. For each it prints the hit rate overall and per consumer group, the
+ * bytes held (peak and final), the evictions, and the time a hit and a miss take, median and p99, over several runs
+ * to show the machine's spread.
  *
- *     node scripts/bench/process-cache.mjs [--runs 5] [--requests 200000] [--only a,c] [--sizes 50,5] [--json out.json]
+ *     node scripts/bench/server-cache.mjs [--runs 5] [--requests 200000] [--only a,c] [--sizes 50,5] [--json out.json]
  *
  * `--sizes` takes the `maxSize` values to run at, in MB.
  *
- * `--cache <module>` runs the workloads against another copy of `processCache.js`, such as one from an earlier
+ * `--cache <module>` runs the workloads against another copy of `httpCache.js`, such as one from an earlier
  * release, read from its file as an ES module. Run each copy in its own process: every copy of the cache shares one
- * store on `globalThis`. Each request's consumer is sent as the `X-Consumer-ID` default header of an Axios instance,
- * as the client sends it.
+ * store on `globalThis`. Each request's consumer is sent as its `X-Consumer-ID` header, as the client sends it.
  *
- * Values are small objects whose `sizeOf` is the document's size, so a set is timed without measuring a body, and
- * the bytes held are the bytes the cache counts against `maxSize`, not the process's heap.
+ * A document is text of its size, so the bytes held are the bytes the cache counts against `maxSize`, not the
+ * process's heap. A miss is timed without the sender, which answers at once.
  */
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 // `--name value` flags, as Node 16 has no util.parseArgs.
-const args = { runs: '5', requests: '200000', sizes: '50,5', cache: path.join(root, 'packages/druxt/src/utils/processCache.js') }
+const args = { runs: '5', requests: '200000', sizes: '50,5', cache: path.join(root, 'packages/druxt/src/utils/httpCache.js') }
 for (let i = 2; i < process.argv.length; i += 2) {
   const flag = process.argv[i]
   const name = flag.replace(/^--/, '')
@@ -50,25 +51,22 @@ const count = (flag, value) => {
 }
 const RUNS = count('runs', args.runs)
 const REQUESTS = count('requests', args.requests)
-// The file is an ES module in a package that Node reads as CommonJS. It has no imports, which lets it be loaded from its text.
+// The file is an ES module in a package that Node reads as CommonJS, so it is loaded from its text. The two
+// libraries it imports are named by their files, as a module loaded from text cannot resolve a package.
+const require = createRequire(path.join(root, 'packages/druxt/package.json'))
 const source = fs.readFileSync(path.resolve(args.cache), 'utf8')
-const module = await import(`data:text/javascript,${encodeURIComponent(source)}`)
-// A client's consumer is the X-Consumer-ID it sends.
-const instance = (consumer) => ({ defaults: { headers: { common: consumer ? { 'X-Consumer-ID': consumer } : {} } } })
-const cache = {
-  processCache: (scope, { consumer, ...options }) => module.processCache(scope, { axios: instance(consumer), ...options }),
-  resetProcessCache: module.resetProcessCache,
-}
+  .replace(/import\('([^']+)'\)/g, (_, name) => `import(${JSON.stringify(pathToFileURL(require.resolve(name)).href)})`)
+const cache = await import(`data:text/javascript,${encodeURIComponent(source)}`)
 
 const MB = 1024 * 1024
 const KB = 1024
 const SIZES = args.sizes.split(',').map((size) => positive('sizes', size) * MB)
-const SCOPE = 'content'
+const AREA = 'content'
 // Long enough that nothing expires during a run, so every miss after the first read is an eviction.
-const LIFETIME = 3600
+const HEADERS = { 'cache-control': 'public, max-age=3600' }
 // The share of requests a run starts with that warm the cache and count for nothing.
 const WARM_UP = 0.25
-// How often, in sets, the bytes held are read for the peak.
+// How often, in misses, the bytes held are read for the peak.
 const SAMPLE_EVERY = 16
 
 /** A seeded generator of numbers in [0, 1): mulberry32. */
@@ -118,18 +116,18 @@ const REFRESH = 0.01
 
 /**
  * The workloads. Each request is `[group, consumer, key, size, refresh]`: the group is the label of the
- * partition in the results, and the attacker's thousands of consumers count as one group.
+ * consumers' label in the results, and the attacker's thousands of consumers count as one group.
  */
 const WORKLOADS = {
   a: {
-    title: 'one partition, a realistic site',
+    title: 'one consumer, a realistic site',
     build: (next, docs) => {
       const pick = ranked(DOCUMENTS, POPULARITY, next)
       return () => ['site', '', docs.order[pick()]]
     },
   },
   b: {
-    title: '4 partitions, equal traffic (four languages)',
+    title: '4 consumers, equal traffic (four languages)',
     build: (next, docs) => {
       const pick = ranked(DOCUMENTS, POPULARITY, next)
       return () => {
@@ -139,7 +137,7 @@ const WORKLOADS = {
     },
   },
   c: {
-    title: '4 partitions, one with 90% of traffic',
+    title: '4 consumers, one with 90% of traffic',
     build: (next, docs) => {
       const pick = ranked(DOCUMENTS, POPULARITY, next)
       return () => {
@@ -150,7 +148,7 @@ const WORKLOADS = {
     },
   },
   d: {
-    title: '32 partitions, a long tail',
+    title: '32 consumers, a long tail',
     build: (next, docs) => {
       const pick = ranked(DOCUMENTS, POPULARITY, next)
       const partition = ranked(32, 1.2, next)
@@ -161,7 +159,7 @@ const WORKLOADS = {
     },
   },
   e: {
-    title: 'an attacker cycling 5000 consumers, one small document each, beside a busy partition',
+    title: 'an attacker cycling 5000 consumers, one small document each, beside a busy site',
     build: (next, docs) => {
       const pick = ranked(DOCUMENTS, POPULARITY, next)
       let attack = 0
@@ -186,17 +184,11 @@ const WORKLOADS = {
   },
 }
 
-/** The bytes and entries the scope holds, read from the store every copy of the cache keeps on `globalThis`. */
+/** The bytes and entries the area holds, and the consumers they are kept for. */
 const held = () => {
-  const area = globalThis[Symbol.for('druxt.processCache')]?.get(SCOPE)
-  const size = Symbol.for('druxt.processCacheSize')
-  let bytes = 0
-  let entries = 0
-  for (const partition of area?.values() || []) {
-    bytes += partition[size] || 0
-    entries += partition.size
-  }
-  return { bytes, entries, partitions: area?.size || 0 }
+  const urls = Object.values(cache.dumpHttpCache()[AREA] || {})
+  const sizes = urls.flat()
+  return { bytes: sizes.reduce((sum, size) => sum + size, 0), entries: sizes.length, urls: urls.length }
 }
 
 const percentile = (values, p) => {
@@ -206,44 +198,48 @@ const percentile = (values, p) => {
 const median = (values) => percentile(values, 0.5)
 
 /** One run of a workload at one `maxSize`. */
-const run = (id, maxSize, seed) => {
+const run = async (id, maxSize, seed) => {
   const next = random(seed)
   const docs = site(DOCUMENTS, next)
   const request = WORKLOADS[id].build(next, docs)
-  const sizeOf = (value) => value.size
-  cache.resetProcessCache()
+  cache.clearHttpCache()
 
-  const gets = []
-  const sets = []
+  const hits = []
+  const misses = []
   const groups = {}
   let inserts = 0
   let peak = 0
-  let written = 0
+  let sent = 0
   const warm = Math.floor(REQUESTS * WARM_UP)
   for (let i = 0; i < REQUESTS; i++) {
     const [group, consumer, doc] = request(i)
-    const key = `["https://drupal.example","/jsonapi/node/page/${doc}"]`
+    const url = `https://drupal.example/jsonapi/node/page/${doc}`
+    const headers = consumer ? { 'x-consumer-id': consumer } : {}
     const counted = i >= warm
-    const refresh = next() < REFRESH
+    const bypass = next() < REFRESH
+    // Made before the clock starts, as Drupal's work is not the cache's.
+    const body = 'x'.repeat(docs.sizes[doc])
+    let missed = false
+    const send = async () => {
+      missed = true
+      return { status: 200, headers: HEADERS, body }
+    }
 
-    let start = performance.now()
-    const value = cache.processCache(SCOPE, { consumer, maxSize, sizeOf }).get(key)
-    const read = performance.now() - start
+    const start = performance.now()
+    await cache.cachedRequest({ area: AREA, maxSize }, { method: 'GET', url, headers }, send, { bypass })
+    const took = performance.now() - start
+    const hit = !missed
     if (counted) {
-      gets.push(read)
+      ;(hit ? hits : misses).push(took)
       const tally = groups[group] || (groups[group] = { hits: 0, requests: 0 })
       tally.requests++
-      if (value) tally.hits++
+      // A bypass that found an answer to replace would have been a hit.
+      if (hit) tally.hits++
     }
-    if (value && !refresh) continue
-
-    start = performance.now()
-    cache.processCache(SCOPE, { consumer, maxSize, sizeOf }).set(key, { doc, size: docs.sizes[doc] }, LIFETIME)
-    const wrote = performance.now() - start
-    if (counted) sets.push(wrote)
-    // A value over the whole limit is never stored, so it isn't one a later eviction removed.
-    if (!value && docs.sizes[doc] <= maxSize) inserts++
-    if (++written % SAMPLE_EVERY === 0) peak = Math.max(peak, held().bytes)
+    if (hit) continue
+    // A document over the whole limit is never stored, so it isn't one a later eviction removed.
+    if (!bypass && docs.sizes[doc] <= maxSize) inserts++
+    if (++sent % SAMPLE_EVERY === 0) peak = Math.max(peak, held().bytes)
   }
   const end = held()
   const all = Object.values(groups).reduce((sum, g) => ({ hits: sum.hits + g.hits, requests: sum.requests + g.requests }), { hits: 0, requests: 0 })
@@ -252,10 +248,10 @@ const run = (id, maxSize, seed) => {
     hit: all.hits / all.requests,
     peak: Math.max(peak, end.bytes),
     final: end.bytes,
-    evictions: inserts - end.entries,
-    partitions: end.partitions,
-    get: { p50: median(gets), p99: percentile(gets, 0.99) },
-    set: { p50: median(sets), p99: percentile(sets, 0.99) },
+    evictions: Math.max(0, inserts - end.entries),
+    urls: end.urls,
+    get: { p50: median(hits), p99: percentile(hits, 0.99) },
+    set: { p50: median(misses), p99: percentile(misses, 0.99) },
   }
 }
 
@@ -264,7 +260,8 @@ const results = []
 const started = performance.now()
 for (const id of ids) {
   for (const maxSize of SIZES) {
-    const runs = Array.from({ length: RUNS }, (_, r) => run(id, maxSize, 1000 + r))
+    const runs = []
+    for (let r = 0; r < RUNS; r++) runs.push(await run(id, maxSize, 1000 + r))
     // The workload is seeded per run. The counts differ only with the seed, and the timings differ with the machine.
     const spread = (pick) => ({ median: median(runs.map(pick)), min: Math.min(...runs.map(pick)), max: Math.max(...runs.map(pick)) })
     results.push({
@@ -276,7 +273,7 @@ for (const id of ids) {
       peak: spread((r) => r.peak),
       final: spread((r) => r.final),
       evictions: spread((r) => r.evictions),
-      partitions: spread((r) => r.partitions),
+      urls: spread((r) => r.urls),
       get: { p50: spread((r) => r.get.p50), p99: spread((r) => r.get.p99) },
       set: { p50: spread((r) => r.set.p50), p99: spread((r) => r.set.p99) },
     })
@@ -290,15 +287,15 @@ const percent = (n) => `${(n * 100).toFixed(1)}%`
 const mb = (n) => (n / MB).toFixed(1)
 const us = (s) => `${(s.median * 1000).toFixed(2)} (${(s.min * 1000).toFixed(2)}-${(s.max * 1000).toFixed(2)})`
 
-console.log(`# Process cache benchmark: ${label}\n`)
+console.log(`# Server cache benchmark: ${label}\n`)
 console.log(`${machine}. ${RUNS} runs of ${REQUESTS} requests per workload, ${seconds.toFixed(0)} s in all.`)
 console.log('Times in microseconds, the median over the runs with their range; hit rates after the first')
 console.log(`${WARM_UP * 100}% of requests.\n`)
-console.log('| workload | maxSize | hit rate | hit rate per partition | peak MB | final MB | evictions | partitions | get p50 | get p99 | set p50 | set p99 |')
+console.log('| workload | maxSize | hit rate | hit rate per group | peak MB | final MB | evictions | URLs | hit p50 | hit p99 | miss p50 | miss p99 |')
 console.log('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
 for (const r of results) {
   const groups = Object.entries(r.hits).map(([name, hit]) => `${name} ${percent(hit)}`).join(', ')
-  console.log(`| ${r.workload} | ${mb(r.maxSize)} MB | ${percent(r.hit.median)} | ${groups} | ${mb(r.peak.median)} | ${mb(r.final.median)} | ${r.evictions.median} | ${r.partitions.median} | ${us(r.get.p50)} | ${us(r.get.p99)} | ${us(r.set.p50)} | ${us(r.set.p99)} |`)
+  console.log(`| ${r.workload} | ${mb(r.maxSize)} MB | ${percent(r.hit.median)} | ${groups} | ${mb(r.peak.median)} | ${mb(r.final.median)} | ${r.evictions.median} | ${r.urls.median} | ${us(r.get.p50)} | ${us(r.get.p99)} | ${us(r.set.p50)} | ${us(r.set.p99)} |`)
 }
 console.log('')
 for (const id of ids) console.log(`- ${id}: ${WORKLOADS[id].title}`)

@@ -25,6 +25,14 @@
       "removal": "2.0.0",
       "message": "`DruxtComponentMixin` is deprecated.",
       "replacement": "Use `DruxtModule` instead."
+    },
+    "druxtclient-processcache": {
+      "kind": "method",
+      "subject": "`DruxtClient.processCache()`",
+      "since": "0.26.0",
+      "removal": "2.0.0",
+      "message": "`DruxtClient.processCache()` is deprecated and returns `null`.",
+      "replacement": "Fetch with `DruxtClient.get()`. The server cache keeps the response, and `cacheArea` gives a module an area of its own."
     }
   }
 }

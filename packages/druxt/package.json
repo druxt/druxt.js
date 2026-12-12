@@ -55,13 +55,16 @@
     "drupal-jsonapi-params": "^2.3.2",
     "express": "^4.22.2",
     "express-rate-limit": "^7.5.1",
+    "http-cache-semantics": "4.3.0",
     "launch-editor": "^2.14.1",
+    "lru-cache": "7.18.3",
     "md5": "^2.3.0",
     "querystring": "^0.2.1",
     "scule": "^0.3.2"
   },
   "devDependencies": {
     "@storybook/addon-docs": "^6.5.16",
+    "axios-1": "npm:axios@1.18.1",
     "druxt-test-utils": "^0.2.16"
   },
   "peerDependencies": {
