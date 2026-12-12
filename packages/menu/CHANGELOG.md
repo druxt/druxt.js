@@ -1,5 +1,24 @@
 # druxt-menu
 
+## 0.23.0 - 2026-12-12
+
+### Minor Changes
+
+- The built files now come with source maps, so a debugger attached to a Nuxt build or server steps through the original source and not the bundle. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  VS Code ignores source maps inside `node_modules` by default. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages in total, and nothing to what a browser downloads.
+
+### Patch Changes
+
+- Reading the deprecated `items` computed property of `DruxtMenu` now prints a warning that links to its entry on the deprecations page. Use `model` instead. Wrapper components and scoped slots still receive `items`, and are not affected. ([#1101](https://github.com/druxt/druxt.js/issues/1101), [`4caf0fd`](https://github.com/druxt/druxt.js/commit/4caf0fd669da97140f8b10fad36cffb155d6a661))
+- A view, entity, block or menu shows the new language after a client-side language switch, even when the switch comes while the previous fetch is still running. ([#940](https://github.com/druxt/druxt.js/issues/940), [`2651ff7`](https://github.com/druxt/druxt.js/commit/2651ff765ebc324cc868e4f7bb4db495e9fa8959))
+
+  The previous language's result is dropped when it arrives after the switch, rather than shown until the new language loads.
+
+  Sites that carry a patch adding a `lang` watcher to `DruxtView` (druxt-views) or `DruxtEntity` (druxt-entity) can drop it.
+
+- Updated dependencies: druxt@0.26.0, druxt-blocks@0.19.0.
+
 ## 0.22.2 - 2026-11-22
 
 ### Patch Changes
