@@ -42,8 +42,14 @@ const positive = (flag, value) => {
   if (!Number.isFinite(number) || number <= 0) throw new Error(`--${flag} takes a number above zero, not "${value}".`)
   return number
 }
-const RUNS = positive('runs', args.runs)
-const REQUESTS = positive('requests', args.requests)
+/** Returns a flag's value as a whole number above zero, for a count of runs or requests. */
+const count = (flag, value) => {
+  const number = positive(flag, value)
+  if (!Number.isInteger(number)) throw new Error(`--${flag} takes a whole number, not "${value}".`)
+  return number
+}
+const RUNS = count('runs', args.runs)
+const REQUESTS = count('requests', args.requests)
 // The file is an ES module in a package that Node reads as CommonJS. It has no imports, which lets it be loaded from its text.
 const source = fs.readFileSync(path.resolve(args.cache), 'utf8')
 const module = await import(`data:text/javascript,${encodeURIComponent(source)}`)

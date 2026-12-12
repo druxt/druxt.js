@@ -424,6 +424,12 @@ describe('processCache', () => {
     now.mockRestore()
   })
 
+  test('a ttl that is not a number keeps nothing', () => {
+    // `Number(undefined)`, as a site reading the ttl from an unset variable.
+    processCache('index', { axios: axios(), ttl: NaN }).set('key', 'value', 300)
+    expect(processCache('index', { axios: axios() }).get('key')).toBe(undefined)
+  })
+
   test('a ttl of 0 keeps nothing and reads nothing', () => {
     processCache('index', { axios: axios(), ttl: 0 }).set('key', 'value', 300)
     expect(processCache('index', { axios: axios() }).get('key')).toBe(undefined)

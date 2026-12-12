@@ -575,7 +575,8 @@ export const processCache = (scope, { axios, ttl, sessionCookie, maxSize, sizeOf
       if (since !== undefined && since !== generation.value) return value
       const earlier = (consumers.get(consumer) || new Map()).get(key)
       if (earlier) drop(consumers, earlier)
-      if (cap(seconds) <= 0) return value
+      // Not `<= 0`, which a lifetime that is not a number would pass.
+      if (!(cap(seconds) > 0)) return value
       const size = sizeOf(value)
       // A value larger than the whole limit can never fit, and making room for
       // it would evict every other entry. It is not stored. The check comes
