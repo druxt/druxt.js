@@ -211,6 +211,11 @@ export default {
       return false
     }
 
+    // The key this fetch is for, for a module with `druxt.stored`. A key that
+    // changes while it runs is fetched once it settles.
+    const { stored } = this.$options.druxt
+    if (typeof stored === 'function') this._druxtFetchKey = (stored.call(this, this) || {}).key
+
     // The language this fetch is for. A switch while it runs leaves its result unused, as the fetch the switch
     // starts follows this one.
     const lang = this.lang
@@ -381,8 +386,9 @@ export default {
     if (this.$isServer || typeof stored !== 'function') return
     const read = () => stored.call(this, this) || {}
     // Fetches again for the same key. A flush while that fetch runs leaves its
-    // answer out of the store and `held` false throughout, so the watcher sees
-    // no change; the fetch then runs once more.
+    // answer out of the store without the watcher seeing a change, so the fetch
+    // runs once more, also when the store holds the key by then, since that
+    // entry can be another module's partial copy.
     const refetch = (key) => {
       // Without Nuxt's `$fetch` there is no way to fetch again.
       if (read().key !== key || typeof this.$fetch !== 'function') return
@@ -393,13 +399,20 @@ export default {
         : () => {}
       const settled = () => {
         stop()
-        const now = read()
-        if (flushed && now.key === key && !now.held) refetch(key)
+        if (flushed) refetch(key)
       }
       Promise.resolve(this.$fetch()).then(settled, settled)
     }
     this.$watch(() => { const { key, held } = read(); return [key, !!held] }, ([key, held], [from, was]) => {
-      if (key !== from || !was || held) return
+      // A prop or the route changed. The module's own watcher calls `$fetch()`,
+      // which joins a fetch already running for the old key rather than
+      // starting one, so the new key is fetched once that fetch settles.
+      if (key !== from) {
+        const follow = () => { if (read().key === key && this._druxtFetchKey !== key) this.$fetch() }
+        if (this._fetchPromise && typeof this.$fetch === 'function') this._fetchPromise.then(follow, follow)
+        return
+      }
+      if (!was || held) return
       // A running fetch may show data it read before the flush. Once that fetch
       // settles, the module fetches again, also when the store holds the key by
       // then, since that entry can be another module's partial copy. The fetch

@@ -16,7 +16,7 @@ const { NuxtFetch, holdFetchDelay, settle } = require('../../../../test/nuxt-fet
 
 const lookups = () => drupal.requests().filter(({ path }) => /\/router\/translate-path$/.test(path)).length
 
-const mountRouter = async ({ value } = {}) => {
+const mountRouter = async ({ value, path } = {}) => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
   localVue.mixin(NuxtFetch)
@@ -32,9 +32,10 @@ const mountRouter = async ({ value } = {}) => {
   store.app = { context: { error: () => {}, isStatic: false }, store }
 
   const root = mount({
-    data: () => ({ value }),
-    // v-model only for a test that gives the module its data.
-    template: `<div><DruxtRouter ref="router" ${value ? 'v-model="value"' : ''} /></div>`,
+    data: () => ({ value, path }),
+    // v-model only for a test that gives the module its data, and the path
+    // prop only for a test that changes it.
+    template: `<div><DruxtRouter ref="router" ${value ? 'v-model="value"' : ''} ${path ? ':path="path"' : ''} /></div>`,
   }, {
     localVue,
     mocks: {
@@ -48,7 +49,7 @@ const mountRouter = async ({ value } = {}) => {
   })
   await settle(localVue)
 
-  return { localVue, store, router: root.vm.$refs.router }
+  return { localVue, store, root, router: root.vm.$refs.router }
 }
 
 describe('DruxtRouter follows the store', () => {
@@ -99,6 +100,24 @@ describe('DruxtRouter follows the store', () => {
     expect(lookups()).toBe(before + 2)
     expect(store.state.druxtRouter.routes['/']).toBeTruthy()
     expect(router.model).toBe(store.state.druxtRouter.routes['/'])
+  })
+
+  test('a new path while the route resolves again resolves the new path', async () => {
+    const { localVue, store, root, router } = await mountRouter({ path: '/' })
+    const { entered, release } = mockAxios.__hold(/\/router\/translate-path/)
+    try {
+      store.dispatch('druxt/clearCache')
+      await entered
+      // The path watcher's fetch joins the one already running for '/'.
+      root.vm.path = '/en/recipes'
+      await localVue.nextTick()
+    } finally {
+      release()
+    }
+    await settle(localVue)
+
+    expect(router.model).toBe(store.state.druxtRouter.routes['/en/recipes'])
+    expect(router.model.resolvedPath).toBe('/en/recipes')
   })
 
   test('a route stored again during a running fetch is the one shown', async () => {

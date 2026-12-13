@@ -145,6 +145,35 @@ describe('DruxtBlock follows the store', () => {
     expect(block.block.attributes.plugin).toBeTruthy()
   })
 
+  test('a block the region stores again in part after a second clearCache fetches in full', async () => {
+    const region = await mountBlocks('<DruxtBlockRegion ref="region" name="header" theme="umami" />')
+    const uuid = region.root.vm.$refs.region.blocks[0].id
+
+    const { localVue, store, root } = await mountBlocks(`<DruxtBlock ref="block" uuid="${uuid}" />`)
+    const block = root.vm.$refs.block
+    const { entered, release } = mockAxios.__hold(new RegExp(`/jsonapi/block/block/${uuid}`))
+    try {
+      store.dispatch('druxt/clearCache')
+      await entered
+      // The held request started before this flush, so the store won't keep its answer.
+      store.dispatch('druxt/clearCache')
+      // A region's collection stores each of its blocks with three fields.
+      const query = new DrupalJsonApiParams()
+        .addFilter('region', 'header')
+        .addFilter('status', '1')
+        .addFilter('theme', 'umami')
+        .addSort('weight')
+        .addFields('block--block', ['drupal_internal__id', 'visibility', 'weight'])
+      await store.dispatch('druxt/getCollection', { type: 'block--block', query, prefix: block.lang })
+      expect(store.state.druxt.resources['block--block'][uuid][block.lang]._druxt_full).toBeFalsy()
+    } finally {
+      release()
+    }
+    await settle(localVue)
+
+    expect(store.state.druxt.resources['block--block'][uuid][block.lang]._druxt_full).toBeTruthy()
+  })
+
   test('clearCache fetches a block by ID again', async () => {
     const region = await mountBlocks('<DruxtBlockRegion ref="region" name="header" theme="umami" />')
     const id = region.root.vm.$refs.region.blocks[0].attributes.drupal_internal__id
