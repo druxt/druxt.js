@@ -106,6 +106,51 @@ describe('buildDeprecations', () => {
     expect(page).toContain('<a id="example-old-method"></a>\n\n## `Example.oldMethod()`')
   })
 
+  describe('the page description', () => {
+    const description = (page) => page.match(/^description: '(.*)'$/m)[1].replace(/''/g, "'")
+    const many = (count) => ({
+      ...registry,
+      deprecations: Object.fromEntries(Array.from({ length: count }, (_, i) => [
+        `example-thing-${i}`,
+        { kind: 'prop', subject: `\`ExampleThing${i}\` \`options\` prop`, since: '0.1.0', removal: '2.0.0', message: null, replacement: null },
+      ])),
+    })
+
+    test('names what the package has deprecated, without Markdown', () => {
+      expect(description(build().page)).toBe(
+        'Deprecated in druxt-example: Example.oldMethod(), example/add hash argument and ExampleMixin. '
+        + 'The version that removes each, and what to use instead.',
+      )
+    })
+
+    test('counts the rest once the names would make it too long for a search result', () => {
+      const text = description(build({ registry: many(19) }).page)
+      expect(text).toBe(
+        'Deprecated in druxt-example: ExampleThing0 options prop, ExampleThing1 options prop and 17 more. '
+        + 'The version that removes each, and what to use instead.',
+      )
+      expect(text.length).toBeLessThanOrEqual(160)
+    })
+
+    test('differs between packages with the same kinds of deprecation', () => {
+      const other = { ...registry, package: 'druxt-other', module: 'other' }
+      expect(description(build().page)).not.toBe(description(build({ registry: other }).page))
+    })
+
+    test('speaks of one deprecation as one', () => {
+      const one = { ...registry, deprecations: { 'example-mixin': registry.deprecations['example-mixin'] } }
+      expect(description(build({ registry: one }).page)).toBe(
+        'Deprecated in druxt-example: ExampleMixin. The version that removes it, and what to use instead.',
+      )
+    })
+
+    test('stays valid front matter when a subject has an apostrophe', () => {
+      const quoted = { ...registry, deprecations: { x: { ...registry.deprecations['example-mixin'], subject: "The store's `hash`" } } }
+      const { page } = build({ registry: quoted })
+      expect(page).toMatch(/^description: 'Deprecated in druxt-example: The store''s hash\. /m)
+    })
+  })
+
   test('titles the core package\'s page "Druxt core deprecations"', () => {
     const { page } = build({ registry: { ...registry, package: 'druxt', module: 'druxt' } })
     expect(page).toContain('title: Druxt core deprecations')

@@ -5,6 +5,35 @@ const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1)
 // for each space.
 const slug = (heading) => heading.toLowerCase().replace(/[^a-z0-9 _-]/g, '').replace(/ /g, '-')
 
+// The longest description a search result shows in full.
+const DESCRIPTION_LENGTH = 160
+
+/**
+ * Describe the page by its package and what that package has deprecated, by
+ * name, so no two packages' pages describe themselves the same way. Names that
+ * would make it too long for a search result are counted instead.
+ *
+ * @param {string} pkg - The package name.
+ * @param {string[]} subjects - What each record deprecates, as inline Markdown.
+ *
+ * @returns {string} The description, as plain text.
+ */
+const pageDescription = (pkg, subjects) => {
+  const names = subjects.map((subject) => subject.replace(/`/g, ''))
+  const lead = `Deprecated in ${pkg}: `
+  const tail = `. The version that removes ${names.length > 1 ? 'each' : 'it'}, and what to use instead.`
+  const list = (shown) => {
+    const more = names.length - shown.length
+    if (more) return `${shown.join(', ')} and ${more} more`
+    return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown.join('')
+  }
+  let shown = names.slice(0, 1)
+  while (shown.length < names.length && (lead + list(names.slice(0, shown.length + 1)) + tail).length <= DESCRIPTION_LENGTH) {
+    shown = names.slice(0, shown.length + 1)
+  }
+  return lead + list(shown) + tail
+}
+
 /**
  * Build a package's deprecations page and its data file from the package's
  * deprecation records, `src/deprecations.json`.
@@ -72,7 +101,7 @@ export const buildDeprecations = ({ registry, version, ref, sources, apiRoutes =
   const registryFile = `packages/${registry.module}/src/deprecations.json`
   const page = `---
 title: ${title} deprecations
-description: 'What ${registry.package} has deprecated, the version each is removed in and what to use instead.'
+description: '${pageDescription(registry.package, deprecations.map((o) => o.subject)).replace(/'/g, "''")}'
 ---
 
 ${[
