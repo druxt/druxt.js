@@ -153,6 +153,28 @@ describe('buildDeprecations', () => {
       expect(text).not.toMatch(/\b1 more\b/)
     })
 
+    test('names the kind of every kind a record may have when it counts them', () => {
+      const kinds = ['behaviour', 'composable', 'function', 'option', 'wrapper']
+      for (const kind of kinds) {
+        const counted = many(19)
+        Object.values(counted.deprecations).forEach((record) => { record.kind = kind })
+        expect(description(build({ registry: counted }).page)).not.toContain(' more')
+      }
+    })
+
+    test('counts the deprecations when even the counts of each kind are too long', () => {
+      const kinds = ['argument', 'class', 'component', 'method', 'mixin', 'prop', 'store-action', 'store-mutation']
+      const long = {
+        ...registry,
+        deprecations: Object.fromEntries(kinds.map((kind, i) => [
+          `example-long-${i}`,
+          { kind, subject: `\`Example${'x'.repeat(100)}${i}\``, since: '0.1.0', removal: '2.0.0', message: null, replacement: null },
+        ])),
+      }
+      const text = description(build({ registry: long }).page)
+      expect(text).toBe('Deprecated in druxt-example: 8 deprecations. The version that removes each, and what to use instead.')
+    })
+
     test('differs between packages with the same kinds of deprecation', () => {
       const other = { ...registry, package: 'druxt-other', module: 'other' }
       expect(description(build().page)).not.toBe(description(build({ registry: other }).page))

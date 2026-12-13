@@ -13,6 +13,7 @@ automerge
 autoupdate
 axios
 behaviour
+behaviours
 bmewburn
 bootstrapvue
 bradlc

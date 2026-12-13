@@ -8,16 +8,22 @@ const slug = (heading) => heading.toLowerCase().replace(/[^a-z0-9 _-]/g, '').rep
 // The longest description a search result shows in full.
 const DESCRIPTION_LENGTH = 160
 
-// What the description calls a kind of deprecation it counts rather than names.
+// What the description calls a kind of deprecation it counts rather than names:
+// every kind a record may have.
 const KINDS = {
   argument: ['an argument', 'arguments'],
+  behaviour: ['a behaviour', 'behaviours'],
   class: ['a class', 'classes'],
   component: ['a component', 'components'],
+  composable: ['a composable', 'composables'],
+  function: ['a function', 'functions'],
   method: ['a method', 'methods'],
   mixin: ['a mixin', 'mixins'],
+  option: ['an option', 'options'],
   prop: ['a prop', 'props'],
   'store-action': ['a store action', 'store actions'],
   'store-mutation': ['a store mutation', 'store mutations'],
+  wrapper: ['a wrapper', 'wrappers'],
 }
 
 // Compare two versions, newest first.
@@ -41,6 +47,7 @@ const prose = (items) => items.length > 1
  * the same size the newest deprecation comes first. A kind whose names would
  * make the description too long for a search result is counted instead, as
  * "16 components" or "a method", never as "1 more", after the kinds it names.
+ * When even the counts are too long, the description counts the deprecations.
  *
  * @param {string} pkg - The package name.
  * @param {Object[]} records - The deprecations, with `kind`, `since` and `subject` as inline Markdown.
@@ -72,7 +79,8 @@ const pageDescription = (pkg, records) => {
   const named = groups.reduce((fits, group) => (
     describe([...fits, group]).length <= DESCRIPTION_LENGTH ? [...fits, group] : fits
   ), [])
-  return describe(named)
+  const described = describe(named)
+  return described.length <= DESCRIPTION_LENGTH ? described : `${lead}${records.length} deprecations${tail}`
 }
 
 /**
