@@ -139,7 +139,7 @@ describe('DruxtView follows the store', () => {
     server.root.destroy()
     // The server's request was refused, so the view arrives with no results.
     server.store.commit('druxt/views/flushResults', {})
-    const { localVue, store, view, rows } = await mountView({ hydrate: { store: server.store, data: { component, model, resource: false, view: config } } })
+    const { localVue, store, view, rows } = await mountView({ hydrate: { store: server.store, data: { component, model, resource: null, view: config } } })
     expect(rows()).toHaveLength(0)
     const before = resultsRequests()
 

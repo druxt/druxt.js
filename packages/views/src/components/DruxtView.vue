@@ -438,8 +438,6 @@ export default {
     // was hydrated with are a copy of the store's. Swap them for the store's
     // own object, because that object is what a flush removes.
     if (this.$isServer) return
-    // Mark the view as refused when the server left `false` as its results.
-    if (this.resource === false) this._druxtRefused = true
     if (!this.resource || this.hasStoredResults) return
     const json = JSON.stringify(this.resource)
     const key = Object.keys(this.storedResults).find((o) => JSON.stringify(this.storedResults[o]) === json)
@@ -449,6 +447,11 @@ export default {
   },
 
   mounted() {
+    // A view that mounts with no results and no fetch running was rendered on
+    // the server, and Drupal refused its results there. Mark it as refused, so
+    // that the next flush fetches them.
+    if (!this.resource && !(this.$fetchState || {}).pending) this._druxtRefused = true
+
     // If static, re-fetch data allowing for cache-bypass.
     // @TODO - Don't re-fetch in serverless configuration.
     if (this.$store.app.context.isStatic) {
