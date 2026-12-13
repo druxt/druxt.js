@@ -18,30 +18,17 @@
   // No forwardPorts. A port listed there is forwarded when the container
   // starts, whether or not anything listens on it, and DevPod's tunnel can stop
   // when that port is already taken on the host. VS Code forwards a port
-  // once a server listens on it instead, and these name the ones this
-  // repository's servers use. Each listens on 127.0.0.1, or on every address,
-  // which is where the forward connects.
+  // once a server listens on it instead, quietly. The examples serve from
+  // 3000 (site 3000, daisyui 3001, tailwind 3002, bootstrapvue 3004, the mock
+  // 3005), each on 127.0.0.1 or on every address, where the forward connects.
   "portsAttributes": {
-    "3000": { "label": "Nuxt: druxt-site example", "onAutoForward": "notify" },
-    "3001": {
-      "label": "Nuxt: druxt-daisyui example",
-      "onAutoForward": "notify"
-    },
-    "3002": {
-      "label": "Vite: druxt-tailwind example",
-      "onAutoForward": "notify"
-    },
-    "3004": {
-      "label": "Nuxt: druxt-bootstrapvue example",
-      "onAutoForward": "notify"
-    },
-    "3005": {
-      "label": "Decoupled Drupal mock (yarn example:mock)",
+    "3000-3099": {
+      "label": "Druxt examples",
       "onAutoForward": "silent"
     },
     "8888": {
       "label": "Umami backend (examples/drupal)",
-      "onAutoForward": "notify"
+      "onAutoForward": "silent"
     }
   },
   "customizations": {
