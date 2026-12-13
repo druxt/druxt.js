@@ -193,6 +193,21 @@ describe('DruxtJS Nuxt module', () => {
       expect(plugin.options.prefixes).toStrictEqual({ en: '', es: 'spanish' })
     })
 
+    test('a prefix a URL percent-encodes is proxied as the request writes it', async () => {
+      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', fr: 'français' }, decoupled: true })
+      mock.options.druxt = { ...site, proxy: { api: true } }
+      await DruxtNuxtModule.call(mock)
+
+      expect(mock.options.proxy).toStrictEqual({
+        '/jsonapi': site.baseUrl,
+        '/français/jsonapi': site.baseUrl,
+        '/fran%C3%A7ais/jsonapi': site.baseUrl,
+        '/router/translate-path': site.baseUrl,
+        '/français/router/translate-path': site.baseUrl,
+        '/fran%C3%A7ais/router/translate-path': site.baseUrl,
+      })
+    })
+
     test('the client gets the prefixes without the API proxy too', async () => {
       stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', es: 'es' } })
       mock.options.druxt = { ...site }

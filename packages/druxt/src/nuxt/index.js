@@ -84,15 +84,21 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
       // Main API Endpoint.
       proxies[options.endpoint] = options.baseUrl
 
+      // Each language's prefix, as written and as a request writes it. A
+      // request percent-encodes a prefix such as `français`, and the proxy
+      // compares the path without decoding it.
+      const written = Object.values(options.prefixes || {}).filter((prefix) => prefix)
+      const prefixes = [...new Set(written.reduce((all, prefix) => [...all, prefix, encodeURI(prefix)], []))]
+
       // The API endpoint under each language's prefix.
-      for (const prefix of Object.values(options.prefixes || {})) {
-        if (prefix) proxies[`/${prefix}${options.endpoint}`] = options.baseUrl
+      for (const prefix of prefixes) {
+        proxies[`/${prefix}${options.endpoint}`] = options.baseUrl
       }
 
       // Decoupled Router Endpoint, and under each language's prefix.
       proxies['/router/translate-path'] = options.baseUrl
-      for (const prefix of Object.values(options.prefixes || {})) {
-        if (prefix) proxies[`/${prefix}/router/translate-path`] = options.baseUrl
+      for (const prefix of prefixes) {
+        proxies[`/${prefix}/router/translate-path`] = options.baseUrl
       }
     }
 
