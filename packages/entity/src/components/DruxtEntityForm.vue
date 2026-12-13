@@ -142,7 +142,7 @@ export default {
       }
       this.response = undefined
       /**
-       * Emitted when the form is reset, after the last submission's response is cleared.
+       * Emitted once the form holds the stored entity again, without its unsaved edits or the last submission's response. Not emitted while the next language or another entity loads.
        */
       this.$emit('reset')
     },
