@@ -12,17 +12,22 @@
     // Without this, `mise install` tries to build Node from source inside
     // the container.
     "MISE_DISABLE_TOOLS": "node",
-    // Pin the example backend's port so the forward below always matches.
+    // Pin the example backend's port, so it keeps the label below.
     "WEBSERVER_PORT": "8888"
   },
-  "forwardPorts": [3000, 8888],
+  // No forwardPorts. A port listed there is forwarded when the container
+  // starts, whether or not anything listens on it, and DevPod's tunnel can stop
+  // when that port is already taken on the host. VS Code forwards a port
+  // once a server listens on it instead, quietly. The examples serve from
+  // 3000 (site 3000, daisyui 3001, tailwind 3002, bootstrapvue 3004, the mock
+  // 3005), each on 127.0.0.1 or on every address, where the forward connects.
   "portsAttributes": {
-    "3000": {
-      "label": "Nuxt (examples)",
+    "3000-3099": {
+      "label": "Druxt examples",
       "onAutoForward": "silent"
     },
     "8888": {
-      "label": "Umami backend (examples/drupal/.devtools)",
+      "label": "Umami backend (examples/drupal)",
       "onAutoForward": "silent"
     }
   },
