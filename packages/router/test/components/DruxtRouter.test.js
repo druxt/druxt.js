@@ -123,6 +123,35 @@ describe('DruxtRouterComponent', () => {
     expect(redirect).toBeCalledWith('/en')
   })
 
+  describe('Middleware - Redirect status', () => {
+    // Decoupled Router reports a redirect saved in Drupal with the status it
+    // was saved with, as a string.
+    const middleware = (result) => {
+      const redirect = jest.fn()
+      const store = { dispatch: jest.fn().mockResolvedValue(result) }
+      return DruxtRouterComponent.middleware({ $druxt: mocks.$druxt, redirect, route: { fullPath: '/old' }, store })
+        .then(() => redirect)
+    }
+    const saved = (status) => ({
+      redirect: '/new',
+      route: { redirect: [{ from: '/old', to: '/new', status }] }
+    })
+
+    test.each(['301', '302', '303', '307', '308'])('sends a saved %s with its status', async (status) => {
+      expect(await middleware(saved(status))).toHaveBeenCalledWith(Number(status), '/new')
+    })
+
+    test('sends a saved redirect without a redirect status as a 302', async () => {
+      expect(await middleware(saved('200'))).toHaveBeenCalledWith('/new')
+      expect(await middleware(saved(undefined))).toHaveBeenCalledWith('/new')
+    })
+
+    test("keeps the router's own redirects as they were", async () => {
+      // The path is an alias spelling of the canonical path; nothing is saved.
+      expect(await middleware({ redirect: '/canonical', route: { redirect: [] } })).toHaveBeenCalledWith('/canonical')
+    })
+  })
+
   test('Middleware - Error', async () => {
     // Mount component.
     const wrapper = mountComponent({}, '/error')
