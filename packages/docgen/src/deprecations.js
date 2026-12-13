@@ -8,30 +8,71 @@ const slug = (heading) => heading.toLowerCase().replace(/[^a-z0-9 _-]/g, '').rep
 // The longest description a search result shows in full.
 const DESCRIPTION_LENGTH = 160
 
+// What the description calls a kind of deprecation it counts rather than names.
+const KINDS = {
+  argument: ['an argument', 'arguments'],
+  class: ['a class', 'classes'],
+  component: ['a component', 'components'],
+  method: ['a method', 'methods'],
+  mixin: ['a mixin', 'mixins'],
+  prop: ['a prop', 'props'],
+  'store-action': ['a store action', 'store actions'],
+  'store-mutation': ['a store mutation', 'store mutations'],
+}
+
+// Compare two versions, newest first.
+const newest = (a, b) => {
+  const [x, y] = [a, b].map((v) => `${v || 0}`.split('.').map(Number))
+  const i = [0, 1, 2].find((n) => (x[n] || 0) !== (y[n] || 0))
+  return i === undefined ? 0 : (y[i] || 0) - (x[i] || 0)
+}
+
+// Join a list as prose: "a, b and c".
+const prose = (items) => items.length > 1
+  ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+  : items.join('')
+
 /**
- * Describe the page by its package and what that package has deprecated, by
- * name, so no two packages' pages describe themselves the same way. Names that
- * would make it too long for a search result are counted instead.
+ * Describe the page by its package and what that package has deprecated, so no
+ * two packages' pages describe themselves the same way.
+ *
+ * The records are grouped by kind. The kinds with the fewest records are named
+ * first, so one mixin is not lost behind sixteen components, and among kinds of
+ * the same size the newest deprecation comes first. A kind whose names would
+ * make the description too long for a search result is counted instead, as
+ * "16 components" or "a method", never as "1 more", after the kinds it names.
  *
  * @param {string} pkg - The package name.
- * @param {string[]} subjects - What each record deprecates, as inline Markdown.
+ * @param {Object[]} records - The deprecations, with `kind`, `since` and `subject` as inline Markdown.
  *
  * @returns {string} The description, as plain text.
  */
-const pageDescription = (pkg, subjects) => {
-  const names = subjects.map((subject) => subject.replace(/`/g, ''))
+const pageDescription = (pkg, records) => {
   const lead = `Deprecated in ${pkg}: `
-  const tail = `. The version that removes ${names.length > 1 ? 'each' : 'it'}, and what to use instead.`
-  const list = (shown) => {
-    const more = names.length - shown.length
-    if (more) return `${shown.join(', ')} and ${more} more`
-    return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown.join('')
+  const tail = `. The version that removes ${records.length > 1 ? 'each' : 'it'}, and what to use instead.`
+  const kinds = new Map()
+  records.forEach((record, index) => {
+    const group = kinds.get(record.kind) || { kind: record.kind, index, since: record.since, names: [] }
+    group.names.push(record.subject.replace(/`/g, ''))
+    if (newest(record.since, group.since) < 0) group.since = record.since
+    kinds.set(record.kind, group)
+  })
+  const groups = [...kinds.values()]
+    .sort((a, b) => a.names.length - b.names.length || newest(a.since, b.since) || a.index - b.index)
+  const count = ({ kind, names }) => {
+    const [one, many] = KINDS[kind] || ['one more', 'more']
+    return names.length > 1 ? `${names.length} ${many}` : one
   }
-  let shown = names.slice(0, 1)
-  while (shown.length < names.length && (lead + list(names.slice(0, shown.length + 1)) + tail).length <= DESCRIPTION_LENGTH) {
-    shown = names.slice(0, shown.length + 1)
-  }
-  return lead + list(shown) + tail
+  const describe = (named) => lead
+    + prose([
+      ...groups.filter((group) => named.includes(group)).flatMap((group) => group.names),
+      ...groups.filter((group) => !named.includes(group)).map(count),
+    ])
+    + tail
+  const named = groups.reduce((fits, group) => (
+    describe([...fits, group]).length <= DESCRIPTION_LENGTH ? [...fits, group] : fits
+  ), [])
+  return describe(named)
 }
 
 /**
@@ -101,7 +142,7 @@ export const buildDeprecations = ({ registry, version, ref, sources, apiRoutes =
   const registryFile = `packages/${registry.module}/src/deprecations.json`
   const page = `---
 title: ${title} deprecations
-description: '${pageDescription(registry.package, deprecations.map((o) => o.subject)).replace(/'/g, "''")}'
+description: '${pageDescription(registry.package, deprecations).replace(/'/g, "''")}'
 ---
 
 ${[

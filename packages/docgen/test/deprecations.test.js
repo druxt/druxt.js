@@ -123,13 +123,34 @@ describe('buildDeprecations', () => {
       )
     })
 
-    test('counts the rest once the names would make it too long for a search result', () => {
+    test('counts a kind once its names would make it too long for a search result', () => {
       const text = description(build({ registry: many(19) }).page)
+      expect(text).toBe('Deprecated in druxt-example: 19 props. The version that removes each, and what to use instead.')
+      expect(text.length).toBeLessThanOrEqual(160)
+    })
+
+    test('names the kinds with fewest deprecations first, so one is not lost behind many', () => {
+      const mixed = { ...registry, deprecations: { ...many(19).deprecations, 'example-mixin': registry.deprecations['example-mixin'] } }
+      const text = description(build({ registry: mixed }).page)
+      expect(text).toBe('Deprecated in druxt-example: ExampleMixin and 19 props. The version that removes each, and what to use instead.')
+    })
+
+    test('names the newest first among kinds of the same size', () => {
+      const text = description(build().page)
+      expect(text.indexOf('Example.oldMethod()')).toBeLessThan(text.indexOf('ExampleMixin'))
+      const reversed = { ...registry, deprecations: { ...registry.deprecations, 'example-mixin': { ...registry.deprecations['example-mixin'], since: '0.9.0' } } }
+      const newer = description(build({ registry: reversed }).page)
+      expect(newer.indexOf('ExampleMixin')).toBeLessThan(newer.indexOf('Example.oldMethod()'))
+    })
+
+    test('counts a lone deprecation by its kind, never as "1 more"', () => {
+      const long = { ...registry.deprecations['example-hash'], subject: `\`example/add\` \`${'x'.repeat(100)}\` argument` }
+      const text = description(build({ registry: { ...registry, deprecations: { ...registry.deprecations, 'example-hash': long } } }).page)
       expect(text).toBe(
-        'Deprecated in druxt-example: ExampleThing0 options prop, ExampleThing1 options prop and 17 more. '
+        'Deprecated in druxt-example: Example.oldMethod(), ExampleMixin and an argument. '
         + 'The version that removes each, and what to use instead.',
       )
-      expect(text.length).toBeLessThanOrEqual(160)
+      expect(text).not.toMatch(/\b1 more\b/)
     })
 
     test('differs between packages with the same kinds of deprecation', () => {
