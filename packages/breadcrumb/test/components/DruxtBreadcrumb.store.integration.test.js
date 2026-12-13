@@ -1,5 +1,6 @@
 import 'regenerator-runtime/runtime'
 import { createLocalVue, mount } from '@vue/test-utils'
+import mockAxios from 'axios'
 import Vuex from 'vuex'
 
 import { DruxtClient, DruxtStore } from '../../../druxt/src'
@@ -8,7 +9,7 @@ import { DruxtRouter, DruxtRouterStore } from '../../../router/src'
 import DruxtBreadcrumb from '../../src/components/DruxtBreadcrumb.vue'
 
 const { baseUrl, drupal } = require('../../../../test/drupal')
-const { NuxtFetch, holdFetchDelay, settle } = require('../../../../test/nuxt-fetch')
+const { NuxtFetch, settle } = require('../../../../test/nuxt-fetch')
 
 // A mounted DruxtBreadcrumb follows a flush of its routes (#1115), against a
 // mock recipe page.
@@ -72,7 +73,8 @@ describe('DruxtBreadcrumb follows the store', () => {
   test('the crumbs stay while they are fetched again', async () => {
     const { localVue, store, crumbs } = await mountBreadcrumb()
     const items = texts(crumbs.model)
-    const { entered, release } = holdFetchDelay()
+    // Held before the mock answers, so the breadcrumb has nothing new to show yet.
+    const { entered, release } = mockAxios.__hold(/\/router\/translate-path/)
     try {
       store.dispatch('druxt/clearCache')
       await entered
@@ -81,6 +83,7 @@ describe('DruxtBreadcrumb follows the store', () => {
       release()
     }
     await settle(localVue)
+    expect(texts(crumbs.model)).toStrictEqual(items)
   })
 
   test('crumbs given by v-model fetch nothing after a flush', async () => {

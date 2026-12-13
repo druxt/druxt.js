@@ -1,5 +1,6 @@
 import 'regenerator-runtime/runtime'
 import { createLocalVue, mount } from '@vue/test-utils'
+import mockAxios from 'axios'
 import Vuex from 'vuex'
 
 import { DruxtClient, DruxtStore } from '../../../druxt/src'
@@ -68,7 +69,8 @@ describe('DruxtRouter follows the store', () => {
   test('the route stays while it resolves again', async () => {
     const { localVue, store, router } = await mountRouter()
     const route = JSON.parse(JSON.stringify(router.model))
-    const { entered, release } = holdFetchDelay()
+    // Held before the mock answers, so the router has nothing new to show yet.
+    const { entered, release } = mockAxios.__hold(/\/router\/translate-path/)
     try {
       store.dispatch('druxt/clearCache')
       await entered
@@ -77,6 +79,44 @@ describe('DruxtRouter follows the store', () => {
       release()
     }
     await settle(localVue)
+    expect(router.model).toBe(store.state.druxtRouter.routes['/'])
+  })
+
+  test('a second clearCache while the route resolves again resolves it once more', async () => {
+    const { localVue, store, router } = await mountRouter()
+    const before = lookups()
+    const { entered, release } = mockAxios.__hold(/\/router\/translate-path/)
+    try {
+      store.dispatch('druxt/clearCache')
+      await entered
+      // The held request started before this flush, so the store won't keep its answer.
+      store.dispatch('druxt/clearCache')
+    } finally {
+      release()
+    }
+    await settle(localVue)
+
+    expect(lookups()).toBe(before + 2)
+    expect(store.state.druxtRouter.routes['/']).toBeTruthy()
+    expect(router.model).toBe(store.state.druxtRouter.routes['/'])
+  })
+
+  test('a route stored again during a running fetch is the one shown', async () => {
+    const { localVue, store, router } = await mountRouter()
+    const { entered, release } = holdFetchDelay()
+    try {
+      router.$fetch()
+      await entered
+      store.dispatch('druxt/clearCache')
+      await localVue.nextTick()
+      // Another component resolves the same path before this fetch settles.
+      await store.dispatch('druxtRouter/getRoute', '/')
+    } finally {
+      release()
+    }
+    await settle(localVue)
+
+    expect(router.model).toBe(store.state.druxtRouter.routes['/'])
   })
 
   test('a route given by v-model resolves nothing after a flush', async () => {

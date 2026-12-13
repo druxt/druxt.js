@@ -1,5 +1,7 @@
 import 'regenerator-runtime/runtime'
 import { createLocalVue, mount } from '@vue/test-utils'
+import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
+import mockAxios from 'axios'
 import Vuex from 'vuex'
 
 import { DruxtClient, DruxtStore } from '../../../druxt/src'
@@ -70,7 +72,9 @@ describe('DruxtBlockRegion follows the store', () => {
     const { localVue, store, root } = await mountBlocks('<DruxtBlockRegion ref="region" name="header" theme="umami" />')
     const region = root.vm.$refs.region
     const blocks = ids(region.blocks)
-    const { entered, release } = holdFetchDelay()
+    const before = regionRequests()
+    // Held before the mock answers, so the region has nothing new to show yet.
+    const { entered, release } = mockAxios.__hold(/\/jsonapi\/block\/block\?/)
     try {
       store.dispatch('druxt/clearCache')
       await entered
@@ -79,7 +83,10 @@ describe('DruxtBlockRegion follows the store', () => {
       release()
     }
     await settle(localVue)
+    expect(regionRequests()).toBe(before + 1)
+    expect(ids(region.blocks)).toStrictEqual(blocks)
   })
+
   test('a new region name fetches once', async () => {
     const { localVue, root } = await mountBlocks('<DruxtBlockRegion ref="region" :name="name" theme="umami" />', { name: 'header' })
     const before = regionRequests()
@@ -106,6 +113,36 @@ describe('DruxtBlock follows the store', () => {
 
     expect(blockRequests()).toBe(before + 1)
     expect(block.block.id).toBe(uuid)
+  })
+
+  test('a block the region stores again in part during a running fetch fetches in full', async () => {
+    const region = await mountBlocks('<DruxtBlockRegion ref="region" name="header" theme="umami" />')
+    const uuid = region.root.vm.$refs.region.blocks[0].id
+
+    const { localVue, store, root } = await mountBlocks(`<DruxtBlock ref="block" uuid="${uuid}" />`)
+    const block = root.vm.$refs.block
+    const { entered, release } = holdFetchDelay()
+    try {
+      block.$fetch()
+      await entered
+      store.dispatch('druxt/clearCache')
+      await localVue.nextTick()
+      // A region's collection stores each of its blocks with three fields.
+      const query = new DrupalJsonApiParams()
+        .addFilter('region', 'header')
+        .addFilter('status', '1')
+        .addFilter('theme', 'umami')
+        .addSort('weight')
+        .addFields('block--block', ['drupal_internal__id', 'visibility', 'weight'])
+      await store.dispatch('druxt/getCollection', { type: 'block--block', query, prefix: block.lang })
+      expect(store.state.druxt.resources['block--block'][uuid][block.lang]._druxt_full).toBeFalsy()
+    } finally {
+      release()
+    }
+    await settle(localVue)
+
+    expect(store.state.druxt.resources['block--block'][uuid][block.lang]._druxt_full).toBeTruthy()
+    expect(block.block.attributes.plugin).toBeTruthy()
   })
 
   test('clearCache fetches a block by ID again', async () => {

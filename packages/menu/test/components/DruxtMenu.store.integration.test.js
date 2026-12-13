@@ -1,5 +1,6 @@
 import 'regenerator-runtime/runtime'
 import { createLocalVue, mount } from '@vue/test-utils'
+import mockAxios from 'axios'
 import Vuex from 'vuex'
 
 import { DruxtStore } from '../../../druxt/src'
@@ -8,7 +9,7 @@ import { DruxtMenu, DruxtMenuStore } from '../../src'
 import DruxtMenuComponent from '../../src/components/DruxtMenu.vue'
 
 const { baseUrl, drupal } = require('../../../../test/drupal')
-const { NuxtFetch, holdFetchDelay, settle } = require('../../../../test/nuxt-fetch')
+const { NuxtFetch, settle } = require('../../../../test/nuxt-fetch')
 
 // A mounted DruxtMenu follows a flush of its menu (#1115), against the mock's
 // main menu.
@@ -68,7 +69,9 @@ describe('DruxtMenu follows the store', () => {
   test('the menu keeps its items while it fetches again', async () => {
     const { localVue, store, menu } = await mountMenu()
     const items = titles(menu.model)
-    const { entered, release } = holdFetchDelay()
+    const before = menuRequests()
+    // Held before the mock answers, so the menu has nothing new to show yet.
+    const { entered, release } = mockAxios.__hold(/\/menu_items\/main(\?|$)/)
     try {
       store.dispatch('druxt/clearCache')
       await entered
@@ -77,6 +80,7 @@ describe('DruxtMenu follows the store', () => {
       release()
     }
     await settle(localVue)
+    expect(menuRequests()).toBe(before + 1)
     expect(titles(menu.model)).toStrictEqual(items)
   })
 
