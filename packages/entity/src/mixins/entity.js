@@ -92,6 +92,16 @@ const DruxtEntityMixin = {
       schema.config.mode,
       schema.config.schemaType,
     ].join(' '),
+  },
+
+  watch: {
+    // DruxtEntity passes a new `value` when the stored entity changes. Take
+    // it as the model, or the model would keep the object it started with.
+    value() {
+      if (this.model !== this.value) {
+        this.model = this.value
+      }
+    }
   }
 }
 

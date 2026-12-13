@@ -3,7 +3,40 @@ import merge from 'deepmerge'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import DruxtDebug from 'druxt/dist/components/DruxtDebug.vue'
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+import Vue from 'vue'
 import { mapActions } from 'vuex'
+
+/**
+ * Returns entity data as JSON, without its included resources.
+ *
+ * The component keeps this JSON as the pristine copy, which is the entity as
+ * last taken from the store, a fetch or a save. The model holds unsaved edits
+ * when it differs from that copy.
+ *
+ * @param {object} data - The JSON:API resource data.
+ * @return {string} The JSON.
+ */
+const pristineOf = (data) => {
+  const rest = { ...(data || {}) }
+  delete rest.included
+  return JSON.stringify(rest)
+}
+
+/**
+ * Returns, as JSON, the resources that the relationships of entity data link
+ * to. Included resources belong to those links, so two copies of an entity
+ * can share them only when this JSON matches.
+ *
+ * @param {object} data - The JSON:API resource data.
+ * @return {string} The JSON.
+ */
+const linkageOf = (data) => {
+  const relationships = (data || {}).relationships || {}
+  return JSON.stringify(Object.keys(relationships).sort().map((key) => [
+    key,
+    [].concat((relationships[key] || {}).data || []).map((o) => [o.type, o.id]),
+  ]))
+}
 
 /**
  * The DruxtEntity component renders a Drupal Content Entity by JSON:API
@@ -145,13 +178,34 @@ export default {
   /** */
   computed: {
     /**
+     * Whether the model holds edits that aren't saved.
+     *
+     * The model is compared with the pristine copy, which is the entity as last
+     * taken from the store, a fetch or a save. Setting the model to a value equal
+     * to that copy isn't an edit. A component whose parent passes `value` holds
+     * its parent's data and is never dirty.
+     *
+     * @return {boolean} `true` when the model differs from the pristine copy.
+     */
+    dirty() {
+      return this.hasEdits()
+    },
+
+    /**
      * The Entity object.
      *
      * @param {object} vm - The component ViewModel.
      * @param {object} vm.model - The model object.
-     * @return {object} A copy of the entity model, containing the JSON:API attributes, relationships and included resource data.
+     * @param {object} vm.storedEntity - The entity's resource in the store.
+     * @param {object} vm.value - The Vue.js v-model value.
+     * @return {object} A copy of the stored entity, with the model's included resource data, or a copy of the model when nothing is stored or the parent passes `value`.
      */
-    entity: ({ model }) => ({ ...model }),
+    entity: ({ model, storedEntity, value }) => {
+      if ((value !== undefined && value !== null) || !storedEntity) return { ...model }
+      const entity = JSON.parse(JSON.stringify(storedEntity))
+      if ((model || {}).included !== undefined) entity.included = model.included
+      return entity
+    },
 
     /**
      * Entity fields based on Display mode.
@@ -194,6 +248,24 @@ export default {
 
       return fields
     },
+
+    /**
+     * The entity's resource data in the store, under the entity's language.
+     *
+     * @param {object} vm - The component ViewModel.
+     * @param {object} vm.$store - The Vuex store.
+     * @param {string} vm.lang - The current language code.
+     * @param {object} vm.model - The model object.
+     * @param {string} vm.type - The JSON:API resource type.
+     * @param {(boolean|string)} vm.uuid - The entity UUID.
+     * @return {object} The stored JSON:API resource data, or `undefined`.
+     * @private
+     */
+    storedEntity: ({ $store, lang, model, type, uuid }) => {
+      const id = uuid || (model || {}).id
+      if (!id) return undefined
+      return ((((($store.state.druxt || {}).resources || {})[type] || {})[id] || {})[lang] || {}).data
+    },
   },
 
   watch: {
@@ -214,8 +286,82 @@ export default {
     },
 
     uuid() {
+      // Put-away edits belong to one entity, so another entity starts with
+      // none in any language. Drop them here and not in the fetch: the store
+      // can hand over the next entity before the fetch runs.
+      this._druxtDrafts = {}
       this.$fetch()
     },
+  },
+
+  created() {
+    // These are kept off the reactive data, so none of them reaches the page
+    // payload:
+    // - the pristine copy as JSON, and the language it is in;
+    // - the language the model is in. After a language change, the model
+    //   stays in the previous language until the next one loads;
+    // - whether a pristine copy has been taken yet. The default language has
+    //   no code, so an unset language can't answer that;
+    // - the unsaved edits put away for each other language;
+    // - whether the fetch has asked once more after a flush, and whether
+    //   Drupal refused the entity.
+    this._druxtPristine = undefined
+    // A reactive count of the changes to the pristine copy. `dirty` reads it,
+    // so Vue works `dirty` out again when the copy changes.
+    this._druxtPristineVersion = Vue.observable({ value: 0 })
+    this._druxtPristineLang = undefined
+    this._druxtModelLang = undefined
+    this._druxtLoaded = false
+    this._druxtDrafts = {}
+    this._druxtFetchedAgain = false
+    this._druxtRefused = false
+    // Set while a form's save runs, to the entity ID and language of the
+    // save and the JSON of the model it sent.
+    this._druxtSaving = undefined
+
+    // The watchers run in the browser only. They leave the model alone while
+    // the parent passes `value`, and follow the store once the parent stops.
+    if (this.$isServer) return
+
+    // Follow the entity's resource in the store.
+    this.$watch('storedEntity', (to, from) => {
+      if (to === from) return
+      // After a language switch, the lang watcher fetches the new translation.
+      // Leave the model to that fetch.
+      if (this._druxtLoaded && this._druxtPristineLang !== this.lang) return
+      // A flush removed the stored entity. Keep showing the model and fetch
+      // again.
+      if (!to) {
+        if (from) this.fetchAgain()
+        return
+      }
+      if (this.value !== undefined && this.value !== null) return
+      // The store makes a new object for each write, even one that changes
+      // nothing, such as this entity's own fetch. Skip a write that matches
+      // the pristine copy.
+      if (pristineOf(to) === this._druxtPristine) return
+      // Unsaved edits win over the store. An edit made while a save runs
+      // counts too, even one that puts back the value from before the save.
+      if (this.hasEdits() || this.editedSinceSent()) return
+      this.setModelFromStore({ ...to, included: (this.model || {}).included })
+    })
+
+    // An entity Drupal refused has nothing in the store to follow. When the
+    // whole store is cleared, as it is after a sign-in, ask Drupal again.
+    this.$watch(() => (this.$store.state.druxt || {}).resources, (to, from) => {
+      if (to !== from && this._druxtRefused && !this.storedEntity) this.fetchAgain()
+    })
+  },
+
+  beforeMount() {
+    // A server-rendered entity doesn't fetch on the client, so take the model
+    // it was hydrated with as the pristine copy. This can't happen in
+    // `created`: Nuxt restores that model in a created hook that runs after
+    // this component's own.
+    if (this.$isServer || (this.value !== undefined && this.value !== null)) return
+    if (typeof this._druxtPristine !== 'string' && (this.model || {}).id) {
+      this.setPristine(this.model)
+    }
   },
 
   mounted() {
@@ -227,6 +373,39 @@ export default {
   },
 
   methods: {
+    /**
+     * Whether the model was edited after a form's running save sent it. The
+     * save must be for this entity, in the language the model is in. Such an
+     * edit is unsaved even when it matches the pristine copy, which is still
+     * the one from before the save.
+     *
+     * @return {boolean} `true` when the model was edited since the save started.
+     * @private
+     */
+    editedSinceSent() {
+      const saving = this._druxtSaving
+      if (!saving || saving.id !== (this.model || {}).id) return false
+      // A language change ends this check. The model that was sent is put
+      // away then, and the next language's model takes its place.
+      if (saving.lang !== this._druxtModelLang || saving.lang !== this._druxtPristineLang) return false
+      return pristineOf(this.model) !== saving.sent
+    },
+
+    /**
+     * Fetches again, once any running fetch settles. A flush calls for this
+     * even while a fetch runs, because that fetch may have read the store
+     * before the flush emptied it.
+     *
+     * @return {Promise} The fetch.
+     * @private
+     */
+    async fetchAgain() {
+      // Without Nuxt's `$fetch` there is no way to fetch again.
+      if (typeof this.$fetch !== 'function') return
+      if (this._fetchPromise) await this._fetchPromise
+      return this.$fetch()
+    },
+
     /**
      * Builds the query for the JSON:API request.
      *
@@ -276,6 +455,21 @@ export default {
     },
 
     /**
+     * Whether the model differs from the pristine copy, worked out on each
+     * call. `dirty` is the cached form of this check.
+     *
+     * @return {boolean} `true` when the model holds unsaved edits.
+     * @private
+     */
+    hasEdits() {
+      // Read the count before any early return, so `dirty` is worked out again
+      // when the pristine copy changes and not only when the model does.
+      const version = (this._druxtPristineVersion || {}).value
+      if ((this.value !== undefined && this.value !== null) || typeof this._druxtPristine !== 'string') return false
+      return version !== undefined && pristineOf(this.model) !== this._druxtPristine
+    },
+
+    /**
      * Checks if an Entity field is empty.
      *
      * @param {*} value - Field value.
@@ -291,6 +485,83 @@ export default {
       if (typeof value.data !== 'undefined' && !value.data) return true
 
       return false
+    },
+
+    /**
+     * Returns entity data as JSON, without its included resources, in the form
+     * the pristine copy is kept in.
+     *
+     * @param {object} data - The JSON:API resource data.
+     * @return {string} The JSON.
+     * @private
+     */
+    pristineOf(data) {
+      return pristineOf(data)
+    },
+
+    /**
+     * Sets the model to a copy of stored entity data, and makes that data the
+     * pristine copy.
+     *
+     * @param {object} data - The JSON:API resource data, with any included resource data.
+     * @private
+     */
+    setModelFromStore(data) {
+      this.setPristine(data)
+      this.model = JSON.parse(JSON.stringify(data || {}))
+    },
+
+    /**
+     * Takes entity data as the pristine copy, which is the copy the model is
+     * compared with to find unsaved edits. Its JSON is kept on the instance,
+     * outside `data`, so it stays out of the page payload.
+     *
+     * @param {object} data - The JSON:API resource data.
+     * @param {string} [lang] - The language the data is in, when it isn't the component's.
+     * @private
+     */
+    setPristine(data, lang = this.lang) {
+      this._druxtPristine = pristineOf(data)
+      this._druxtPristineVersion.value += 1
+      this._druxtPristineLang = lang
+      // The model is in this language too. A language change alone doesn't
+      // update this: the model stays in the previous language until the next
+      // one loads.
+      this._druxtModelLang = lang
+      this._druxtLoaded = true
+    },
+
+    /**
+     * Puts away the previous language's unsaved edits and brings back the
+     * current language's, so each language keeps its own edits. Does nothing
+     * unless the language has changed since the pristine copy was taken.
+     *
+     * @private
+     */
+    switchLanguage() {
+      const from = this._druxtPristineLang
+      // The default language has no code, so an empty `from` can't mean
+      // "nothing loaded yet". `_druxtLoaded` says that.
+      if (!this._druxtLoaded || from === this.lang || (this.model || {}).id !== this.uuid) return
+
+      const drafts = this._druxtDrafts || (this._druxtDrafts = {})
+      // Put away a copy of the model, so an edit made while the next language
+      // loads stays out of it. An edit made while a form saves this language is
+      // put away too, even one that puts back the value from before the save.
+      if (this.hasEdits() || this.editedSinceSent()) drafts[from] = { model: JSON.parse(JSON.stringify(this.model)), pristine: this._druxtPristine }
+
+      const draft = drafts[this.lang]
+      delete drafts[this.lang]
+      this._druxtPristineLang = this.lang
+      if (draft) {
+        this._druxtPristine = draft.pristine
+        this._druxtPristineVersion.value += 1
+        this.model = draft.model
+        this._druxtModelLang = this.lang
+      } else {
+        this._druxtPristine = undefined
+        this._druxtPristineVersion.value += 1
+      }
     },
 
     /**
@@ -370,6 +641,11 @@ export default {
       }
 
       if (this.uuid && !this.value) {
+        // Put-away edits belong to one entity. Drop them when the model holds
+        // another entity.
+        if ((this.model || {}).id && this.model.id !== this.uuid) this._druxtDrafts = {}
+        this.switchLanguage()
+
         // A value the parent sets while the request is pending wins over the
         // response, and a language switch leaves it for the fetch the switch starts.
         const value = this.value
@@ -394,9 +670,57 @@ export default {
         })
         if (this.value !== value || this.lang !== lang) return
 
-        const entity = { ...(resource.data || {}) }
-        entity.included = resource.included
-        this.model = JSON.parse(JSON.stringify(entity || {}))
+        // Drupal refused an entity this component already shows, as it does
+        // after a sign-out. Throw, so the component shows its error state and
+        // not an empty entity.
+        this._druxtRefused = !!(resource.error && !resource.data)
+        if (this._druxtRefused && (this.model || {}).id === this.uuid) {
+          const err = new Error(resource.error.message)
+          err.response = { status: resource.error.statusCode }
+          throw err
+        }
+
+        // Fetch once more, after this fetch settles, when a flush ran during
+        // the request. The store did not keep the answer, which may be from
+        // before the flush, such as a signed-in copy after a sign-out. Fetch
+        // once more as well when the store holds a newer copy that links to
+        // other resources than the answer does. The answer's included
+        // resources don't belong to that copy.
+        const stored = this.storedEntity
+        const answered = (resource.data || {}).id && !resource.error
+        const relinked = !!stored && !!answered && linkageOf(stored) !== linkageOf(resource.data)
+        if ((!stored && answered) || relinked) {
+          if (!this._druxtFetchedAgain) {
+            this._druxtFetchedAgain = true
+            this.$nextTick(() => this.fetchAgain())
+          }
+        } else {
+          this._druxtFetchedAgain = false
+        }
+
+        // Keep unsaved edits to this entity. A fetch that follows a change of
+        // schema type or a flush must not replace them.
+        if ((this.hasEdits() || this.editedSinceSent()) && (this.model || {}).id === this.uuid) return
+
+        // Use the store's copy when it has one. The answer can be older, as
+        // when a flush overtook this request and the entity was stored again
+        // afterwards.
+        const entity = { ...(stored || resource.data || {}) }
+        // The answer's included resources match the answer's links. A stored
+        // copy with other links keeps the model's included resources until the
+        // fetch that follows brings its own.
+        entity.included = relinked
+          ? ((this.model || {}).id === this.uuid ? this.model.included : undefined)
+          : resource.included
+        // The model already holds this copy, because the store watcher took it
+        // when the store stored it. Only the included resources need updating.
+        if (pristineOf(entity) === this._druxtPristine && (this.model || {}).id === this.uuid) {
+          if (JSON.stringify(this.model.included) !== JSON.stringify(entity.included)) {
+            this.$set(this.model, 'included', entity.included)
+          }
+          return
+        }
+        this.setModelFromStore(entity)
       }
     },
 
@@ -490,11 +814,14 @@ export default {
           on: {
             input: (value) => {
               const type = !field.relationship ? 'attributes' : 'relationships'
+              // Set and delete through Vue, so Vue sees a field added to the
+              // model or removed from it. A plain assignment or `delete`
+              // would not update `dirty`.
               if (value) {
-                this.model[type][id] = value
+                this.$set(this.model[type], id, value)
               }
               else if (this.model[type][id]) {
-                delete this.model[type][id]
+                this.$delete(this.model[type], id)
               }
               this.$emit('input', this.model)
             }
