@@ -5,6 +5,93 @@ const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1)
 // for each space.
 const slug = (heading) => heading.toLowerCase().replace(/[^a-z0-9 _-]/g, '').replace(/ /g, '-')
 
+// The longest description a search result shows in full.
+const DESCRIPTION_LENGTH = 160
+
+// What the description calls a kind of deprecation it counts rather than names:
+// every kind a record may have.
+const KINDS = {
+  argument: ['an argument', 'arguments'],
+  behaviour: ['a behaviour', 'behaviours'],
+  class: ['a class', 'classes'],
+  component: ['a component', 'components'],
+  composable: ['a composable', 'composables'],
+  function: ['a function', 'functions'],
+  method: ['a method', 'methods'],
+  mixin: ['a mixin', 'mixins'],
+  option: ['an option', 'options'],
+  prop: ['a prop', 'props'],
+  'store-action': ['a store action', 'store actions'],
+  'store-mutation': ['a store mutation', 'store mutations'],
+  wrapper: ['a wrapper', 'wrappers'],
+}
+
+// Compare two versions, newest first.
+const newest = (a, b) => {
+  const [x, y] = [a, b].map((v) => `${v || 0}`.split('.').map(Number))
+  const i = [0, 1, 2].find((n) => (x[n] || 0) !== (y[n] || 0))
+  return i === undefined ? 0 : (y[i] || 0) - (x[i] || 0)
+}
+
+// Join a list as prose: "a, b and c".
+const prose = (items) => items.length > 1
+  ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+  : items.join('')
+
+/**
+ * Describe the page by its package and what that package has deprecated, so no
+ * two packages' pages describe themselves the same way.
+ *
+ * The records are grouped by kind. The kinds with the fewest records are named
+ * first, so one mixin is not lost behind sixteen components, and among kinds of
+ * the same size the newest deprecation comes first. A kind whose names would
+ * make the description too long for a search result is counted instead, as
+ * "16 components" or "a method", never as "1 more", after the kinds it names.
+ * When even the counts are too long, the description counts the deprecations.
+ *
+ * @param {string} pkg - The package name.
+ * @param {Object[]} records - The deprecations, with `kind`, `since` and `subject` as inline Markdown.
+ *
+ * @returns {string} The description, as plain text.
+ */
+const pageDescription = (pkg, records) => {
+  const lead = `Deprecated in ${pkg}: `
+  const tail = `. The version that removes ${records.length > 1 ? 'each' : 'it'}, and what to use instead.`
+  const kinds = new Map()
+  records.forEach((record, index) => {
+    const group = kinds.get(record.kind) || { kind: record.kind, index, since: record.since, names: [] }
+    group.names.push(record.subject.replace(/`/g, ''))
+    if (newest(record.since, group.since) < 0) group.since = record.since
+    kinds.set(record.kind, group)
+  })
+  const groups = [...kinds.values()]
+    .sort((a, b) => a.names.length - b.names.length || newest(a.since, b.since) || a.index - b.index)
+  const count = ({ kind, names }) => {
+    const [one, many] = KINDS[kind] || ['one more', 'more']
+    return names.length > 1 ? `${names.length} ${many}` : one
+  }
+  const describe = (named) => lead
+    + prose([
+      ...groups.filter((group) => named.includes(group)).flatMap((group) => group.names),
+      ...groups.filter((group) => !named.includes(group)).map(count),
+    ])
+    + tail
+  // Naming a kind takes its count out, so a kind that did not fit can fit
+  // once a later one is named: go over the kinds again until none is added.
+  const named = []
+  for (let added = true; added;) {
+    added = false
+    for (const group of groups) {
+      if (!named.includes(group) && describe([...named, group]).length <= DESCRIPTION_LENGTH) {
+        named.push(group)
+        added = true
+      }
+    }
+  }
+  const described = describe(named)
+  return described.length <= DESCRIPTION_LENGTH ? described : `${lead}${records.length} deprecations${tail}`
+}
+
 /**
  * Build a package's deprecations page and its data file from the package's
  * deprecation records, `src/deprecations.json`.
@@ -72,7 +159,7 @@ export const buildDeprecations = ({ registry, version, ref, sources, apiRoutes =
   const registryFile = `packages/${registry.module}/src/deprecations.json`
   const page = `---
 title: ${title} deprecations
-description: 'What ${registry.package} has deprecated, the version each is removed in and what to use instead.'
+description: '${pageDescription(registry.package, deprecations).replace(/'/g, "''")}'
 ---
 
 ${[
