@@ -223,8 +223,8 @@ export default {
     },
 
     /**
-     * Whether the store still holds the results this view shows. A flush of
-     * them, at any level, removes them.
+     * Whether the store still holds the results this view shows. A flush at
+     * any level removes them, and this turns `false`.
      *
      * @type {boolean}
      * @private
@@ -311,7 +311,8 @@ export default {
      */
     storedResults() {
       const viewId = this.viewId || (((this.view || {}).data || {}).attributes || {}).drupal_internal__id
-      // The views store is registered as one module named `druxt/views`.
+      // The views store is one module named `druxt/views`, so its state sits
+      // under that key.
       return ((((this.$store.state['druxt/views'] || {}).results || {})[viewId] || {})[this.displayId] || {})[this.lang] || {}
     },
   },
@@ -389,24 +390,28 @@ export default {
   created() {
     // The filter last fetched for, kept off the reactive data.
     this.lastFilter = JSON.stringify(this.model.filter || {})
-    // Kept off it too: the query the shown results are stored under, whether
-    // the fetch has asked once more after a flush, and whether Drupal refused
-    // the results.
+    // These are kept off the reactive data too. One is the query that the
+    // shown results are stored under. The others record whether the fetch
+    // has asked once more after a flush, and whether Drupal refused the
+    // results.
     this._druxtResultsKey = undefined
     this._druxtFetchedAgain = false
     this._druxtRefused = false
 
-    // A flush of the results, such as `druxt/clearCache` on a sign-out, makes
-    // the view fetch them again.
-    // A change of view, display or language empties the slot it reads as
-    // well, and their own watchers fetch for that.
+    // Fetch the results again when a flush removes them, such as
+    // `druxt/clearCache` on a sign-out.
+    // A change of view, display or language also leaves the view without
+    // stored results. That isn't a flush, and each of those changes has its
+    // own watcher that fetches.
     if (!this.$isServer) {
-      // The view's own fetch replaces its results when it bypasses the cache.
-      // That isn't a flush, so a change while a fetch runs is checked again
-      // once the fetch settles, which Nuxt holds back for its fetch delay.
+      // The view's own fetch replaces its stored results when it bypasses the
+      // cache, and that isn't a flush either. A change seen while a fetch runs
+      // is checked again once the fetch settles. Nuxt holds that back for its
+      // fetch delay.
       const slot = () => [this.viewId, this.displayId, this.lang].join(':')
-      // Results stored under the view's query in place of its own, as when
-      // another view of them bypasses the cache, are shown rather than fetched.
+      // Another view of the same results can bypass the cache and store new
+      // results under this view's query. Show those results instead of
+      // fetching.
       const follow = () => {
         const replaced = this._druxtResultsKey && this.storedResults[this._druxtResultsKey]
         if (replaced) this.resource = replaced
@@ -420,8 +425,8 @@ export default {
         })
       })
 
-      // A view Drupal refused has no results in the store to follow. A clear
-      // of all results, as after a sign-in, is its cue to ask again.
+      // A view Drupal refused has no results in the store to follow. When all
+      // results are cleared, as they are after a sign-in, ask Drupal again.
       this.$watch(() => (this.$store.state['druxt/views'] || {}).results, (to, from) => {
         if (to !== from && this._druxtRefused && !this.hasStoredResults) this.fetchAgain()
       })
@@ -430,10 +435,10 @@ export default {
 
   beforeMount() {
     // A server-rendered view doesn't fetch on the client, and the results it
-    // was hydrated with are a copy of the store's. It takes the store's own,
-    // which are what a flush removes.
+    // was hydrated with are a copy of the store's. Swap them for the store's
+    // own object, because that object is what a flush removes.
     if (this.$isServer) return
-    // No results is what a request Drupal refused on the server leaves.
+    // Mark the view as refused when the server left `false` as its results.
     if (this.resource === false) this._druxtRefused = true
     if (!this.resource || this.hasStoredResults) return
     const json = JSON.stringify(this.resource)
@@ -453,14 +458,15 @@ export default {
 
   methods: {
     /**
-     * Fetches again once a running fetch settles, as after a flush. A running
-     * fetch may have read the store before the flush emptied it.
+     * Fetches again, once any running fetch settles. A flush calls for this
+     * even while a fetch runs, because that fetch may have read the store
+     * before the flush emptied it.
      *
      * @return {Promise} The fetch.
      * @private
      */
     async fetchAgain() {
-      // Only Nuxt's fetch can fetch again.
+      // Without Nuxt's `$fetch` there is no way to fetch again.
       if (typeof this.$fetch !== 'function') return
       if (this._fetchPromise) await this._fetchPromise
       return this.$fetch()
@@ -648,15 +654,17 @@ export default {
         if (this.lang !== lang) return
         this.resource = resource || null
 
-        // Drupal refused: the store's action answers `false` for a failed request.
+        // The store's action answers `false` for a failed request. No results
+        // here means Drupal refused them.
         this._druxtRefused = !this.resource
 
-        // The query the results are stored under, for the flush watcher.
+        // Find the query the results are stored under. The flush watcher looks
+        // there for results that replace them.
         this._druxtResultsKey = Object.keys(this.storedResults).find((key) => this.storedResults[key] === this.resource)
 
-        // A flush while the request ran keeps the store from storing its
-        // answer, which may be from before the flush, such as a signed-in
-        // copy after a sign-out. Fetch once more, after this fetch settles.
+        // A flush during the request stops the store from keeping the answer.
+        // That answer may be from before the flush, such as a signed-in copy
+        // after a sign-out. Fetch once more, after this fetch settles.
         if (!this.$isServer && this.resource && !this.hasStoredResults) {
           if (!this._druxtFetchedAgain) {
             this._druxtFetchedAgain = true

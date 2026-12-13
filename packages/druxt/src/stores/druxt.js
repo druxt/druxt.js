@@ -8,7 +8,8 @@ import { fieldsWithIncludes, includesFor, subIncludes, topIncludes } from '../ut
 
 const dehydrateResources = ({ commit, queryObject, resources, prefix, older = () => false }) => {
   return (resources || []).map((data) => {
-    // A newer copy is stored already, so the reference is to that one.
+    // The store already holds a newer copy of this resource. Keep that copy
+    // and return a reference to it.
     if (older(data, prefix)) return { id: data.id, type: data.type }
 
     // Generate a query link for included resources.
@@ -81,9 +82,9 @@ const DruxtStore = ({ store }) => {
     if (bypass) bypassed.set(slot, ticket)
     return true
   }
-  // The request whose answer is being stored. Each resource the answer
-  // carries, in a collection or as an include, is left out when a newer copy
-  // of it was stored after the request started.
+  // `storing` is the ticket of the request whose answer is being stored. A
+  // resource in that answer, in a collection or as an include, is skipped
+  // when the store got a newer copy of it after the request started.
   let storing
   const older = ({ id, type }, prefix) => storing !== undefined
     && (bypassed.get(JSON.stringify(['resource', type, id, prefix])) || 0) > storing
@@ -518,8 +519,8 @@ const DruxtStore = ({ store }) => {
       /**
        * Store a JSON:API resource that is newer than any request for it.
        *
-       * Adds the resource to the store, as `addResource` does. A request that
-       * started before isn't stored over it when its answer arrives, whether it
+       * Adds the resource to the store, as `addResource` does. The answer to a
+       * request that started earlier doesn't replace it, whether that request
        * asked for the resource, a collection that holds it or a resource that
        * includes it. Use it for Drupal's answer to a save.
        *
@@ -535,7 +536,8 @@ const DruxtStore = ({ store }) => {
        */
       storeResource ({ commit }, { resource, prefix }) {
         const { id, type } = (resource || {}).data || {}
-        // Newer than every request that has started, as a bypass is.
+        // Mark the resource as newer than every request that has started. A
+        // cache bypass is marked the same way.
         if (id && type) bypassed.set(JSON.stringify(['resource', type, id, prefix]), ++requests)
         commit('addResource', { prefix, resource })
       },

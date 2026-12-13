@@ -95,8 +95,8 @@ const DruxtEntityMixin = {
   },
 
   watch: {
-    // DruxtEntity replaces the value when the stored entity changes, so the
-    // model follows it rather than keep the object it started with.
+    // DruxtEntity passes a new `value` when the stored entity changes. Take
+    // it as the model, or the model would keep the object it started with.
     value() {
       if (this.model !== this.value) {
         this.model = this.value

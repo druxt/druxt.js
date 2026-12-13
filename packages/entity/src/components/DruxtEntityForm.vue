@@ -2,8 +2,8 @@
 import { default as DruxtEntity } from './DruxtEntity.vue'
 
 /**
- * Saved resource data with the edits made to the model since it was sent, so
- * an edit made while a save runs stays.
+ * Merges the edits made while a save ran into the data Drupal returned, so
+ * those edits survive the save.
  *
  * @param {object} saved - The resource data Drupal returned.
  * @param {object} sent - The model as it was sent.
@@ -13,7 +13,9 @@ import { default as DruxtEntity } from './DruxtEntity.vue'
 const withLaterEdits = (saved, sent, model) => {
   const data = JSON.parse(JSON.stringify(saved))
   for (const part of ['attributes', 'relationships']) {
-    // A field emptied since, which the field input handler removes.
+    // The field input handler deletes a field from the model when the editor
+    // empties it. Delete it from the saved data too, or the save would bring
+    // the old value back.
     for (const key of Object.keys(sent[part] || {})) {
       if (!(key in (model[part] || {})) && data[part]) delete data[part][key]
     }
@@ -117,23 +119,23 @@ export default {
   methods: {
     /**
      * Reset event handler:
-     * - Sets `model` back to the stored entity, or to the copy last taken of it when the store holds none.
+     * - Sets `model` back to the stored entity, or to the pristine copy when the store holds none.
      * - Unsets `response` data.
      * - Emits `reset`.
      *
-     * @return {(boolean|undefined)} `false` while the next language or another entity loads, as there is nothing of it to reset to.
+     * @return {(boolean|undefined)} `false` while the next language or another entity loads, because there is nothing to reset to yet.
      */
     onReset() {
-      // Until this language loads, the entity falls back to the previous
-      // language's model, and resetting to it would label it this language.
+      // Until this language loads, `entity` can still be the previous
+      // language's model. A reset now would mark that model as this language's.
       if (this._druxtLoaded && this._druxtModelLang !== this.lang) return false
       if (this.storedEntity) {
         this.setModelFromStore(this.entity)
       } else if (this.uuid) {
-        // Nothing stored, as while the entity loads again after a flush: go
-        // back to the copy the edits are compared with, when it is this
-        // entity's. The previous entity's copy is still here while another
-        // entity loads.
+        // The store holds nothing, as it does while the entity loads again
+        // after a flush. Reset to the pristine copy instead. While another
+        // entity loads, that copy is still the previous entity's, so it is
+        // used only when its ID matches.
         const copy = typeof this._druxtPristine === 'string' ? JSON.parse(this._druxtPristine) : {}
         if (copy.id !== this.uuid) return false
         this.setModelFromStore({ ...copy, included: (this.model || {}).included })
@@ -148,12 +150,12 @@ export default {
      * - Catches errors.
      * - Emits `submit` or `error` event.
      *
-     * @return {Promise<(boolean|undefined)>} `false` when nothing is sent, which is while a save runs and while the next language loads.
+     * @return {Promise<(boolean|undefined)>} `false` when nothing is sent: a save is already running, or the next language is still loading.
      */
     async onSubmit() {
       if (this.submitting) return false
-      // After a language change, the model is the previous language's until
-      // this language loads, and saving it would write it to this one.
+      // After a language change, the model is still the previous language's
+      // until this language loads. A save now would write it to this language.
       if (this._druxtLoaded && this._druxtModelLang !== this.lang) return false
       this.submitting = true
 
@@ -162,39 +164,43 @@ export default {
         method = 'updateResource'
       }
 
-      // The language the form showed when it was submitted, which may change
-      // while the request runs.
+      // Keep the language the form is submitted in. The form's language can
+      // change while the request runs.
       const lang = this.lang
-      // The model as sent, to tell the edits made while the request runs.
+      // Keep a copy of the model as sent. An edit made while the request runs
+      // is found by comparing the model with this copy.
       const sent = JSON.parse(JSON.stringify(this.model))
-      // For a language change during the save, which puts those edits away.
+      // Record the running save. A language change during the save reads it
+      // to find those edits and put them away.
       this._druxtSaving = { id: sent.id, lang, sent: this.pristineOf(sent) }
 
       try {
-        // The request goes to the form's language, where its answer is stored.
-        // It takes the copy, as the client builds the request after a wait
-        // and the model can change meanwhile.
+        // Send the request in the form's language, which is also where its
+        // answer is stored. Send a copy of `sent` and not the model: the client
+        // builds the request after a wait, and the model can change by then.
         this.response = await this.$druxt[method](JSON.parse(JSON.stringify(sent)), lang)
         const resource = this.response.data.data
-        // Store Drupal's answer, so every component showing the entity shows
-        // what was saved, and no request from before the save replaces it.
+        // Store Drupal's answer, so every component that shows the entity shows
+        // what was saved. No request from before the save can replace it.
         this.$store.dispatch('druxt/storeResource', { resource: { ...this.response.data }, prefix: lang })
         const stored = (((this.$store.state.druxt.resources[resource.type] || {})[resource.id] || {})[lang] || {}).data
         const saved = stored || resource
         if ((this.model || {}).id !== sent.id) {
-          // The form shows another entity now. The answer is in the store,
-          // and this model isn't the one that was saved.
+          // The form shows another entity now, so leave its model alone. The
+          // answer is already in the store.
         } else if (this.lang === lang) {
-          // Take the answer as the model, with any edit made since the save
-          // started. A model still in another language, after a language
-          // change and back, doesn't hold edits to this one. A new entity's
-          // form has no marker until its first save, and its model is in the
-          // form's language.
+          // The form still shows the saved language. Make the answer the model
+          // and keep any edit made since the save started. After a language
+          // change and back, the model can still be the other language's, and
+          // then it doesn't hold edits to this one. A new entity's form has
+          // loaded nothing before its first save, so its model counts as
+          // this language's.
           const model = this.model
           const inLang = !this._druxtLoaded || this._druxtModelLang === lang
-          // The edits made since are in the model, or, after a change to
-          // another language and back before this one loaded again, in what
-          // was put away for it. Either way nothing is left put away.
+          // Those edits are in the model when it is this language's. When it
+          // isn't, the change to the other language put them away, and this
+          // language has not loaded again since the change back. Either way,
+          // nothing stays put away for this language.
           const drafts = this._druxtDrafts || {}
           const later = inLang ? model : (drafts[lang] || {}).model
           delete drafts[lang]
@@ -203,9 +209,9 @@ export default {
             this.model = { ...withLaterEdits(saved, sent, later), included: later.included }
           }
         } else if ((this._druxtDrafts || {})[lang]) {
-          // The form shows another language now. The saved language shows
-          // what was saved when it comes back, with any edit made since the
-          // save started.
+          // The form shows another language now, and the saved language's
+          // edits are put away. Rebuild them on what was saved, so that
+          // language comes back with the saved data and any later edit.
           const draft = this._druxtDrafts[lang]
           if (this.pristineOf(draft.model) === this.pristineOf(sent)) {
             delete this._druxtDrafts[lang]
@@ -216,11 +222,10 @@ export default {
             }
           }
         } else if (this._druxtLoaded && this._druxtModelLang === lang && this._druxtPristineLang === lang) {
-          // Another language is chosen and hasn't started loading, as while
-          // a fetch runs out its delay, so the form still holds the saved
-          // language's model. What was saved is the copy its edits are
-          // compared with from here, or the language change would put the
-          // saved model away as unsaved.
+          // Another language is chosen but has not started loading, as happens
+          // while a fetch waits out its delay. The form still holds the saved
+          // language's model. Make what was saved the pristine copy, or the
+          // language change would put the saved model away as unsaved edits.
           const model = this.model
           const edited = this.pristineOf(model) !== this.pristineOf(sent)
           this.setPristine(saved, lang)
