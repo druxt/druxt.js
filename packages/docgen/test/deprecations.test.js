@@ -162,6 +162,23 @@ describe('buildDeprecations', () => {
       }
     })
 
+    test('counts a lone record by its kind when its subject is too long to name', () => {
+      const long = { ...registry.deprecations['example-old-method'], subject: `\`Example.${'x'.repeat(200)}()\`` }
+      const text = description(build({ registry: { ...registry, deprecations: { 'example-long': long } } }).page)
+      expect(text).toBe('Deprecated in druxt-example: a method. The version that removes it, and what to use instead.')
+    })
+
+    test('tries a kind again once naming a later one has made room for it', () => {
+      const record = (kind, subject) => ({ kind, subject, since: '0.1.0', removal: '2.0.0', message: null, replacement: null })
+      const registry3 = {
+        ...registry,
+        deprecations: { a: record('component', `\`${'A'.repeat(62)}\``), b: record('method', '`B`'), c: record('class', '`C`') },
+      }
+      const text = description(build({ registry: registry3 }).page)
+      expect(text).toBe(`Deprecated in druxt-example: ${'A'.repeat(62)}, B and C. The version that removes each, and what to use instead.`)
+      expect(text.length).toBeLessThanOrEqual(160)
+    })
+
     test('counts the deprecations when even the counts of each kind are too long', () => {
       const kinds = ['argument', 'class', 'component', 'method', 'mixin', 'prop', 'store-action', 'store-mutation']
       const long = {

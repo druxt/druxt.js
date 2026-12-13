@@ -76,9 +76,18 @@ const pageDescription = (pkg, records) => {
       ...groups.filter((group) => !named.includes(group)).map(count),
     ])
     + tail
-  const named = groups.reduce((fits, group) => (
-    describe([...fits, group]).length <= DESCRIPTION_LENGTH ? [...fits, group] : fits
-  ), [])
+  // Naming a kind takes its count out, so a kind that did not fit can fit
+  // once a later one is named: go over the kinds again until none is added.
+  const named = []
+  for (let added = true; added;) {
+    added = false
+    for (const group of groups) {
+      if (!named.includes(group) && describe([...named, group]).length <= DESCRIPTION_LENGTH) {
+        named.push(group)
+        added = true
+      }
+    }
+  }
   const described = describe(named)
   return described.length <= DESCRIPTION_LENGTH ? described : `${lead}${records.length} deprecations${tail}`
 }
