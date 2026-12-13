@@ -3,6 +3,26 @@ import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 import { mapActions } from 'vuex'
 
+// The resource type and query a block is fetched with. The fields come from
+// the `blocks.query.fields` option, and a block found by its ID is filtered
+// to that ID.
+const blockQuery = ({ $druxt, id, uuid }) => {
+  const type = 'block--block'
+  const query = new DrupalJsonApiParams()
+  const fields = (($druxt.settings.blocks || {}).query || {}).fields
+  if (Array.isArray(fields)) {
+    query.addFields(type, [
+      ...fields,
+      'plugin',
+      'region',
+      'settings',
+      'theme',
+    ])
+  }
+  if (!uuid && id) query.addFilter('drupal_internal__id', id)
+  return { type, query }
+}
+
 /**
  * The DruxtBlock component renders a Drupal Block by UUID or by its block
  * placement machine name.
@@ -164,23 +184,9 @@ export default {
      * Fetches the Block JSON:API resource by either UUID or ID.
      */
     async fetchConfig() {
-      // Build query.
-      const type = 'block--block'
-      const query = new DrupalJsonApiParams()
-
-      const fields = ((this.$druxt.settings.blocks || {}).query || {}).fields
-      if (Array.isArray(fields)) {
-        query.addFields(type, [
-          ...fields,
-          'plugin',
-          'region',
-          'settings',
-          'theme',
-        ])
-      }
-
       // A language switch while a request runs leaves its result for the fetch the switch starts.
       const lang = this.lang
+      const { type, query } = blockQuery(this)
 
       // Fetch Block by UUID.
       if (this.uuid) {
@@ -196,7 +202,6 @@ export default {
 
       // Fetch Block by placement machine name (drupal_internal__id).
       else if (this.id) {
-        query.addFilter('drupal_internal__id', this.id)
         const collection = await this.getCollection({
           prefix: lang,
           type,
@@ -204,6 +209,22 @@ export default {
         })
         if (this.lang === lang) this.resource = { data: collection.data[0] }
       }
+    },
+
+    /**
+     * Says whether the store still holds the block: its resource for a UUID,
+     * or the collection that found it for an ID. After a flush, such as
+     * `druxt/clearCache` on a sign-out, the block fetches again.
+     *
+     * @param {object} vm - The module component ViewModel.
+     * @returns {{key: string, held: boolean}}
+     */
+    stored: (vm) => {
+      const key = JSON.stringify([vm.uuid, vm.id, vm.lang])
+      if (vm.uuid) {
+        return { key, held: !!((vm.$store.state.druxt.resources['block--block'] || {})[vm.uuid] || {})[vm.lang] }
+      }
+      return { key, held: !!vm.id && vm.$store.getters['druxt/hasCollection']({ ...blockQuery(vm), prefix: vm.lang }) }
     },
 
     /**

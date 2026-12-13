@@ -75,6 +75,12 @@ const hasChanged = (current = {}, next = {}) => {
  * The component provides access to the Druxt Wrapper theming and fetch system
  * via the druxt settings object.
  *
+ * A module that keeps what it fetched in the Vuex store can say so with
+ * `stored`, which returns a `key` for what the module shows and whether the
+ * store still `held` it. In the browser, a flush that removes it, such as
+ * `druxt/clearCache`, makes the module fetch again. Until the answer arrives,
+ * the module shows what it has.
+ *
  * @see {@link https://druxtjs.org/explanation/component-resolution|Component resolution}
  *
  * @example @lang js
@@ -87,6 +93,7 @@ const hasChanged = (current = {}, next = {}) => {
  *     async fetchData(settings) {},
  *     componentOptions: () => ([['Default']]),
  *     propsData: ({ model }) => ({ value: model }),
+ *     stored: ({ $store, uuid }) => ({ key: uuid, held: !!$store.state.custom.items[uuid] }),
  *     slots(h) {
  *       return {
  *         default: (attrs) => h('div', { attrs }, [this.model])
@@ -362,6 +369,29 @@ export default {
         this.model = this.value
       }
     }
+  },
+
+  created() {
+    // A module whose `druxt.stored` says the store no longer holds what it
+    // shows fetches again, such as after `druxt/clearCache` on a sign-out. It
+    // keeps showing what it has until the answer arrives. A new key means a
+    // prop, the language or the route changed, and the module's own watchers
+    // fetch for that.
+    const { stored } = this.$options.druxt || {}
+    if (this.$isServer || typeof stored !== 'function') return
+    const read = () => stored.call(this, this) || {}
+    this.$watch(() => { const { key, held } = read(); return [key, !!held] }, ([key, held], [from, was]) => {
+      if (key !== from || !was || held) return
+      // A running fetch may have read the store before the flush emptied it,
+      // so the store is checked again once it settles.
+      const again = () => {
+        const now = read()
+        // Without Nuxt's `$fetch` there is no way to fetch again.
+        if (now.key === key && !now.held && typeof this.$fetch === 'function') this.$fetch()
+      }
+      if (this._fetchPromise) this._fetchPromise.then(again, again)
+      else again()
+    })
   },
 
   /** */

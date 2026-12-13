@@ -1,0 +1,104 @@
+import 'regenerator-runtime/runtime'
+import { createLocalVue, mount } from '@vue/test-utils'
+import Vuex from 'vuex'
+
+import { DruxtStore } from '../../../druxt/src'
+import DruxtWrapper from '../../../druxt/src/components/DruxtWrapper.vue'
+import { DruxtMenu, DruxtMenuStore } from '../../src'
+import DruxtMenuComponent from '../../src/components/DruxtMenu.vue'
+
+const { baseUrl, drupal } = require('../../../../test/drupal')
+const { NuxtFetch, holdFetchDelay, settle } = require('../../../../test/nuxt-fetch')
+
+// A mounted DruxtMenu follows a flush of its menu (#1115), against the mock's
+// main menu.
+
+const menuRequests = () => drupal.requests().filter(({ path }) => /\/menu_items\/main$/.test(path)).length
+
+const mountMenu = async ({ value, auth } = {}) => {
+  const localVue = createLocalVue()
+  localVue.use(Vuex)
+  localVue.mixin(NuxtFetch)
+  for (const component of [DruxtMenuComponent, DruxtWrapper]) {
+    localVue.component(component.name, component)
+  }
+
+  // The auth module's state, for a test that signs out.
+  const store = new Vuex.Store(auth ? { modules: { auth: { namespaced: true, state: () => ({ loggedIn: true }), mutations: { SET: (state, value) => { state.loggedIn = value } } } } } : {})
+  DruxtStore({ store })
+  store.$druxtMenu = new DruxtMenu(baseUrl, { menu: { jsonApiMenuItems: true } })
+  DruxtMenuStore({ store })
+  store.app = { context: { error: () => {}, isStatic: false }, store }
+
+  const root = mount({
+    data: () => ({ value }),
+    // v-model only for a test that gives the menu its items.
+    template: `<div><DruxtMenu ref="menu" ${value ? 'v-model="value"' : ''} name="main" /></div>`,
+  }, {
+    localVue,
+    mocks: {
+      $druxt: { settings: {} },
+      $nuxt: { context: { isDev: false } },
+      $route: { meta: {}, path: '/' },
+    },
+    store,
+    stubs: ['DruxtDebug', 'DruxtMenuItem'],
+  })
+  await settle(localVue)
+
+  return { localVue, store, menu: root.vm.$refs.menu }
+}
+
+const titles = (model) => (model || []).map(({ entity }) => entity.attributes.title)
+
+describe('DruxtMenu follows the store', () => {
+  test('clearCache fetches the menu again', async () => {
+    const { localVue, store, menu } = await mountMenu()
+    const items = titles(menu.model)
+    expect(items.length).toBeGreaterThan(0)
+    const before = menuRequests()
+
+    store.dispatch('druxt/clearCache')
+    await settle(localVue)
+
+    expect(menuRequests()).toBe(before + 1)
+    expect(titles(menu.model)).toStrictEqual(items)
+  })
+
+  test('the menu keeps its items while it fetches again', async () => {
+    const { localVue, store, menu } = await mountMenu()
+    const items = titles(menu.model)
+    const { entered, release } = holdFetchDelay()
+    try {
+      store.dispatch('druxt/clearCache')
+      await entered
+      expect(titles(menu.model)).toStrictEqual(items)
+    } finally {
+      release()
+    }
+    await settle(localVue)
+    expect(titles(menu.model)).toStrictEqual(items)
+  })
+
+  test('a menu given by v-model fetches nothing after a flush', async () => {
+    const { localVue, store } = await mountMenu({ value: [] })
+    const before = menuRequests()
+
+    store.dispatch('druxt/clearCache')
+    await settle(localVue)
+
+    expect(menuRequests()).toBe(before)
+  })
+
+  test('a sign-out fetches the menu again', async () => {
+    const { localVue, store, menu } = await mountMenu({ auth: true })
+    const items = titles(menu.model)
+    const before = menuRequests()
+
+    store.commit('auth/SET', false)
+    await settle(localVue)
+
+    expect(menuRequests()).toBe(before + 1)
+    expect(titles(menu.model)).toStrictEqual(items)
+  })
+})

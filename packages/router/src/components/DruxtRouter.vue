@@ -257,6 +257,19 @@ export default {
     },
 
     /**
+     * Says whether the store still holds the route, keyed by its path. After a
+     * flush, such as `druxt/clearCache` on a sign-out, the router resolves the
+     * path again. A route given by v-model is never resolved.
+     *
+     * @param {object} vm - The module component ViewModel.
+     * @returns {{key: string, held: boolean}}
+     */
+    stored: (vm) => {
+      const path = vm.debug.path || vm.path || vm.$route.fullPath
+      return { key: path, held: !vm.value && !!vm.$store.state.druxtRouter.routes[path] }
+    },
+
+    /**
      * Provides propsData for the DruxtWrapper.
      *
      * @param {object} context - The module component ViewModel.

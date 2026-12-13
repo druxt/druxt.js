@@ -289,8 +289,9 @@ describe('DruxtRouterComponent', () => {
 
     // Change path.
     await wrapper.setProps({ path: '/node/1' })
-    await localVue.nextTick()
-    await localVue.nextTick()
+    // Wait for the fetch the new path starts to settle, rather than a count of
+    // ticks that changes with the number of watchers the module has.
+    await new Promise((resolve) => setTimeout(resolve))
     expect(mockAxios.get).toHaveBeenLastCalledWith('/router/translate-path?path=/node/1', expect.any(Object))
     expect(wrapper.vm.path).toBe('/node/1')
     expect(wrapper.vm.route.resolvedPath).toBe('/en/recipes/deep-mediterranean-quiche')

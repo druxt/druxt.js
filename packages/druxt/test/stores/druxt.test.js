@@ -333,6 +333,26 @@ describe('DruxtStore', () => {
     expect(mockAxios.get).toHaveBeenCalledTimes(2)
   })
 
+  test('hasCollection says whether getCollection would answer from the store', async () => {
+    const type = 'node--page'
+    const has = (payload) => store.getters['druxt/hasCollection']({ type, ...payload })
+    expect(has({ query: {} })).toBe(false)
+
+    await store.dispatch('druxt/getCollection', { type, query: {} })
+    expect(has({ query: {} })).toBe(true)
+    // Another query or prefix is another collection.
+    expect(has({ query: 'filter[status]=1' })).toBe(false)
+    expect(has({ query: {}, prefix: 'es' })).toBe(false)
+
+    // A collection whose resources were flushed is fetched again, so it isn't held.
+    store.commit('druxt/flushResource', {})
+    expect(has({ query: {} })).toBe(false)
+
+    await store.dispatch('druxt/getCollection', { type, query: {} })
+    store.commit('druxt/flushCollection', {})
+    expect(has({ query: {} })).toBe(false)
+  })
+
   test('getCollection cache hit re-hydrates included data', async () => {
     const mockCollectionPage = await getMockCollection('node--page')
     const includedId = 'included-article-uuid'
