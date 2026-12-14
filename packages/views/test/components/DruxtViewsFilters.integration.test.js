@@ -619,6 +619,53 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
       expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy' })
       expect(second.vm.model).toStrictEqual({ filter: {}, page: 1, sort: null })
     })
+
+    test('two writes in flight at once keep each other\'s keys', async () => {
+      // page_2 is page_1 with pager 1 and no exposed filter, so the two views
+      // own different keys of the URL.
+      const get = mockAxios.get.getMockImplementation()
+      mockAxios.get.mockImplementation((url, config) => get(url.replace('/page_2', '/page_1'), config))
+      try {
+        const { root, route, router, flush } = await mountView({
+          propsData: recipes,
+          parent: {
+            template: '<div><DruxtView v-bind="props" /><DruxtView v-bind="props" :display-id="second" /></div>',
+            data: () => ({ second: 'page_1' }),
+          },
+        })
+        await flush()
+        const [first, second] = root.findAllComponents({ name: 'DruxtView' }).wrappers
+        const filters = first.vm.view.data.attributes.display.default.display_options.filters
+        const id = Object.keys(filters).find((key) => filters[key].exposed)
+        Vue.set(first.vm.view.data.attributes.display, 'page_2', {
+          display_options: { filters: { [id]: { exposed: false } }, pager: { options: { id: 1 } } },
+        })
+        root.vm.second = 'page_2'
+        await flush()
+        expect(second.vm.filterKeys).toStrictEqual([])
+        expect(second.vm.pagerId).toBe(1)
+
+        // Each navigation is held back, as an async guard holds it, and only
+        // the newest commits.
+        const pending = []
+        router.replace.mockImplementation(({ query: to }) => new Promise((resolve) => {
+          pending.push(() => { route.query = to; resolve() })
+        }))
+
+        setFilter(first, 'easy')
+        await Vue.nextTick()
+        second.vm.model.page = 1
+        await Vue.nextTick()
+        pending[pending.length - 1]()
+        await flush()
+
+        expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy', page: '0,1' })
+        expect(first.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+        expect(second.vm.model.page).toBe(1)
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
+    })
   })
 
   test('a display change takes what the new display owns of the URL', async () => {

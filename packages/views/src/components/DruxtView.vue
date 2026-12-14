@@ -34,6 +34,17 @@ const writePage = (value, id, page) => {
 }
 
 /**
+ * The query of each router's newest URL write that has not yet committed.
+ *
+ * A navigation waits on its guards, so `$route` still holds the query from
+ * before it. A view writing in that time starts from this query instead, which
+ * keeps the keys another view has just written.
+ *
+ * @type {WeakMap<object, object>}
+ */
+const pendingQueries = new WeakMap()
+
+/**
  * The DruxtView component renders Drupal Views using configuration and
  * results provided by the Drupal View and the JSON:API Views module.
  *
@@ -629,7 +640,7 @@ export default {
       if (!this.$router || !this.$route) return
       if ((this.component.settings || {}).route === false) return
 
-      const current = this.$route.query || {}
+      const current = pendingQueries.get(this.$router) || this.$route.query || {}
       const query = { ...current }
 
       if (this.showPager) {
@@ -663,14 +674,22 @@ export default {
         else if (sortIds.includes(current.sort)) delete query.sort
       }
 
-      // `$route` holds the query from before a pending write of the view's
-      // own. A query equal to it is written too, so it replaces that write.
+      // A query equal to the one the view started from is still written when
+      // the view has a write pending, so it replaces that write.
       const sorted = { sort: (a, b) => a.localeCompare(b) }
       if (this.routeQuery === undefined && stringify(query, sorted) === stringify(current, sorted)) return
       this.routeQuery = stringify(query)
-      const navigation = this.$router.replace({ hash: this.$route.hash, query })
-      // A newer navigation can cancel this one, which is not an error here.
-      if (navigation && navigation.catch) navigation.catch(() => {})
+      const router = this.$router
+      const navigation = router.replace({ hash: this.$route.hash, query })
+      if (!navigation || !navigation.then) return
+
+      // Until the navigation commits, or a newer one cancels it, the next
+      // write starts from this query. A cancelled one is not an error here.
+      pendingQueries.set(router, query)
+      const settle = () => {
+        if (pendingQueries.get(router) === query) pendingQueries.delete(router)
+      }
+      navigation.then(settle, settle)
     },
 
     /**
