@@ -144,6 +144,30 @@ describe('DruxtRouter follows the store', () => {
     expect(router.model.resolvedPath).toBe('/en/recipes')
   })
 
+  test('a path that changes and changes back while its route loads shows that route', async () => {
+    const { localVue, root, router } = await mountRouter({ path: '/en/articles' })
+    expect(router.model.resolvedPath).not.toBe('/en/node')
+    const request = mockAxios.__hold(/\/router\/translate-path/)
+    const delay = holdFetchDelay()
+    try {
+      root.vm.path = '/'
+      await request.entered
+      root.vm.path = '/en/recipes'
+      await localVue.nextTick()
+      // The answer for '/' arrives while the router shows '/en/recipes', so it is dropped.
+      request.release()
+      await delay.entered
+      root.vm.path = '/'
+      await localVue.nextTick()
+    } finally {
+      request.release()
+      delay.release()
+    }
+    await settle(localVue)
+
+    expect(router.model.resolvedPath).toBe('/en/node')
+  })
+
   test('a route stored again during a running fetch is the one shown', async () => {
     const { localVue, store, router } = await mountRouter()
     const { entered, release } = holdFetchDelay()

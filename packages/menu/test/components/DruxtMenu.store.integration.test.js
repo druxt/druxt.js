@@ -53,6 +53,19 @@ const mountMenu = async ({ value, auth } = {}) => {
 const titles = (model) => (model || []).map(({ entity }) => entity.attributes.title)
 
 describe('DruxtMenu follows the store', () => {
+  test('a mounted menu fetches once', async () => {
+    const fetches = jest.spyOn(DruxtMenuComponent.druxt, 'fetchData')
+    try {
+      const before = menuRequests()
+      const { menu } = await mountMenu()
+      expect(titles(menu.model).length).toBeGreaterThan(0)
+      expect(menuRequests()).toBe(before + 1)
+      expect(fetches).toHaveBeenCalledTimes(1)
+    } finally {
+      fetches.mockRestore()
+    }
+  })
+
   test('clearCache fetches the menu again', async () => {
     const { localVue, store, menu } = await mountMenu()
     const items = titles(menu.model)

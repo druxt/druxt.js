@@ -53,6 +53,14 @@ const mountBlocks = async (template, data = {}) => {
 
 const ids = (blocks) => (blocks || []).map(({ id }) => id)
 
+// The query a region fetches its blocks with.
+const regionQuery = (name) => new DrupalJsonApiParams()
+  .addFilter('region', name)
+  .addFilter('status', '1')
+  .addFilter('theme', 'umami')
+  .addSort('weight')
+  .addFields('block--block', ['drupal_internal__id', 'visibility', 'weight'])
+
 describe('DruxtBlockRegion follows the store', () => {
   test('clearCache fetches the region again', async () => {
     const { localVue, store, root } = await mountBlocks('<DruxtBlockRegion ref="region" name="header" theme="umami" />')
@@ -85,6 +93,25 @@ describe('DruxtBlockRegion follows the store', () => {
     await settle(localVue)
     expect(regionRequests()).toBe(before + 1)
     expect(ids(region.blocks)).toStrictEqual(blocks)
+  })
+
+  test('a clearCache while a new region name loads fetches it again', async () => {
+    const { localVue, store, root } = await mountBlocks('<DruxtBlockRegion ref="region" :name="name" theme="umami" />', { name: 'header' })
+    const region = root.vm.$refs.region
+    const before = regionRequests()
+    const { entered, release } = mockAxios.__hold(/\/jsonapi\/block\/block\?/)
+    try {
+      root.vm.name = 'footer'
+      await entered
+      // The held request started before this flush, so the store won't keep its answer.
+      store.dispatch('druxt/clearCache')
+    } finally {
+      release()
+    }
+    await settle(localVue)
+
+    expect(regionRequests()).toBe(before + 2)
+    expect(store.getters['druxt/hasCollection']({ type: 'block--block', query: regionQuery('footer'), prefix: region.lang })).toBe(true)
   })
 
   test('a new region name fetches once', async () => {
@@ -128,13 +155,7 @@ describe('DruxtBlock follows the store', () => {
       store.dispatch('druxt/clearCache')
       await localVue.nextTick()
       // A region's collection stores each of its blocks with three fields.
-      const query = new DrupalJsonApiParams()
-        .addFilter('region', 'header')
-        .addFilter('status', '1')
-        .addFilter('theme', 'umami')
-        .addSort('weight')
-        .addFields('block--block', ['drupal_internal__id', 'visibility', 'weight'])
-      await store.dispatch('druxt/getCollection', { type: 'block--block', query, prefix: block.lang })
+      await store.dispatch('druxt/getCollection', { type: 'block--block', query: regionQuery('header'), prefix: block.lang })
       expect(store.state.druxt.resources['block--block'][uuid][block.lang]._druxt_full).toBeFalsy()
     } finally {
       release()
@@ -158,13 +179,7 @@ describe('DruxtBlock follows the store', () => {
       // The held request started before this flush, so the store won't keep its answer.
       store.dispatch('druxt/clearCache')
       // A region's collection stores each of its blocks with three fields.
-      const query = new DrupalJsonApiParams()
-        .addFilter('region', 'header')
-        .addFilter('status', '1')
-        .addFilter('theme', 'umami')
-        .addSort('weight')
-        .addFields('block--block', ['drupal_internal__id', 'visibility', 'weight'])
-      await store.dispatch('druxt/getCollection', { type: 'block--block', query, prefix: block.lang })
+      await store.dispatch('druxt/getCollection', { type: 'block--block', query: regionQuery('header'), prefix: block.lang })
       expect(store.state.druxt.resources['block--block'][uuid][block.lang]._druxt_full).toBeFalsy()
     } finally {
       release()
