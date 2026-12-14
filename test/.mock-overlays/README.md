@@ -5,9 +5,9 @@ overlay is a recording of the same site with one change, kept as the difference
 from that baseline, and a consumer that needs one keeps its own copy.
 
 `language-routing-patches.json.gz` is this repository's. It records
-[Decoupled Router #3111456](https://www.drupal.org/i/3111456) and
-[Druxt #3273228](https://www.drupal.org/i/3273228), neither of which is in a
-release. It comes from
+[Decoupled Router #3111456](https://www.drupal.org/i/3111456), released in
+Decoupled Router 2.1.0, and [Druxt #3273228](https://www.drupal.org/i/3273228),
+which isn't in a release yet. It comes from
 [decoupled-drupal-mock](https://github.com/Decipher/decoupled-drupal-mock)'s
 `examples/overlays/`, and its SHA-256 is
 `c0cf8e2d2323a981ea53bf6703672f3fac6be678f9ff823457ee15d00c72089f`, which is

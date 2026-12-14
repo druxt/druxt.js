@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ddc8d5bd1cd78ddd6d16ab37a529c486",
+    "content-hash": "658c432b4a04624014423649dde673e6",
     "packages": [
         {
             "name": "asm89/stack-cors",
@@ -1494,20 +1494,20 @@
         },
         {
             "name": "drupal/decoupled_router",
-            "version": "2.0.7",
+            "version": "2.1.0",
             "source": {
                 "type": "git",
                 "url": "https://git.drupalcode.org/project/decoupled_router.git",
-                "reference": "2.0.7"
+                "reference": "2.1.0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://ftp.drupal.org/files/projects/decoupled_router-2.0.7.zip",
-                "reference": "2.0.7",
-                "shasum": "448bf05bc840b442025aea547a7c3cb0dd600fb9"
+                "url": "https://ftp.drupal.org/files/projects/decoupled_router-2.1.0.zip",
+                "reference": "2.1.0",
+                "shasum": "68d2925622046a7a06e61ac7ea5400435bab5263"
             },
             "require": {
-                "drupal/core": "^10.1 || ^11",
+                "drupal/core": "^10.3 || ^11 || ^12",
                 "php": ">=8.1"
             },
             "conflict": {
@@ -1519,8 +1519,8 @@
             "type": "drupal-module",
             "extra": {
                 "drupal": {
-                    "version": "2.0.7",
-                    "datestamp": "1787382329",
+                    "version": "2.1.0",
+                    "datestamp": "1797242354",
                     "security-coverage": {
                         "status": "covered",
                         "message": "Covered by Drupal's security advisory policy"
@@ -1548,6 +1548,10 @@
             ],
             "description": "Provides an endpoint that will help you resolve path aliases and redirects for entity related routes.",
             "homepage": "https://www.drupal.org/project/decoupled_router",
+            "keywords": [
+                "Actively maintained",
+                "Decoupled"
+            ],
             "support": {
                 "source": "https://git.drupalcode.org/project/decoupled_router"
             }
