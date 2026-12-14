@@ -194,6 +194,24 @@ describe('DruxtView follows the store', () => {
     expect(view.hasStoredResults).toBe(true)
   })
 
+  test('a second clearCache while the results load again fetches them once more', async () => {
+    const { localVue, store, view } = await mountView()
+    const before = resultsRequests()
+    const { entered, release } = mockAxios.__hold(/\/jsonapi\/views\/recipes\/page_1/)
+    try {
+      store.dispatch('druxt/clearCache')
+      await entered
+      // The held request started before this flush, so the store won't keep its answer.
+      store.dispatch('druxt/clearCache')
+    } finally {
+      release()
+    }
+    await settle(localVue)
+
+    expect(resultsRequests()).toBe(before + 2)
+    expect(view.hasStoredResults).toBe(true)
+  })
+
   test('a flush while a fetch waits out its delay fetches again', async () => {
     const { localVue, store, view } = await mountView()
     const before = resultsRequests()

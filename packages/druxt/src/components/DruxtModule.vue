@@ -75,6 +75,12 @@ const hasChanged = (current = {}, next = {}) => {
  * The component provides access to the Druxt Wrapper theming and fetch system
  * via the druxt settings object.
  *
+ * A module that keeps what it fetched in the Vuex store can say so with
+ * `stored`, which returns a `key` for what the module shows and whether the
+ * store still `held` it. In the browser, a flush that removes it, such as
+ * `druxt/clearCache`, makes the module fetch again. Until the answer arrives,
+ * the module shows what it has.
+ *
  * @see {@link https://druxtjs.org/explanation/component-resolution|Component resolution}
  *
  * @example @lang js
@@ -87,6 +93,7 @@ const hasChanged = (current = {}, next = {}) => {
  *     async fetchData(settings) {},
  *     componentOptions: () => ([['Default']]),
  *     propsData: ({ model }) => ({ value: model }),
+ *     stored: ({ $store, uuid }) => ({ key: uuid, held: !!$store.state.custom.items[uuid] }),
  *     slots(h) {
  *       return {
  *         default: (attrs) => h('div', { attrs }, [this.model])
@@ -204,8 +211,16 @@ export default {
       return false
     }
 
-    // The language this fetch is for. A switch while it runs leaves its result unused, as the fetch the switch
-    // starts follows this one.
+    // The key this fetch is for, for a module with `druxt.stored`. Once the
+    // fetch settles, the module fetches again if the key changed, if the fetch
+    // refused its answer for a new key or language, or if a flush happened.
+    const { stored } = this.$options.druxt
+    if (typeof stored === 'function') this._druxtFetchKey = (stored.call(this, this) || {}).key
+    this._druxtStaleAnswer = false
+    if (this._druxtTrackFetch) this._druxtTrackFetch()
+
+    // The language this fetch is for. A switch while it runs, or a new key, leaves its result unused, as the
+    // fetch the switch starts follows this one.
     const lang = this.lang
 
     // Fetch configuration.
@@ -214,10 +229,10 @@ export default {
         await this.$options.druxt.fetchConfig.call(this)
       } catch(err) {
         // A request for a language the module has left has no error to show.
-        if (this.lang !== lang) return
+        if (!this.isFetchCurrent(lang)) return
         return this.error(err)
       }
-      if (this.lang !== lang) return
+      if (!this.isFetchCurrent(lang)) return
     }
 
     // Build wrapper component object.
@@ -239,7 +254,7 @@ export default {
 
     // Get wrapper data.
     const wrapperData = await this.getWrapperData(component.is)
-    if (this.lang !== lang) return
+    if (!this.isFetchCurrent(lang)) return
 
     // Build module settings.
     component.settings = wrapperData.druxt || {}
@@ -252,10 +267,10 @@ export default {
       try {
         await this.$options.druxt.fetchData.call(this, component.settings)
       } catch(err) {
-        if (this.lang !== lang) return
+        if (!this.isFetchCurrent(lang)) return
         return this.error(err, { component })
       }
-      if (this.lang !== lang) return
+      if (!this.isFetchCurrent(lang)) return
     }
 
     // Get scoped slots.
@@ -269,6 +284,9 @@ export default {
     // payload once per module.
     this.wrapperProps = wrapperData.props || {}
     this.component = component
+    // Read again, as a key can include what this fetch just set, such as the
+    // menu's query from its settings. Nothing else has run since the check above.
+    if (typeof stored === 'function') this._druxtFetchKey = (stored.call(this, this) || {}).key
   },
 
   computed: {
@@ -364,8 +382,75 @@ export default {
     }
   },
 
+  created() {
+    // A module whose `druxt.stored` says the store no longer holds what it
+    // shows fetches again, such as after `druxt/clearCache` on a sign-out. It
+    // keeps showing what it has until the answer arrives.
+    const { stored } = this.$options.druxt || {}
+    if (this.$isServer || typeof stored !== 'function') return
+    const read = () => stored.call(this, this) || {}
+
+    // Called as each fetch starts. Once the fetch settles, the module fetches
+    // again when the key changed, as when the module's own watcher's
+    // `$fetch()` joined the running fetch, or when the fetch refused its answer
+    // for a new key or language, or when a flush happened meanwhile, since the
+    // store then kept nothing from that fetch, or kept another module's
+    // partial copy. Failures are not retried. The store answers a fetch when it
+    // has what the fetch asks for.
+    this._druxtTrackFetch = () => {
+      let flushed = false
+      // Every Druxt store names its flush mutations `flush…`.
+      const stop = typeof (this.$store || {}).subscribe === 'function'
+        ? this.$store.subscribe(({ type }) => { if (/(^|\/)flush[A-Z]/.test(type)) flushed = true })
+        : () => {}
+      const settled = () => {
+        stop()
+        // Without Nuxt's `$fetch` there is no way to fetch again.
+        if (this._isDestroyed || typeof this.$fetch !== 'function') return
+        if (flushed || this._druxtStaleAnswer || read().key !== this._druxtFetchKey) this.$fetch()
+      }
+      // Nuxt sets `_fetchPromise` once the fetch hook has started.
+      Promise.resolve().then(() => {
+        if (this._fetchPromise) this._fetchPromise.then(settled, settled)
+        else settled()
+      })
+    }
+
+    // A flush with no fetch running. A running fetch sees the flush itself.
+    this.$watch(() => { const { key, held } = read(); return [key, !!held] }, ([key, held], [from, was]) => {
+      if (key !== from || !was || held || this._fetchPromise) return
+      // Without Nuxt's `$fetch` there is no way to fetch again.
+      if (typeof this.$fetch === 'function') this.$fetch()
+    })
+  },
+
   /** */
   methods: {
+    /**
+     * Says whether a fetch's answer is still for what the module shows: the
+     * language the fetch started with and, for a module with `druxt.stored`,
+     * the key it started with. A module sets its data from an answer only when
+     * it is. Otherwise it leaves its data as it was, and a module with
+     * `druxt.stored` fetches again once the fetch settles.
+     *
+     * @param {string} lang - The language the fetch started with.
+     * @return {boolean}
+     *
+     * @example @lang js
+     * const lang = this.lang
+     * const items = await this.getItems(lang)
+     * if (this.isFetchCurrent(lang)) this.items = items
+     */
+    isFetchCurrent(lang) {
+      const { stored } = this.$options.druxt || {}
+      // Called outside a fetch, such as a module's own method called directly, there is no key to compare.
+      const current = this.lang === lang && (typeof stored !== 'function' || this._druxtFetchKey === undefined
+        || (stored.call(this, this) || {}).key === this._druxtFetchKey)
+      // A refused answer is fetched again for the module's current key once the fetch settles.
+      if (!current) this._druxtStaleAnswer = true
+      return current
+    },
+
     /**
      * Sets the component to render a DruxtDebug error message.
      *

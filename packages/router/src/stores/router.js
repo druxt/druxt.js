@@ -14,6 +14,9 @@ const DruxtRouterStore = ({ store }) => {
 
   // Moved on by a flush, so a route fetched before it is not stored.
   const generation = { value: 0 }
+  // Lookups still running, by path, so identical concurrent calls share
+  // one request. A flush drops them, so a call after it asks Drupal again.
+  const inFlight = new Map()
 
   /**
    * The druxtRouter Vuex module.
@@ -118,6 +121,7 @@ const DruxtRouterStore = ({ store }) => {
        */
       flushRoutes (state, { path } = {}) {
         generation.value += 1
+        inFlight.clear()
         if (path) Vue.delete(state.routes, path)
         else Vue.set(state, 'routes', {})
       },
@@ -202,6 +206,7 @@ const DruxtRouterStore = ({ store }) => {
        * - Executes query against Drupal JSON:API.
        * - Caches result in the Vuex store.
        * - Returns cached result from Vuex store when available.
+       * - Shares one request between identical calls made while it runs.
        *
        * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
        *   Use the DruxtStore druxt/getResource action instead.
@@ -282,28 +287,41 @@ const DruxtRouterStore = ({ store }) => {
         if (typeof state.routes[path] !== 'undefined') {
           return state.routes[path]
         }
+        if (inFlight.has(path)) return inFlight.get(path)
 
-        const since = generation.value
-        let route
-        try {
-          route = await this.$druxtRouter().getRoute(path)
-        } catch (err) {
-          // `err.response` is only set when the backend actually returned an
-          // HTTP response; a network failure (backend unreachable, timeout,
-          // connection reset) leaves it undefined, so fall back to `err`
-          // itself rather than crashing on the access.
-          const statusCode = (err.response || {}).status || 500
-          const message = ((err.response || {}).data || {}).message || err.message
-          route = { error: { statusCode, message } }
+        // Fetches the route, and stores it unless a flush happened meanwhile or
+        // the failure may be transient.
+        const lookup = async () => {
+          const since = generation.value
+          let route
+          try {
+            route = await this.$druxtRouter().getRoute(path)
+          } catch (err) {
+            // `err.response` is only set when the backend actually returned an
+            // HTTP response; a network failure (backend unreachable, timeout,
+            // connection reset) leaves it undefined, so fall back to `err`
+            // itself rather than crashing on the access.
+            const statusCode = (err.response || {}).status || 500
+            const message = ((err.response || {}).data || {}).message || err.message
+            route = { error: { statusCode, message } }
 
-          // Store only a 4xx from the backend, so a transient failure is retried.
-          if (statusCode < 400 || statusCode >= 500 || !err.response) return route
+            // Store only a 4xx from the backend, so a transient failure is retried.
+            if (statusCode < 400 || statusCode >= 500 || !err.response) return route
+          }
+
+          // The route predates a flush that happened while it was fetched.
+          if (since === generation.value) commit('addRoute', { path, route })
+
+          return route
         }
 
-        // The route predates a flush that happened while it was fetched.
-        if (since === generation.value) commit('addRoute', { path, route })
-
-        return route
+        const request = lookup()
+        inFlight.set(path, request)
+        try {
+          return await request
+        } finally {
+          if (inFlight.get(path) === request) inFlight.delete(path)
+        }
       }
     }
   }

@@ -314,7 +314,7 @@ export default {
           prefix: lang
         })
         // A menu unmounted during the request no longer tracks the store.
-        if (this._isDestroyed || this.lang !== lang) return
+        if (this._isDestroyed || !this.isFetchCurrent(lang)) return
         this.model = this.getMenuItems()
       }
     },
@@ -328,6 +328,21 @@ export default {
      * @returns {PropsData}
      */
     propsData: ({ model, parentId }) => ({ items: model, parentId, value: model }),
+
+    /**
+     * Says whether the store still holds the menu, keyed by its language, name
+     * and query. After a flush, such as `druxt/clearCache` or a sign-out, the
+     * menu fetches again. A menu given by v-model is never fetched.
+     *
+     * @param {object} vm - The module component ViewModel.
+     * @returns {{key: string, held: boolean}}
+     */
+    stored: (vm) => {
+      // The key the menu store keeps a loaded menu under.
+      const key = JSON.stringify([vm.name, (vm.component.settings || {}).query || {}])
+      const loaded = ((vm.$store.state.druxtMenu.loaded || {})[vm.lang] || {})[key]
+      return { key: JSON.stringify([vm.lang, key]), held: !vm.value && !!loaded }
+    },
 
     /**
      * Component settings.

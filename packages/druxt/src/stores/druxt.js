@@ -39,6 +39,23 @@ const collectionHash = (query) => {
   return md5(JSON.stringify({ ...queryObject, fields: {}, include: [] }))
 }
 
+// The stored collection with its resources, or undefined when getCollection
+// would fetch it. A ref with no resource behind it means flushResource ran
+// since the collection was stored, and that counts as not stored.
+const storedCollection = (state, { type, query, prefix }) => {
+  const cached = ((state.collections[type] || {})[collectionHash(query)] || {})[prefix]
+  if (!cached) return
+  const hydrate = (o) => (((state.resources[o.type] || {})[o.id] || {})[prefix] || {}).data
+  const data = cached.data.map(hydrate)
+  const included = cached.included ? cached.included.map(hydrate) : undefined
+  if (!data.every((o) => o) || !(included || []).every((o) => o)) return
+  return {
+    ...cached,
+    data,
+    ...(included ? { included } : {}),
+  }
+}
+
 // Removes the entries a flush names from a keyed tree, and nothing when they were never stored.
 const flush = (tree, key, keys, leaf) => {
   const byKey = tree[key]
@@ -129,6 +146,26 @@ const DruxtStore = ({ store }) => {
       collections: {},
       resources: {}
     }),
+
+    /**
+     * Vuex Getters.
+     */
+    getters: {
+      /**
+       * Whether the store holds a collection, so `druxt/getCollection` would
+       * answer without a request. A flush of the collection or of any of its
+       * resources makes it `false`.
+       *
+       * @name hasCollection
+       * @type {Function}
+       * @param {object} state - The Vuex state object.
+       * @return {Function} Takes the `type`, `query` and `prefix` that `druxt/getCollection` takes, and returns a boolean.
+       *
+       * @example @lang js
+       * this.$store.getters['druxt/hasCollection']({ type: 'block--block', query, prefix: 'en' })
+       */
+      hasCollection: (state) => (payload) => !!storedCollection(state, payload),
+    },
 
     /**
      * Vuex Mutations.
@@ -314,22 +351,9 @@ const DruxtStore = ({ store }) => {
       async getCollection ({ commit, state }, { type, query, prefix, bypassCache = false }) {
         const hash = collectionHash(query)
 
-        // If collection hash exists, re-hydrate and return the data.
-        if (!bypassCache && ((state.collections[type] || {})[hash] || {})[prefix]) {
-          const cached = state.collections[type][hash][prefix]
-          const hydrate = (o) => (((state.resources[o.type] || {})[o.id] || {})[prefix] || {}).data
-          const data = cached.data.map(hydrate)
-          const included = cached.included ? cached.included.map(hydrate) : undefined
-          // A ref with no resource behind it means flushResource ran since the
-          // collection was stored; treat the hit as a miss and fetch again.
-          if (data.every((o) => o) && (included || []).every((o) => o)) {
-            return {
-              ...cached,
-              data,
-              ...(included ? { included } : {}),
-            }
-          }
-        }
+        // If the collection is stored with all its resources, re-hydrate and return the data.
+        const stored = !bypassCache && storedCollection(state, { type, query, prefix })
+        if (stored) return stored
 
         // Identical concurrent dispatches share one request and one commit.
         // A bypass never joins a request that may be answered from the process cache.

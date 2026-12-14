@@ -3,6 +3,18 @@ import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 import { mapActions, mapState } from 'vuex'
 
+// A region fetches the published blocks of its region and theme, by weight.
+const regionCollection = ({ name, theme }) => {
+  const type = 'block--block'
+  const query = new DrupalJsonApiParams()
+    .addFilter('region', name)
+    .addFilter('status', '1')
+    .addFilter('theme', theme)
+    .addSort('weight')
+    .addFields(type, ['drupal_internal__id', 'visibility', 'weight'])
+  return { type, query }
+}
+
 /**
  * The DruxtBlockRegion component renders visible blocks based on region and
  * theme.
@@ -167,24 +179,24 @@ export default {
      * Fetches all blocks by region and theme.
      */
     async fetchConfig() {
-      const type = 'block--block'
-      const query = new DrupalJsonApiParams()
-      query
-        .addFilter('region', this.name)
-        .addFilter('status', '1')
-        .addFilter('theme', this.theme)
-        .addSort('weight')
-        .addFields(type, ['drupal_internal__id', 'visibility', 'weight'])
-
       // A language switch while a request runs leaves its result for the fetch the switch starts.
       const lang = this.lang
-      const collection = await this.getCollection({
-        prefix: lang,
-        type,
-        query
-      })
-      if (this.lang === lang) this.blocks = collection.data
+      const collection = await this.getCollection({ ...regionCollection(this), prefix: lang })
+      if (this.isFetchCurrent(lang)) this.blocks = collection.data
     },
+
+    /**
+     * Says whether the store still holds the region's blocks, keyed by the
+     * region, theme and language. After a flush, such as `druxt/clearCache` on
+     * a sign-out, the region fetches them again.
+     *
+     * @param {object} vm - The module component ViewModel.
+     * @returns {{key: string, held: boolean}}
+     */
+    stored: (vm) => ({
+      key: JSON.stringify([vm.name, vm.theme, vm.lang]),
+      held: vm.$store.getters['druxt/hasCollection']({ ...regionCollection(vm), prefix: vm.lang }),
+    }),
 
     /**
      * Provides propsData for the DruxtWrapper.

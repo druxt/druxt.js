@@ -106,6 +106,8 @@ export default {
      */
     async fetchCrumbs() {
       const path = this.path || this.$route.path
+      // A new path or language while the crumbs are fetched leaves them for the fetch that follows.
+      const lang = this.lang
       let route = this.route
       if (path && path !== route.path) {
         route = await this.getRoute(path)
@@ -127,7 +129,7 @@ export default {
 
       // If we are at the root of the site, stop here.
       if (path === '/' || route.isHomePath) {
-        this.model = crumbs
+        if (this.isFetchCurrent(lang)) this.model = crumbs
         return
       }
 
@@ -166,7 +168,7 @@ export default {
         })
       }
 
-      this.model = crumbs.reverse()
+      if (this.isFetchCurrent(lang)) this.model = crumbs.reverse()
     },
 
     /**
@@ -193,6 +195,19 @@ export default {
       if (!this.value) {
         await this.fetchCrumbs()
       }
+    },
+
+    /**
+     * Says whether the store still holds the route for the breadcrumb's path.
+     * After a flush, such as `druxt/clearCache` on a sign-out, the breadcrumb
+     * fetches its crumbs again. Crumbs given by v-model are never fetched.
+     *
+     * @param {object} vm - The module component ViewModel.
+     * @returns {{key: string, held: boolean}}
+     */
+    stored: (vm) => {
+      const path = vm.path || vm.$route.path
+      return { key: JSON.stringify([path, vm.home, vm.lang]), held: !vm.value && !!vm.routes[path] }
     },
 
     /**

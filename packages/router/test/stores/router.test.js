@@ -201,6 +201,43 @@ describe('DruxtRouterStore', () => {
     expect(getRoute).toHaveBeenCalledTimes(2)
   })
 
+  test('getRoute - identical concurrent calls share one request', async () => {
+    const pending = []
+    const getRoute = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    store.$druxtRouter = () => ({ getRoute })
+
+    const calls = [
+      store.dispatch('druxtRouter/getRoute', '/about'),
+      store.dispatch('druxtRouter/getRoute', '/about'),
+    ]
+    await Promise.resolve()
+    pending[0]({ type: 'entity', props: {} })
+    const [first, second] = await Promise.all(calls)
+
+    expect(getRoute).toHaveBeenCalledTimes(1)
+    expect(second).toBe(first)
+    expect(store.state.druxtRouter.routes['/about']).toBe(first)
+  })
+
+  test('getRoute - a call after a flush does not share a request from before it', async () => {
+    const pending = []
+    const getRoute = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    store.$druxtRouter = () => ({ getRoute })
+
+    const before = store.dispatch('druxtRouter/getRoute', '/about')
+    await Promise.resolve()
+    store.commit('druxtRouter/flushRoutes')
+    const after = store.dispatch('druxtRouter/getRoute', '/about')
+    await Promise.resolve()
+
+    expect(getRoute).toHaveBeenCalledTimes(2)
+    pending[0]({ type: 'entity', props: {} })
+    pending[1]({ type: 'entity', props: { fresh: true } })
+    expect((await before).props.fresh).toBeUndefined()
+    expect((await after).props.fresh).toBe(true)
+    expect(store.state.druxtRouter.routes['/about'].props.fresh).toBe(true)
+  })
+
   test('get - a flush during the request still sets the active route', async () => {
     const pending = []
     const getRoute = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
