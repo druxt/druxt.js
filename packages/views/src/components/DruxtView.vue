@@ -416,8 +416,10 @@ export default {
 
       // Another view or a link changed the URL. A view that writes the URL
       // takes what it owns of it, such as a filter identifier it shares.
+      // A filter neither query holds came from a parent, not the URL, so it
+      // stays.
       if (this.view) {
-        if (this.applyRoute(to, true)) this.$fetch()
+        if (this.applyRoute(to, true, this.keptFilter(from))) this.$fetch()
         return
       }
 
@@ -437,8 +439,11 @@ export default {
     displayId() {
       // Another display can own other parts of the URL, such as another
       // pager's place in `page`.
-      if (this.writesRoute() && this.view && this.$route) {
-        this.applyRoute(this.$route.query)
+      // A view kept out of the URL opens the new display at its page there,
+      // and keeps its own filter and sort.
+      if (this.view && this.$route) {
+        if (this.writesRoute()) this.applyRoute(this.$route.query, false, this.keptFilter(this.$route.query))
+        else this.model.page = this.fromRoute(this.$route.query).page
       }
       this.$fetch()
     },
@@ -596,17 +601,15 @@ export default {
      *
      * @param {object} query - The URL query.
      * @param {boolean} [replace=false] - Whether to replace the model object, so a parent bound with `v-model` hears the change, rather than set its values.
-     * @param {boolean} [keep=false] - Whether a filter the URL doesn't hold keeps the value a parent binds with `v-model`, as when the view opens.
+     * @param {object} [kept={}] - Filter values to keep where the URL holds none, such as those a parent binds with `v-model`.
      * @return {boolean} Whether the model changed.
      */
-    applyRoute(query, replace = false, keep = false) {
+    applyRoute(query, replace = false, kept = {}) {
       const { page, sort } = this.fromRoute(query)
       let { filter } = this.fromRoute(query)
-      if (keep) {
-        const filterKeys = this.filterKeys || []
-        const bound = Object.entries((this.value || {}).filter || {}).filter(([key]) => filterKeys.includes(key) && !(key in filter))
-        filter = { ...Object.fromEntries(bound), ...filter }
-      }
+      const filterKeys = this.filterKeys || []
+      const keep = Object.entries(kept || {}).filter(([key]) => filterKeys.includes(key) && !(key in filter))
+      filter = { ...Object.fromEntries(keep), ...filter }
       const json = JSON.stringify(filter)
       const changed = {
         filter: json !== JSON.stringify(this.model.filter || {}),
@@ -651,6 +654,18 @@ export default {
         page: this.showPager ? readPage(model.page, this.pagerId || 0) : null,
         sort: sortIds.includes(model.sort) ? model.sort : null,
       }
+    },
+
+    /**
+     * The model's filter values that a URL query doesn't hold, which came from
+     * a parent rather than the URL.
+     *
+     * @param {object} query - The URL query.
+     * @return {object} The filter values.
+     */
+    keptFilter(query) {
+      const { filter } = this.fromRoute(query)
+      return Object.fromEntries(Object.entries((this.model || {}).filter || {}).filter(([key]) => !(key in filter)))
     },
 
     /**
@@ -844,7 +859,7 @@ export default {
         // With the display known, the view keeps only what it owns of the URL
         // it opened with. A filter the URL doesn't hold keeps the value a
         // parent binds with `v-model`.
-        if (this.$route) this.applyRoute(this.$route.query, false, true)
+        if (this.$route) this.applyRoute(this.$route.query, false, (this.value || {}).filter)
       }
     },
 
