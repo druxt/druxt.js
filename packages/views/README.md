@@ -74,6 +74,8 @@ Changing an exposed filter goes back to the first page. A view keeps its exposed
 <DruxtView view-id="recipes" display-id="block_1" :settings="{ route: false }" />
 ```
 
+A view with the setting off still opens with the values its own keys hold in the URL. After that it neither writes to the URL nor follows a change to it.
+
 - For more details, refer to the [DruxtView API documentation](https://druxtjs.org/api/packages/views/components/DruxtView).
 
 ---

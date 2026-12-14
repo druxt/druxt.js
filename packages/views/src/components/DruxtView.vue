@@ -407,7 +407,7 @@ export default {
       if (stringify(to || {}) === stringify(from || {})) return
 
       // A view kept out of the URL keeps its own values, whatever the URL holds.
-      if ((this.component.settings || {}).route === false) return
+      if (!this.writesRoute()) return
 
       // Another view or a link changed the URL. A view that writes the URL
       // takes what it owns of it, such as a filter identifier it shares.
@@ -432,7 +432,7 @@ export default {
     displayId() {
       // Another display can own other parts of the URL, such as another
       // pager's place in `page`.
-      if (((this.component || {}).settings || {}).route !== false && this.view && this.$route) {
+      if (this.writesRoute() && this.view && this.$route) {
         this.applyRoute(this.$route.query)
       }
       this.$fetch()
@@ -568,14 +568,40 @@ export default {
     },
 
     /**
+     * Whether the view reads a changed URL and writes its own values to it, as
+     * the `route` setting says.
+     *
+     * The merged settings are published once a results request ends, so this
+     * reads the setting the newest request runs with. Before the first one,
+     * it reads the component's `settings`, then the Nuxt config.
+     *
+     * @return {boolean} `false` when the `route` setting is off.
+     */
+    writesRoute() {
+      if (typeof this._druxtRoute === 'boolean') return this._druxtRoute
+      const settings = (this.component || {}).settings || {}
+      if (typeof settings.route === 'boolean') return settings.route
+      const own = (this.settings || {}).route
+      if (own !== undefined) return own !== false
+      return ((((this.$druxt || {}).settings || {}).views || {}).route) !== false
+    },
+
+    /**
      * Sets the model to what this view owns of a URL query.
      *
      * @param {object} query - The URL query.
      * @param {boolean} [replace=false] - Whether to replace the model object, so a parent bound with `v-model` hears the change, rather than set its values.
+     * @param {boolean} [keep=false] - Whether a filter the URL doesn't hold keeps the view's own value, as when the view opens with a filter a parent binds.
      * @return {boolean} Whether the model changed.
      */
-    applyRoute(query, replace = false) {
-      const { filter, page, sort } = this.fromRoute(query)
+    applyRoute(query, replace = false, keep = false) {
+      const { page, sort } = this.fromRoute(query)
+      let { filter } = this.fromRoute(query)
+      if (keep) {
+        const filterKeys = this.filterKeys || []
+        const own = Object.entries(this.model.filter || {}).filter(([key]) => filterKeys.includes(key) && !(key in filter))
+        filter = { ...Object.fromEntries(own), ...filter }
+      }
       const json = JSON.stringify(filter)
       const changed = {
         filter: json !== JSON.stringify(this.model.filter || {}),
@@ -638,7 +664,7 @@ export default {
      */
     updateRoute() {
       if (!this.$router || !this.$route) return
-      if ((this.component.settings || {}).route === false) return
+      if (!this.writesRoute()) return
 
       const current = pendingQueries.get(this.$router) || this.$route.query || {}
       const query = { ...current }
@@ -811,8 +837,9 @@ export default {
         }
 
         // With the display known, the view keeps only what it owns of the URL
-        // it opened with.
-        if (this.$route) this.applyRoute(this.$route.query)
+        // it opened with. A filter the URL doesn't hold keeps the value the
+        // view opened with, such as one a parent binds with `v-model`.
+        if (this.$route) this.applyRoute(this.$route.query, false, true)
       }
     },
 
@@ -822,6 +849,9 @@ export default {
      * @param {object} settings - The module settings object, including the results query configuration.
      */
     async fetchData(settings) {
+      // The `route` setting this request runs with, for writes made before
+      // the settings are published.
+      this._druxtRoute = settings.route
       const viewId = this.viewId || (((this.view || {}).data || {}).attributes || {}).drupal_internal__id
       if (viewId) {
         // Check if we need to bypass cache.

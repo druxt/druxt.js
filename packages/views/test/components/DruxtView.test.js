@@ -24,6 +24,8 @@ const mocks = {
   $fetchState: {
     pending: true
   },
+  // The watchers that DruxtView.watch calls with this object use it.
+  writesRoute: DruxtView.methods.writesRoute,
   $nuxt: {
     context: {
       isDev: false,
@@ -423,6 +425,7 @@ describe('DruxtView', () => {
           $router: { replace: jest.fn() },
           component: { settings: {} },
           model: { filter: {}, page: null, sort: null, ...model },
+          writesRoute: DruxtView.methods.writesRoute,
         }
         DruxtView.methods.updateRoute.call(mock)
         const [call] = mock.$router.replace.mock.calls

@@ -808,4 +808,79 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     // The value reached the control of the filter it belongs to.
     expect(root.find('[data-test=difficulty]').element.value).toBe('easy')
   })
+
+  describe('opening a view', () => {
+    test('a page the URL spells with trailing first pages is not rewritten', async () => {
+      // recipes with pager 1, which reads its page from the second place.
+      const get = mockAxios.get.getMockImplementation()
+      mockAxios.get.mockImplementation(async (url, config) => {
+        const res = await get(url, config)
+        if (!decodeURIComponent(url).includes('/jsonapi/view/view?')) return res
+        const data = JSON.parse(JSON.stringify(res.data))
+        for (const display of Object.values(data.data[0].attributes.display)) {
+          const pager = (display.display_options || {}).pager
+          if (pager) pager.options = { ...(pager.options || {}), id: 1 }
+        }
+        return { ...res, data }
+      })
+      try {
+        const { wrapper, router, flush } = await mountView({ propsData: recipes, query: { page: '0,1,0' } })
+        await flush()
+
+        expect(wrapper.vm.pagerId).toBe(1)
+        expect(wrapper.vm.model.page).toBe(1)
+        expect(router.replace).not.toHaveBeenCalled()
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
+    })
+
+    test('a filter a parent binds is kept when the URL has none', async () => {
+      const { root, wrapper, requests, flush } = await mountView({
+        propsData: recipes,
+        parent: {
+          template: '<DruxtView v-model="model" v-bind="props" />',
+          data: () => ({ model: { filter: { difficulty: 'easy' }, page: null, sort: null } }),
+        },
+      })
+      await flush()
+
+      expect(requests()).toStrictEqual([{ search: easy, status: 200 }])
+      expect(wrapper.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+      expect(root.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+    })
+
+    test('with the route setting off, a parent\'s change during the first request leaves the URL alone', async () => {
+      const get = mockAxios.get.getMockImplementation()
+      let release
+      const held = new Promise((resolve) => { release = resolve })
+      let sent
+      const asked = new Promise((resolve) => { sent = resolve })
+      mockAxios.get.mockImplementation(async (url, config) => {
+        if (resultsPath.test(new URL(url, 'http://x').pathname) && !decodeURIComponent(url).includes('difficulty')) {
+          sent()
+          await held
+        }
+        return get(url, config)
+      })
+      try {
+        const { root, router, flush } = await mountView({
+          propsData: { ...recipes, settings: { route: false } },
+          parent: {
+            template: '<DruxtView v-model="model" v-bind="props" />',
+            data: () => ({ model: undefined }),
+          },
+        })
+        await asked
+        root.vm.model = { filter: { difficulty: 'easy' }, page: null, sort: null }
+        await Vue.nextTick()
+        release()
+        await flush()
+
+        expect(router.replace).not.toHaveBeenCalled()
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
+    })
+  })
 })
