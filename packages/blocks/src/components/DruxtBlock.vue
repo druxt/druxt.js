@@ -197,7 +197,7 @@ export default {
           type,
           query
         })
-        if (this.lang === lang) this.resource = resource
+        if (this.isFetchCurrent(lang)) this.resource = resource
       }
 
       // Fetch Block by placement machine name (drupal_internal__id).
@@ -207,7 +207,7 @@ export default {
           type,
           query
         })
-        if (this.lang === lang) this.resource = { data: collection.data[0] }
+        if (this.isFetchCurrent(lang)) this.resource = { data: collection.data[0] }
       }
     },
 

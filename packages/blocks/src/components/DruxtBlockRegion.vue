@@ -182,7 +182,7 @@ export default {
       // A language switch while a request runs leaves its result for the fetch the switch starts.
       const lang = this.lang
       const collection = await this.getCollection({ ...regionCollection(this), prefix: lang })
-      if (this.lang === lang) this.blocks = collection.data
+      if (this.isFetchCurrent(lang)) this.blocks = collection.data
     },
 
     /**

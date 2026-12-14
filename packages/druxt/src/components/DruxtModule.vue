@@ -216,8 +216,8 @@ export default {
     const { stored } = this.$options.druxt
     if (typeof stored === 'function') this._druxtFetchKey = (stored.call(this, this) || {}).key
 
-    // The language this fetch is for. A switch while it runs leaves its result unused, as the fetch the switch
-    // starts follows this one.
+    // The language this fetch is for. A switch while it runs, or a new key, leaves its result unused, as the
+    // fetch the switch starts follows this one.
     const lang = this.lang
 
     // Fetch configuration.
@@ -226,10 +226,10 @@ export default {
         await this.$options.druxt.fetchConfig.call(this)
       } catch(err) {
         // A request for a language the module has left has no error to show.
-        if (this.lang !== lang) return
+        if (!this.isFetchCurrent(lang)) return
         return this.error(err)
       }
-      if (this.lang !== lang) return
+      if (!this.isFetchCurrent(lang)) return
     }
 
     // Build wrapper component object.
@@ -251,7 +251,7 @@ export default {
 
     // Get wrapper data.
     const wrapperData = await this.getWrapperData(component.is)
-    if (this.lang !== lang) return
+    if (!this.isFetchCurrent(lang)) return
 
     // Build module settings.
     component.settings = wrapperData.druxt || {}
@@ -264,10 +264,10 @@ export default {
       try {
         await this.$options.druxt.fetchData.call(this, component.settings)
       } catch(err) {
-        if (this.lang !== lang) return
+        if (!this.isFetchCurrent(lang)) return
         return this.error(err, { component })
       }
-      if (this.lang !== lang) return
+      if (!this.isFetchCurrent(lang)) return
     }
 
     // Get scoped slots.
@@ -425,6 +425,28 @@ export default {
 
   /** */
   methods: {
+    /**
+     * Says whether a fetch's answer is still for what the module shows: the
+     * language the fetch started with and, for a module with `druxt.stored`,
+     * the key it started with. A module sets its data from an answer only when
+     * it is, and otherwise leaves it for the fetch that follows.
+     *
+     * @param {string} lang - The language the fetch started with.
+     * @return {boolean}
+     *
+     * @example @lang js
+     * const lang = this.lang
+     * const items = await this.getItems(lang)
+     * if (this.isFetchCurrent(lang)) this.items = items
+     */
+    isFetchCurrent(lang) {
+      if (this.lang !== lang) return false
+      const { stored } = this.$options.druxt || {}
+      // Called outside a fetch, such as a module's own method called directly, there is no key to compare.
+      if (typeof stored !== 'function' || this._druxtFetchKey === undefined) return true
+      return (stored.call(this, this) || {}).key === this._druxtFetchKey
+    },
+
     /**
      * Sets the component to render a DruxtDebug error message.
      *

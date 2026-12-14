@@ -120,6 +120,30 @@ describe('DruxtRouter follows the store', () => {
     expect(router.model.resolvedPath).toBe('/en/recipes')
   })
 
+  test('a fetch for the old path leaves the route shown as it was', async () => {
+    const { localVue, store, root, router } = await mountRouter({ path: '/' })
+    const shown = router.model
+    const old = mockAxios.__hold(/\/router\/translate-path/)
+    let next
+    try {
+      store.dispatch('druxt/clearCache')
+      await old.entered
+      root.vm.path = '/en/recipes'
+      await localVue.nextTick()
+      next = mockAxios.__hold(/\/router\/translate-path/)
+      old.release()
+      // The fetch for '/' has settled, and the one for the new path is held.
+      await next.entered
+      expect(router.model).toBe(shown)
+    } finally {
+      old.release()
+      if (next) next.release()
+    }
+    await settle(localVue)
+
+    expect(router.model.resolvedPath).toBe('/en/recipes')
+  })
+
   test('a route stored again during a running fetch is the one shown', async () => {
     const { localVue, store, router } = await mountRouter()
     const { entered, release } = holdFetchDelay()

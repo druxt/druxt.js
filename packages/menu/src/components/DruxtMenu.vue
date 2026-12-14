@@ -314,7 +314,7 @@ export default {
           prefix: lang
         })
         // A menu unmounted during the request no longer tracks the store.
-        if (this._isDestroyed || this.lang !== lang) return
+        if (this._isDestroyed || !this.isFetchCurrent(lang)) return
         this.model = this.getMenuItems()
       }
     },
