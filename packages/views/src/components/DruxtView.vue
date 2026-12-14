@@ -396,6 +396,11 @@ export default {
 
   watch: {
     '$route.query'(to, from) {
+      // A navigation that commits overtakes a write still held, which won't
+      // commit now, so the next write starts from this query.
+      const pending = this.$router && pendingQueries.get(this.$router)
+      if (pending && stringify(pending) !== stringify(to || {})) pendingQueries.delete(this.$router)
+
       // A URL the view wrote itself is not a reset. The marker covers the next
       // change only, which is either that navigation or one that replaced it.
       const own = stringify(to || {}) === this.routeQuery
@@ -591,7 +596,7 @@ export default {
      *
      * @param {object} query - The URL query.
      * @param {boolean} [replace=false] - Whether to replace the model object, so a parent bound with `v-model` hears the change, rather than set its values.
-     * @param {boolean} [keep=false] - Whether a filter the URL doesn't hold keeps the view's own value, as when the view opens with a filter a parent binds.
+     * @param {boolean} [keep=false] - Whether a filter the URL doesn't hold keeps the value a parent binds with `v-model`, as when the view opens.
      * @return {boolean} Whether the model changed.
      */
     applyRoute(query, replace = false, keep = false) {
@@ -599,8 +604,8 @@ export default {
       let { filter } = this.fromRoute(query)
       if (keep) {
         const filterKeys = this.filterKeys || []
-        const own = Object.entries(this.model.filter || {}).filter(([key]) => filterKeys.includes(key) && !(key in filter))
-        filter = { ...Object.fromEntries(own), ...filter }
+        const bound = Object.entries((this.value || {}).filter || {}).filter(([key]) => filterKeys.includes(key) && !(key in filter))
+        filter = { ...Object.fromEntries(bound), ...filter }
       }
       const json = JSON.stringify(filter)
       const changed = {
@@ -837,8 +842,8 @@ export default {
         }
 
         // With the display known, the view keeps only what it owns of the URL
-        // it opened with. A filter the URL doesn't hold keeps the value the
-        // view opened with, such as one a parent binds with `v-model`.
+        // it opened with. A filter the URL doesn't hold keeps the value a
+        // parent binds with `v-model`.
         if (this.$route) this.applyRoute(this.$route.query, false, true)
       }
     },

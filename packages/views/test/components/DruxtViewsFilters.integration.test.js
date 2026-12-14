@@ -749,6 +749,27 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     expect(route.query).toStrictEqual({})
   })
 
+  test('a write that a committed navigation overtook leaves no query behind', async () => {
+    const { wrapper, route, router, flush } = await mountView({ propsData: recipes, query: { utm: 'old' } })
+    await flush()
+    // Each navigation is held back, as an async guard holds it.
+    const pending = []
+    router.replace.mockImplementation(({ query: to }) => new Promise((resolve) => {
+      pending.push(() => { route.query = to; resolve() })
+    }))
+
+    setFilter(wrapper, 'easy')
+    await flush()
+    // Another link commits while the write is held.
+    route.query = { utm: 'new' }
+    await flush()
+    setFilter(wrapper, 'medium')
+    await flush()
+
+    const calls = router.replace.mock.calls
+    expect(calls[calls.length - 1][0].query).toStrictEqual({ utm: 'new', 'filter[difficulty]': 'medium' })
+  })
+
   test('a view leaves the keys it does not own', async () => {
     // Another view's filter, and a sort recipes does not expose.
     const { wrapper, route, requests, flush } = await mountView({ propsData: recipes, query: { 'filter[other]': 'x', sort: 'title' } })
@@ -848,6 +869,35 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
       expect(requests()).toStrictEqual([{ search: easy, status: 200 }])
       expect(wrapper.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
       expect(root.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+    })
+
+    test('a filter the URL drops while the view loads is not kept', async () => {
+      const get = mockAxios.get.getMockImplementation()
+      let release
+      const held = new Promise((resolve) => { release = resolve })
+      let sent
+      const asked = new Promise((resolve) => { sent = resolve })
+      mockAxios.get.mockImplementation(async (url, config) => {
+        if (decodeURIComponent(url).includes('/jsonapi/view/view?')) {
+          sent()
+          await held
+        }
+        return get(url, config)
+      })
+      try {
+        const { wrapper, route, requests, flush } = await mountView({ propsData: recipes, query: { 'filter[difficulty]': 'easy', utm: 'x' } })
+        await asked
+        // Another link drops the filter before the view's configuration loads.
+        route.query = { utm: 'x' }
+        await Vue.nextTick()
+        release()
+        await flush()
+
+        expect(requests()).toStrictEqual([{ search: '', status: 200 }])
+        expect(wrapper.vm.model.filter).toStrictEqual({})
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
     })
 
     test('with the route setting off, a parent\'s change during the first request leaves the URL alone', async () => {
