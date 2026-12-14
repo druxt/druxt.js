@@ -329,7 +329,7 @@ class DruxtRouter {
    * @returns {object} The JSON:API resource data.
    */
   async getResourceByRoute (route) {
-    const resource = await this.druxt.getResource(route.jsonapi.resourceName, route.entity.uuid, route.prefix)
+    const resource = await this.druxt.getResource(route.jsonapi.resourceName, route.entity.uuid, undefined, route.prefix)
     return resource.data || false
   }
 

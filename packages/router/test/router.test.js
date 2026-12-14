@@ -283,6 +283,17 @@ describe('DruxtRouter', () => {
     expect(entity).toHaveProperty('type', mockPage.data.type)
   })
 
+  test('getResourceByRoute requests a translated route under its language prefix', async () => {
+    const mockPage = await getMockResource('node--page')
+    const mockRoute = await getMockRoute(`/node/${mockPage.data.attributes.drupal_internal__nid}`)
+    mockAxios.get.mockClear()
+    await router.getResourceByRoute({ ...mockRoute.data, prefix: 'es' }).catch(() => {})
+
+    const urls = mockAxios.get.mock.calls.map(([url]) => url)
+    expect(urls).toContain(`/es/jsonapi/node/page/${mockPage.data.id}`)
+    expect(urls.some((url) => url.includes('?es'))).toBe(false)
+  })
+
   test('getRoute translates the path without its query or hash', async () => {
     const route = await router.getRoute('/node/1?page=2&filter[type]=a#top')
     expect(route).toHaveProperty('isHomePath', false)
