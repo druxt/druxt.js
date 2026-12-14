@@ -7,6 +7,7 @@ import { DruxtClient, DruxtStore } from '../../../druxt/src'
 import DruxtWrapper from '../../../druxt/src/components/DruxtWrapper.vue'
 import { DruxtRouter, DruxtRouterStore } from '../../src'
 import DruxtRouterComponent from '../../src/components/DruxtRouter.vue'
+import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
 const { baseUrl, drupal } = require('../../../../test/drupal')
 const { NuxtFetch, holdFetchDelay, settle } = require('../../../../test/nuxt-fetch')
@@ -184,6 +185,18 @@ describe('DruxtRouter follows the store', () => {
     await settle(localVue)
 
     expect(router.model).toBe(store.state.druxtRouter.routes['/'])
+  })
+
+  test('a fetch whose wrapper fails to load is not retried', async () => {
+    const wrapper = jest.spyOn(DruxtModule.methods, 'getWrapperData').mockRejectedValue(new Error('Wrapper failed to load'))
+    const fetches = jest.spyOn(DruxtRouterComponent.druxt, 'fetchConfig')
+    try {
+      await mountRouter()
+      expect(fetches).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.mockRestore()
+      fetches.mockRestore()
+    }
   })
 
   test('a route given by v-model resolves nothing after a flush', async () => {

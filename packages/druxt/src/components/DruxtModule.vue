@@ -212,10 +212,11 @@ export default {
     }
 
     // The key this fetch is for, for a module with `druxt.stored`. Once the
-    // fetch settles, the module checks it shows its current key and that no
-    // flush happened meanwhile, and fetches again if not.
+    // fetch settles, the module fetches again if the key changed, if the fetch
+    // refused its answer for a new key or language, or if a flush happened.
     const { stored } = this.$options.druxt
     if (typeof stored === 'function') this._druxtFetchKey = (stored.call(this, this) || {}).key
+    this._druxtStaleAnswer = false
     if (this._druxtTrackFetch) this._druxtTrackFetch()
 
     // The language this fetch is for. A switch while it runs, or a new key, leaves its result unused, as the
@@ -229,7 +230,6 @@ export default {
       } catch(err) {
         // A request for a language the module has left has no error to show.
         if (!this.isFetchCurrent(lang)) return
-        this._druxtShownKey = this._druxtFetchKey
         return this.error(err)
       }
       if (!this.isFetchCurrent(lang)) return
@@ -268,7 +268,6 @@ export default {
         await this.$options.druxt.fetchData.call(this, component.settings)
       } catch(err) {
         if (!this.isFetchCurrent(lang)) return
-        this._druxtShownKey = this._druxtFetchKey
         return this.error(err, { component })
       }
       if (!this.isFetchCurrent(lang)) return
@@ -287,7 +286,7 @@ export default {
     this.component = component
     // Read again, as a key can include what this fetch just set, such as the
     // menu's query from its settings. Nothing else has run since the check above.
-    if (typeof stored === 'function') this._druxtShownKey = (stored.call(this, this) || {}).key
+    if (typeof stored === 'function') this._druxtFetchKey = (stored.call(this, this) || {}).key
   },
 
   computed: {
@@ -392,11 +391,12 @@ export default {
     const read = () => stored.call(this, this) || {}
 
     // Called as each fetch starts. Once the fetch settles, the module fetches
-    // again when the key it shows is not its current one, as when the key
-    // changed and the module's own watcher's `$fetch()` joined the running
-    // fetch, or when a flush happened meanwhile, since the store then kept
-    // nothing from that fetch, or kept another module's partial copy. A fetch
-    // answers from the store when the store has what it asks for.
+    // again when the key changed, as when the module's own watcher's
+    // `$fetch()` joined the running fetch, or when the fetch refused its answer
+    // for a new key or language, or when a flush happened meanwhile, since the
+    // store then kept nothing from that fetch, or kept another module's
+    // partial copy. Failures are not retried. The store answers a fetch when it
+    // has what the fetch asks for.
     this._druxtTrackFetch = () => {
       let flushed = false
       // Every Druxt store names its flush mutations `flush…`.
@@ -407,7 +407,7 @@ export default {
         stop()
         // Without Nuxt's `$fetch` there is no way to fetch again.
         if (this._isDestroyed || typeof this.$fetch !== 'function') return
-        if (flushed || read().key !== this._druxtShownKey) this.$fetch()
+        if (flushed || this._druxtStaleAnswer || read().key !== this._druxtFetchKey) this.$fetch()
       }
       // Nuxt sets `_fetchPromise` once the fetch hook has started.
       Promise.resolve().then(() => {
@@ -430,7 +430,8 @@ export default {
      * Says whether a fetch's answer is still for what the module shows: the
      * language the fetch started with and, for a module with `druxt.stored`,
      * the key it started with. A module sets its data from an answer only when
-     * it is, and otherwise leaves it for the fetch that follows.
+     * it is. Otherwise it leaves its data as it was, and a module with
+     * `druxt.stored` fetches again once the fetch settles.
      *
      * @param {string} lang - The language the fetch started with.
      * @return {boolean}
@@ -441,11 +442,13 @@ export default {
      * if (this.isFetchCurrent(lang)) this.items = items
      */
     isFetchCurrent(lang) {
-      if (this.lang !== lang) return false
       const { stored } = this.$options.druxt || {}
       // Called outside a fetch, such as a module's own method called directly, there is no key to compare.
-      if (typeof stored !== 'function' || this._druxtFetchKey === undefined) return true
-      return (stored.call(this, this) || {}).key === this._druxtFetchKey
+      const current = this.lang === lang && (typeof stored !== 'function' || this._druxtFetchKey === undefined
+        || (stored.call(this, this) || {}).key === this._druxtFetchKey)
+      // A refused answer is fetched again for the module's current key once the fetch settles.
+      if (!current) this._druxtStaleAnswer = true
+      return current
     },
 
     /**
