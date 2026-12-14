@@ -141,6 +141,9 @@ export default {
         this.setModelFromStore({ ...copy, included: (this.model || {}).included })
       }
       this.response = undefined
+      /**
+       * Emitted once the form holds the stored entity again, without its unsaved edits or the last submission's response. Not emitted while the next language or another entity loads.
+       */
       this.$emit('reset')
     },
 
@@ -231,10 +234,20 @@ export default {
           this.setPristine(saved, lang)
           this.model = { ...(edited ? withLaterEdits(saved, sent, model) : JSON.parse(JSON.stringify(saved))), included: model.included }
         }
+        /**
+         * Emitted with the saved JSON:API resource once Drupal accepts the submission.
+         *
+         * @type {object}
+         */
         this.$emit('submit', resource)
       } catch (err) {
         // Network-level failures reject without a response object.
         this.response = (err.response || {}).data
+        /**
+         * Emitted when the submission fails, with Drupal's JSON:API error document, or `undefined` when no response arrived.
+         *
+         * @type {object}
+         */
         this.$emit('error', this.response)
       }
 
