@@ -557,6 +557,10 @@ export default {
     // If static, re-fetch data allowing for cache-bypass.
     // @TODO - Don't re-fetch in serverless configuration.
     if (this.$store.app.context.isStatic) {
+      // `nuxt generate` rendered the page with no query, so the view opens
+      // with the first page. It takes what it owns of the URL the page opened
+      // at, as a server-rendered view does, before the URL hears from it.
+      if (this.view && this.$route) this.applyRoute(this.$route.query, false, (this.value || {}).filter)
       this.$fetch()
     }
   },

@@ -71,11 +71,8 @@ describe('DruxtViewsPager', () => {
     })
     const defaultSlot = wrapper.vm.getScopedSlots().default.call(wrapper.vm)
     expect(defaultSlot.tag).toBe('ul')
-    expect(wrapper.vm.model).toBe(0)
-    defaultSlot.children[0].children[0].data.nativeOn.click()
-    expect(wrapper.vm.model).toBe(-1)
-    defaultSlot.children[1].children[0].data.nativeOn.click()
-    expect(wrapper.vm.model).toBe(1)
+    expect(defaultSlot.children[0].children[0].data.props.to).toStrictEqual({ query: { page: -1 } })
+    expect(defaultSlot.children[1].children[0].data.props.to).toStrictEqual({ query: { page: 1 } })
 
     // Ensure model change to emit input.
     wrapper.vm.setPage(link)
@@ -88,6 +85,24 @@ describe('DruxtViewsPager', () => {
       'DruxtViewsPagerTest',
       'DruxtViewsPagerDefault'
     ])
+  })
+
+  test('a link leaves the page to the URL it opens', async () => {
+    // The view follows the URL. A click handler that also set the page ran
+    // after the navigation had re-rendered the pager. By then Vue could have
+    // reused the link's element for the other link, whose page it then set.
+    const wrapper = mountComponent({ type: 'test', value: 1 })
+    await wrapper.setProps({
+      options: { tags: { next: 'Next', previous: 'Previous' } },
+      resource: { links: { next: { href: '?page=2' }, prev: { href: '?page=0' } } },
+    })
+    const links = wrapper.vm.getScopedSlots().default.call(wrapper.vm).children.map((li) => li.children[0])
+    expect(links.map((link) => link.tag)).toStrictEqual(['NuxtLink', 'NuxtLink'].map((tag) => expect.stringContaining(tag)))
+    for (const link of links) {
+      expect((link.data.nativeOn || {}).click).toBeUndefined()
+      expect((link.data.on || {}).click).toBeUndefined()
+    }
+    expect(wrapper.vm.model).toBe(1)
   })
 
   test('a pager with the route setting off changes the page without navigating', async () => {

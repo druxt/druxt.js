@@ -76,6 +76,8 @@ Changing an exposed filter goes back to the first page. A view keeps its exposed
 
 A view with the setting off still opens with the values its own keys hold in the URL, and a new display opens at its pager's page there. Otherwise it neither writes to the URL nor follows a change to it.
 
+Filters show in the address bar as `?filter[difficulty]=easy`, as they do on Nuxt 3. Vue Router 3 encodes the brackets as `%5B` and `%5D`, so the module sets the router's `stringifyQuery` to one that leaves them readable and encodes the rest as Vue Router 3 does. A site that sets its own `router.stringifyQuery` in `nuxt.config.js` keeps it, and with `views.route: false` the module leaves the router alone.
+
 - For more details, refer to the [DruxtView API documentation](https://druxtjs.org/api/packages/views/components/DruxtView).
 
 ---

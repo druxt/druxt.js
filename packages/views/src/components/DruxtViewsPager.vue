@@ -203,10 +203,10 @@ export default {
      */
     slots(h) {
       const self = this
-      // A link to the page, or a button for a pager kept out of the URL.
+      // A link to the page, or a button for a pager kept out of the URL. The
+      // view follows the URL the link opens, so the link leaves the page to it.
       const link = (target, label) => (self.route
         ? h('NuxtLink', {
-          nativeOn: { click() { self.setPage(target) } },
           props: { to: self.getRoute(target) },
         }, [label])
         : h('button', {

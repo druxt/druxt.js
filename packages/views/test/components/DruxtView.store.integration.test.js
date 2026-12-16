@@ -1,5 +1,6 @@
 import 'regenerator-runtime/runtime'
 import { createLocalVue, mount } from '@vue/test-utils'
+import Vue from 'vue'
 import Vuex from 'vuex'
 import mockAxios from 'jest-mock-axios'
 
@@ -26,7 +27,9 @@ let lastStore
 // a block elsewhere on the page shows the same view.
 // With `hydrate`, the view mounts on that store with that data and doesn't
 // fetch, as a server-rendered view does.
-const mountView = async ({ settings = {}, pair = false, hydrate } = {}) => {
+// With `query`, the page opens at that URL query, and with `isStatic` it is
+// a page `nuxt generate` built.
+const mountView = async ({ settings = {}, pair = false, hydrate, query = {}, isStatic = false } = {}) => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
   localVue.mixin(NuxtFetch)
@@ -44,9 +47,18 @@ const mountView = async ({ settings = {}, pair = false, hydrate } = {}) => {
     store.$druxtSchema = { import: () => { throw new Error('No schema fixture') } }
     store.app = { context: { error: () => {}, isStatic: false }, store }
   }
+  store.app.context.isStatic = isStatic
   lastStore = store
   // The payload holds copies, never the store's own objects.
   if (hydrate) setHydration((vm) => (vm.$options.name === 'DruxtView' ? JSON.parse(JSON.stringify(hydrate.data)) : undefined))
+
+  const $route = Vue.observable({ meta: {}, query })
+  const $router = {
+    replace: jest.fn(({ query: to }) => {
+      $route.query = to
+      return Promise.resolve()
+    }),
+  }
 
   const root = mount({
     data: () => ({ langcode: 'en', settings }),
@@ -59,8 +71,8 @@ const mountView = async ({ settings = {}, pair = false, hydrate } = {}) => {
     mocks: {
       $druxt: { settings: {} },
       $nuxt: { context: { isDev: false } },
-      $route: { meta: {}, query: {} },
-      $router: { replace: () => Promise.resolve() },
+      $route,
+      $router,
     },
     store,
     stubs: ['DruxtDebug', 'DruxtViewsPager', 'DruxtViewsFilters', 'DruxtViewsSorts'],
@@ -70,7 +82,7 @@ const mountView = async ({ settings = {}, pair = false, hydrate } = {}) => {
 
   const view = root.vm.$refs.view
   const rows = () => root.findComponent({ ref: 'view' }).findAllComponents({ name: 'DruxtEntity' }).wrappers.map((w) => w.vm)
-  return { localVue, store, root, view, other: root.vm.$refs.other, rows }
+  return { localVue, store, root, view, other: root.vm.$refs.other, rows, route: $route, router: $router }
 }
 
 describe('DruxtView follows the store', () => {
@@ -296,5 +308,26 @@ describe('DruxtView follows the store', () => {
     await settle(localVue)
     expect(fetches).toHaveBeenCalledTimes(1)
     expect(resultsRequests()).toBe(before + 1)
+  })
+
+  test('a generated page opened at a page of the view shows that page', async () => {
+    // `nuxt generate` renders the page with no query, so the payload holds the
+    // first page.
+    const server = await mountView()
+    const { component, model, resource, view: config } = server.view.$data
+    server.root.destroy()
+    expect(model.page).toBe(null)
+    const before = drupal.requests().length
+
+    const { view, route } = await mountView({
+      isStatic: true,
+      query: { page: '1' },
+      hydrate: { store: server.store, data: { component, model, resource, view: config } },
+    })
+
+    expect(route.query).toStrictEqual({ page: '1' })
+    expect(view.model.page).toBe(1)
+    const searches = drupal.requests().slice(before).filter(({ path }) => resultsPath.test(path)).map(({ search }) => search)
+    expect(searches.pop()).toContain('page=1')
   })
 })
