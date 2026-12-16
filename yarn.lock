@@ -9121,6 +9121,7 @@ __metadata:
     druxt-entity: ^0.29.2
     druxt-router: ^0.32.1
     md5: ^2.3.0
+    vue-router: ^3.6.5
   peerDependencies:
     vue: ^2.7.14
     vuex: ^3.6.2

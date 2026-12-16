@@ -1,5 +1,6 @@
 import { join, resolve } from 'path'
 import DruxtViewsStorybook from './storybook'
+import { stringifyQuery } from './stringifyQuery'
 
 // @nuxt/components ignores a false isAsync on the directory.
 const extendComponent = (component) => ({ ...component, isAsync: false })
@@ -65,6 +66,14 @@ const DruxtViewsNuxtModule = async function (moduleOptions = {}) {
 
   // Enable Vuex Store.
   options.store = true
+
+  // Views write their filters to the URL, and Vue Router 3 encodes the
+  // brackets in `filter[difficulty]`. Leave them readable, unless the site
+  // writes its own query strings or keeps views out of the URL.
+  const router = (this.options || {}).router
+  if (router && !router.stringifyQuery && options.views.route !== false) {
+    router.stringifyQuery = stringifyQuery
+  }
 
   // Nuxt Storybook.
   this.nuxt.hook('storybook:config', async ({ stories }) => {

@@ -12,6 +12,8 @@ import DruxtViewsFilters from '../../src/components/DruxtViewsFilters.vue'
 import { DruxtViewsFilterMixin } from '../../src/mixins/filter'
 import { DruxtViewsFiltersMixin } from '../../src/mixins/filters'
 
+import mockAxios from 'jest-mock-axios'
+
 const { baseUrl, drupal } = require('../../../../test/drupal')
 
 // The path every recipes page_1 request goes to, with or without a langcode.
@@ -61,9 +63,10 @@ const NuxtFetch = {
  * @param {object} [options.query] - The starting $route.query.
  * @param {object} [options.components] - Wrapper components to register globally, by name.
  * @param {object} [options.parent] - A parent component to mount instead of the default, given `props` and `onInput`.
+ * @param {object} [options.settings] - The `druxt.settings` from the Nuxt config, such as `{ views: { route: false } }`.
  * @return {Promise<object>} `wrapper` (the DruxtView), `root`, `requests`, `inputs`, `route`, `router`, `setQuery` and `flush`.
  */
-const mountView = async ({ propsData, query = {}, components = {}, parent } = {}) => {
+const mountView = async ({ propsData, query = {}, components = {}, parent, settings = {} } = {}) => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
   localVue.mixin(NuxtFetch)
@@ -105,7 +108,7 @@ const mountView = async ({ propsData, query = {}, components = {}, parent } = {}
   }, {
     localVue,
     mocks: {
-      $druxt: { settings: {} },
+      $druxt: { settings },
       $nuxt: { context: { isDev: false } },
       $route,
       $router,
@@ -330,18 +333,18 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     expect(nodeIds(wrapper)).toStrictEqual(easyRecipes)
   })
 
-  // The URL a view was opened with keeps up with it: each of the filter, page
-  // and sort the URL holds changes with the view, and none is added.
+  // The URL keeps up with the view. The filter, page and sort the view exposes
+  // are written as they change. A value back at its default comes out again.
   describe('the URL', () => {
-    test('a filter change on page 2 drops the page from the URL, and keeps the filter', async () => {
+    test('a filter change on page 2 drops the page from the URL, and writes the filter', async () => {
       const { wrapper, requests, route, flush } = await mountView({ propsData: recipes, query: { page: '1' } })
       await flush()
 
       setFilter(wrapper, 'easy')
       await flush()
 
-      expect(route.query).toStrictEqual({})
-      // The emptied URL is not a reset: the filter stays, with no more requests.
+      expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy' })
+      // The URL the view wrote is not a reset: the filter stays, with no more requests.
       expect(wrapper.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
       expect(requests().slice(1)).toStrictEqual([{ search: easy, status: 200 }])
       expect(nodeIds(wrapper)).toStrictEqual(easyRecipes)
@@ -352,7 +355,7 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
       await flush()
       setFilter(wrapper, 'easy')
       await flush()
-      expect(route.query).toStrictEqual({})
+      expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy' })
 
       // Another navigation, then the bare URL again: a link to the page.
       setQuery({ utm_source: 'news' })
@@ -367,13 +370,14 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     test('a link that changes only the hash keeps the filter', async () => {
       // Vue Router gives each navigation a new query object, even an empty one.
       for (const query of [{ page: '1' }, {}]) {
-        const { wrapper, requests, flush, setQuery } = await mountView({ propsData: recipes, query })
+        const { wrapper, requests, route, flush, setQuery } = await mountView({ propsData: recipes, query })
         await flush()
         setFilter(wrapper, 'easy')
         await flush()
         const before = requests()
 
-        setQuery({})
+        // The same query, in a new object.
+        setQuery({ ...route.query })
         await flush()
 
         expect(wrapper.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
@@ -423,21 +427,364 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
       expect(route.query).toStrictEqual({})
     })
 
-    test('a URL without the view\'s keys is left alone', async () => {
-      const { wrapper, router, flush } = await mountView({ propsData: recipes, query: { utm_source: 'news' } })
+    test('a filter the URL did not hold is added, and the rest of the query kept', async () => {
+      const { wrapper, router, route, flush } = await mountView({ propsData: recipes, query: { utm_source: 'news' } })
       await flush()
 
       setFilter(wrapper, 'easy')
       await flush()
+
+      expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy', utm_source: 'news' })
+      expect(router.replace).toHaveBeenCalledTimes(1)
+      // The written URL is not a reset: the filter stays.
+      expect(wrapper.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+      expect(nodeIds(wrapper)).toStrictEqual(easyRecipes)
+    })
+
+    test('opening the view writes nothing, with or without a query', async () => {
+      for (const query of [{}, { 'filter[difficulty]': 'easy', page: '1' }]) {
+        const { router, flush } = await mountView({ propsData: recipes, query, components: { DruxtViewsFilterFieldDifficultyValue } })
+        await flush()
+
+        expect(router.replace).not.toHaveBeenCalled()
+      }
+    })
+
+    test('a URL another link changes is read, not rewritten', async () => {
+      const { wrapper, router, route, flush } = await mountView({ propsData: recipes })
+      await flush()
+
+      // The view would write this as `page=1`, without the other pager's first page.
+      route.query = { page: '1,0' }
+      await flush()
+
+      expect(wrapper.vm.model.page).toBe(1)
+      expect(router.replace).not.toHaveBeenCalled()
+
+      // A change of the view's own is still written.
+      wrapper.vm.model.page = 2
+      await flush()
+      expect(route.query).toStrictEqual({ page: '2' })
+    })
+
+    test('the page is added as the pager moves, and removed on the first page', async () => {
+      const { wrapper, route, flush } = await mountView({ propsData: recipes })
+      await flush()
+
+      wrapper.vm.model.page = 1
+      await flush()
+      expect(route.query).toStrictEqual({ page: '1' })
+
+      wrapper.vm.model.page = null
+      await flush()
+      expect(route.query).toStrictEqual({})
+    })
+
+    test('a filter change after paging writes the filter and drops the page', async () => {
+      const { wrapper, route, flush } = await mountView({ propsData: recipes })
+      await flush()
       wrapper.vm.model.page = 1
       await flush()
 
+      setFilter(wrapper, 'easy')
+      await flush()
+
+      expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy' })
+      expect(wrapper.vm.model.page).toBeNull()
+    })
+
+    test('the written URL opens the same results', async () => {
+      const first = await mountView({ propsData: recipes })
+      await first.flush()
+      setFilter(first.wrapper, 'easy')
+      await first.flush()
+
+      const reloaded = await mountView({ propsData: recipes, query: { ...first.route.query } })
+      await reloaded.flush()
+
+      expect(reloaded.wrapper.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+      expect(nodeIds(reloaded.wrapper)).toStrictEqual(easyRecipes)
+    })
+
+    test('a sort the view does not expose is not added', async () => {
+      // The recipes view doesn't expose a sort.
+      const { wrapper, router, flush } = await mountView({ propsData: recipes })
+      await flush()
+
+      wrapper.vm.model.sort = 'created'
+      await flush()
+
       expect(router.replace).not.toHaveBeenCalled()
+    })
+
+    describe('with the route setting off', () => {
+      test('in the view\'s settings, the URL is left alone', async () => {
+        const { wrapper, router, route, flush } = await mountView({
+          propsData: { ...recipes, settings: { route: false } },
+          query: { page: '1' },
+        })
+        await flush()
+
+        setFilter(wrapper, 'easy')
+        await flush()
+        wrapper.vm.model.page = 1
+        await flush()
+
+        expect(router.replace).not.toHaveBeenCalled()
+        expect(route.query).toStrictEqual({ page: '1' })
+        expect(wrapper.vm.model).toMatchObject({ filter: { difficulty: 'easy' }, page: 1 })
+      })
+
+      test('a URL emptied elsewhere keeps the view\'s own values', async () => {
+        const { wrapper, setQuery, flush } = await mountView({ propsData: { ...recipes, settings: { route: false } } })
+        await flush()
+        setFilter(wrapper, 'easy')
+        await flush()
+        wrapper.vm.model.page = 1
+        await flush()
+
+        setQuery({ 'filter[other]': 'x' })
+        await flush()
+        setQuery({})
+        await flush()
+        expect(wrapper.vm.model).toStrictEqual({ filter: { difficulty: 'easy' }, page: 1, sort: null })
+      })
+
+      test('in the Nuxt config, the URL is left alone', async () => {
+        const { wrapper, router, flush } = await mountView({
+          propsData: recipes,
+          settings: { views: { route: false } },
+        })
+        await flush()
+
+        setFilter(wrapper, 'easy')
+        await flush()
+
+        expect(router.replace).not.toHaveBeenCalled()
+        expect(nodeIds(wrapper)).toStrictEqual(easyRecipes)
+      })
+
+      test('a view\'s own setting wins over the Nuxt config', async () => {
+        const { wrapper, route, flush } = await mountView({
+          propsData: { ...recipes, settings: { route: true } },
+          settings: { views: { route: false } },
+        })
+        await flush()
+
+        setFilter(wrapper, 'easy')
+        await flush()
+
+        expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy' })
+      })
     })
   })
 
   // A parent bound with v-model that changes only the page, in a new model
   // object, keeps the page: the filter is unchanged.
+  describe('two views on one page', () => {
+    // A parent rendering recipes page_1 twice. Both have the Difficulty
+    // filter's identifier and pager 0, so Drupal would give them the same keys.
+    const twice = {
+      template: '<div><DruxtView v-bind="props" /><DruxtView v-bind="props" /></div>',
+    }
+
+    test('a filter one changes reaches the other', async () => {
+      const { root, route, flush } = await mountView({ propsData: recipes, parent: twice })
+      await flush()
+      const [first, second] = root.findAllComponents({ name: 'DruxtView' }).wrappers
+
+      setFilter(first, 'easy')
+      await flush()
+
+      expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy' })
+      expect(second.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+      expect(nodeIds(second)).toStrictEqual(easyRecipes)
+    })
+
+    test('a view with the route setting off keeps its own values', async () => {
+      const { root, route, flush } = await mountView({
+        propsData: recipes,
+        parent: {
+          template: '<div><DruxtView v-bind="props" /><DruxtView v-bind="props" :settings="{ route: false }" /></div>',
+        },
+      })
+      await flush()
+      const [first, second] = root.findAllComponents({ name: 'DruxtView' }).wrappers
+      second.vm.model.page = 1
+      await flush()
+
+      setFilter(first, 'easy')
+      await flush()
+
+      expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy' })
+      expect(second.vm.model).toStrictEqual({ filter: {}, page: 1, sort: null })
+    })
+
+    test('two writes in flight at once keep each other\'s keys', async () => {
+      // page_2 is page_1 with pager 1 and no exposed filter, so the two views
+      // own different keys of the URL.
+      const get = mockAxios.get.getMockImplementation()
+      mockAxios.get.mockImplementation((url, config) => get(url.replace('/page_2', '/page_1'), config))
+      try {
+        const { root, route, router, flush } = await mountView({
+          propsData: recipes,
+          parent: {
+            template: '<div><DruxtView v-bind="props" /><DruxtView v-bind="props" :display-id="second" /></div>',
+            data: () => ({ second: 'page_1' }),
+          },
+        })
+        await flush()
+        const [first, second] = root.findAllComponents({ name: 'DruxtView' }).wrappers
+        const filters = first.vm.view.data.attributes.display.default.display_options.filters
+        const id = Object.keys(filters).find((key) => filters[key].exposed)
+        Vue.set(first.vm.view.data.attributes.display, 'page_2', {
+          display_options: { filters: { [id]: { exposed: false } }, pager: { options: { id: 1 } } },
+        })
+        root.vm.second = 'page_2'
+        await flush()
+        expect(second.vm.filterKeys).toStrictEqual([])
+        expect(second.vm.pagerId).toBe(1)
+
+        // Each navigation is held back, as an async guard holds it, and only
+        // the newest commits.
+        const pending = []
+        router.replace.mockImplementation(({ query: to }) => new Promise((resolve) => {
+          pending.push(() => { route.query = to; resolve() })
+        }))
+
+        setFilter(first, 'easy')
+        await Vue.nextTick()
+        second.vm.model.page = 1
+        await Vue.nextTick()
+        pending[pending.length - 1]()
+        await flush()
+
+        expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy', page: '0,1' })
+        expect(first.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+        expect(second.vm.model.page).toBe(1)
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
+    })
+  })
+
+  test('a display change takes what the new display owns of the URL', async () => {
+    // page_2 is page_1 with pager 1, as a second page display can be.
+    const get = mockAxios.get.getMockImplementation()
+    const urls = []
+    mockAxios.get.mockImplementation((url, config) => {
+      if (!decodeURIComponent(url).includes('/jsonapi/views/recipes/page_2')) return get(url, config)
+      urls.push(decodeURIComponent(url))
+      return get(url.replace('/page_2', '/page_1'), config)
+    })
+    try {
+      const { root, wrapper, flush } = await mountView({ propsData: recipes, query: { page: '3,2' } })
+      await flush()
+      expect(wrapper.vm.model.page).toBe(3)
+
+      Vue.set(wrapper.vm.view.data.attributes.display, 'page_2', { display_options: { pager: { options: { id: 1 } } } })
+      root.vm.props = { ...recipes, displayId: 'page_2' }
+      await flush()
+
+      expect(wrapper.vm.pagerId).toBe(1)
+      expect(wrapper.vm.model.page).toBe(2)
+      expect(urls[urls.length - 1]).toContain('page=0,2')
+    } finally {
+      mockAxios.get.mockImplementation(get)
+    }
+  })
+
+  test('a URL that changes while results load is fetched for, and its results shown', async () => {
+    const { wrapper, route, flush, requests } = await mountView({ propsData: recipes })
+    await flush()
+
+    // The request for the easy recipes is held until the URL has moved on.
+    const get = mockAxios.get.getMockImplementation()
+    let release
+    const held = new Promise((resolve) => { release = resolve })
+    let sent
+    const asked = new Promise((resolve) => { sent = resolve })
+    mockAxios.get.mockImplementation(async (url, config) => {
+      if (decodeURIComponent(url).includes('views-filter[difficulty]=easy')) {
+        sent()
+        await held
+      }
+      return get(url, config)
+    })
+    try {
+      setFilter(wrapper, 'easy')
+      await asked
+      // Another link, or the back button, asks for the medium ones.
+      route.query = { 'filter[difficulty]': 'medium' }
+      await Vue.nextTick()
+      release()
+      await flush()
+
+      expect(wrapper.vm.model.filter).toStrictEqual({ difficulty: 'medium' })
+      expect(requests().map(({ search }) => decodeURIComponent(search)).filter((search) => search.includes('difficulty')))
+        .toStrictEqual(['views-filter[difficulty]=easy', 'views-filter[difficulty]=medium'])
+      expect(nodeIds(wrapper)).toStrictEqual(mediumFirstPage)
+    } finally {
+      mockAxios.get.mockImplementation(get)
+    }
+  })
+
+  test('clearing a filter while its URL write is pending leaves the URL clear', async () => {
+    const { wrapper, route, router, flush } = await mountView({ propsData: recipes })
+    await flush()
+    // Each navigation is held back, as an async guard holds it, and only the
+    // newest commits, since Vue Router cancels a pending one for a newer one.
+    const pending = []
+    router.replace.mockImplementation(({ query: to }) => new Promise((resolve) => {
+      pending.push(() => { route.query = to; resolve() })
+    }))
+
+    setFilter(wrapper, 'easy')
+    await flush()
+    setFilter(wrapper, undefined)
+    await flush()
+    pending[pending.length - 1]()
+    await flush()
+
+    expect(route.query).toStrictEqual({})
+  })
+
+  test('a write that a committed navigation overtook leaves no query behind', async () => {
+    const { wrapper, route, router, flush } = await mountView({ propsData: recipes, query: { utm: 'old' } })
+    await flush()
+    // Each navigation is held back, as an async guard holds it.
+    const pending = []
+    router.replace.mockImplementation(({ query: to }) => new Promise((resolve) => {
+      pending.push(() => { route.query = to; resolve() })
+    }))
+
+    setFilter(wrapper, 'easy')
+    await flush()
+    // Another link commits while the write is held.
+    route.query = { utm: 'new' }
+    await flush()
+    setFilter(wrapper, 'medium')
+    await flush()
+
+    const calls = router.replace.mock.calls
+    expect(calls[calls.length - 1][0].query).toStrictEqual({ utm: 'new', 'filter[difficulty]': 'medium' })
+  })
+
+  test('a view leaves the keys it does not own', async () => {
+    // Another view's filter, and a sort recipes does not expose.
+    const { wrapper, route, requests, flush } = await mountView({ propsData: recipes, query: { 'filter[other]': 'x', sort: 'title' } })
+    await flush()
+
+    // Neither goes to Drupal.
+    expect(requests()).toStrictEqual([{ search: '', status: 200 }])
+
+    setFilter(wrapper, 'easy')
+    await flush()
+
+    expect(route.query).toStrictEqual({ 'filter[difficulty]': 'easy', 'filter[other]': 'x', sort: 'title' })
+    expect(requests()[1]).toStrictEqual({ search: easy, status: 200 })
+  })
+
   test('a parent changing the page alone keeps the filter and the page', async () => {
     const { root, requests, flush } = await mountView({
       propsData: recipes,
@@ -481,5 +828,195 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     expect(inputs).toStrictEqual([])
     // The value reached the control of the filter it belongs to.
     expect(root.find('[data-test=difficulty]').element.value).toBe('easy')
+  })
+
+  describe('opening a view', () => {
+    test('a page the URL spells with trailing first pages is not rewritten', async () => {
+      // recipes with pager 1, which reads its page from the second place.
+      const get = mockAxios.get.getMockImplementation()
+      mockAxios.get.mockImplementation(async (url, config) => {
+        const res = await get(url, config)
+        if (!decodeURIComponent(url).includes('/jsonapi/view/view?')) return res
+        const data = JSON.parse(JSON.stringify(res.data))
+        for (const display of Object.values(data.data[0].attributes.display)) {
+          const pager = (display.display_options || {}).pager
+          if (pager) pager.options = { ...(pager.options || {}), id: 1 }
+        }
+        return { ...res, data }
+      })
+      try {
+        const { wrapper, router, flush } = await mountView({ propsData: recipes, query: { page: '0,1,0' } })
+        await flush()
+
+        expect(wrapper.vm.pagerId).toBe(1)
+        expect(wrapper.vm.model.page).toBe(1)
+        expect(router.replace).not.toHaveBeenCalled()
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
+    })
+
+    test('a filter a parent binds is kept when the URL has none', async () => {
+      const { root, wrapper, requests, flush } = await mountView({
+        propsData: recipes,
+        parent: {
+          template: '<DruxtView v-model="model" v-bind="props" />',
+          data: () => ({ model: { filter: { difficulty: 'easy' }, page: null, sort: null } }),
+        },
+      })
+      await flush()
+
+      expect(requests()).toStrictEqual([{ search: easy, status: 200 }])
+      expect(wrapper.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+      expect(root.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+    })
+
+    test('a filter a parent binds stays through URL changes that never held it', async () => {
+      const { root, wrapper, requests, setQuery, flush } = await mountView({
+        propsData: recipes,
+        query: { utm: 'x' },
+        parent: {
+          template: '<DruxtView v-model="model" v-bind="props" />',
+          data: () => ({ model: { filter: { difficulty: 'easy' }, page: null, sort: null } }),
+        },
+      })
+      await flush()
+
+      // A key the view doesn't own, then its page.
+      setQuery({ utm: 'y' })
+      await flush()
+      setQuery({ utm: 'y', page: '1' })
+      await flush()
+
+      expect(requests()).toStrictEqual([
+        { search: easy, status: 200 },
+        { search: `page=1&${easy}`, status: 200 },
+      ])
+      expect(wrapper.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+      expect(root.vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+    })
+
+    test('a filter a parent binds stays through a display change', async () => {
+      const get = mockAxios.get.getMockImplementation()
+      const urls = []
+      mockAxios.get.mockImplementation((url, config) => {
+        if (!decodeURIComponent(url).includes('/jsonapi/views/recipes/page_2')) return get(url, config)
+        urls.push(decodeURIComponent(url))
+        return get(url.replace('/page_2', '/page_1'), config)
+      })
+      try {
+        const { root, wrapper, flush } = await mountView({
+          propsData: recipes,
+          query: { page: '3,2' },
+          parent: {
+            template: '<DruxtView v-model="model" v-bind="props" />',
+            data: () => ({ model: { filter: { difficulty: 'easy' }, page: null, sort: null } }),
+          },
+        })
+        await flush()
+
+        Vue.set(wrapper.vm.view.data.attributes.display, 'page_2', { display_options: { pager: { options: { id: 1 } } } })
+        root.vm.props = { ...recipes, displayId: 'page_2' }
+        await flush()
+
+        expect(wrapper.vm.model).toMatchObject({ filter: { difficulty: 'easy' }, page: 2 })
+        expect(urls[urls.length - 1]).toContain('page=0,2')
+        expect(urls[urls.length - 1]).toContain('views-filter[difficulty]=easy')
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
+    })
+
+    test('with the route setting off, a display change opens at its own page in the URL', async () => {
+      // page_2 is page_1 with pager 1, as in 'a display change takes what the
+      // new display owns of the URL'.
+      const get = mockAxios.get.getMockImplementation()
+      const urls = []
+      mockAxios.get.mockImplementation((url, config) => {
+        if (!decodeURIComponent(url).includes('/jsonapi/views/recipes/page_2')) return get(url, config)
+        urls.push(decodeURIComponent(url))
+        return get(url.replace('/page_2', '/page_1'), config)
+      })
+      try {
+        const { root, wrapper, router, flush } = await mountView({
+          propsData: { ...recipes, settings: { route: false } },
+          query: { page: '3,2' },
+        })
+        await flush()
+        expect(wrapper.vm.model.page).toBe(3)
+
+        Vue.set(wrapper.vm.view.data.attributes.display, 'page_2', { display_options: { pager: { options: { id: 1 } } } })
+        root.vm.props = { ...recipes, displayId: 'page_2', settings: { route: false } }
+        await flush()
+
+        expect(wrapper.vm.model.page).toBe(2)
+        expect(urls[urls.length - 1]).toContain('page=0,2')
+        expect(router.replace).not.toHaveBeenCalled()
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
+    })
+
+    test('a filter the URL drops while the view loads is not kept', async () => {
+      const get = mockAxios.get.getMockImplementation()
+      let release
+      const held = new Promise((resolve) => { release = resolve })
+      let sent
+      const asked = new Promise((resolve) => { sent = resolve })
+      mockAxios.get.mockImplementation(async (url, config) => {
+        if (decodeURIComponent(url).includes('/jsonapi/view/view?')) {
+          sent()
+          await held
+        }
+        return get(url, config)
+      })
+      try {
+        const { wrapper, route, requests, flush } = await mountView({ propsData: recipes, query: { 'filter[difficulty]': 'easy', utm: 'x' } })
+        await asked
+        // Another link drops the filter before the view's configuration loads.
+        route.query = { utm: 'x' }
+        await Vue.nextTick()
+        release()
+        await flush()
+
+        expect(requests()).toStrictEqual([{ search: '', status: 200 }])
+        expect(wrapper.vm.model.filter).toStrictEqual({})
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
+    })
+
+    test('with the route setting off, a parent\'s change during the first request leaves the URL alone', async () => {
+      const get = mockAxios.get.getMockImplementation()
+      let release
+      const held = new Promise((resolve) => { release = resolve })
+      let sent
+      const asked = new Promise((resolve) => { sent = resolve })
+      mockAxios.get.mockImplementation(async (url, config) => {
+        if (resultsPath.test(new URL(url, 'http://x').pathname) && !decodeURIComponent(url).includes('difficulty')) {
+          sent()
+          await held
+        }
+        return get(url, config)
+      })
+      try {
+        const { root, router, flush } = await mountView({
+          propsData: { ...recipes, settings: { route: false } },
+          parent: {
+            template: '<DruxtView v-model="model" v-bind="props" />',
+            data: () => ({ model: undefined }),
+          },
+        })
+        await asked
+        root.vm.model = { filter: { difficulty: 'easy' }, page: null, sort: null }
+        await Vue.nextTick()
+        release()
+        await flush()
+
+        expect(router.replace).not.toHaveBeenCalled()
+      } finally {
+        mockAxios.get.mockImplementation(get)
+      }
+    })
   })
 })
