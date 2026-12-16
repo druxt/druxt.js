@@ -295,6 +295,43 @@ describe('DruxtRouter', () => {
     expect(entity).toHaveProperty('type', mockPage.data.type)
   })
 
+  test('getResourceByRoute requests a translated route under its language prefix', async () => {
+    const mockPage = await getMockResource('node--page')
+    const mockRoute = await getMockRoute(`/node/${mockPage.data.attributes.drupal_internal__nid}`)
+    mockAxios.get.mockClear()
+    await router.getResourceByRoute({ ...mockRoute.data, prefix: 'es' }).catch(() => {})
+
+    const urls = mockAxios.get.mock.calls.map(([url]) => url)
+    expect(urls).toContain(`/es/jsonapi/node/page/${mockPage.data.id}`)
+    expect(urls.some((url) => url.includes('?es'))).toBe(false)
+  })
+
+  test('getResourceByRoute requests the route getRoute returns under its language', async () => {
+    const mockPage = await getMockResource('node--page')
+    const mockRoute = await getMockRoute(`/node/${mockPage.data.attributes.drupal_internal__nid}`)
+    // Decoupled Router reports the langcode of a path with a language prefix.
+    const translated = { ...mockRoute.data, entity: { ...mockRoute.data.entity, langcode: 'es' } }
+    const get = router.druxt.get.bind(router.druxt)
+    jest.spyOn(router.druxt, 'get').mockImplementation((url, options) => (String(url).includes('/router/translate-path')
+      ? Promise.resolve({ status: 200, data: translated })
+      : get(url, options)))
+
+    const route = await router.getRoute(`/es/node/${mockPage.data.attributes.drupal_internal__nid}`)
+    expect(route.prefix).toBe('es')
+    mockAxios.get.mockClear()
+    await router.getResourceByRoute(route).catch(() => {})
+    expect(mockAxios.get.mock.calls.map(([url]) => url)).toContain(`/es/jsonapi/node/page/${mockPage.data.id}`)
+  })
+
+  test('getRoute leaves an unprefixed route without a prefix', async () => {
+    // Before Decoupled Router 2.1.0, an unprefixed path also reports the
+    // default langcode.
+    const mockPage = await getMockResource('node--page')
+    const route = await router.getRoute(`/node/${mockPage.data.attributes.drupal_internal__nid}`)
+    expect(route.props.langcode).toBe('en')
+    expect(route).not.toHaveProperty('prefix')
+  })
+
   test('getRoute translates the path without its query or hash', async () => {
     const route = await router.getRoute('/node/1?page=2&filter[type]=a#top')
     expect(route).toHaveProperty('isHomePath', false)
