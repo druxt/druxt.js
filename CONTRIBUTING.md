@@ -269,7 +269,7 @@ Code styles and standards are enforced by linting tools, including **ESLint**.
 
 - `pre-commit` lints the staged files with lint-staged (configured in `package.json`): ESLint, Prettier, markdownlint, CSpell, and agnix when a skill changes.
 - `commit-msg` checks the message against Conventional Commits, and checks the commit is made under your own identity with no AI attribution.
-- `pre-push` checks the commits being pushed the same way, then runs ESLint and the prose lint.
+- `pre-push` checks the same for each commit being pushed that no remote branch has yet, then runs ESLint and the prose lint.
 
 You can also manually run linting using the following command:
 
