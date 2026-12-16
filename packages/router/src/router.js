@@ -346,7 +346,8 @@ class DruxtRouter {
   async getRoute (path = '/') {
     // @TODO - Add validation/error handling.
     // Only the path goes to Drupal. A query or hash isn't part of what it resolves, and would be read as the endpoint's own.
-    const url = `/router/translate-path?path=${String(path).split(/[?#]/)[0] || '/'}`
+    const pathname = String(path).split(/[?#]/)[0] || '/'
+    const url = `/router/translate-path?path=${pathname}`
 
     const response = await this.druxt.get(url, {
       // Prevent invalid routes (404) from throwing validation errors.
@@ -406,6 +407,11 @@ class DruxtRouter {
       }
       break
     }
+
+    // A path under its langcode's prefix has its resource requested there. An
+    // unprefixed path can report the default langcode, and doesn't get a prefix.
+    const langcode = (route.props || {}).langcode
+    if (langcode && (pathname === `/${langcode}` || pathname.startsWith(`/${langcode}/`))) route.prefix = langcode
 
     // Process Axios error.
     if (!(response.status >= 200 && response.status < 300)) {
