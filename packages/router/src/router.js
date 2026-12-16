@@ -9,6 +9,15 @@ import { DruxtClient } from 'druxt'
 import Url from 'url-parse'
 import { deprecated } from './deprecate'
 
+// A prefix decoded, or as written when it isn't valid percent-encoding.
+const decodePrefix = (text) => {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
 /**
  * DruxtRouter class.
  *
@@ -227,14 +236,7 @@ class DruxtRouter {
     const segment = String(path).split(/[/?#]/)[1] || ''
     // A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two are compared decoded. The prefix is
     // returned as the path writes it.
-    const decode = (text) => {
-      try {
-        return decodeURIComponent(text)
-      } catch {
-        return text
-      }
-    }
-    return segment && Object.values(prefixes).filter((o) => o).map(decode).includes(decode(segment)) ? segment : ''
+    return segment && Object.values(prefixes).filter((o) => o).map(decodePrefix).includes(decodePrefix(segment)) ? segment : ''
   }
 
   /**
@@ -442,10 +444,11 @@ class DruxtRouter {
       break
     }
 
-    // A path under its langcode's prefix has its resource requested there. An
-    // unprefixed path can report the default langcode, and doesn't get a prefix.
+    // A path under its language's URL prefix, which needn't be the langcode, has its resource requested in that
+    // language. An unprefixed path can report the default langcode, and doesn't get a prefix.
     const langcode = (route.props || {}).langcode
-    if (langcode && (pathname === `/${langcode}` || pathname.startsWith(`/${langcode}/`))) route.prefix = langcode
+    const languagePrefix = langcode && (typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode)
+    if (languagePrefix && decodePrefix(pathname.split('/')[1] || '') === decodePrefix(languagePrefix)) route.prefix = langcode
 
     // Process Axios error.
     if (!(response.status >= 200 && response.status < 300)) {
