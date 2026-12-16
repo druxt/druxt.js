@@ -78,9 +78,14 @@ describe('DruxtViewsSorts', () => {
     // Slots.
     const defaultSlot = wrapper.vm.getScopedSlots().default.call(wrapper.vm)
     expect(defaultSlot.tag).toBe('div')
+    const link = defaultSlot.children[1].children[0].children[0]
+    expect(link.data.props.to).toStrictEqual({ query: { sort: 'test' } })
+    // The view follows the URL the link opens. A click that also set the sort
+    // made the view write the URL while a navigation guard held the link's
+    // own navigation. That write cancelled it, and Back then skipped a page.
+    expect((link.data.nativeOn || {}).click).toBeUndefined()
+    expect((link.data.on || {}).click).toBeUndefined()
     expect(wrapper.vm.model).toBe(null)
-    defaultSlot.children[1].children[0].children[0].data.nativeOn.click('test')
-    expect(wrapper.vm.model).toBe('test')
 
     // Ensure model change to emit input.
     wrapper.vm.model = 'title'

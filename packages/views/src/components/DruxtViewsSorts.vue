@@ -123,13 +123,10 @@ export default {
           h('strong', [this.options.exposed_sorts_label]),
           h('ul', this.sorts.map((sort) => h('li', [
             // A link to the sort, or a button for sorts kept out of the URL.
+            // The view follows the URL the link opens, so the link leaves the
+            // sort to it.
             self.route
               ? h('NuxtLink', {
-                nativeOn: {
-                  click() {
-                    self.model = sort.id
-                  },
-                },
                 props: { to: this.sortBy(sort) },
               }, [sort.expose.label])
               : h('button', {
