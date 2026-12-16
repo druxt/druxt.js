@@ -3,7 +3,7 @@ import { resolve } from 'path'
 
 import { DruxtSchema } from './schema'
 import { createSchemaRefresh } from './refresh'
-import { parseLabelsId, parseSchemaId } from './utils/hold'
+import { parseLabelsPath, parseSchemaId } from './utils/hold'
 
 /**
  * The Nuxt.js module function.
@@ -68,13 +68,18 @@ const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
   if (options.schema.refresh) {
     // Schemas are generated with the same access the build uses. Under `nuxt dev`
     // there is no cache or clear, so each request regenerates.
-    const { getSchema, handler } = createSchemaRefresh(options.baseUrl, options, { hold: !this.options.dev })
+    const { getSchema, getLabels, handler } = createSchemaRefresh(options.baseUrl, options, { hold: !this.options.dev })
     this.addServerMiddleware({ path: '/_druxt/schema', handler })
     // Nuxt runs the server bundle in a new context under `nuxt dev`, sharing process but not globalThis.
     // Keyed by base URL, so apps for different sites in one process never share a refresh.
-    // An ID it cannot parse resolves to null, so the server render uses the built file for it.
+    // The plugin asks by the built file's path: a schema ID, or `labels/<langcode>` for a language's labels. A path
+    // that is neither resolves to null, so the server render uses the built file for it.
     const refreshes = process[Symbol.for('druxt.schemaRefresh')] || (process[Symbol.for('druxt.schemaRefresh')] = new Map())
-    refreshes.set(options.baseUrl, (id) => (parseSchemaId(id) || parseLabelsId(id) ? getSchema(id) : Promise.resolve(null)))
+    refreshes.set(options.baseUrl, (path) => {
+      const langcode = parseLabelsPath(path)
+      if (langcode) return getLabels(langcode)
+      return parseSchemaId(path) ? getSchema(path) : Promise.resolve(null)
+    })
   }
 
   // Generate schemas.

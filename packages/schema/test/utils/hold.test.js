@@ -91,4 +91,25 @@ describe('schema hold', () => {
     expect(siteA).toHaveBeenCalledTimes(2)
     expect(siteB).toHaveBeenCalledTimes(1)
   })
+
+  test('holds a language\'s labels beside the schemas, read with getLabels', async () => {
+    const getSchemaById = jest.fn(async (id) => ({ id }))
+    const getLabels = jest.fn(async (langcode) => ({ langcode }))
+    const create = jest.fn(() => ({ getSchemaById, getLabels }))
+    const held = createHold(create)
+
+    expect(await held.getLabels('es')).toStrictEqual({ langcode: 'es' })
+    await held.getLabels('es')
+    expect(getLabels).toHaveBeenCalledTimes(1)
+    expect(getLabels).toHaveBeenCalledWith('es')
+    expect(getSchemaById).not.toHaveBeenCalled()
+
+    // One generator for both, so the labels and the schemas read one configuration.
+    await held.get('node--page--default--view')
+    expect(create).toHaveBeenCalledTimes(1)
+
+    clear()
+    await held.getLabels('es')
+    expect(getLabels).toHaveBeenCalledTimes(2)
+  })
 })

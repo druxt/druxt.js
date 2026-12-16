@@ -128,11 +128,16 @@ describe('Nuxt module', () => {
     const refresh = Symbol.for('druxt.schemaRefresh')
     delete process[refresh]
     const getSchemaById = jest.fn(async (id) => ({ id }))
-    DruxtSchema.mockImplementation(() => ({ get: () => ({ schemas: { 'node--page--default--view': {} } }), getAllLabels: async () => ({}), getSchemaById }))
+    const getLabels = jest.fn(async (langcode) => ({ langcode }))
+    DruxtSchema.mockImplementation(() => ({ get: () => ({ schemas: { 'node--page--default--view': {} } }), getAllLabels: async () => ({}), getSchemaById, getLabels }))
     mock.options.druxt.schema = { refresh: true }
     await DruxtSchemaNuxtModule.call(mock)
 
-    expect(await process[refresh].get('https://api.umami.demo.druxtjs.org')('labels/es')).toStrictEqual({ id: 'labels/es' })
+    // The plugin asks by the built file's path, and the labels come from the labels read.
+    const refreshed = process[refresh].get('https://api.umami.demo.druxtjs.org')
+    expect(await refreshed('labels/es')).toStrictEqual({ langcode: 'es' })
+    expect(getSchemaById).not.toHaveBeenCalled()
+    expect(await refreshed('node--page--default--view')).toStrictEqual({ id: 'node--page--default--view' })
     delete process[refresh]
   })
 })

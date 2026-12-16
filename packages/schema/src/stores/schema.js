@@ -1,5 +1,7 @@
 import Vue from 'vue'
 
+import { withLabels } from '../utils/labels'
+
 const DruxtSchemaStore = ({ store }) => {
   if (typeof store === 'undefined') {
     throw new TypeError('Vuex store not found.')
@@ -15,14 +17,6 @@ const DruxtSchemaStore = ({ store }) => {
 
   // Labels being loaded, by langcode, so concurrent schemas share one load.
   const loadingLabels = new Map()
-
-  // The schema with a language's labels and descriptions for its fields.
-  const withLabels = (schema, labels) => ({
-    ...schema,
-    fields: (schema.fields || []).map((field) => labels[field.id]
-      ? { ...field, description: labels[field.id].description, label: { ...field.label, text: labels[field.id].label } }
-      : field),
-  })
 
   /**
    * The druxtSchema Vuex module.

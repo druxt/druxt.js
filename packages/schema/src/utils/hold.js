@@ -18,21 +18,23 @@ export const parseSchemaId = (id) => {
 }
 
 /**
- * The langcode of a labels ID, `labels/<langcode>`, which names a language's translated field labels.
+ * The langcode of a labels path, `labels/<langcode>`: where the build writes a language's translated field labels
+ * beside the schemas, and where the schema route serves them. It is not a schema ID.
  *
  * A langcode is one Drupal accepts: one to eight letters, then any number of hyphenated parts of one to eight letters or digits.
  *
- * @param {string} id - The labels ID.
+ * @param {string} path - The labels path.
  *
  * @returns {string|boolean} The langcode, or false for any other string.
  */
-export const parseLabelsId = (id) => {
-  const match = /^labels\/([a-z]{1,8}(?:-[a-z0-9]{1,8})*)$/i.exec(String(id))
+export const parseLabelsPath = (path) => {
+  const match = /^labels\/([a-z]{1,8}(?:-[a-z0-9]{1,8})*)$/i.exec(String(path))
   return match ? match[1] : false
 }
 
 /**
- * A hold for schemas regenerated from one Drupal site, kept until the next cache clear.
+ * A hold for schemas, and each language's field labels, regenerated from one Drupal site and kept until the next
+ * cache clear.
  *
  * Each hold has its own schemas and generator, so refreshes for different sites
  * never share them. Each clear starts a new generator, as a generator keeps the
@@ -42,7 +44,9 @@ export const parseLabelsId = (id) => {
  *
  * @param {Function} createDruxtSchema - Returns a new schema generator for the site.
  *
- * @returns {{ get: Function, clear: Function }} `get(id)` resolves to the schema, or false when Drupal has none; `clear()` empties the hold.
+ * @returns {{ get: Function, getLabels: Function, clear: Function }} `get(id)` resolves to the schema, and
+ *   `getLabels(langcode)` to the language's labels. Each resolves to false when Drupal has none. `clear()` empties
+ *   the hold.
  */
 export const createHold = (createDruxtSchema) => {
   const hold = { generation: undefined, generator: null, schemas: new Map(), pending: new Map() }
@@ -54,7 +58,8 @@ export const createHold = (createDruxtSchema) => {
     hold.generation = undefined
   }
 
-  const get = (id) => {
+  // What `generate` reads from the generator, held under the key.
+  const held = (id, generate) => {
     const now = clears()
     if (hold.generation !== now) {
       clear()
@@ -65,7 +70,7 @@ export const createHold = (createDruxtSchema) => {
 
     if (!hold.pending.has(id)) {
       if (!hold.generator) hold.generator = createDruxtSchema()
-      const request = hold.generator.getSchemaById(id)
+      const request = generate(hold.generator)
         .then((schema) => {
           if (schema && hold.generation === now && clears() === now) hold.schemas.set(id, schema)
           return schema
@@ -79,5 +84,9 @@ export const createHold = (createDruxtSchema) => {
     return hold.pending.get(id)
   }
 
-  return { get, clear }
+  const get = (id) => held(id, (generator) => generator.getSchemaById(id))
+  // No schema ID has a slash, so the labels never share a key with a schema.
+  const getLabels = (langcode) => held(`labels/${langcode}`, (generator) => generator.getLabels(langcode))
+
+  return { get, getLabels, clear }
 }

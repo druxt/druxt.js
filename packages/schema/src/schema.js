@@ -3,7 +3,8 @@ import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import { DruxtClient, getLanguages } from 'druxt'
 
 import { Schema } from './utils/schema'
-import { parseLabelsId, parseSchemaId } from './utils/hold'
+import { parseSchemaId } from './utils/hold'
+import { withLabels } from './utils/labels'
 
 /**
  * Druxt Schema configuration object.
@@ -203,31 +204,26 @@ class DruxtSchema {
   }
 
   /**
-   * Generates one schema by its ID, or a language's field labels by a labels ID.
+   * Generates one schema by its ID, with its field labels in a language when `langcode` is given.
    *
    * The ID's entity type and bundle must be a resource type in the JSON:API index,
    * so only schemas the build could have generated are generated.
    *
+   * A schema is generated in Drupal's default language. With a `langcode`, the labels and descriptions that
+   * language translates replace the schema's own, as `getLabels()` gives them.
+   *
    * @example @lang js
-   * const schema = await this.$druxtSchema.getSchemaById('node--page--default--view')
-   * const labels = await this.$druxtSchema.getSchemaById('labels/es')
+   * const schema = await druxtSchema.getSchemaById('node--page--default--view')
+   * const spanish = await druxtSchema.getSchemaById('node--page--default--view', { langcode: 'es' })
    *
-   * @param {string} id - The schema ID, `<entity type>--<bundle>--<mode>--<view|form>`, or `labels/<langcode>`.
+   * @param {string} id - The schema ID, `<entity type>--<bundle>--<mode>--<view|form>`.
+   * @param {object} [options] - The options.
+   * @param {string} [options.langcode] - The language for the field labels and descriptions.
    *
-   * @returns {Promise<object|boolean>} The schema or labels, or false when the ID or its display is unavailable.
-   *   Rejects for a labels ID while no languages can be read.
+   * @returns {Promise<object|boolean>} The schema, or false when the ID, its display or the language is unavailable.
+   *   Rejects with a `langcode` while no languages can be read.
    */
-  async getSchemaById(id) {
-    const langcode = parseLabelsId(id)
-    if (langcode) {
-      // No languages can be a Drupal that did not answer, which says nothing about this one. Failing sends the
-      // caller to the labels it was built with, where false would tell it the site has no such language.
-      if (!Object.keys(await this.getPrefixes()).length) {
-        throw new Error('The languages could not be read from Drupal.')
-      }
-      return this.getLabels(langcode)
-    }
-
+  async getSchemaById(id, { langcode } = {}) {
     const parts = parseSchemaId(id)
     if (!parts) return false
 
@@ -238,8 +234,13 @@ class DruxtSchema {
     // Only a display that exists and is enabled, so an invented mode never reaches Drupal.
     if (!(await this.getDisplayIds()).has(id)) return false
 
-    const schema = await this.getSchema({ ...parts, filter: this.options.schema.filter, ...resource })
-    return (schema && schema.schema) || false
+    const { schema } = await this.getSchema({ ...parts, filter: this.options.schema.filter, ...resource }) || {}
+    if (!schema || !langcode) return schema || false
+
+    const labels = await this.getLabels(langcode)
+    if (!labels) return false
+    const translated = labels[[parts.entityType, parts.bundle].join('--')]
+    return translated ? withLabels(schema, translated) : schema
   }
 
   /**
@@ -313,10 +314,14 @@ class DruxtSchema {
    * @param {string} langcode - The langcode.
    *
    * @returns {Promise<object|boolean>} Each translated field's `label` and `description`, by resource type and field
-   *   name, empty for a language served without a prefix. False for a langcode the site doesn't have.
+   *   name, empty for a language served without a prefix. False for a langcode the site doesn't have. Rejects while
+   *   no languages can be read.
    */
   async getLabels(langcode) {
     const prefixes = await this.getPrefixes()
+    // No languages can be a Drupal that did not answer, which says nothing about this one. Failing sends a refresh
+    // to the labels it was built with, where false would tell it the site has no such language.
+    if (!Object.keys(prefixes).length) throw new Error('The languages could not be read from Drupal.')
     if (!Object.prototype.hasOwnProperty.call(prefixes, langcode)) return false
     if (!this.druxt.urlPrefix(langcode)) return {}
 

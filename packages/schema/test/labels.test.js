@@ -2,7 +2,7 @@ import consola from 'consola'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import { getLanguages } from 'druxt'
 import { DruxtSchema } from '../src'
-import { parseLabelsId } from '../src/utils/hold'
+import { parseLabelsPath } from '../src/utils/hold'
 
 // The languages Drupal has, for a site whose prefixes aren't in the options. The rest of druxt is real.
 jest.mock('druxt', () => ({ ...jest.requireActual('druxt'), getLanguages: jest.fn() }))
@@ -214,12 +214,13 @@ describe('DruxtSchema.getLabels', () => {
     expect(getLanguages).toHaveBeenCalledTimes(1)
   })
 
-  test('languages that could not be read are asked for again, rather than kept as none', async () => {
+  test('fails while no languages can be read, rather than call the language missing, and reads them again', async () => {
     const { schema } = site({ byPrefix: { '': english, es: { 'node.recipe.field_difficulty': ['Dificultad', null] } } })
-    // An unreachable Drupal reads as an empty list, as a site with one language does.
+    // An unreachable Drupal reads as an empty list, which says nothing about Spanish, so the refresh fails and
+    // the built labels are used. False would mean the site has no such language.
     getLanguages.mockReset()
     getLanguages.mockResolvedValueOnce([])
-    expect(await schema.getLabels('es')).toBe(false)
+    await expect(schema.getLabels('es')).rejects.toThrow('languages')
     expect(schema.druxt.options.prefixes).toBe(undefined)
 
     getLanguages.mockResolvedValue([
@@ -229,51 +230,78 @@ describe('DruxtSchema.getLabels', () => {
     expect(await schema.getLabels('es')).toStrictEqual({
       'node--recipe': { field_difficulty: { label: 'Dificultad', description: null } },
     })
+    expect(await schema.getLabels('fr')).toBe(false)
     expect(getLanguages).toHaveBeenCalledTimes(2)
-  })
-
-  test('getSchemaById fails for a labels ID while no languages can be read, rather than call the language missing', async () => {
-    const { schema } = site({ byPrefix: { '': english, es: { 'node.recipe.field_difficulty': ['Dificultad', null] } } })
-    // An unreachable Drupal reads as an empty list, which says nothing about Spanish, so the refresh fails and
-    // the built labels are used. False would mean the site has no such language.
-    getLanguages.mockReset()
-    getLanguages.mockResolvedValueOnce([])
-    await expect(schema.getSchemaById('labels/es')).rejects.toThrow('languages')
-
-    getLanguages.mockResolvedValue([
-      { langcode: 'en', prefix: '', default: true },
-      { langcode: 'es', prefix: 'es' },
-    ])
-    expect(await schema.getSchemaById('labels/es')).toStrictEqual({
-      'node--recipe': { field_difficulty: { label: 'Dificultad', description: null } },
-    })
-    expect(await schema.getSchemaById('labels/fr')).toBe(false)
-  })
-
-  test('getSchemaById gives the labels for a labels ID', async () => {
-    const { schema } = site({
-      prefixes: { en: '', es: 'es' },
-      byPrefix: { '': english, es: { 'node.recipe.field_difficulty': ['Dificultad', null] } },
-    })
-
-    expect(await schema.getSchemaById('labels/es')).toStrictEqual({
-      'node--recipe': { field_difficulty: { label: 'Dificultad', description: null } },
-    })
   })
 })
 
-describe('parseLabelsId', () => {
+describe('DruxtSchema.getSchemaById with a langcode', () => {
+  const built = {
+    id: 'node--recipe--default--view',
+    resourceType: 'node--recipe',
+    fields: [
+      { id: 'field_difficulty', label: { text: 'Difficulty', position: 'above' }, description: null },
+      { id: 'title', label: { text: 'Title', position: 'hidden' }, description: null },
+    ],
+  }
+  const recipes = (config) => {
+    const { schema } = site(config)
+    schema.getDisplayIds = async () => new Set([built.id])
+    schema.getSchema = jest.fn(async () => ({ schema: built }))
+    return schema
+  }
+  const spanish = { prefixes: { en: '', es: 'es' }, byPrefix: { '': english, es: { 'node.recipe.field_difficulty': ['Dificultad', null] } } }
+
+  beforeEach(() => {
+    getLanguages.mockReset()
+    getLanguages.mockImplementation(unread)
+  })
+
+  test('gives the schema with the labels the language translates', async () => {
+    const schema = recipes(spanish)
+
+    expect(await schema.getSchemaById(built.id, { langcode: 'es' })).toStrictEqual({
+      ...built,
+      fields: [
+        { id: 'field_difficulty', label: { text: 'Dificultad', position: 'above' }, description: null },
+        built.fields[1],
+      ],
+    })
+    // The built schema is left as it was.
+    expect(built.fields[0].label.text).toBe('Difficulty')
+  })
+
+  test('gives the schema as built without a langcode, or in a language that translates none of its labels', async () => {
+    const schema = recipes(spanish)
+
+    expect(await schema.getSchemaById(built.id)).toBe(built)
+    expect(await schema.getSchemaById(built.id, { langcode: 'en' })).toBe(built)
+  })
+
+  test('gives no schema for a language the site does not have', async () => {
+    expect(await recipes(spanish).getSchemaById(built.id, { langcode: 'fr' })).toBe(false)
+  })
+
+  test('gives no schema for a labels path, which is not a schema ID', async () => {
+    const schema = recipes(spanish)
+
+    expect(await schema.getSchemaById('labels/es')).toBe(false)
+    expect(schema.druxt.getCollectionAll).not.toHaveBeenCalled()
+  })
+})
+
+describe('parseLabelsPath', () => {
   test('a labels ID gives its langcode', () => {
-    expect(parseLabelsId('labels/es')).toBe('es')
-    expect(parseLabelsId('labels/pt-br')).toBe('pt-br')
+    expect(parseLabelsPath('labels/es')).toBe('es')
+    expect(parseLabelsPath('labels/pt-br')).toBe('pt-br')
     // Drupal takes one to eight letters, then hyphenated parts of one to eight letters or digits.
-    expect(parseLabelsId('labels/x-demo')).toBe('x-demo')
-    expect(parseLabelsId('labels/zh-hans')).toBe('zh-hans')
+    expect(parseLabelsPath('labels/x-demo')).toBe('x-demo')
+    expect(parseLabelsPath('labels/zh-hans')).toBe('zh-hans')
   })
 
   test('anything else is not a labels ID', () => {
     for (const id of ['labels/', 'labels/../es', 'node--page--default--view', 'es', 'labels/es/x', 'labels/abcdefghi', 'labels/es-abcdefghi', 'labels/es-']) {
-      expect(parseLabelsId(id)).toBe(false)
+      expect(parseLabelsPath(id)).toBe(false)
     }
   })
 })
