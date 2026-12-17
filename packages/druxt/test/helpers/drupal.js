@@ -26,9 +26,14 @@ const drupalServer = () => {
     // The mock's own HTTP server is an ES module, which jest cannot load, so
     // this one hands each request to the mock and sends back its answer.
     listener = http.createServer((req, res) => {
-      const { status, headers, body } = server.drupal.handle(req.method, `${server.baseUrl}${req.url}`, req.headers)
+      const { status, headers: sent, body } = server.drupal.handle(req.method, `${server.baseUrl}${req.url}`, req.headers)
+      // The mock sends the cache headers its recorded site does. A test decides
+      // them here, so with none of its own the answer says nothing about caching.
+      const headers = { ...sent }
+      delete headers['cache-control']
+      delete headers.expires
       setTimeout(() => {
-        res.writeHead(status, headers)
+        res.writeHead(status, { ...headers, ...server.answers.headers })
         res.end(typeof body === 'string' ? body : JSON.stringify(body))
       }, server.answers.delay)
     })
@@ -44,12 +49,12 @@ const drupalServer = () => {
     // reset() drops the request log and the extension, so both start again.
     server.drupal.reset()
     server.drupal.use({
-      name: 'cache-headers',
+      name: 'failures',
       answer: (request, next) => {
         const answer = next()
         const failed = Object.keys(server.answers.fail).find((path) => request.path.includes(path))
-        if (failed) return { status: server.answers.fail[failed], headers: { ...answer.headers, ...server.answers.headers }, body: { errors: [] } }
-        return { ...answer, headers: { ...answer.headers, ...server.answers.headers } }
+        if (failed) return { status: server.answers.fail[failed], headers: answer.headers, body: { errors: [] } }
+        return answer
       },
     })
   })
