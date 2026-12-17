@@ -3,6 +3,10 @@ import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 
 const languageType = 'configurable_language--configurable_language'
 
+// How long each request of the read waits for Drupal, in milliseconds. A Drupal that accepts a connection and never
+// answers would hold the build forever. It is long enough for a Drupal with cold caches.
+const timeout = 30000
+
 // One read per build, by backend and endpoint, as the Druxt and router modules each read the languages. A build is
 // known by its Nuxt instance, so a new build reads again.
 const builds = new WeakMap()
@@ -22,7 +26,10 @@ const builds = new WeakMap()
  *   langcode is its prefix.
  *
  * A language whose prefix can't be read is taken to be served under its langcode, with a warning, as Druxt assumed
- * for every language before. A Drupal that can't be reached has no languages, with a warning.
+ * for every language before. A Drupal that can't be reached has no languages, with a warning, and so does one that
+ * takes more than 30 seconds to answer for its index or its language list. Decoupled settings and a language's own
+ * index are optional reads, and one that takes that long counts as one Drupal doesn't have. That language's prefix
+ * is then taken to be its langcode, with the warning above, unless another read gives it.
  *
  * The `prefixes` option overrides what is read, language by language. A language it names is not asked for, a
  * language only it names is added, and it stands alone when Drupal can't be reached.
@@ -77,17 +84,26 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
     consola.warn(`[druxt] ${message}`)
   }
 
+  // A link's path and query on the base URL. Drupal builds its links on the scheme and host it saw, which behind TLS
+  // or a proxy is not the base URL, so a link is cut by path.
+  const basePath = new URL(`${baseUrl}/`).pathname
+  const pathOf = (href) => {
+    const url = new URL(href, `${baseUrl}/`)
+    return `${url.pathname.slice(basePath.length - 1)}${url.search}`
+  }
+
   // The language Drupal answers a request at `path` in, the path its index names itself at, and the resource types
   // it lists. Nothing, for a failed request.
   const answer = async (path) => {
     try {
-      const response = await druxt.axios.get(path, { validateStatus: () => true })
+      const response = await druxt.axios.get(path, { timeout, validateStatus: () => true })
       if (response.status < 200 || response.status >= 300) return {}
       const links = (response.data || {}).links || {}
       const href = (links.self || {}).href
       return {
+        languages: (links[languageType] || {}).href,
         langcode: (response.headers || {})['content-language'] || undefined,
-        self: href ? new URL(href, `${baseUrl}/`).pathname.slice(new URL(`${baseUrl}/`).pathname.length - 1) : undefined,
+        self: href ? pathOf(href).split('?')[0] : undefined,
         types: Object.keys(links),
       }
     } catch (err) {
@@ -111,11 +127,23 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
   }
   if (!unprefixed.types.includes(languageType)) return []
 
+  // The language list is read where the unprefixed index says it is, which was just found to answer. The client's
+  // own collection request goes under the default language's prefix. When the options name a default language and
+  // leave its prefix out, that prefix is taken to be the langcode, which Drupal needn't serve.
   let langcodes
   try {
-    const query = new DrupalJsonApiParams().addFields(languageType, ['drupal_internal__id'])
-    langcodes = (await druxt.getCollectionAll(languageType, query) || [])
-      .map((o) => o.data)
+    const query = new DrupalJsonApiParams().addFields(languageType, ['drupal_internal__id']).getQueryString()
+    const pages = []
+    const first = pathOf(unprefixed.languages)
+    let url = `${first}${first.includes('?') ? '&' : '?'}${query}`
+    while (url) {
+      const { data } = await druxt.axios.get(url, { timeout })
+      pages.push(data || {})
+      const next = (((data || {}).links || {}).next || {}).href
+      url = next && pathOf(next)
+    }
+    langcodes = pages
+      .map((o) => o.data || [])
       .flat()
       .map((o) => ((o || {}).attributes || {}).drupal_internal__id)
       .filter((langcode) => langcode && !['und', 'zxx'].includes(langcode))
@@ -127,7 +155,7 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
   // The prefixes Decoupled Settings publishes, when it does.
   let configured
   try {
-    const response = await druxt.axios.get(`${endpoint}/decoupled/settings`, { validateStatus: () => true })
+    const response = await druxt.axios.get(`${endpoint}/decoupled/settings`, { timeout, validateStatus: () => true })
     const settings = response.status === 200 ? ((((response.data || {}).data || {}).attributes || {}).settings || {}) : {}
     const prefixes = ((settings['language.negotiation'] || {}).url || {}).prefixes
     if (prefixes && typeof prefixes === 'object') configured = prefixes

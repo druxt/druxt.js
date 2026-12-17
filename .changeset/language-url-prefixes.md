@@ -18,7 +18,7 @@ export default {
 };
 ```
 
-The option overrides what is read, language by language, so it needs only the languages Drupal can't report. Every other language keeps the prefix read from Drupal. When Drupal can't be read at build, the option is used alone.
+The option overrides what is read, language by language, so it needs only the languages Drupal can't report. Every other language keeps the prefix read from Drupal. When Drupal can't be read at build, the option is used alone. That includes a Drupal that accepts the connection and doesn't answer: each request of the read gives up after 30 seconds.
 
 A request without a langcode asks for the default language under its prefix, such as `/en/jsonapi` when English has the prefix `en`, so it gets the default language whatever else Drupal would negotiate. Druxt reads the default language at build, or takes it from a language with an empty prefix in `prefixes`. Set `defaultLangcode` to name it yourself.
 
