@@ -252,6 +252,12 @@ const allFirstPage = [10, 9, 8, 7]
 const easyRecipes = [9, 5, 4, 3]
 const mediumFirstPage = [10, 8, 7, 6]
 
+// The overlay also exposes two sorts, Newest and Title. DruxtView names the
+// one chosen, and Drupal sorts by it.
+const byTitle = `views-sort${encodeURIComponent('[sort_by]')}=title`
+const allByTitle = [10, 8, 1, 9]
+const easyByTitle = [9, 3, 5, 4]
+
 // Sets a filter as the filter's wrapper would: DruxtViewsFilter emits `input`,
 // and DruxtViewsFilters takes it from there. 'through a select' drives a real
 // wrapper's select instead, to show the two agree.
@@ -616,14 +622,50 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     })
 
     test('a sort the view does not expose is not added', async () => {
-      // The recipes view doesn't expose a sort.
+      // The recipes view sorts by node ID last, and doesn't expose that sort.
       const { wrapper, router, flush } = await mountView({ propsData: recipes })
       await flush()
 
-      wrapper.vm.model.sort = 'created'
+      wrapper.vm.model.sort = 'nid'
       await flush()
 
       expect(router.replace).not.toHaveBeenCalled()
+    })
+
+    test('a sort the view exposes is written, sent to Drupal and sorts the results', async () => {
+      const { wrapper, route, requests, flush } = await mountView({
+        propsData: recipes,
+      })
+      await flush()
+
+      wrapper.vm.model.sort = 'title'
+      await flush()
+
+      expect(route.query).toStrictEqual({ sort: 'title' })
+      expect(requests()[1]).toStrictEqual({ search: byTitle, status: 200 })
+      expect(nodeIds(wrapper)).toStrictEqual(allByTitle)
+    })
+
+    test('a sort keeps the filter, and the filter keeps the sort', async () => {
+      const { wrapper, route, requests, flush } = await mountView({
+        propsData: recipes,
+        query: { sort: 'title' },
+      })
+      await flush()
+      expect(requests()).toStrictEqual([{ search: byTitle, status: 200 }])
+
+      setFilter(wrapper, 'easy')
+      await flush()
+
+      expect(route.query).toStrictEqual({
+        'filter[difficulty]': 'easy',
+        sort: 'title',
+      })
+      expect(requests()[1]).toStrictEqual({
+        search: `${easy}&${byTitle}`,
+        status: 200,
+      })
+      expect(nodeIds(wrapper)).toStrictEqual(easyByTitle)
     })
 
     describe('with the route setting off', () => {
@@ -986,7 +1028,7 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     // Another view's filter, and a sort recipes does not expose.
     const { wrapper, route, requests, flush } = await mountView({
       propsData: recipes,
-      query: { 'filter[other]': 'x', sort: 'title' },
+      query: { 'filter[other]': 'x', sort: 'nid' },
     })
     await flush()
 
@@ -999,7 +1041,7 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     expect(route.query).toStrictEqual({
       'filter[difficulty]': 'easy',
       'filter[other]': 'x',
-      sort: 'title',
+      sort: 'nid',
     })
     expect(requests()[1]).toStrictEqual({ search: easy, status: 200 })
   })

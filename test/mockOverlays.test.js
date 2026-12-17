@@ -25,7 +25,7 @@ const recipesDifficulty = loadPreset('umami', {
 // extension in test/drupal.js, so replaying them would compare the oracle with
 // itself. The last test holds the suite's engine, extension and all, to one.
 const isServedFromOracle = ({ request }) =>
-  /^(\/en)?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request)
+  /^(\/(en|es))?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request)
 
 // The mock answers a route with no language prefix from the default language's
 // recording, links and all, so its links name /en where Drupal's do not. That
