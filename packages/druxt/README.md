@@ -151,17 +151,8 @@ With `cache.content` on, an edit can take up to the page cache maximum age, or
 `cache.ttl` if that is shorter, to reach anonymous visitors, unless Drupal
 clears the cache. The
 [Purge](https://www.drupal.org/project/purge) module can send that request on
-every save. Enable `purge`, `purge_purger_http`, `purge_queuer_coretags` and
-`purge_processor_lateruntime`, then add the bundled HTTP purger:
-
-```sh
-drush p:purger-add httpbundled
-```
-
-Point it at the Nuxt server's host and port, as Drupal reaches it, with the
-path `/_druxt/cache/clear`, the method `POST`, the `X-Druxt-Secret` header and
-the invalidation type `tag`. Set the secret from `settings.php` as
-a `$config` override, not in exported configuration.
+every save: the caching guide covers
+[the modules, the purger and its secret](https://druxtjs.org/how-to/caching#clear-on-save-with-purge).
 
 ## DruxtClient
 
