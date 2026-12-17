@@ -29,10 +29,25 @@ const isServedFromOracle = ({ request }) => /^(\/en)?\/jsonapi\/views\/recipes\/
 // is the mock's, not the overlay's, and its views tests read the data alone.
 const isUnprefixedView = ({ request }) => request === '/jsonapi/views/recipes/page_1'
 
+// The overlay was recorded on a new install of Drupal 11.5.1, and the preset's
+// site was upgraded to it. A new install has the Default Admin theme's blocks
+// where the preset has Claro's, and its default user display has no
+// `member_for` component. Those answers are the install's, not the overlay's.
+const newInstalls = new Set([
+  '/en/jsonapi/block/block/ac94f948-e2b5-45f1-8204-740525bfb55d?fields[block--block]=plugin,region,settings,theme',
+  '/en/jsonapi/block/block?fields[block--block]=theme',
+  '/en/jsonapi/block/block?filter[plugin]=system_main_block&page[limit]=1&fields[block--block]=theme',
+  '/en/jsonapi/block/block?filter[status]=true',
+  '/en/jsonapi/block/block?page[limit]=1&fields[block--block]=',
+  '/en/jsonapi/entity_view_display/entity_view_display?filter[drupal_internal__id]=user.user.default',
+  '/en/jsonapi/entity_view_display/entity_view_display?sort=drupal_internal__id',
+])
+const isNewInstalls = ({ request }) => newInstalls.has(decodeURIComponent(request))
+
 const oracle = (name) => JSON.parse(gunzipSync(readFileSync(resolve(__dirname, '.mock-overlays/oracle', `${name}.json.gz`))))
 
 describe('views-recipes-difficulty overlay', () => {
-  const answers = oracle('views-recipes-difficulty').filter((entry) => !isServedFromOracle(entry) && !isUnprefixedView(entry))
+  const answers = oracle('views-recipes-difficulty').filter((entry) => !isServedFromOracle(entry) && !isUnprefixedView(entry) && !isNewInstalls(entry))
 
   test.each(answers.map((entry) => [entry.request, entry]))('%s', (_request, entry) => {
     const answer = recipesDifficulty.handle('GET', entry.request)
