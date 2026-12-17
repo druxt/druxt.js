@@ -9,6 +9,15 @@ import { DruxtClient } from 'druxt'
 import Url from 'url-parse'
 import { deprecated } from './deprecate'
 
+// A prefix decoded, or as written when it isn't valid percent-encoding.
+const decodePrefix = (text) => {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
 /**
  * DruxtRouter class.
  *
@@ -212,6 +221,25 @@ class DruxtRouter {
   }
 
   /**
+   * The language URL prefix a path starts with, from the `prefixes` option, or an empty string.
+   *
+   * @example @lang js
+   * // With the prefixes { en: '', es: 'spanish' }:
+   * router.pathPrefix('/spanish/recipes') // 'spanish'
+   * router.pathPrefix('/recipes') // ''
+   *
+   * @param {string} path - The path.
+   * @returns {string} The prefix, as the path writes it.
+   */
+  pathPrefix (path) {
+    const prefixes = (this.druxt.options || {}).prefixes || this.options.prefixes || {}
+    const segment = String(path).split(/[/?#]/)[1] || ''
+    // A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two are compared decoded. The prefix is
+    // returned as the path writes it.
+    return segment && Object.values(prefixes).filter((o) => o).map(decodePrefix).includes(decodePrefix(segment)) ? segment : ''
+  }
+
+  /**
    * Get redirect data for a given route.
    *
    * @example @lang js
@@ -227,9 +255,12 @@ class DruxtRouter {
    * @returns {boolean|string} The redirect path or false.
    */
   getRedirect (path, route = {}) {
-    // The URL prefix the route's language is served under, which needn't be its langcode.
+    // The URL prefix the route's language is served under, which needn't be its langcode. A released Decoupled
+    // Router reports no langcode, and was asked under the path's own prefix, so that prefix is the route's.
     const langcode = (route.props || {}).langcode || ''
-    const prefix = typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode
+    const prefix = !langcode
+      ? this.pathPrefix(Url(path).pathname)
+      : typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode
 
     // Redirect to route provided redirect.
     if (((route.redirect || [])[0] || {}).to) {
@@ -244,7 +275,8 @@ class DruxtRouter {
       const homePath = prefix ? `/${prefix}` : '/'
       // An unprefixed path reports the default langcode, so "/" is already the
       // home path and redirecting it to "/<langcode>" is a redirect to itself.
-      if (!['/', homePath, `${homePath}/`].includes(url.pathname)) {
+      // A browser percent-encodes the prefix that the options write as text, so the two are compared decoded.
+      if (!['/', homePath, `${homePath}/`].map(decodePrefix).includes(decodePrefix(url.pathname))) {
         return homePath + rest
       }
       return false
@@ -349,7 +381,12 @@ class DruxtRouter {
     // @TODO - Add validation/error handling.
     // Only the path goes to Drupal. A query or hash isn't part of what it resolves, and would be read as the endpoint's own.
     const pathname = String(path).split(/[?#]/)[0] || '/'
-    const url = `/router/translate-path?path=${pathname}`
+    // Asked under the path's language prefix, as Decoupled Router resolves an unprefixed request in the default
+    // language. The path keeps its prefix, as Drupal reads it with one. The endpoint's prefix is percent-encoded
+    // whichever way the path writes it, as that is the spelling the API proxy forwards and a server can send. It is
+    // encoded as one path segment, so a `#` or `?` in a prefix can't end the request's path.
+    const prefix = encodeURIComponent(decodePrefix(this.pathPrefix(pathname)))
+    const url = `${prefix ? `/${prefix}` : ''}/router/translate-path?path=${pathname}`
 
     const response = await this.druxt.get(url, {
       // Prevent invalid routes (404) from throwing validation errors.
@@ -410,10 +447,11 @@ class DruxtRouter {
       break
     }
 
-    // A path under its langcode's prefix has its resource requested there. An
-    // unprefixed path can report the default langcode, and doesn't get a prefix.
+    // A path under its language's URL prefix, which needn't be the langcode, has its resource requested in that
+    // language. An unprefixed path can report the default langcode, and doesn't get a prefix.
     const langcode = (route.props || {}).langcode
-    if (langcode && (pathname === `/${langcode}` || pathname.startsWith(`/${langcode}/`))) route.prefix = langcode
+    const languagePrefix = langcode && (typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode)
+    if (languagePrefix && decodePrefix(pathname.split('/')[1] || '') === decodePrefix(languagePrefix)) route.prefix = langcode
 
     // Process Axios error.
     if (!(response.status >= 200 && response.status < 300)) {

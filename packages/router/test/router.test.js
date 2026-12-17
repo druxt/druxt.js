@@ -239,6 +239,68 @@ describe('DruxtRouter', () => {
     expect(redirect).toBe('/es?page=2')
   })
 
+  test('getRoute - asks Decoupled Router under the path\'s language prefix', async () => {
+    const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', es: 'spanish' } })
+    const prefixed = new DruxtRouter(baseUrl, { druxtClient })
+    const asked = []
+    druxtClient.get = jest.fn(async (url) => { asked.push(url); return { status: 200, data: { resolved: `${baseUrl}/` } } })
+
+    for (const path of ['/spanish/recipes', '/spanish', '/spanish/', '/recipes', '/', '/spanish-rice', '/es/recipes']) await prefixed.getRoute(path)
+    expect(asked).toStrictEqual([
+      '/spanish/router/translate-path?path=/spanish/recipes',
+      '/spanish/router/translate-path?path=/spanish',
+      '/spanish/router/translate-path?path=/spanish/',
+      '/router/translate-path?path=/recipes',
+      '/router/translate-path?path=/',
+      '/router/translate-path?path=/spanish-rice',
+      // On this site es is only a langcode. Spanish is served under /spanish.
+      '/router/translate-path?path=/es/recipes',
+    ])
+  })
+
+  test('getRoute - a prefix with a character a URL reserves is asked as one path segment', async () => {
+    const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', fr: 'a%23b' } })
+    const prefixed = new DruxtRouter(baseUrl, { druxtClient })
+    const asked = []
+    druxtClient.get = jest.fn(async (url) => { asked.push(url); return { status: 200, data: { resolved: `${baseUrl}/` } } })
+
+    await prefixed.getRoute('/a%23b/recipes')
+    // A `#` written out would end the request's path before the endpoint.
+    expect(asked).toStrictEqual(['/a%23b/router/translate-path?path=/a%23b/recipes'])
+  })
+
+  test('getRoute - a prefix the URL writes percent-encoded is still the path\'s prefix', async () => {
+    const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', fr: 'français' } })
+    const prefixed = new DruxtRouter(baseUrl, { druxtClient })
+    const asked = []
+    druxtClient.get = jest.fn(async (url) => { asked.push(url); return { status: 200, data: { resolved: `${baseUrl}/` } } })
+
+    for (const path of ['/fran%C3%A7ais/recipes', '/français/recipes', '/fran%c3%a7ais/recipes', '/fran%C3%A7ais', '/fran%E7ais/recipes']) await prefixed.getRoute(path)
+    // The endpoint's prefix is written one way, the one the API proxy forwards and a server can send, whichever way
+    // the path writes it. The path itself goes to Drupal as it came.
+    expect(asked).toStrictEqual([
+      '/fran%C3%A7ais/router/translate-path?path=/fran%C3%A7ais/recipes',
+      '/fran%C3%A7ais/router/translate-path?path=/français/recipes',
+      '/fran%C3%A7ais/router/translate-path?path=/fran%c3%a7ais/recipes',
+      '/fran%C3%A7ais/router/translate-path?path=/fran%C3%A7ais',
+      // Not valid UTF-8, so it is no known prefix.
+      '/router/translate-path?path=/fran%E7ais/recipes',
+    ])
+    expect(prefixed.getRedirect('/fran%C3%A7ais', { isHomePath: true, props: {} })).toBe(false)
+    // The same when the route reports its langcode, whose prefix is written unencoded in the options.
+    expect(prefixed.getRedirect('/fran%C3%A7ais', { isHomePath: true, props: { langcode: 'fr' } })).toBe(false)
+    expect(prefixed.getRedirect('/fran%C3%A7ais/', { isHomePath: true, props: { langcode: 'fr' } })).toBe(false)
+    expect(prefixed.getRedirect('/fran%C3%A7ais/node', { isHomePath: true, props: { langcode: 'fr' } })).toBe('/français')
+  })
+
+  test('getRoute - without prefixes, asks Decoupled Router unprefixed', async () => {
+    const druxtClient = new (require('druxt').DruxtClient)(baseUrl)
+    const plain = new DruxtRouter(baseUrl, { druxtClient })
+    druxtClient.get = jest.fn(async () => ({ status: 200, data: { resolved: `${baseUrl}/` } }))
+    await plain.getRoute('/es/recipes')
+    expect(druxtClient.get.mock.calls[0][0]).toBe('/router/translate-path?path=/es/recipes')
+  })
+
   test('getRedirect - the home path under each language\'s prefix', () => {
     const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', es: 'spanish' } })
     const prefixed = new DruxtRouter(baseUrl, { druxtClient })
@@ -249,6 +311,19 @@ describe('DruxtRouter', () => {
     expect(prefixed.getRedirect('/spanish', home('es'))).toBe(false)
     expect(prefixed.getRedirect('/spanish/', home('es'))).toBe(false)
     expect(prefixed.getRedirect('/es', home('es'))).toBe('/spanish')
+  })
+
+  test('getRedirect - the home path under the path\'s own prefix when the route has no langcode', () => {
+    // A released Decoupled Router reports no entity langcode, so the prefix the path was asked under decides.
+    const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', es: 'spanish' } })
+    const prefixed = new DruxtRouter(baseUrl, { druxtClient })
+    const home = { isHomePath: true, props: {} }
+
+    expect(prefixed.getRedirect('/spanish', home)).toBe(false)
+    expect(prefixed.getRedirect('/spanish/', home)).toBe(false)
+    expect(prefixed.getRedirect('/spanish/node/1', home)).toBe('/spanish')
+    expect(prefixed.getRedirect('/', home)).toBe(false)
+    expect(prefixed.getRedirect('/node/1', home)).toBe('/')
   })
 
   // @deprecated
@@ -321,6 +396,36 @@ describe('DruxtRouter', () => {
     mockAxios.get.mockClear()
     await router.getResourceByRoute(route).catch(() => {})
     expect(mockAxios.get.mock.calls.map(([url]) => url)).toContain(`/es/jsonapi/node/page/${mockPage.data.id}`)
+  })
+
+  test('getRoute - a path under a prefix that isn\'t the langcode has its resource requested under that language', async () => {
+    const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', es: 'spanish', fr: 'français' } })
+    const prefixed = new DruxtRouter(baseUrl, { druxtClient })
+    const answer = (langcode) => ({
+      status: 200,
+      data: {
+        resolved: `${baseUrl}/recipes/1`,
+        entity: { canonical: `${baseUrl}/recipes/1`, type: 'node', bundle: 'recipe', id: '1', uuid: 'uuid', langcode },
+        jsonapi: { resourceName: 'node--recipe' },
+      },
+    })
+
+    druxtClient.get = jest.fn(async () => answer('es'))
+    const spanish = await prefixed.getRoute('/spanish/recipes/1')
+    expect(spanish.props.langcode).toBe('es')
+    expect(spanish.prefix).toBe('es')
+    // The langcode is no prefix on this site, so a path that only starts with it isn't given one.
+    expect(await prefixed.getRoute('/es/recipes/1')).not.toHaveProperty('prefix')
+
+    // A URL writes the prefix percent-encoded.
+    druxtClient.get = jest.fn(async () => answer('fr'))
+    expect((await prefixed.getRoute('/fran%C3%A7ais/recipes/1')).prefix).toBe('fr')
+
+    // An unprefixed path reports the unprefixed language, and isn't given a prefix.
+    druxtClient.get = jest.fn(async () => answer('en'))
+    expect(await prefixed.getRoute('/recipes/1')).not.toHaveProperty('prefix')
+    // A path under one language's prefix that reports another isn't given one either.
+    expect(await prefixed.getRoute('/spanish/recipes/1')).not.toHaveProperty('prefix')
   })
 
   test('getRoute leaves an unprefixed route without a prefix', async () => {
