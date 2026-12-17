@@ -116,6 +116,12 @@ TASK('Applying the druxt_examples recipe.');
 drush('recipe %s --yes', __DIR__ . '/../recipes/druxt_examples');
 PASS('Druxt stack, resource permissions, page body field, image styles and OAuth consumer in place.');
 
+// No stock Umami View has an exposed filter a visitor can use, so the
+// recipes view gets one (see views-recipes-difficulty.php).
+TASK('Exposing a Difficulty filter on the recipes view.');
+drush('php-script %s', __DIR__ . '/views-recipes-difficulty.php');
+PASS('The recipes view filters by difficulty, four recipes to a page.');
+
 // The examples link derivative paths without an itok token; only a file
 // that already exists is served that way (see image-derivatives.php).
 TASK('Pre-generating the image style derivatives the examples link to.');
