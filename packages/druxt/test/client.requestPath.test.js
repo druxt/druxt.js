@@ -61,6 +61,10 @@ describe('a request from a server', () => {
     // Text that can't be encoded is left for Axios to send or refuse.
     const [{ fulfilled }] = axios.interceptors.request.handlers.filter((o) => o)
     expect(fulfilled({ url: '/a\ud800b' })).toStrictEqual({ url: '/a\ud800b' })
+    // The host of an absolute URL is left for Axios, which writes it as a domain name.
+    expect(fulfilled({ url: 'http://café.example/café?q=é#é' }))
+      .toStrictEqual({ url: 'http://café.example/caf%C3%A9?q=%C3%A9#%C3%A9' })
+    expect(fulfilled({ url: '//café.example/café' })).toStrictEqual({ url: '//café.example/caf%C3%A9' })
     expect(fulfilled({})).toStrictEqual({})
   })
 })

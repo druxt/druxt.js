@@ -157,7 +157,9 @@ class DruxtClient {
       this.axios.interceptors.request.use((config) => {
         if (typeof config.url === 'string') {
           try {
-            config.url = config.url.replace(/[\u0080-\uffff]+/g, encodeURIComponent)
+            // The host of an absolute URL is left as written, for Axios to send as a domain name.
+            const [host] = config.url.match(/^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#]*/i) || ['']
+            config.url = host + config.url.slice(host.length).replace(/[\u0080-\uffff]+/g, encodeURIComponent)
           } catch { /* Half of a surrogate pair can't be encoded, so the URL is sent as written. */ }
         }
         return config
