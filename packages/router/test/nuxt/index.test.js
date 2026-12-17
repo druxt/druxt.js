@@ -224,3 +224,34 @@ test('a prefix written partly percent-encoded is matched in each of its spelling
     expect(routeFor(`${spelling}/article`)).toStrictEqual(['druxt-router__fr', 'fr'])
   }
 })
+
+test('a prefix with a character Vue Router reads as syntax matches only itself', async () => {
+  const { stubLanguages } = require('../../../../test/languages')
+  const stub = stubLanguages({ baseUrl: 'https://syntax.test', prefixes: { en: '', fr: 'fr%3Aca', de: 'd(e)+' }, decoupled: true })
+  let routes
+  const extendRoutes = jest.fn((func) => { routes = []; func(routes, jest.fn()) })
+  try {
+    await DruxtRouterNuxtModule.call({
+      ...mock,
+      extendRoutes,
+      options: { buildDir: '', dir: { pages: 'pages' }, druxt: { baseUrl: 'https://syntax.test', router: {} }, srcDir: __dirname },
+    })
+  } finally {
+    stub.restore()
+  }
+
+  const VueRouter = require('vue-router')
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+  const router = new (VueRouter.default || VueRouter)({ mode: 'abstract', routes: routes.map(({ name, path, alias, meta }) => ({ name, path, alias, meta, component: {} })) })
+  warn.mockRestore()
+  const routeFor = (path) => { const { route } = router.resolve(path); return [route.name, route.meta.langcode] }
+  // A `:` would start a parameter, and `/frank` would be French.
+  expect(routeFor('/fr:ca')).toStrictEqual(['druxt-router__fr__home', 'fr'])
+  expect(routeFor('/fr%3Aca/article')).toStrictEqual(['druxt-router__fr', 'fr'])
+  expect(routeFor('/fr:ca/article')).toStrictEqual(['druxt-router__fr', 'fr'])
+  expect(routeFor('/frank')).toStrictEqual(['druxt-router', undefined])
+  expect(routeFor('/frank/article')).toStrictEqual(['druxt-router', undefined])
+  // Brackets and a `+` would be a group that repeats.
+  expect(routeFor('/d(e)+/article')).toStrictEqual(['druxt-router__de', 'de'])
+  expect(routeFor('/de/article')).toStrictEqual(['druxt-router', undefined])
+})

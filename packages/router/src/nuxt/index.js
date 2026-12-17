@@ -93,6 +93,8 @@ const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
       // so the paths below the prefix have their own route rather than an optional group.
       // A browser percent-encodes a prefix outside ASCII, and Vue Router matches a path as it is written. Such a prefix
       // gets its other spellings as aliases, so `/français` and `/fran%C3%A7ais` are the same route.
+      // A prefix is matched as the text it is, so a character Vue Router reads as syntax, such as `:`, is escaped.
+      const literal = (text) => text.replace(/[\\:*?+()]/g, '\\$&')
       languages.filter(({ prefix }) => prefix).forEach(({ langcode, prefix }) => {
         let decoded = prefix
         try { decoded = decodeURIComponent(prefix) } catch { /* Not percent-encoded text, so it is used as written. */ }
@@ -100,8 +102,8 @@ const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
         for (const [name, suffix] of [[`druxt-router__${langcode}__home`, ''], [`druxt-router__${langcode}`, '/*']]) {
           routes.push({
             name,
-            path: `/${prefix}${suffix}`,
-            ...(others.length ? { alias: others.map((other) => `/${other}${suffix}`) } : {}),
+            path: `/${literal(prefix)}${suffix}`,
+            ...(others.length ? { alias: others.map((other) => `/${literal(other)}${suffix}`) } : {}),
             component: resolve(this.options.buildDir, 'components/druxt-router.js'),
             chunkName: 'druxt-router',
             meta: { langcode }

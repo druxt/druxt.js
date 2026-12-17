@@ -258,6 +258,17 @@ describe('DruxtRouter', () => {
     ])
   })
 
+  test('getRoute - a prefix with a character a URL reserves is asked as one path segment', async () => {
+    const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', fr: 'a%23b' } })
+    const prefixed = new DruxtRouter(baseUrl, { druxtClient })
+    const asked = []
+    druxtClient.get = jest.fn(async (url) => { asked.push(url); return { status: 200, data: { resolved: `${baseUrl}/` } } })
+
+    await prefixed.getRoute('/a%23b/recipes')
+    // A `#` written out would end the request's path before the endpoint.
+    expect(asked).toStrictEqual(['/a%23b/router/translate-path?path=/a%23b/recipes'])
+  })
+
   test('getRoute - a prefix the URL writes percent-encoded is still the path\'s prefix', async () => {
     const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', fr: 'français' } })
     const prefixed = new DruxtRouter(baseUrl, { druxtClient })

@@ -90,7 +90,7 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
       // A prefix already written percent-encoded, or partly, is decoded first, so it isn't encoded twice.
       const written = Object.values(options.prefixes || {}).filter((prefix) => prefix)
       const encoded = (prefix) => {
-        try { return encodeURI(decodeURIComponent(prefix)) } catch { return encodeURI(prefix) }
+        try { return encodeURIComponent(decodeURIComponent(prefix)) } catch { return encodeURIComponent(prefix) }
       }
       const prefixes = [...new Set(written.reduce((all, prefix) => [...all, prefix, encoded(prefix)], []))]
 

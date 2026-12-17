@@ -228,6 +228,20 @@ describe('DruxtJS Nuxt module', () => {
       })
     })
 
+    test('a prefix with a character a URL reserves is proxied as one path segment', async () => {
+      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', fr: 'a%23b' }, decoupled: true })
+      mock.options.druxt = { ...site, proxy: { api: true } }
+      await DruxtNuxtModule.call(mock)
+
+      // A `#` written out would never match a request's path.
+      expect(mock.options.proxy).toStrictEqual({
+        '/jsonapi': site.baseUrl,
+        '/a%23b/jsonapi': site.baseUrl,
+        '/router/translate-path': site.baseUrl,
+        '/a%23b/router/translate-path': site.baseUrl,
+      })
+    })
+
     test('the client gets the prefixes without the API proxy too', async () => {
       stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', es: 'es' } })
       mock.options.druxt = { ...site }
