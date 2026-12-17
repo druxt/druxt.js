@@ -1,0 +1,10 @@
+# From write-good 0.5.1, https://github.com/vale-cli/write-good (MIT; see vale/NOTICE.md). The site's copy: the
+# level is error and the package's tests are left out.
+extends: existence
+message: "'%s' is unnecessary verbiage"
+ignorecase: true
+nonword: true
+level: error
+scope: sentence
+tokens:
+  - (?<=(?:\A|;)\s*)there\s(?:is|are)\b(?=[^.;!?]*[.;!?])

@@ -1,0 +1,22 @@
+# Words that add length and no meaning, and words that tell a reader a step
+# is easy when they may be stuck on it.
+extends: existence
+message: "Cut '%s'."
+level: error
+ignorecase: true
+tokens:
+  - just
+  - simply
+  - easily
+  - obviously
+  - basically
+  - actually
+  - of course
+  - in order to
+  - note that
+  - please note
+  - it is important to note
+  - it is worth noting
+  - keep in mind that
+  - allows you to
+  - seamlessly

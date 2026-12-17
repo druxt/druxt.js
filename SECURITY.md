@@ -29,7 +29,7 @@ discussion.
 ## Supply-chain posture
 
 - **GitHub Actions** used in `.github/workflows/*.yml` are pinned to full commit
-  SHAs, not floating tags. Renovate keeps those pins current
+  SHAs, not floating tags. Renovate updates those pins
   (`renovate.json` → `pinDigests: true`) by rewriting the committed SHAs when
   newer action releases arrive. The committed SHAs are immutable between Renovate
   runs, so CI executes exactly the action revisions that were reviewed.

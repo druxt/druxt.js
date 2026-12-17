@@ -5,15 +5,15 @@ description: Prepares and opens a druxt.js pull request from a contributor's for
 
 # Open a pull request
 
-Pull requests go from a branch on your fork to the release line you are targeting, 0.x today, on [druxt/druxt.js](https://github.com/druxt/druxt.js). Push and open one only when the person you work for asks you to.
+Pull requests go from a branch on your fork to a release line on [druxt/druxt.js](https://github.com/druxt/druxt.js). The release line is 0.x today. Push and open one only when the person you work for asks you to.
 
 ## Before opening
 
 1. The `verify-change` skill has passed in this session, and you have its output.
-2. A changeset is committed when the `add-changeset` skill says the change needs one. A fix for a bug that no release has needs none, even in a published package.
+2. A changeset is committed when the `add-changeset` skill says the change needs one. When no release has the bug, a fix needs none, even in a published package.
 3. The commits follow Conventional Commits, scoped by the issue number when there is one and by the package name otherwise. The commit-msg hook enforces the format, so let it run.
 4. The branch is up to date with its release line. Rebase it onto `upstream/0.x`, then re-run the gate.
-5. The commits are authored and committed under the git identity of the person you work for, not an agent's. Their messages carry no AI attribution lines. `yarn lint:commit --from upstream/0.x --to HEAD` checks the messages, and the `pre-push` hook checks the identity too.
+5. The commits are authored and committed under the git identity of the person you work for, not an agent's. Their messages have no AI attribution lines. `yarn lint:commit --from upstream/0.x --to HEAD` checks the messages, and the `pre-push` hook checks the identity too.
 
 ## Title
 

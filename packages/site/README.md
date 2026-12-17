@@ -21,14 +21,12 @@ site rather than individual building blocks.
 ## Features
 
 - **Router** with path alias and redirect support for Entity and Views pages.
-- **Vuex** based, on-demand JSON:API resource loading.
+- **Vuex** store that loads JSON:API resources on demand.
 - **Entity / Field** render system powered by Drupal display modes.
 - **Block** region and **Content block** component rendering.
 - **Views** and **Views blocks** via the [Drupal JSON:API Views module](https://www.drupal.org/project/jsonapi_views).
 - **Breadcrumb**, **Menus** and more.
 - **File Proxy** enabled by default, and support for API proxying.
-
----
 
 ## Installation
 
@@ -43,30 +41,17 @@ site rather than individual building blocks.
    ```js
    export default {
      modules: ['druxt-site'],
+     druxt: {
+       baseUrl: 'https://api.umami.demo.druxtjs.org',
+     },
    };
    ```
 
-### Options
-
-- `druxt.site.layout`
-
-  Type: `boolean`  
-  Default: `true`
-
-  Adds a default layout if no default layout has been provided.
-
-- `druxt.site.theme`
-
-  Type: `string`
-
-  Sets the default theme to be used by the DruxtSite component. Theme can be overridden by the `theme` property on the component.  
-  If no value is provided, a fallback value will be determined from the JSON:API.
-
----
+   Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+A merge to `0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
 
 ```sh
 npm i druxt-site@dev
@@ -74,9 +59,7 @@ npm i druxt-site@dev
 
 These are unreleased builds. See [development releases](https://druxtjs.org/how-to/use-development-releases) before using one.
 
-## Vue.js components
-
-### DruxtSite
+## DruxtSite component
 
 Renders all available block regions based on the specified theme.
 
@@ -84,21 +67,16 @@ Renders all available block regions based on the specified theme.
 <DruxtSite :theme="theme" />
 ```
 
-- For more details, refer to the [DruxtSite API documentation](https://druxtjs.org/api/packages/site/components/DruxtSite).
-
----
+API: [DruxtSite](https://druxtjs.org/api/packages/site/components/DruxtSite)
 
 ## Options
 
-### Base Druxt options
+| Option        | Type      | Default | Description                                                                                   |
+| ------------- | --------- | ------- | --------------------------------------------------------------------------------------------- |
+| `site.layout` | `boolean` | `true`  | Adds a default layout when the site has no layouts directory.                                 |
+| `site.theme`  | `string`  |         | The Drupal theme DruxtSite renders. Without it, the first theme the JSON:API returns is used. |
 
-These options are available to all Druxt modules.
-
-| Option     | Type     | Required | Default    | Description                                                                  |
-| ---------- | -------- | -------- | ---------- | ---------------------------------------------------------------------------- |
-| `axios`    | `object` | No       | `{}`       | [Axios instance settings](https://github.com/axios/axios#axioscreateconfig). |
-| `baseUrl`  | `string` | Yes      | `null`     | Base URL for the Drupal installation.                                        |
-| `endpoint` | `string` | No       | `/jsonapi` | JSON:API Endpoint of the Drupal installation.                                |
+`baseUrl` is required. It and the other base options are in the [Druxt module's options](https://druxtjs.org/modules/druxt).
 
 ## Links
 

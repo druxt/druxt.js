@@ -21,9 +21,9 @@ Skills hold the procedures contributors repeat. `AGENTS.md` holds the facts ever
 ## SKILL.md
 
 - Frontmatter uses only the [Agent Skills](https://agentskills.io/specification) fields. `name` and `description` are required, and `name` matches the directory.
-- Name the skill as a verb and an object (`open-pr`, `add-changeset`), and check it does not shadow a built-in command such as `/verify` or `/review`.
+- Give the skill a name made of a verb and an object (`open-pr`, `add-changeset`), and check it does not shadow a built-in command such as `/verify` or `/review`.
 - The description says what the skill does and then "Use when ...", listing the situations that should load it. Leave the steps out of it, because an agent that reads a summary of the steps may skip the body.
-- Keep the body short (under 150 lines). Link to `AGENTS.md`, `CONTRIBUTING.md` and the scripts instead of copying them, so a change to the process has one place to change.
+- Write a short body, under 150 lines. Link to `AGENTS.md`, `CONTRIBUTING.md` and the scripts instead of copying them, so a change to the process has one place to change.
 - Never tell an agent to skip hooks, force push, pipe a download into a shell or read credentials.
 
 ## Test it first

@@ -10,22 +10,13 @@
 
 > Drupal router for Nuxt, powered by the Drupal Decoupled Router module.
 
-DruxtRouter connects Nuxt routing to Drupal routing. A wildcard route catches
-requests, resolves them through Drupal's
-[Decoupled Router](https://www.drupal.org/project/decoupled_router) with path
-aliases and redirects included, and renders the matching Druxt component for
-the resolved entity or view. Your Nuxt `pages/` directory keeps working
-alongside it, so a custom page can take over any route.
-
-## Features
-
-- Vue.js components:
-  - **DruxtRouter** renders a Druxt component for the resolved Decoupled route
-- Route providers:
-  - **Content entity** routes resolve **DruxtEntity** components
-  - **Drupal Views** page routes resolve **DruxtView** components
-
----
+DruxtRouter connects Nuxt routing to Drupal routing. A wildcard route resolves
+each request through Drupal's
+[Decoupled Router](https://www.drupal.org/project/decoupled_router), with path
+aliases and redirects included. It then renders a DruxtEntity component for a
+content entity route, or a DruxtView component for a Views page route. Your
+Nuxt `pages/` directory keeps working alongside it, so a custom page can take
+over any route.
 
 ## Installation
 
@@ -42,37 +33,17 @@ alongside it, so a custom page can take over any route.
    ```js
    export default {
      modules: ['druxt-router/nuxt'],
+     druxt: {
+       baseUrl: 'https://api.umami.demo.druxtjs.org',
+     },
    };
    ```
 
-### Options
-
-- `druxt.router.middleware`
-
-  Type: `boolean`  
-  Default: `true`
-
-  Controls whether to execute the Route page middleware and process redirects.
-
-- `druxt.router.pages`
-
-  Type: `boolean`  
-  Default: `true` if **pages/** directory exists, else `false`
-
-  Controls whether the Nuxt **pages/** directory is used to generate routes.
-
-- `druxt.router.wildcard`
-
-  Type: `boolean`  
-  Default: `true`
-
-  Controls whether the wildcard route should be installed into the Nuxt/Vue router. The routes for each language's URL prefix are installed with it, so they need this option too.
-
----
+   Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+A merge to `0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
 
 ```sh
 npm i druxt-router@dev
@@ -80,21 +51,17 @@ npm i druxt-router@dev
 
 These are unreleased builds. See [development releases](https://druxtjs.org/how-to/use-development-releases) before using one.
 
-## Vue.js components
+## DruxtRouter component
 
-### DruxtRouter
-
-Renders a Druxt module router component based on the resolved route provided by the Drupal Decoupled Router module.
+Renders the Druxt component for the route that Drupal's Decoupled Router resolves.
 
 ```vue
 <DruxtRouter path="/" />
 ```
 
-If no Path is provided, the component will default to the Vue router fullpath.
+Without a `path`, the component uses the Vue router's full path.
 
-- For more details, refer to the [DruxtRouter API documentation](https://druxtjs.org/api/packages/router/components/DruxtRouter).
-
----
+API: [DruxtRouter](https://druxtjs.org/api/packages/router/components/DruxtRouter)
 
 ## Languages
 
@@ -109,57 +76,44 @@ A prefix outside ASCII, such as `français`, is matched both as written and as a
 
 ### With @nuxtjs/i18n
 
-On a Druxt page, Drupal decides the language. [`@nuxtjs/i18n`](https://i18n.nuxtjs.org) is for your own pages and interface strings. Druxt adds its routes after every other module, so i18n doesn't change them, whichever order the modules are listed in.
+On a Druxt page, Drupal decides the language. [`@nuxtjs/i18n`](https://i18n.nuxtjs.org) is for your own pages and interface strings. Druxt adds its routes after every other module, so i18n leaves them alone in any module order.
 
 Set i18n to agree with Drupal:
 
-- `strategy`: `prefix_except_default` when Drupal's default language has no prefix, or `prefix` when every language has one. `no_prefix` and `prefix_and_default` don't match how Drupal serves languages.
-- Set `defaultLocale` to Drupal's default langcode.
-- Give each of the `locales` the Drupal langcode as its `code`, such as `pt-br`. Its `iso` is the language tag, such as `pt-BR`.
-- i18n builds a language's URL from its `code`. When Drupal serves a language under a prefix that isn't its langcode, such as `/spanish` for `es`, your own pages are at `/es` and Druxt's pages at `/spanish`. To have one prefix, make Drupal's prefix the langcode.
-- `detectBrowserLanguage: false`, and no `rootRedirect`. Both redirect by i18n's locale, which can differ from the language Drupal serves the page in.
-- Leave `routesNameSeparator` at its default. With `__`, i18n takes `druxt-router__es` for one of its own routes.
+| i18n option             | Value                                                                                                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `strategy`              | `prefix_except_default` when Drupal's default language has no prefix, `prefix` when every language has one. `no_prefix` and `prefix_and_default` don't match how Drupal serves languages. |
+| `defaultLocale`         | Drupal's default langcode.                                                                                                                                                                |
+| `locales`               | Each `code` is the Drupal langcode, such as `pt-br`. Each `iso` is the language tag, such as `pt-BR`.                                                                                     |
+| `detectBrowserLanguage` | `false`. It redirects by i18n's locale, which can differ from the language Drupal serves.                                                                                                 |
+| `rootRedirect`          | Not set, for the same reason.                                                                                                                                                             |
+| `routesNameSeparator`   | The default. With `__`, i18n takes `druxt-router__es` for one of its own routes.                                                                                                          |
 
-These don't work on Druxt pages yet:
+i18n builds a language's URL from its `code`. When Drupal's prefix for a language isn't its langcode, such as `/spanish` for `es`, your own pages are at `/es` and Druxt's at `/spanish`. To have one prefix, make Drupal's prefix the langcode.
 
-- `$i18n.locale` doesn't follow a Druxt page's URL. Read the page's language from `$route.meta.langcode`, and on the `druxt-router` route, which has none, use `$druxt.options.defaultLangcode`.
-- `switchLocalePath()` doesn't know Drupal's translated paths. Link each language's front page at `/` followed by `$druxt.urlPrefix(langcode)` instead, as the default language's prefix can be empty.
-- `nuxtI18nHead({ addSeoAttributes: true })` adds a second canonical link, and hreflang links that all point at the current page. Leave `addSeoAttributes` off for Druxt pages.
+On Druxt pages:
 
----
+- `$i18n.locale` doesn't follow the URL. Read the language from `$route.meta.langcode`. The `druxt-router` route has none, so use `$druxt.options.defaultLangcode` there.
+- `switchLocalePath()` doesn't know Drupal's translated paths. Link each language's front page at `/` followed by `$druxt.urlPrefix(langcode)`, as the default language's prefix can be empty.
+- `nuxtI18nHead({ addSeoAttributes: true })` adds a second canonical link, and hreflang links that all point at the current page. Leave `addSeoAttributes` off.
 
 ## Deprecations
 
-Retired `DruxtRouter` client pass-through methods and `druxtRouter` store
-resource members, with their replacements, are listed on the
-[deprecations page](https://druxtjs.org/modules/router/deprecations).
+The [deprecations page](https://druxtjs.org/modules/router/deprecations) lists
+the retired `DruxtRouter` client methods and `druxtRouter` store members, with
+their replacements.
 
-- For the routing API itself, see the
-  [DruxtRouter API documentation](https://druxtjs.org/api/packages/router/router).
-
----
+API: [DruxtRouter class](https://druxtjs.org/api/packages/router/router)
 
 ## Options
 
-### Druxt Router options
+| Option              | Type      | Default                   | Description                                                                                   |
+| ------------------- | --------- | ------------------------- | --------------------------------------------------------------------------------------------- |
+| `router.middleware` | `boolean` | `true`                    | Whether to run the route middleware. When off, redirects aren't followed.                     |
+| `router.pages`      | `boolean` | `true` if `pages/` exists | Whether the Nuxt `pages/` directory is used to generate routes.                               |
+| `router.wildcard`   | `boolean` | `true`                    | Whether to install the wildcard route, and with it the routes for each language's URL prefix. |
 
-These options are specific to this module.
-
-| Option              | Type      | Required | Default                     | Description                                             |
-| ------------------- | --------- | -------- | --------------------------- | ------------------------------------------------------- |
-| `router.middleware` | `boolean` | No       | `true`                      | Whether to run the Route page middleware and redirects. |
-| `router.pages`      | `boolean` | No       | `true` if **pages/** exists | Whether to parse the Nuxt `pages/` directory.           |
-| `router.wildcard`   | `boolean` | No       | `true`                      | Whether to install the wildcard route.                  |
-
-### Base Druxt options
-
-These options are available to all DruxtJS modules.
-
-| Option     | Type     | Required | Default    | Description                                                                  |
-| ---------- | -------- | -------- | ---------- | ---------------------------------------------------------------------------- |
-| `axios`    | `object` | No       | `{}`       | [Axios instance settings](https://github.com/axios/axios#axioscreateconfig). |
-| `baseUrl`  | `string` | Yes      | `null`     | Base URL for the Drupal installation.                                        |
-| `endpoint` | `string` | No       | `/jsonapi` | JSON:API Endpoint of the Drupal installation.                                |
+`baseUrl` is required. It and the other base options are in the [Druxt module's options](https://druxtjs.org/modules/druxt).
 
 ## Links
 

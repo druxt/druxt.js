@@ -3,6 +3,6 @@
 'druxt-schema': patch
 ---
 
-fix(#836): in development, an entity whose display settings fail to load now says why. druxt-entity's `DruxtEntity` used to show "Missing display settings" for every failure, so an error such as a 403 looked like a display that was never configured.
+fix(#836): in development, druxt-entity's `DruxtEntity` says why an entity's display settings failed to load.
 
-The panel now names the resource type and the mode, such as `'node--page' in the 'teaser' view mode`, and shows the error when the display exists but couldn't be loaded. Nothing changes in production.
+The panel shows the resource type and the mode. It also shows the error, such as a 403, when the display exists but couldn't be loaded. Production builds are unchanged.

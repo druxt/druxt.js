@@ -2,7 +2,7 @@
 
 Drag recipes onto a week. Totals derive live.
 
-A purpose-built tool on the same Umami demo content, styled with TailwindCSS
+A purpose-built tool on the same Umami demo content, styled with Tailwind CSS
 utility classes only. Two-pane layout: a filterable recipe library on the
 left, a 7-day planning grid on the right. Drag a recipe onto a day (or click
 to select, then click a day (the same touch/assistive-tech equivalent,
@@ -15,15 +15,15 @@ model: one page, with no menu, breadcrumb, or generic content browsing. It
 fetches recipes directly via `druxt/getCollection` and renders plain HTML,
 so `druxt` (the base package) is its **only** Druxt dependency:
 `druxt-router`/`druxt-menu`/`druxt-breadcrumb`/`druxt-views`/`druxt-entity`/
-`druxt-schema` were never actually needed here.
+`druxt-schema` were never needed here.
 
 **Runs without Nuxt**: plain Vue 2.7 + Vite 4 + vue-router 3 + Vuex 3, with
 each Nuxt module's wiring done by hand. It's the one example in the suite
-that doesn't need server-rendering at all (a planning tool has no SEO
-surface), which is exactly why it's the one built this way. See the app's
+that doesn't need server-rendering at all, because a planning tool has no
+SEO surface. That is why it's the one built this way. See the app's
 own "why no Nuxt" note in the UI. The project's internal workspace wiki has
 the full design brief, including a "No-Nuxt architecture" table mapping
-what Nuxt normally does automatically vs. what's wired explicitly in
+what Nuxt normally does automatically versus what's wired explicitly in
 `src/main.js`.
 
 ## What it demonstrates
@@ -33,8 +33,8 @@ what Nuxt normally does automatically vs. what's wired explicitly in
   dependency.
 - Drag-and-drop plus a keyboard/click equivalent driving one Vuex module.
 - Derived state recomputed on every store mutation (totals, category mix,
-  shopping list), not re-fetched but just recalculated from what's already
-  in the client.
+  shopping list). It is recalculated from what's already in the client,
+  without a new fetch.
 - A minimal real-world footprint. Only the `druxt` package itself is a
   dependency, since this app never uses `DruxtEntity`/`DruxtMenu`/
   `DruxtView`/`DruxtRouter`. A tool that doesn't route or browse

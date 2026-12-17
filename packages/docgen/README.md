@@ -12,8 +12,8 @@ vue-docgen-api), and renders them as the Markdown pages that power the
 ## Installation
 
 Private CLI inside the druxt.js monorepo - no npm install. From the monorepo
-root, dependencies come with `yarn install`; the binary is built by
-`yarn build` (siroc) as `packages/docgen/bin/druxt-docgen.js`.
+root, dependencies come with `yarn install`. `yarn build` (siroc) builds the
+binary as `packages/docgen/bin/druxt-docgen.js`.
 
 ## Usage
 
@@ -81,7 +81,7 @@ that a content directory makes a page of the Markdown file alone.
 
 `yarn deprecations:sync` does steps 1 and 2 for a tag that has neither: it
 writes a first draft of the record from the tag, and links the tag to it. It
-only adds, so check what it wrote. The same sync runs when a tag reaches a
+only adds, so check what it wrote. The same sync runs when a tag is merged to a
 release line, and opens a pull request with what it added.
 
 ## License

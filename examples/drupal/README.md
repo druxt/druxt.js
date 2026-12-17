@@ -2,12 +2,12 @@
 
 A minimal Drupal 11 backend for developing the druxt.js packages against:
 the `demo_umami` profile, the Druxt module stack, Spanish at `/es`, and the
-public PKCE OAuth consumer the frontend examples hardcode. Nothing here
-commits config or content; every provision is a fresh `site-install` with
-Umami's own demo content.
+public PKCE OAuth consumer the frontend examples hardcode. Config and
+content are not committed here. Every provision is a fresh `site-install`
+with Umami's own demo content.
 
-The full production-shaped backend for druxtjs.org (Tome content sync,
-translations, jsonapi_hypermedia) lives in the
+The full, production-like backend for druxtjs.org (Tome content sync,
+translations, jsonapi_hypermedia) is in the
 [druxtjs.org site backend](https://github.com/druxt/druxtjs.org). This one
 exists to be cheap to boot and throw away.
 

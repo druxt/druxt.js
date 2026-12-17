@@ -1,6 +1,6 @@
 `0.11.0` added `v-model` support to `DruxtMenu`. The processed menu items
-moved to the standard `model` property, and the `items` computed stayed
-behind as a pass-through:
+moved to the standard `model` property, and the `items` computed property
+remained as a pass-through:
 
 ```js
 items: ({ model }) => model,
@@ -29,7 +29,7 @@ components and scoped slots are unchanged**, and still receive a prop named
 propsData: ({ model, parentId }) => ({ items: model, parentId, value: model }),
 ```
 
-So this keeps working, and doesn't need changing:
+This keeps working, and doesn't need changing:
 
 ```vue
 <DruxtMenu>

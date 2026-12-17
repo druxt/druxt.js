@@ -1,0 +1,11 @@
+# From write-good 0.5.1, https://github.com/vale-cli/write-good (MIT; see vale/NOTICE.md). The site's copy: the
+# level is error, the package's tests are left out, and "So far" and "So are" and their like,
+# which open an inverted sentence and carry meaning, are let through.
+extends: existence
+message: "'%s' adds no meaning"
+ignorecase: true
+nonword: true
+level: error
+scope: sentence
+tokens:
+  - (?<=(?:\A|;)\s*)so\b(?!\s(?:far|is|are|was|were|do|does|did|has|have|had|can|could|will|would|should|must)\b)(?=[^.;!?]+[.;!?])

@@ -38,16 +38,24 @@ on. It provides the three pieces the whole framework shares:
    \* _Replace `https://api.umami.demo.druxtjs.org` with your own
    Drupal backend._
 
-3. On the Drupal side, install and enable the
-   [Druxt module](https://www.drupal.org/project/druxt) and grant the
-   **access druxt resources** permission to the relevant roles. Missing this
-   is the most common cause of site-wide JSON:API failures. See
-   [Troubleshooting](https://druxtjs.org/how-to/troubleshooting)
-   if requests are failing after install.
+3. In Drupal, install and enable the
+   [Druxt module](https://www.drupal.org/project/druxt):
+
+   ```sh
+   composer require drupal/druxt
+   drush pm:enable druxt
+   ```
+
+4. Grant the permission named **access druxt resources** to each role that
+   reads the site. On a public site, anonymous and authenticated users both
+   need it. A missing permission is the most common cause of JSON:API requests
+   failing across a site. See
+   [Troubleshooting](https://druxtjs.org/how-to/troubleshooting) if requests
+   fail after install.
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+A merge to `0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
 
 ```sh
 npm i druxt@dev
@@ -57,21 +65,22 @@ These are unreleased builds. See [development releases](https://druxtjs.org/how-
 
 ## Compatibility
 
-As of November 2026. See the [releases](https://github.com/druxt/druxt.js/releases) for the current version.
+See the [releases](https://github.com/druxt/druxt.js/releases) for the current version.
 
-|               | Supported                                                                                                                                                                                                             |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Nuxt          | 2.15 or later (Nuxt 2 line). Nuxt 3 is not supported.                                                                                                                                                                 |
-| Vue           | 2.7                                                                                                                                                                                                                   |
-| Node          | 16, the tested version. Node 16 is past upstream end of life. The 1.x line targets it deliberately. 17 and later need `NODE_OPTIONS=--openssl-legacy-provider` to build.                                              |
-| Drupal core   | 10 or 11. `drupal/druxt` 1.2.2 declares `^10 \|\| ^11 \|\| ^12` and ended 8 and 9 support. 12 is declared but waits on JSON:API Menu Items. Tested against 10 and 11.                                                 |
-| Drupal module | `drupal/druxt` ^1.2.2, which brings `decoupled_router`, `jsonapi_menu_items` and `jsonapi_views`. Earlier 1.2.x releases are incompatible with Decoupled Router 2.0.7 ([#3618675](https://www.drupal.org/i/3618675)). |
-| Known pins    | `@nuxtjs/storybook` 4.2.0 (later majors need Nuxt 3). Axios 0.35.0 or later, which the site installs as a peer                                                                                                        |
+|                     | Supported                                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nuxt                | 2.15 or later. Nuxt 3 is not supported.                                                                                                                       |
+| Vue                 | 2.7                                                                                                                                                           |
+| Node                | 16. Later versions need `NODE_OPTIONS=--openssl-legacy-provider` to build.                                                                                    |
+| Drupal core         | 10 or 11                                                                                                                                                      |
+| Drupal module       | `drupal/druxt` 1.2.2 or later. It installs Decoupled Router, JSON:API Menu Items and JSON:API Views. Earlier 1.2.x releases fail with Decoupled Router 2.0.7. |
+| Axios               | 0.35.0 or later, which the site installs as a peer                                                                                                            |
+| `@nuxtjs/storybook` | 4. Later majors need Nuxt 3.                                                                                                                                  |
 
-What these bounds promise over time is stated in the
-[support and versioning policy](https://druxtjs.org/explanation/support-and-versioning).
+The [support and versioning policy](https://druxtjs.org/explanation/support-and-versioning)
+says how long each version is supported.
 
-Translated routes need Decoupled Router 2.1.0 or later; see the
+Translated routes need Decoupled Router 2.1.0 or later. See the
 [multilingual guide](https://druxtjs.org/how-to/multilingual).
 
 ## Settings
@@ -84,17 +93,19 @@ Translated routes need Decoupled Router 2.1.0 or later; see the
 | `proxy.files`     | `boolean\|string` | `false`       | Proxy Drupal files. A string sets the site.                              |
 | `cache`           | `boolean\|object` | `{}`          | The server cache, see below. `false` turns it off.                       |
 | `prefixes`        | `object`          | Read at build | URL prefixes to use over the ones read, such as `{ es: 'spanish' }`.     |
-| `defaultLangcode` | `string`          | Read at build | The language a request without a langcode asks for, under its prefix.    |
+| `defaultLangcode` | `string`          | Read at build | The language of a request that has no langcode.                          |
 
-See the [Nuxt module API](https://druxtjs.org/api/packages/druxt/nuxt) for the full
-options list.
+When Drupal can't be read at build, `prefixes` is used alone. A language whose prefix can't be read is served under its langcode, with a build warning.
+
+API: [Nuxt module](https://druxtjs.org/api/packages/druxt/nuxt)
 
 ## Server cache
 
 In production, the server keeps Drupal's responses between requests for as
-long as Drupal's `Cache-Control` header allows: the JSON:API index and menus,
-and with `cache.content` every other response. Drupal sets that header from
-its page cache maximum age, so at the default of 0 nothing is kept.
+long as Drupal's `Cache-Control` header allows. It keeps the JSON:API index
+and menus, and with `cache.content` every other response. Drupal sets that
+header from the maximum age of its page cache. That age is 0 by default, and
+the server then doesn't keep responses.
 
 ```js
 // nuxt.config.js
@@ -105,54 +116,35 @@ export default {
 };
 ```
 
-| Option                | Type      | Default             | Description                                                         |
-| --------------------- | --------- | ------------------- | ------------------------------------------------------------------- |
-| `cache.content`       | `boolean` | `false`             | Also keep entities, collections, views and route lookups.           |
-| `cache.maxSize`       | `number`  | `52428800` (50 MB)  | Bytes of responses kept per cache area. The least recently used go. |
-| `cache.ttl`           | `number`  |                     | Seconds a response may be kept at most. `0` keeps nothing.          |
-| `cache.secret`        | `string`  |                     | Turns on `POST /_druxt/cache/clear`.                                |
-| `cache.sessionCookie` | `string`  | `'S?SESS[0-9a-f]+'` | A pattern for the session cookie name, for a proxy that renames it. |
-| `cache.vary`          | `array`   | `[]`                | Request headers that change Drupal's answer, see below.             |
+| Option                | Type      | Default             | Description                                                                                               |
+| --------------------- | --------- | ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `cache.content`       | `boolean` | `false`             | Also keep entities, collections, views and route lookups.                                                 |
+| `cache.maxSize`       | `number`  | `52428800` (50 MB)  | Bytes of responses kept per cache area. When an area is full, the responses used longest ago are removed. |
+| `cache.ttl`           | `number`  |                     | The longest a response is kept, in seconds. `0` turns the cache off.                                      |
+| `cache.secret`        | `string`  |                     | Turns on `POST /_druxt/cache/clear`.                                                                      |
+| `cache.sessionCookie` | `string`  | `'S?SESS[0-9a-f]+'` | A pattern for the session cookie name, for a proxy that renames it.                                       |
+| `cache.vary`          | `array`   | `[]`                | Request headers that change Drupal's response, see below.                                                 |
 
 - A request with an `Authorization` header, basic auth or a Drupal session
-  cookie skips the cache, and `nuxt dev` runs without it. The cache reads each
-  request as Axios sends it, so a token that a request interceptor adds counts
-  too, whether or not the interceptor is `async`.
-- Only requests Druxt makes use the cache. A request the site makes on
-  `$axios` itself always goes to its server.
-- A response is kept once for each value of the request headers its `Vary`
-  header names, and each `X-Consumer-ID` has its own copies. List a header in
-  `cache.vary` when Drupal's answer depends on it and its `Vary` header
-  doesn't say so, such as `['Accept-Language']` on a site that picks the
-  language from the browser. Any other request header leaves the answer as it
-  is. Cookies other than the session cookie do too, unless `cache.vary` lists
-  `Cookie`.
-- A visitor who reloads the page is answered from the cache like any other.
-- Only successful responses are kept. A `bypassCache` dispatch fetches afresh
-  and stores the result.
-- `cache.maxSize` counts each response with its URL, its headers and about a
-  kilobyte for the record of it. A full cache area can take up to twice the
-  limit in server memory when the text is mostly non-Latin, and a response
-  larger than the limit is not kept. A tenth of an area holds
-  responses that have been asked for once, so a run of requests that are never
-  repeated cannot push out the pages visitors read.
-- Clear it with `druxt/clearCache`, or from Drupal with
+  cookie skips the cache. `nuxt dev` runs without the cache.
+- Only requests Druxt makes use the cache, and only successful responses are
+  kept.
+- List a request header in `cache.vary` when Drupal's response depends on it
+  and Drupal's `Vary` header leaves it out. A site that picks the language
+  from the browser needs `['Accept-Language']`.
+- A request made with `$druxt.get(url, { cacheArea: 'name' })` is kept in a
+  cache area of its own, without `cache.content`.
+- Clear the cache with the `druxt/clearCache` store action, or with
   `POST /_druxt/cache/clear` and the secret in an `X-Druxt-Secret` header.
-  Each Nuxt process has its own cache to clear.
-- The clear endpoint is server middleware, so list Druxt, or `druxt-site`,
-  under `modules`. Nuxt skips `buildModules` under `nuxt start`.
+  Each Nuxt process has its own cache. The endpoint needs Druxt under
+  `modules`, not `buildModules`.
+
+After `druxt/clearCache`, mounted menus, blocks, block regions, breadcrumbs,
+routers, entities and views fetch again.
 
 The [caching guide](https://druxtjs.org/how-to/caching) covers the cache in
-more depth.
-
-### Clearing from Drupal with Purge
-
-With `cache.content` on, an edit can take up to the page cache maximum age, or
-`cache.ttl` if that is shorter, to reach anonymous visitors, unless Drupal
-clears the cache. The
-[Purge](https://www.drupal.org/project/purge) module can send that request on
-every save: the caching guide covers
-[the modules, the purger and its secret](https://druxtjs.org/how-to/caching#clear-on-save-with-purge).
+more depth. It includes how Drupal can
+[clear the cache on every save with Purge](https://druxtjs.org/how-to/caching#clear-on-save-with-purge).
 
 ## DruxtClient
 
@@ -173,14 +165,24 @@ const collection = await client.getCollection('node--article');
 
 ## DruxtStore
 
-The Vuex module that all Druxt modules share: request deduplication, the
-resource/collection cache, and include handling.
+The Vuex module that all Druxt modules share. It caches resources and
+collections, and sends one request when several components ask for the same
+data.
 
 ```js
 const resource = await this.$store.dispatch('druxt/getResource', {
   type: 'node--article',
   id: 'd8dfd355-7f2f-4fc3-a149-288e4e293bdd',
 });
+```
+
+After a save, dispatch `druxt/storeResource` with Drupal's response and the
+resource's `prefix`. It adds the resource to the store as the newest copy, so
+a request that started earlier can't replace the saved copy.
+
+```js
+const response = await this.$druxt.updateResource(resource, prefix);
+this.$store.dispatch('druxt/storeResource', { resource: response.data, prefix });
 ```
 
 - [The DruxtStore concept page](https://druxtjs.org/explanation/druxt-store): how it works
@@ -197,14 +199,31 @@ Building on it is covered by the
 [custom module tutorial](https://druxtjs.org/tutorials/first-custom-module), and the mechanism
 by [Component resolution](https://druxtjs.org/explanation/component-resolution).
 
-- [DruxtModule API](https://druxtjs.org/api/packages/druxt/components/DruxtModule).
+A module that keeps its data in the Vuex store can fetch again after
+`druxt/clearCache`. Its `stored` setting returns a `key` for what the module
+shows, and `held` for whether the store still has it:
+
+```js
+import DruxtModule from 'druxt/dist/components/DruxtModule.vue';
+
+export default {
+  extends: DruxtModule,
+  druxt: {
+    stored: ({ $store, uuid }) => ({ key: uuid, held: !!$store.state.custom.items[uuid] }),
+  },
+};
+```
+
+The `isFetchCurrent(lang)` method says whether an answer is still for the
+module's key and language. The `druxt/hasCollection` getter says whether
+`druxt/getCollection` would answer from the store.
+
+API: [DruxtModule](https://druxtjs.org/api/packages/druxt/components/DruxtModule)
 
 ## Where to go next
 
 - New to Druxt? Start with the [Getting started tutorial](https://druxtjs.org/tutorials/getting-started).
 - Ready for the full site experience? See the [Site module](https://druxtjs.org/modules/site).
-
----
 
 ## Modules
 
@@ -217,8 +236,6 @@ by [Component resolution](https://druxtjs.org/explanation/component-resolution).
 - [druxt-site](https://druxtjs.org/modules/site) - Out-of-the-box decoupled Drupal Site
 - [druxt-views](https://druxtjs.org/modules/views) - Decoupled Views
 
----
-
 ## Links
 
 - Documentation: https://druxtjs.org
@@ -226,8 +243,6 @@ by [Component resolution](https://druxtjs.org/explanation/component-resolution).
 - Demo - Umami Food Magazine:
   - https://demo.druxtjs.org
   - https://storybook.umami.demo.druxtjs.org
-
----
 
 ## Support
 
@@ -238,15 +253,11 @@ Find support or get involved in building Druxt via the community channels:
 - [DruxtJS Discord server](https://discord.druxtjs.org)
 - **#druxt** Slack channel on [Drupal.org slack](https://drupal.org/slack)
 
----
-
 ## Contributing
 
 [![Open in DevPod!](https://devpod.sh/assets/open-in-devpod.svg)](https://devpod.sh/open#https://github.com/druxt/druxt.js)
 
 See the [Contributing guide](https://github.com/druxt/druxt.js/blob/HEAD/CONTRIBUTING.md).
-
----
 
 ## License
 

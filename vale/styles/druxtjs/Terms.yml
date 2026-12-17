@@ -1,0 +1,33 @@
+# The names the docs write one way. Each is spelt as the project that owns it
+# spells it: Nuxt, Vue and Node.js in their own documentation, "Vue DevTools"
+# and "webpack" likewise, and JSON:API, Decoupled Router and Simple OAuth as
+# Drupal's modules name themselves. "frontend", "backend" and "wrapper
+# component" are the site's own choices. Code spans are not read, so a
+# package or machine name in backticks is left alone.
+extends: substitution
+message: "Use '%s' instead of '%s'."
+level: error
+ignorecase: false
+nonword: true
+swap:
+  '\bJSON API\b|\bJSONAPI\b|\bJson:?Api\b': JSON:API
+  '\bJavascript\b': JavaScript
+  '\bTypescript\b': TypeScript
+  '\bGithub\b': GitHub
+  '\bNPM\b': npm
+  '\bOauth\b|\bOAUTH\b': OAuth
+  '\bSimple Oauth\b|\bsimple oauth\b': Simple OAuth
+  '\bdecoupled router\b': Decoupled Router
+  '\bNuxtJS\b|\bNuxt JS\b': Nuxt
+  '\bVueJS\b|\bVue JS\b': Vue
+  '\bNodeJS\b|\bNode JS\b': Node.js
+  '\bTailwindCSS\b': Tailwind CSS
+  '\bVue Devtools\b|\bVue devtools\b|\bVue\.js devtools\b': Vue DevTools
+  '\bvuex\b': Vuex
+  '(?<![.!?:]["''”’)\]]{0,2}\s)(?<=\S\s)Webpack\b': webpack
+  '\b(?:Front|front)[- ]end\b': frontend
+  '\b(?:Back|back)[- ]end\b': backend
+  '\btheme components\b': wrapper components
+  '\btheme component\b': wrapper component
+  '\bto setup\b': to set up
+  '\blog-in\b': login

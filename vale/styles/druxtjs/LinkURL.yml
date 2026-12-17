@@ -1,0 +1,13 @@
+# From A11y 0.1.0, https://github.com/jdkato/a11y (MIT; see vale/NOTICE.md). The site's copy: the
+# level is error and the package's tests are left out.
+# A URL as link text is read out character by character. The page has a
+# name; use it.
+# https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context
+extends: existence
+message: 'A URL as link text. A screen reader spells it out; name the page instead.'
+link: https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context
+level: error
+scope: raw
+nonword: true
+raw:
+  - '(?i)(?:(?<!`)\[\s*(?:https?://|www\.)[^\]]*\](?:\(|\[)|<a\b[^>]*>\s*(?:https?://|www\.)[^<]*</a>)'

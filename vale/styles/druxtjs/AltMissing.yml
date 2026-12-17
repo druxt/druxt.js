@@ -1,0 +1,14 @@
+# From A11y 0.1.0, https://github.com/jdkato/a11y (MIT; see vale/NOTICE.md). The site's copy: the
+# level is error and the package's tests are left out.
+# WCAG 1.1.1: an img element without an alt attribute. A screen reader falls
+# back to the file name. Any attribute but alt may be on the tag, so a tag
+# carrying alt never matches; alt="" is a decorative image, and is fine.
+# https://www.w3.org/WAI/WCAG22/Understanding/non-text-content
+extends: existence
+message: 'An img without an alt attribute. Describe it, or mark it decorative with alt="".'
+link: https://www.w3.org/WAI/tutorials/images/decision-tree/
+level: error
+scope: raw
+nonword: true
+raw:
+  - '(?i)<img(?:\s+(?!(?:alt|(?:v-bind)?:alt(?:\.[\w-]+)*)[\s=/>]|v-bind\s*=\s*(?:"[^"]*\balt\b[^"]*"|''[^'']*\balt\b[^'']*''))[^\s=/>"'']+(?:\s*=\s*(?:"[^"]*"|''[^'']*''|[^\s"''>]+))?)*\s*/?>'

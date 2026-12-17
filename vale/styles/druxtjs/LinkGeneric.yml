@@ -1,0 +1,14 @@
+# From A11y 0.1.0, https://github.com/jdkato/a11y (MIT; see vale/NOTICE.md). The site's copy: the
+# level is error and the package's tests are left out.
+# WCAG 2.4.4: the purpose of a link is clear from its text. Screen reader
+# users pull up a list of a page's links; "click here" six times is six
+# links to nowhere.
+# https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context
+extends: existence
+message: "'%s' says nothing about where the link goes. Name the page or the action."
+link: https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context
+level: error
+scope: link
+nonword: true
+raw:
+  - '(?i)^\s*(?:click here|click|here|this|that|this link|this page|the link|link|more|read more|learn more|see more|find out more|more info|more information|details|continue|go|website|web site|page|url|source)\s*[.!]?\s*$'

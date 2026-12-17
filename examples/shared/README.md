@@ -37,11 +37,10 @@ import { byFetchKey, byTestId } from '../../../../shared/cypress/utils/selectors
 
 Drupal assigns a fresh UUID to every entity at creation time, so a node's
 UUID is not stable across a reinstalled/reseeded backend. The Umami demo
-content's **path aliases** (e.g. `/recipes/deep-mediterranean-quiche`) are
+content's **path aliases** (such as `/recipes/deep-mediterranean-quiche`) are
 stable: they're generated deterministically from the same install data
 every time (see `umami.json`'s `_comment` for the source). Specs should
-`cy.visit()` a known path and let `DruxtRouter` resolve it, rather than
-depending on a UUID fetched some other way.
+`cy.visit()` a known path and let `DruxtRouter` resolve it.
 
 ## `menus.account` note
 
