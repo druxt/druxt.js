@@ -382,8 +382,9 @@ class DruxtRouter {
     // Only the path goes to Drupal. A query or hash isn't part of what it resolves, and would be read as the endpoint's own.
     const pathname = String(path).split(/[?#]/)[0] || '/'
     // Asked under the path's language prefix, as Decoupled Router resolves an unprefixed request in the default
-    // language. The path keeps its prefix, as Drupal reads it with one.
-    const prefix = this.pathPrefix(pathname)
+    // language. The path keeps its prefix, as Drupal reads it with one. The endpoint's prefix is percent-encoded
+    // whichever way the path writes it, as that is the spelling the API proxy forwards and a server can send.
+    const prefix = encodeURI(decodePrefix(this.pathPrefix(pathname)))
     const url = `${prefix ? `/${prefix}` : ''}/router/translate-path?path=${pathname}`
 
     const response = await this.druxt.get(url, {

@@ -87,8 +87,12 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
       // Each language's prefix, as written and as a request writes it. A
       // request percent-encodes a prefix such as `français`, and the proxy
       // compares the path without decoding it.
+      // A prefix already written percent-encoded, or partly, is decoded first, so it isn't encoded twice.
       const written = Object.values(options.prefixes || {}).filter((prefix) => prefix)
-      const prefixes = [...new Set(written.reduce((all, prefix) => [...all, prefix, encodeURI(prefix)], []))]
+      const encoded = (prefix) => {
+        try { return encodeURI(decodeURIComponent(prefix)) } catch { return encodeURI(prefix) }
+      }
+      const prefixes = [...new Set(written.reduce((all, prefix) => [...all, prefix, encoded(prefix)], []))]
 
       // The API endpoint under each language's prefix.
       for (const prefix of prefixes) {

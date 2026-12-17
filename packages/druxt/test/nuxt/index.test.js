@@ -208,6 +208,26 @@ describe('DruxtJS Nuxt module', () => {
       })
     })
 
+    test('a prefix written partly percent-encoded is proxied as written and as a request writes it', async () => {
+      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', fr: 'français-%C3%A9', de: '50%' }, decoupled: true })
+      mock.options.druxt = { ...site, proxy: { api: true } }
+      await DruxtNuxtModule.call(mock)
+
+      // The part already encoded isn't encoded again. A `%` that encodes nothing is text, and is encoded.
+      expect(mock.options.proxy).toStrictEqual({
+        '/jsonapi': site.baseUrl,
+        '/français-%C3%A9/jsonapi': site.baseUrl,
+        '/fran%C3%A7ais-%C3%A9/jsonapi': site.baseUrl,
+        '/50%/jsonapi': site.baseUrl,
+        '/50%25/jsonapi': site.baseUrl,
+        '/router/translate-path': site.baseUrl,
+        '/français-%C3%A9/router/translate-path': site.baseUrl,
+        '/fran%C3%A7ais-%C3%A9/router/translate-path': site.baseUrl,
+        '/50%/router/translate-path': site.baseUrl,
+        '/50%25/router/translate-path': site.baseUrl,
+      })
+    })
+
     test('the client gets the prefixes without the API proxy too', async () => {
       stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', es: 'es' } })
       mock.options.druxt = { ...site }

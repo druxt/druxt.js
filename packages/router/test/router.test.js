@@ -264,10 +264,13 @@ describe('DruxtRouter', () => {
     const asked = []
     druxtClient.get = jest.fn(async (url) => { asked.push(url); return { status: 200, data: { resolved: `${baseUrl}/` } } })
 
-    for (const path of ['/fran%C3%A7ais/recipes', '/français/recipes', '/fran%C3%A7ais', '/fran%E7ais/recipes']) await prefixed.getRoute(path)
+    for (const path of ['/fran%C3%A7ais/recipes', '/français/recipes', '/fran%c3%a7ais/recipes', '/fran%C3%A7ais', '/fran%E7ais/recipes']) await prefixed.getRoute(path)
+    // The endpoint's prefix is written one way, the one the API proxy forwards and a server can send, whichever way
+    // the path writes it. The path itself goes to Drupal as it came.
     expect(asked).toStrictEqual([
       '/fran%C3%A7ais/router/translate-path?path=/fran%C3%A7ais/recipes',
-      '/français/router/translate-path?path=/français/recipes',
+      '/fran%C3%A7ais/router/translate-path?path=/français/recipes',
+      '/fran%C3%A7ais/router/translate-path?path=/fran%c3%a7ais/recipes',
       '/fran%C3%A7ais/router/translate-path?path=/fran%C3%A7ais',
       // Not valid UTF-8, so it is no known prefix.
       '/router/translate-path?path=/fran%E7ais/recipes',
