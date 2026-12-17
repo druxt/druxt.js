@@ -27,7 +27,9 @@ const builds = new WeakMap()
  *
  * A language whose prefix can't be read is taken to be served under its langcode, with a warning, as Druxt assumed
  * for every language before. A Drupal that can't be reached has no languages, with a warning, and so does one that
- * takes more than 30 seconds to answer a request.
+ * takes more than 30 seconds to answer for its index or its language list. Decoupled settings and a language's own
+ * index are optional reads, and one that takes that long counts as one Drupal doesn't have. That language's prefix
+ * is then taken to be its langcode, with the warning above, unless another read gives it.
  *
  * The `prefixes` option overrides what is read, language by language. A language it names is not asked for, a
  * language only it names is added, and it stands alone when Drupal can't be reached.
