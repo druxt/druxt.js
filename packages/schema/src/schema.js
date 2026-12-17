@@ -314,7 +314,7 @@ class DruxtSchema {
    * @param {string} langcode - The langcode.
    *
    * @returns {Promise<object|boolean>} Each translated field's `label` and `description`, by resource type and field
-   *   name, empty for a language served without a prefix. False for a langcode the site doesn't have. Rejects while
+   *   name, empty for a language served under the default language's prefix. False for a langcode the site doesn't have. Rejects while
    *   no languages can be read.
    */
   async getLabels(langcode) {
@@ -323,7 +323,8 @@ class DruxtSchema {
     // to the labels it was built with, where false would tell it the site has no such language.
     if (!Object.keys(prefixes).length) throw new Error('The languages could not be read from Drupal.')
     if (!Object.prototype.hasOwnProperty.call(prefixes, langcode)) return false
-    if (!this.druxt.urlPrefix(langcode)) return {}
+    // The schemas are built under the default language's prefix, so that language translates nothing.
+    if (this.druxt.urlPrefix(langcode) === this.druxt.urlPrefix()) return {}
 
     const type = 'field_config--field_config'
     const query = () => new DrupalJsonApiParams().addFields(type, ['entity_type', 'bundle', 'field_name', 'label', 'description'])

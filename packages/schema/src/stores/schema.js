@@ -102,7 +102,7 @@ const DruxtSchemaStore = ({ store }) => {
        *
        * @name get
        * @action get=schema
-       * @param {SchemaConfiguration} resource The requested resource schema configuration object, and an optional `langcode`.
+       * @param {SchemaConfiguration} resource - The requested resource schema configuration object, and an optional `langcode`.
        * @returns {Schema} The Druxt Schema object.
        *
        * @example @lang js
@@ -156,7 +156,7 @@ const DruxtSchemaStore = ({ store }) => {
        *
        * @name getBuilt
        * @action getBuilt=schema
-       * @param {string} id The schema ID.
+       * @param {string} id - The schema ID.
        * @returns {Schema} The Druxt Schema object.
        *
        * @example @lang js
@@ -187,14 +187,14 @@ const DruxtSchemaStore = ({ store }) => {
        *
        * @name getLabels
        * @action getLabels=labels
-       * @param {string} langcode The langcode.
+       * @param {string} langcode - The langcode.
        * @returns {object} The labels.
        *
        * @example @lang js
        * const labels = await this.$store.dispatch('druxtSchema/getLabels', 'es')
        */
       async getLabels({ state, commit }, langcode) {
-        if (state.labels[langcode]) return state.labels[langcode]
+        if (Object.prototype.hasOwnProperty.call(state.labels, langcode)) return state.labels[langcode]
 
         if (!loadingLabels.has(langcode)) {
           const since = generation.value

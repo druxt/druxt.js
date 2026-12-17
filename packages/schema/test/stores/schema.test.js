@@ -128,6 +128,12 @@ describe('DruxtSchemaStore', () => {
       expect(store.$druxtSchema.labels).toHaveBeenCalledTimes(1)
     })
 
+    test('loads the labels of a langcode that names a property every object has', async () => {
+      await store.dispatch('druxtSchema/getLabels', 'constructor')
+
+      expect(store.$druxtSchema.labels).toHaveBeenCalledWith('constructor')
+    })
+
     test('the built schema for a language without translated labels', async () => {
       const schema = await store.dispatch('druxtSchema/get', { ...resource, langcode: 'en' })
 

@@ -72,7 +72,8 @@ export const createHold = (createDruxtSchema) => {
       if (!hold.generator) hold.generator = createDruxtSchema()
       const request = generate(hold.generator)
         .then((schema) => {
-          if (schema && hold.generation === now && clears() === now) hold.schemas.set(id, schema)
+          // A request from before a clear is no longer the pending one, and holds nothing.
+          if (schema && hold.generation === now && clears() === now && hold.pending.get(id) === request) hold.schemas.set(id, schema)
           return schema
         })
         .finally(() => {

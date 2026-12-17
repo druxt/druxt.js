@@ -17,8 +17,8 @@ const fieldConfig = (labels) => [{
   }),
 }]
 
-const site = ({ prefixes, byPrefix, resourceFields = {} }) => {
-  const schema = new DruxtSchema(baseUrl, { prefixes })
+const site = ({ prefixes, defaultLangcode, byPrefix, resourceFields = {} }) => {
+  const schema = new DruxtSchema(baseUrl, { prefixes, defaultLangcode })
   const reads = []
   schema.druxt.getCollectionAll = jest.fn(async (type, query, langcode) => {
     const prefix = schema.druxt.urlPrefix(langcode)
@@ -94,6 +94,31 @@ describe('DruxtSchema.getLabels', () => {
     const { schema, reads } = site({ prefixes: { en: '', es: 'es' }, byPrefix: { '': english } })
 
     expect(await schema.getLabels('en')).toStrictEqual({})
+    expect(reads).toStrictEqual([])
+  })
+
+  test('the labels of a language without a prefix, when the default language has one', async () => {
+    // The schemas are built in Spanish, the default language, which Drupal serves under /es.
+    const { schema, reads } = site({
+      prefixes: { en: '', es: 'es' },
+      defaultLangcode: 'es',
+      byPrefix: {
+        '': english,
+        es: {
+          'node.recipe.field_preparation_time': ['Tiempo de preparación', 'Minutes to prepare'],
+          'node.recipe.field_difficulty': ['Difficulty', null],
+        },
+      },
+    })
+
+    expect(await schema.getLabels('en')).toStrictEqual({
+      'node--recipe': {
+        field_preparation_time: { label: 'Preparation time', description: 'Minutes to prepare' },
+      },
+    })
+
+    reads.length = 0
+    expect(await schema.getLabels('es')).toStrictEqual({})
     expect(reads).toStrictEqual([])
   })
 
