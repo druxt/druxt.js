@@ -48,9 +48,17 @@ export default {
     const langcodes = this.languages.data
       .filter((o) => typeof o === 'object')
       .map((language) => language.attributes.drupal_internal__id)
-    const paths = await Promise.all(
-      langcodes.map((langcode) => this.pathIn(langcode).catch(() => undefined)),
-    )
+    // The page can change while the links are made, and Nuxt doesn't start a fetch again while one runs. So they
+    // are made again until the page they were made for is the page the block is on.
+    let path, paths
+    do {
+      path = this.$route.path
+      paths = await Promise.all(
+        langcodes.map((langcode) =>
+          this.pathIn(langcode).catch(() => undefined),
+        ),
+      )
+    } while (path !== this.$route.path)
     this.paths = Object.fromEntries(
       langcodes.map((langcode, index) => [langcode, paths[index]]),
     )
