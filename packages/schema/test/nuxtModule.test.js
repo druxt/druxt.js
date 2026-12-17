@@ -40,7 +40,15 @@ describe('Nuxt module', () => {
     DruxtSchema.mockImplementation(() => ({
       get: () => ({ schemas: {} })
     }))
+    // Drupal stopped reporting what it withheld in SA-CORE-2026-020, so an
+    // empty build names access as a cause alongside a site with no content.
+    let prepared
+    mock.nuxt.hook = (hook, fn) => { prepared = fn() }
     await DruxtSchemaNuxtModule.call(mock)
+    await expect(prepared).rejects.toThrow('No Druxt Schema files generated.')
+    await expect(prepared).rejects.toThrow('access druxt resources')
+    await expect(prepared).rejects.toThrow('/admin/config/services/druxt')
+    await expect(prepared).rejects.toThrow('jsonapi.debug: true')
     expect(mock.addTemplate).toHaveBeenCalledTimes(0)
   })
   test('Refresh', async () => {

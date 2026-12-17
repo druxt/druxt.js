@@ -86,9 +86,15 @@ const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
     })
     const { schemas } = await druxtSchema.get()
 
-    // Throw error if no schema files generated.
+    // Throw error if no schema files generated. Drupal only reports the displays
+    // it withheld when `jsonapi.debug` is on, so the message names both causes.
     if (!Object.entries(schemas).length) {
-      throw new Error('No Druxt Schema files generated.\n Have you created any content types yet?')
+      throw new Error([
+        'No Druxt Schema files generated.',
+        ' Drupal returned no entity displays. Either the site has no content types yet, or the build is not allowed to read them.',
+        ' Grant the "access druxt resources" permission and check the resources listed at /admin/config/services/druxt.',
+        ' To see what Drupal withheld, set `jsonapi.debug: true` in the services file of a development site.',
+      ].join('\n'))
     }
 
     for (const name in schemas) {
