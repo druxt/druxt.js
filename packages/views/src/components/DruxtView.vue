@@ -419,7 +419,7 @@ export default {
       // A filter neither query holds came from a parent, not the URL, so it
       // stays.
       if (this.view) {
-        if (this.applyRoute(to, true, this.keptFilter(from))) this.$fetch()
+        if (this.applyRoute(to, true, this.keptFilter(from))) this.fetchResults()
         return
       }
 
@@ -433,7 +433,7 @@ export default {
     },
 
     arguments() {
-      this.$fetch()
+      this.fetchResults()
     },
 
     displayId() {
@@ -462,21 +462,21 @@ export default {
         // $fetch() then joins this one.
         this.model.page = null
         this.updateRoute()
-        this.$fetch()
+        this.fetchResults()
       },
     },
 
     'model.page'(to, from) {
       if (to !== from) {
         if (!this.fromRouteQuery) this.updateRoute()
-        this.$fetch()
+        this.fetchResults()
       }
     },
 
     'model.sort'(to, from) {
       if (to !== from) {
         if (!this.fromRouteQuery) this.updateRoute()
-        this.$fetch()
+        this.fetchResults()
       }
     },
 
@@ -566,6 +566,28 @@ export default {
   },
 
   methods: {
+    /**
+     * Fetches the results for the view's filter, page and sort as they are now.
+     *
+     * @return {Promise} The fetch.
+     * @private
+     */
+    fetchResults() {
+      // Without Nuxt's `$fetch` there is no way to fetch.
+      if (typeof this.$fetch !== 'function') return
+      const running = this._fetchPromise
+      const fetched = this.$fetch()
+      if (!running) return fetched
+      // Nuxt's `$fetch()` joins a running fetch, and Nuxt holds a fetch for its
+      // `fetchDelay` after the results arrive. A change made then joins a fetch
+      // that has already read the filter, page and sort, so once it settles
+      // the view fetches again unless it shows what it now wants.
+      return running.then(() => {
+        if (this._isDestroyed || typeof this._druxtWanted !== 'function') return
+        if (this._druxtShown !== this._druxtWanted()) return this.fetchResults()
+      })
+    },
+
     /**
      * Fetches again, once any running fetch settles. A flush calls for this
      * even while a fetch runs, because that fetch may have read the store
@@ -905,6 +927,11 @@ export default {
             bypassCache
           })
         } while (this.lang === lang && query !== stringify(this.getQuery(settings)))
+        // The filter, page and sort of these results, and of the view as it
+        // is when asked. `fetchResults()` compares the two for a change made
+        // after this request, while Nuxt still holds the fetch.
+        this._druxtWanted = () => JSON.stringify([this.lang, this.displayId, stringify(this.getQuery(settings))])
+        this._druxtShown = JSON.stringify([lang, this.displayId, query])
         // The store answers false for a request that failed with nothing
         // kept, and everything that reads the resource, the pager's prop
         // among them, expects a resource or nothing.
