@@ -110,7 +110,11 @@ export default {
         break
       }
     }
-    const parts = ['DruxtField', parent.type, parent.id, this.schema.id].filter((o) => o)
+    // The view mode, and whether the field is in a form, are part of the key. A full static site gives a component
+    // created in the browser the data the page stored under its key, so an entity's field in a form must not have the
+    // key of the same field the page rendered for viewing.
+    const { mode, schemaType } = (this.schema || {}).config || {}
+    const parts = ['DruxtField', parent.type, parent.id, this.schema.id, mode, schemaType].filter((o) => o)
     return [...parts, getCounter(parts.join(':'))].join(':')
   },
 
