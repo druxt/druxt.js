@@ -91,9 +91,10 @@ const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
     if (!Object.entries(schemas).length) {
       throw new Error([
         'No Druxt Schema files generated.',
-        ' Drupal returned no entity displays. Either the site has no content types yet, or the build is not allowed to read them.',
+        ' The build did not find an enabled entity display to generate a schema from.',
+        ' The site may have no content types yet, the `schema.filter` option may exclude them all, or Drupal may be withholding them from the build.',
         ' Grant the "access druxt resources" permission and check the resources listed at /admin/config/services/druxt.',
-        ' To see what Drupal withheld, set `jsonapi.debug: true` in the services file of a development site.',
+        ' To see what Drupal withheld, set `jsonapi.debug: true` under `parameters` in the services file of a development site, then rebuild its cache.',
       ].join('\n'))
     }
 

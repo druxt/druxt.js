@@ -49,6 +49,10 @@ describe('Nuxt module', () => {
     await expect(prepared).rejects.toThrow('access druxt resources')
     await expect(prepared).rejects.toThrow('/admin/config/services/druxt')
     await expect(prepared).rejects.toThrow('jsonapi.debug: true')
+    await expect(prepared).rejects.toThrow('under `parameters`')
+    // The filter option and disabled displays also empty a build, so the
+    // message doesn't say what Drupal returned.
+    await expect(prepared).rejects.not.toThrow('Drupal returned no entity displays')
     expect(mock.addTemplate).toHaveBeenCalledTimes(0)
   })
   test('Refresh', async () => {
