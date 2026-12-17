@@ -27,7 +27,7 @@ const recipesDifficulty = resolve(__dirname, '.mock-overlays/views-recipes-diffi
 // written here. Anything else falls through to the mock.
 const recipesQueries = new Map(
   JSON.parse(gunzipSync(readFileSync(resolve(__dirname, '.mock-overlays/oracle/views-recipes-difficulty.json.gz'))))
-    .filter(({ request }) => /^(\/en)?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request))
+    .filter(({ request }) => /^(\/(en|es))?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request))
     .map((entry) => [entry.request, entry])
 )
 const recordedViewsQueries = {
