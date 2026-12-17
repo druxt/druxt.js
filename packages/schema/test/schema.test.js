@@ -154,6 +154,7 @@ describe('DruxtSchema', () => {
         getIndex: jest.fn(() => ({})),
       },
     }
+    mock.defaultPrefix = async () => {}
     mock.getDisplays = schema.getDisplays.bind(mock)
     mock.getConfigAll = schema.getConfigAll.bind(mock)
     try {

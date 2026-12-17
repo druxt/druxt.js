@@ -134,6 +134,9 @@ class DruxtSchema {
   /**
    * Gets all available schemas for Entity Views and Form modes.
    *
+   * @param {object} [options] - The options.
+   * @param {object} [options.build] - The build reading the languages, as `getLanguages()` takes it.
+   *
    * @returns {object} The JSON:API Resource index and processed schemas.
    *
    * @example @lang js
@@ -141,7 +144,8 @@ class DruxtSchema {
    *
    * @todo Rename the `get()` method to `getAll()`.
    */
-  async get() {
+  async get({ build } = {}) {
+    await this.defaultPrefix({ build })
     const index = await this.druxt.getIndex()
 
     const displays = (await Promise.all([
@@ -227,6 +231,7 @@ class DruxtSchema {
     const parts = parseSchemaId(id)
     if (!parts) return false
 
+    await this.defaultPrefix()
     const index = await this.druxt.getIndex()
     const resource = index[[parts.entityType, parts.bundle].join('--')]
     if (!resource) return false
@@ -241,6 +246,19 @@ class DruxtSchema {
     if (!labels) return false
     const translated = labels[[parts.entityType, parts.bundle].join('--')]
     return translated ? withLabels(schema, translated) : schema
+  }
+
+  /**
+   * Reads the languages before a schema is generated. The default language's URL prefix can come from that read, and
+   * the labels are compared with the default language's, so the schemas are generated under the same prefix. A read
+   * that fails leaves the prefixes the options give.
+   *
+   * @param {object} [options] - The options, as `getPrefixes()` takes them.
+   *
+   * @returns {Promise<void>}
+   */
+  async defaultPrefix(options) {
+    await this.getPrefixes(options).catch(() => {})
   }
 
   /**

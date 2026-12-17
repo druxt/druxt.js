@@ -296,6 +296,24 @@ describe('DruxtSchema.getSchemaById with a langcode', () => {
     expect(built.fields[0].label.text).toBe('Difficulty')
   })
 
+  test('reads the languages before it generates, so the schema and its labels share a default language', async () => {
+    // Without the prefixes option, the default language's prefix is known once Drupal's languages are read.
+    const { schema } = site({ defaultLangcode: 'es', byPrefix: { '': english, es: { 'node.recipe.field_difficulty': ['Dificultad', null] } } })
+    getLanguages.mockResolvedValue([
+      { langcode: 'en', prefix: '', default: true },
+      { langcode: 'es', prefix: 'es' },
+    ])
+    schema.getDisplayIds = async () => new Set([built.id])
+    // Drupal gives the labels of the language whose prefix the schema is generated under.
+    schema.getSchema = jest.fn(async () => {
+      const text = schema.druxt.urlPrefix() === 'es' ? 'Dificultad' : 'Difficulty'
+      return { schema: { ...built, fields: [{ ...built.fields[0], label: { text, position: 'above' } }, built.fields[1]] } }
+    })
+
+    expect((await schema.getSchemaById(built.id, { langcode: 'es' })).fields[0].label.text).toBe('Dificultad')
+    expect((await schema.getSchemaById(built.id, { langcode: 'en' })).fields[0].label.text).toBe('Difficulty')
+  })
+
   test('gives the schema as built without a langcode, or in a language that translates none of its labels', async () => {
     const schema = recipes(spanish)
 

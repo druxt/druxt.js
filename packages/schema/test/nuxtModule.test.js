@@ -103,10 +103,8 @@ describe('Nuxt module', () => {
       en: {},
       es: { 'node--recipe': { field_difficulty: { label: 'Dificultad', description: null } } },
     }))
-    DruxtSchema.mockImplementation(() => ({
-      get: () => ({ schemas: { 'node--recipe--default--view': {} } }),
-      getAllLabels,
-    }))
+    const get = jest.fn(() => ({ schemas: { 'node--recipe--default--view': {} } }))
+    DruxtSchema.mockImplementation(() => ({ get, getAllLabels }))
     // The build hook runs on after the module returns.
     let built
     mock.nuxt.hook = (hook, fn) => { built = fn() }
@@ -114,6 +112,7 @@ describe('Nuxt module', () => {
     await built
 
     // One file for each language with translated labels, read with the build's own language read.
+    expect(get).toHaveBeenCalledWith({ build: mock.nuxt })
     expect(getAllLabels).toHaveBeenCalledWith({ build: mock.nuxt })
     expect(mock.addTemplate.mock.calls.map(([{ fileName }]) => fileName)).toStrictEqual([
       'schemas/node--recipe--default--view.json',

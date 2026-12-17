@@ -89,7 +89,8 @@ const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
       // Disable API Proxy, as Proxies aren't available at build.
       proxy: { ...options.proxy || {}, api: false },
     })
-    const { schemas } = await druxtSchema.get()
+    // The languages are read first, with the build's own read, so the schemas are in the default language.
+    const { schemas } = await druxtSchema.get({ build: this.nuxt })
 
     // Throw error if no schema files generated. Drupal only reports the displays
     // it withheld when `jsonapi.debug` is on, so the message names both causes.
