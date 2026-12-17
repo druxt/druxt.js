@@ -112,6 +112,51 @@ describe('getLanguages()', () => {
     }
   })
 
+  test('a partial prefixes map with a default language it leaves out still reads the rest', async () => {
+    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'spanish' }, decoupled: true })
+    // The client a Nuxt module reads with: the options' own prefixes and default language.
+    const druxt = new DruxtClient(baseUrl, { prefixes: { en: '' }, defaultLangcode: 'es' })
+    druxt.clearCache()
+    expect(await getLanguages(druxt, { prefixes: { en: '' } })).toStrictEqual([
+      { langcode: 'en', prefix: '', default: true },
+      { langcode: 'es', prefix: 'spanish' },
+    ])
+    // Nothing is asked for under the prefix the client assumes for Spanish.
+    expect(site.urls().filter((url) => url.startsWith('/es/'))).toStrictEqual([])
+  })
+
+  test('every request of the read gives up after a set time', async () => {
+    const mockAxios = require('jest-mock-axios').default
+    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'es', fr: 'fr' } })
+    mockAxios.get.mockClear()
+    await read()
+    expect(mockAxios.get.mock.calls.length).toBeGreaterThan(3)
+    for (const [url, config] of mockAxios.get.mock.calls) {
+      expect([url, (config || {}).timeout]).toStrictEqual([url, 30000])
+    }
+    // Each is asked by its path on the base URL. Drupal builds its links on the scheme and host it saw, which behind
+    // TLS or a proxy is not the base URL.
+    expect(mockAxios.get.mock.calls.map(([url]) => url).filter((url) => !url.startsWith('/'))).toStrictEqual([])
+  })
+
+  test('a Drupal that never answers has the languages the options give, with a warning', async () => {
+    const mockAxios = require('jest-mock-axios').default
+    const warn = jest.spyOn(consola, 'warn').mockImplementation(() => {})
+    const get = mockAxios.get.getMockImplementation()
+    // As axios rejects a request that passes its timeout.
+    mockAxios.get.mockImplementation(() => Promise.reject(Object.assign(new Error('timeout of 30000ms exceeded'), { code: 'ECONNABORTED' })))
+    try {
+      expect(await getLanguages(client(), { prefixes: { en: '', es: 'spanish' } })).toStrictEqual([
+        { langcode: 'en', prefix: '' },
+        { langcode: 'es', prefix: 'spanish' },
+      ])
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      mockAxios.get.mockImplementation(get)
+      warn.mockRestore()
+    }
+  })
+
   test('one build reads once', async () => {
     site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'es' } })
     const build = {}
