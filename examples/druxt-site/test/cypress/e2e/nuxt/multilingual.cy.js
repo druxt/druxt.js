@@ -25,6 +25,37 @@ describe('Multilingual', () => {
     cy.get('.region-page_title').should('contain.text', 'Inicio')
   })
 
+  it('switches the language of the page it is on', () => {
+    const languageBlock = '[data-fetch-key^="DruxtBlockLanguageBlock"]'
+
+    // A recipe goes to its translation, at the alias it has in Spanish.
+    cy.visit('/en/recipes/deep-mediterranean-quiche')
+    cy.get(languageBlock).contains('a', 'Spanish').click()
+    cy.location('pathname').should(
+      'eq',
+      '/es/recipes/quiche-mediterr%C3%A1neo-profundo',
+    )
+    cy.contains('h1, h2', 'Quiche mediterráneo profundo').should('exist')
+
+    // And back, from a link made on the client.
+    cy.get(languageBlock).contains('a', 'English').click()
+    cy.location('pathname').should(
+      'eq',
+      '/en/recipes/deep-mediterranean-quiche',
+    )
+    cy.contains('h1, h2', 'Deep mediterranean quiche').should('exist')
+  })
+
+  it('switches the language of a view, and keeps its query', () => {
+    const languageBlock = '[data-fetch-key^="DruxtBlockLanguageBlock"]'
+
+    cy.visit('/en/recipes?page=1')
+    cy.get(languageBlock).contains('a', 'Spanish').click()
+    cy.location('pathname').should('eq', '/es/recipes')
+    cy.location('search').should('eq', '?page=1')
+    cy.get('.region-page_title').should('contain.text', 'Recetas')
+  })
+
   it('serves the Spanish front page directly at /es', () => {
     cy.visit('/es')
     cy.url().should('include', '/es')
