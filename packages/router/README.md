@@ -66,7 +66,7 @@ alongside it, so a custom page can take over any route.
   Type: `boolean`  
   Default: `true`
 
-  Controls whether the wildcard route should be installed into the Nuxt/Vue router.
+  Controls whether the wildcard route should be installed into the Nuxt/Vue router. The routes for each language's URL prefix are installed with it, so they need this option too.
 
 ---
 
@@ -105,7 +105,7 @@ Each Drupal language with a URL prefix gets two routes, both with the language i
 | `druxt-router__<langcode>__home` | `/<prefix>`   | The language's front page   |
 | `druxt-router__<langcode>`       | `/<prefix>/*` | Every path under the prefix |
 
-A language without a prefix, usually the default, is served by the `druxt-router` wildcard route. Druxt reads the prefixes from Drupal at build, and the `prefixes` option of the [`druxt` module](https://druxtjs.org/modules/druxt) overrides them, language by language. Druxt modules on these routes fetch in the route's language.
+A prefix outside ASCII, such as `français`, is matched both as written and as a browser percent-encodes it. A language without a prefix, usually the default, is served by the `druxt-router` wildcard route. Druxt reads the prefixes from Drupal at build, and the `prefixes` option of the [`druxt` module](https://druxtjs.org/modules/druxt) overrides them, language by language. Druxt modules on these routes fetch in the route's language.
 
 ### With @nuxtjs/i18n
 

@@ -273,6 +273,10 @@ describe('DruxtRouter', () => {
       '/router/translate-path?path=/fran%E7ais/recipes',
     ])
     expect(prefixed.getRedirect('/fran%C3%A7ais', { isHomePath: true, props: {} })).toBe(false)
+    // The same when the route reports its langcode, whose prefix is written unencoded in the options.
+    expect(prefixed.getRedirect('/fran%C3%A7ais', { isHomePath: true, props: { langcode: 'fr' } })).toBe(false)
+    expect(prefixed.getRedirect('/fran%C3%A7ais/', { isHomePath: true, props: { langcode: 'fr' } })).toBe(false)
+    expect(prefixed.getRedirect('/fran%C3%A7ais/node', { isHomePath: true, props: { langcode: 'fr' } })).toBe('/français')
   })
 
   test('getRoute - without prefixes, asks Decoupled Router unprefixed', async () => {

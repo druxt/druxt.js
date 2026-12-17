@@ -155,3 +155,39 @@ test('a route for each language under its prefix', async () => {
     expect(router.resolve({ name: current.name, params: current.params, query: { page: '2' } }, current).route.fullPath).toBe(`${path}?page=2`)
   }
 })
+
+test('a prefix outside ASCII is matched as written and as a browser percent-encodes it', async () => {
+  const { stubLanguages } = require('../../../../test/languages')
+  const stub = stubLanguages({ baseUrl: 'https://encoded.test', prefixes: { en: '', es: 'es', fr: 'français' }, decoupled: true })
+  let routes
+  const extendRoutes = jest.fn((func) => { routes = []; func(routes, jest.fn()) })
+  try {
+    await DruxtRouterNuxtModule.call({
+      ...mock,
+      extendRoutes,
+      options: { buildDir: '', dir: { pages: 'pages' }, druxt: { baseUrl: 'https://encoded.test', router: {} }, srcDir: __dirname },
+    })
+  } finally {
+    stub.restore()
+  }
+
+  // Only a prefix that encodes differently gets the second path.
+  expect(routes.map(({ name, path, alias }) => [name, path, alias])).toStrictEqual([
+    ['druxt-router__es__home', '/es', undefined],
+    ['druxt-router__es', '/es/*', undefined],
+    ['druxt-router__fr__home', '/français', '/fran%C3%A7ais'],
+    ['druxt-router__fr', '/français/*', '/fran%C3%A7ais/*'],
+    ['druxt-router', '*', undefined],
+  ])
+
+  const VueRouter = require('vue-router')
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+  const router = new (VueRouter.default || VueRouter)({ mode: 'abstract', routes: routes.map(({ name, path, alias, meta }) => ({ name, path, alias, meta, component: {} })) })
+  warn.mockRestore()
+  const routeFor = (path) => { const { route } = router.resolve(path); return [route.name, route.meta.langcode] }
+  expect(routeFor('/français')).toStrictEqual(['druxt-router__fr__home', 'fr'])
+  expect(routeFor('/fran%C3%A7ais')).toStrictEqual(['druxt-router__fr__home', 'fr'])
+  expect(routeFor('/français/article')).toStrictEqual(['druxt-router__fr', 'fr'])
+  expect(routeFor('/fran%C3%A7ais/article')).toStrictEqual(['druxt-router__fr', 'fr'])
+  expect(routeFor('/fran%C3%A7ais-food')).toStrictEqual(['druxt-router', undefined])
+})

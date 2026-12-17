@@ -275,7 +275,8 @@ class DruxtRouter {
       const homePath = prefix ? `/${prefix}` : '/'
       // An unprefixed path reports the default langcode, so "/" is already the
       // home path and redirecting it to "/<langcode>" is a redirect to itself.
-      if (!['/', homePath, `${homePath}/`].includes(url.pathname)) {
+      // A browser percent-encodes the prefix that the options write as text, so the two are compared decoded.
+      if (!['/', homePath, `${homePath}/`].map(decodePrefix).includes(decodePrefix(url.pathname))) {
         return homePath + rest
       }
       return false
