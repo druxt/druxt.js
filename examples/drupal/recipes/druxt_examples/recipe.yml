@@ -19,8 +19,8 @@ config:
       simpleConfigUpdate:
         read_only: false
     # The frontend examples fetch schemas, displays, menus and views as
-    # anonymous JSON:API reads; without this every DruxtClient model fetch
-    # returns 403 "Required permissions: administer ... display".
+    # anonymous JSON:API reads; without this Drupal withholds them, and the
+    # build finds no displays to generate schemas from.
     user.role.anonymous:
       grantPermissions:
         - 'access druxt resources'
