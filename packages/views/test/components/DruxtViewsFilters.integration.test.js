@@ -26,6 +26,11 @@ const resultsPath = /\/jsonapi\/views\/recipes\/page_1$/
 // client, so this does too.
 const inFlight = new Set()
 
+// Nuxt holds a fetch for at least its `fetchDelay`, 200ms unless a component
+// sets its own, so a `$fetch()` soon after one that answered at once still
+// joins it. Most tests here run without the hold. One sets it.
+let fetchDelay = 0
+
 const NuxtFetch = {
   beforeCreate() {
     if (!this.$options.fetch) return
@@ -36,6 +41,7 @@ const NuxtFetch = {
         this._fetchPromise = Promise.resolve()
           .then(() => this.$options.fetch.call(this))
           .catch((err) => { this.$fetchState.error = err })
+          .then(() => fetchDelay && new Promise((resolve) => setTimeout(resolve, fetchDelay)))
           .then(() => {
             this.$fetchState.pending = false
             inFlight.delete(this._fetchPromise)
@@ -726,6 +732,35 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
       expect(nodeIds(wrapper)).toStrictEqual(mediumFirstPage)
     } finally {
       mockAxios.get.mockImplementation(get)
+    }
+  })
+
+  test('a change made after the results arrive, while Nuxt still holds the fetch, is fetched for', async () => {
+    const { wrapper, route, flush } = await mountView({ propsData: recipes })
+    await flush()
+
+    fetchDelay = 40
+    try {
+      setFilter(wrapper, 'easy')
+      // The easy recipes arrive, and Nuxt holds the fetch for its delay.
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      expect(nodeIds(wrapper)).toStrictEqual(easyRecipes)
+      expect(wrapper.vm.$fetchState.pending).toBe(true)
+
+      // A second change in that time, as from a select stepped through by keyboard.
+      setFilter(wrapper, 'medium')
+      await flush()
+      expect(wrapper.vm.model.filter).toStrictEqual({ difficulty: 'medium' })
+      expect(nodeIds(wrapper)).toStrictEqual(mediumFirstPage)
+
+      // The same for a link that changes the URL, such as the pager's.
+      route.query = { 'filter[difficulty]': 'medium', page: '1' }
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      route.query = { 'filter[difficulty]': 'easy' }
+      await flush()
+      expect(nodeIds(wrapper)).toStrictEqual(easyRecipes)
+    } finally {
+      fetchDelay = 0
     }
   })
 
