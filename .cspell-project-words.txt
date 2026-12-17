@@ -271,3 +271,7 @@ buildx
 imagetools
 timonwong
 oneof
+Cuerpo
+Dificultad
+difícil
+Minutos

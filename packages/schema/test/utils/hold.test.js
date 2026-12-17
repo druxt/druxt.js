@@ -64,6 +64,23 @@ describe('schema hold', () => {
     expect(await hold(create)('node--page--default--view')).toStrictEqual({ id: 'fresh' })
   })
 
+  test('a request from before clear() does not replace what a later one holds', async () => {
+    const releases = []
+    const getSchemaById = jest.fn(() => new Promise((resolve) => { releases.push(resolve) }))
+    const held = createHold(generator(getSchemaById))
+
+    const before = held.get('node--page--default--view')
+    held.clear()
+    const after = held.get('node--page--default--view')
+    releases[1]({ id: 'fresh' })
+    expect(await after).toStrictEqual({ id: 'fresh' })
+    releases[0]({ id: 'stale' })
+    expect(await before).toStrictEqual({ id: 'stale' })
+
+    expect(await held.get('node--page--default--view')).toStrictEqual({ id: 'fresh' })
+    expect(getSchemaById).toHaveBeenCalledTimes(2)
+  })
+
   test('a failed or empty generation is not held', async () => {
     const getSchemaById = jest.fn()
       .mockRejectedValueOnce(new Error('Drupal is down'))
@@ -90,5 +107,26 @@ describe('schema hold', () => {
     await b.get('node--page--default--view')
     expect(siteA).toHaveBeenCalledTimes(2)
     expect(siteB).toHaveBeenCalledTimes(1)
+  })
+
+  test('holds a language\'s labels beside the schemas, read with getLabels', async () => {
+    const getSchemaById = jest.fn(async (id) => ({ id }))
+    const getLabels = jest.fn(async (langcode) => ({ langcode }))
+    const create = jest.fn(() => ({ getSchemaById, getLabels }))
+    const held = createHold(create)
+
+    expect(await held.getLabels('es')).toStrictEqual({ langcode: 'es' })
+    await held.getLabels('es')
+    expect(getLabels).toHaveBeenCalledTimes(1)
+    expect(getLabels).toHaveBeenCalledWith('es')
+    expect(getSchemaById).not.toHaveBeenCalled()
+
+    // One generator for both, so the labels and the schemas read one configuration.
+    await held.get('node--page--default--view')
+    expect(create).toHaveBeenCalledTimes(1)
+
+    clear()
+    await held.getLabels('es')
+    expect(getLabels).toHaveBeenCalledTimes(2)
   })
 })
