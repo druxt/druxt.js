@@ -11,7 +11,13 @@ const { baseUrl, drupal } = require('./drupal')
 
 // The overlay alone on the preset, as it was recorded: the suite's own engine
 // also carries the language-routing overlay, which changes the router's answers.
-const recipesDifficulty = loadPreset('umami', { overlays: [resolve(__dirname, '.mock-overlays/views-recipes-difficulty.json.gz')] })
+//
+// The site was recorded with `jsonapi.debug` on, which the build needs, so
+// its answers list what they leave out and this engine answers as it does.
+const recipesDifficulty = loadPreset('umami', {
+  jsonapi: { debug: true },
+  overlays: [resolve(__dirname, '.mock-overlays/views-recipes-difficulty.json.gz')],
+})
 
 // The queried recipes requests are answered from this same oracle, by the
 // extension in test/drupal.js, so replaying them would compare the oracle with

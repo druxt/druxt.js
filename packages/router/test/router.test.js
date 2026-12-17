@@ -324,9 +324,21 @@ describe('DruxtRouter', () => {
   })
 
   test('getRoute leaves an unprefixed route without a prefix', async () => {
+    // From Decoupled Router 2.1.0, an unprefixed path doesn't name a langcode.
+    const mockPage = await getMockResource('node--page')
+    const route = await router.getRoute(`/node/${mockPage.data.attributes.drupal_internal__nid}`)
+    expect(route.props.langcode).toBeUndefined()
+    expect(route).not.toHaveProperty('prefix')
+  })
+
+  test('getRoute leaves an unprefixed route that names the default langcode without a prefix', async () => {
     // Before Decoupled Router 2.1.0, an unprefixed path also reports the
     // default langcode.
     const mockPage = await getMockResource('node--page')
+    const mockRoute = await getMockRoute(`/node/${mockPage.data.attributes.drupal_internal__nid}`)
+    const named = { ...mockRoute.data, entity: { ...mockRoute.data.entity, langcode: 'en' } }
+    jest.spyOn(router.druxt, 'get').mockResolvedValue({ status: 200, data: named })
+
     const route = await router.getRoute(`/node/${mockPage.data.attributes.drupal_internal__nid}`)
     expect(route.props.langcode).toBe('en')
     expect(route).not.toHaveProperty('prefix')

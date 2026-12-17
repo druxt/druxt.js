@@ -5135,22 +5135,6 @@ exports[`DruxtSchema get 1`] = `
         "type": "image",
         "weight": 0,
       },
-      {
-        "description": null,
-        "id": "member_for",
-        "label": {
-          "position": null,
-          "text": null,
-        },
-        "required": false,
-        "settings": {
-          "config": {},
-          "display": {},
-        },
-        "thirdPartySettings": {},
-        "type": null,
-        "weight": 5,
-      },
     ],
     "groups": [],
     "id": "user--user--default--view",

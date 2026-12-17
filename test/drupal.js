@@ -11,9 +11,8 @@ const { axiosVerbs, loadPreset } = require('decoupled-drupal-mock/jest')
 // sentinel host.
 const baseUrl = 'https://api.umami.demo.druxtjs.org'
 
-// The preset publishes the stock site, so the two language-routing patches
-// Druxt needs come from an overlay this repository carries itself, named by
-// path. test/.mock-overlays/README.md says why it is here.
+// The preset publishes the stock site, so the language-routing patch Druxt
+// needs comes from an overlay this repository carries itself, named by path. test/.mock-overlays/README.md says why it is here.
 const overlay = resolve(__dirname, '.mock-overlays/language-routing-patches.json.gz')
 
 // The recipes view with its Difficulty field exposed as a filter, four to a

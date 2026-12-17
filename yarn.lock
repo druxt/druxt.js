@@ -8632,23 +8632,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"decoupled-drupal-mock-umami@npm:1.0.0-alpha.3":
-  version: 1.0.0-alpha.3
-  resolution: "decoupled-drupal-mock-umami@npm:1.0.0-alpha.3"
+"decoupled-drupal-mock-umami@npm:1.0.0-alpha.5":
+  version: 1.0.0-alpha.5
+  resolution: "decoupled-drupal-mock-umami@npm:1.0.0-alpha.5"
   peerDependencies:
-    decoupled-drupal-mock: ^1.0.0-alpha.3
+    decoupled-drupal-mock: ^1.0.0-alpha.5
   bin:
     decoupled-drupal-mock-umami: bin.js
-  checksum: 94c127a00a2f40ab272b1badeda272a596b2cfa4d84e32459c82514951c12fea02d710c219ca16f08cd527f61ecc38098f0fdeef4225c1daab460380f3a7ebc4
+  checksum: 484f4da0bc4b1d34ef172549e65ff05b8f31d5691688e212e31d109cacde962b25fc71e65d6fbf7e29f41e4dca52b0b856c155183231eb0a80f590b96a0b5450
   languageName: node
   linkType: hard
 
-"decoupled-drupal-mock@npm:1.0.0-alpha.3":
-  version: 1.0.0-alpha.3
-  resolution: "decoupled-drupal-mock@npm:1.0.0-alpha.3"
+"decoupled-drupal-mock@npm:1.0.0-alpha.5":
+  version: 1.0.0-alpha.5
+  resolution: "decoupled-drupal-mock@npm:1.0.0-alpha.5"
   bin:
     decoupled-drupal-mock: dist/cli.js
-  checksum: e46807f4b8ad41a3017ed2ffa63c04b17aeacc3e9a2ea932df980efc9a49de139ae422b75d99fe696ffdb9cf7f24c8ca8556d17b05c562309abd8579b2ce1bea
+  checksum: 701d4a9abaf010e3ae535f63b307d5f812a31c2102177743d45898fe591e544956ca603d88aef62aeb6ba32a2c5eb97f86f27f78ce33b5a1b75d817564099db9
   languageName: node
   linkType: hard
 
@@ -9143,8 +9143,8 @@ __metadata:
     bundlewatch: 0.4.2
     cspell: ^7.3.9
     cypress: ^13.17.0
-    decoupled-drupal-mock: 1.0.0-alpha.3
-    decoupled-drupal-mock-umami: 1.0.0-alpha.3
+    decoupled-drupal-mock: 1.0.0-alpha.5
+    decoupled-drupal-mock-umami: 1.0.0-alpha.5
     esbuild: 0.28.2
     esbuild-jest: 0.5.0
     eslint: 7.32.0
