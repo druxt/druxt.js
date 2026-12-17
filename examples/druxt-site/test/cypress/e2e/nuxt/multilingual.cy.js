@@ -50,6 +50,27 @@ describe('Multilingual', () => {
     cy.get('.region-page_title').should('contain.text', 'Recetas')
   })
 
+  it('links the page it ends on when the page changes while its links are made', () => {
+    const languageBlock = '[data-fetch-key^="DruxtBlockLanguageBlock"]'
+
+    // The recipe's translation is slow to answer, and the visitor has moved on to the recipes before it does. The
+    // browser's cache is emptied first, as it would answer for a translation it has kept, with no delay.
+    cy.wrap(Cypress.automation('remote:debugger:protocol', { command: 'Network.clearBrowserCache' }))
+    let asked = false
+    cy.intercept({ method: 'GET', url: /\/es\/jsonapi\/node\/recipe\// }, (req) => {
+      asked = true
+      req.on('response', (res) => { res.setDelay(1500) })
+    }).as('translation')
+    cy.visit('/en')
+    cy.window().its('$nuxt.$router').then((router) => router.push('/en/recipes/thai-green-curry'))
+    cy.wrap(null).should(() => expect(asked).to.equal(true))
+    cy.window().its('$nuxt.$router').then((router) => router.push('/en/recipes'))
+    cy.location('pathname').should('eq', '/en/recipes')
+    cy.wait('@translation')
+
+    cy.get(languageBlock).contains('a', 'Spanish').should('have.attr', 'href', '/es/recipes')
+  })
+
   it('serves the Spanish front page directly at /es', () => {
     cy.visit('/es')
     cy.url().should('include', '/es')
