@@ -25,11 +25,6 @@ export default {
   // to this one file, not all of /core (Drupal core's own codebase).
   proxy: {
     '/core/profiles/demo_umami/themes/umami/logo.svg': baseUrl,
-    // druxt.proxy.api only proxies the unprefixed /jsonapi. Once a route
-    // resolves in Spanish, Druxt requests /es/jsonapi/... - proxy every
-    // enabled language prefix or those requests miss the backend.
-    '/en/jsonapi': baseUrl,
-    '/es/jsonapi': baseUrl,
   },
   components: [{ path: '~/components', global: true }],
   // Explicitly registers two wrapper components Nuxt's directory auto-scan

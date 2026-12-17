@@ -5,24 +5,19 @@
 
 <script>
 import { DruxtEntityMixin } from 'druxt-entity'
+import { entityPath } from '~/utils/entityPath'
 
 export default {
   mixins: [DruxtEntityMixin],
 
   computed: {
-    to: ({ $druxt, entity }) => {
-      if (!entity.attributes.path) return undefined
-
-      // Under the URL prefix Drupal serves the language at, which needn't be its langcode.
-      const { alias, langcode } = entity.attributes.path
-      const prefix = $druxt.urlPrefix(langcode)
-      return prefix ? `/${prefix}${alias}` : alias
-    },
+    // The alias under its language's URL prefix, or Drupal's own path for an entity without one.
+    to: ({ $druxt, entity }) => entityPath($druxt, entity),
   },
 
   druxt: {
     query: {
-      fields: ['name', 'path'],
+      fields: ['drupal_internal__tid', 'name', 'path'],
     },
   },
 }
