@@ -314,7 +314,7 @@ describe('DruxtRouter', () => {
   })
 
   test('getRedirect - the home path under the path\'s own prefix when the route has no langcode', () => {
-    // A released Decoupled Router reports no entity langcode, so the prefix the path was asked under decides.
+    // A released Decoupled Router doesn't report an entity langcode. The prefix the path was asked under decides.
     const druxtClient = new (require('druxt').DruxtClient)(baseUrl, { prefixes: { en: '', es: 'spanish' } })
     const prefixed = new DruxtRouter(baseUrl, { druxtClient })
     const home = { isHomePath: true, props: {} }
@@ -429,7 +429,7 @@ describe('DruxtRouter', () => {
   })
 
   test('getRoute leaves an unprefixed route without a prefix', async () => {
-    // From Decoupled Router 2.1.0, an unprefixed path doesn't name a langcode.
+    // From Decoupled Router 2.1.0, the route for an unprefixed path doesn't include a langcode.
     const mockPage = await getMockResource('node--page')
     const route = await router.getRoute(`/node/${mockPage.data.attributes.drupal_internal__nid}`)
     expect(route.props.langcode).toBeUndefined()

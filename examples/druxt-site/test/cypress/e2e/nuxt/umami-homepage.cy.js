@@ -1,10 +1,10 @@
 // The Umami home page, as any Umami backend serves it: the example backend
 // in examples/drupal, or the Decoupled Drupal mock that `yarn test:e2e`
-// starts. Nothing here names an entity's UUID, because a block's differs
-// from one install to the next.
+// starts. The assertions don't use an entity's UUID, because a block's
+// differs from one install to the next.
 describe('Umami: Homepage', () => {
   beforeEach(() => {
-    // Every language has a URL prefix, so the homepage is /en. The first
+    // The homepage is /en, as English has a URL prefix here. The first
     // visit in a run compiles the dev bundle, which can far exceed the
     // default timeout on CI runners.
     cy.visit('/en', { timeout: 120000 })

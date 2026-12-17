@@ -9,7 +9,7 @@ import path from 'path'
 jest.mock('launch-editor', () => jest.fn())
 
 // The middleware writes under the working directory, as it does in a Nuxt
-// project, so each test runs in a directory of its own.
+// project. Each test runs in a directory of its own.
 describe('devel template server middleware', () => {
   const cwd = process.cwd()
   let app

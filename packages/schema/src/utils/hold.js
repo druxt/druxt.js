@@ -58,7 +58,7 @@ export const createHold = (createDruxtSchema) => {
     hold.generation = undefined
   }
 
-  // What `generate` reads from the generator, held under the key.
+  // What `generate` reads from the generator, cached by ID.
   const held = (id, generate) => {
     const now = clears()
     if (hold.generation !== now) {
@@ -72,7 +72,7 @@ export const createHold = (createDruxtSchema) => {
       if (!hold.generator) hold.generator = createDruxtSchema()
       const request = generate(hold.generator)
         .then((schema) => {
-          // A request from before a clear is no longer the pending one, and holds nothing.
+          // A request from before a clear is no longer the pending one, and its schema isn't cached.
           if (schema && hold.generation === now && clears() === now && hold.pending.get(id) === request) hold.schemas.set(id, schema)
           return schema
         })
@@ -86,7 +86,7 @@ export const createHold = (createDruxtSchema) => {
   }
 
   const get = (id) => held(id, (generator) => generator.getSchemaById(id))
-  // No schema ID has a slash, so the labels never share a key with a schema.
+  // No schema ID has a slash. A labels key never matches a schema ID.
   const getLabels = (langcode) => held(`labels/${langcode}`, (generator) => generator.getLabels(langcode))
 
   return { get, getLabels, clear }

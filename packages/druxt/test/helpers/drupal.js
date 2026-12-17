@@ -1,6 +1,6 @@
 /**
  * A Drupal for the server cache suites: the Decoupled Drupal mock behind a
- * real HTTP server, so the real Axios sends real requests and nothing of
+ * real HTTP server. The real Axios sends real requests and nothing of
  * Druxt's is mocked.
  *
  * Call `drupalServer()` at the top of a suite. It starts the server before
@@ -39,7 +39,7 @@ const drupalServer = () => {
     })
     await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve))
     server.baseUrl = `http://127.0.0.1:${listener.address().port}`
-    // An engine of this suite's own, so the links it writes name this server.
+    // An engine of this suite's own, to write links that point at this server.
     server.drupal = loadPreset('umami', { baseUrl: server.baseUrl })
   })
   afterAll(() => new Promise((resolve) => listener.close(resolve)))

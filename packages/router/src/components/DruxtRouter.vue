@@ -260,7 +260,7 @@ export default {
     },
 
     /**
-     * Says whether the store still holds the route, keyed by its path. After a
+     * Says whether the route is still in the store, keyed by its path. After a
      * flush, such as `druxt/clearCache` on a sign-out, the router resolves the
      * path again. A route given by v-model is never resolved.
      *

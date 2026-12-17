@@ -175,7 +175,7 @@ describe('DruxtJS Nuxt module', () => {
     const site = { baseUrl: 'https://languages.test', endpoint: '/jsonapi' }
     let stub
     afterEach(() => stub.restore())
-    // Clients on one Axios instance share the index, so each test starts without the last one's site.
+    // Clients on one Axios instance share the index. Clearing it starts each test without the last one's site.
     beforeEach(() => new DruxtClient(site.baseUrl).clearCache())
 
     test('the proxies and the client follow each language\'s prefix', async () => {

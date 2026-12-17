@@ -1,5 +1,5 @@
 /* global globalThis */
-// A cache for server-side GET requests that carry no credentials, shared by
+// A cache for server-side GET requests without credentials, shared by
 // every request the process serves. It does not depend on an HTTP client: it
 // takes the request as it is sent and a function that sends it.
 //
@@ -118,8 +118,8 @@ const put = (store, url, variants) => {
   if (now.length === variants.length && now.every((entry, i) => entry === variants[i])) return
   const kept = [...variants]
   const size = () => kept.reduce((sum, entry) => sum + entry.size, 1)
-  // lru-cache drops a value larger than the store whole, so the answers read
-  // least recently go first.
+  // lru-cache drops a value larger than the store whole. To fit, the answers
+  // read least recently go first.
   while (kept.length && size() > store.maxSize) kept.pop()
   if (!kept.length) return store.delete(url)
   store.set(url, kept, { ttl: Math.max(1, Math.max(...kept.map((variant) => variant.expires)) - Date.now()) })
@@ -143,7 +143,7 @@ const write = (area, url, read, unread) => {
 }
 
 /**
- * Whether a request's headers carry credentials.
+ * Whether a request's headers include credentials.
  *
  * @param {object} headers - The request headers, names in lower case.
  * @param {string} [sessionCookie] - A pattern for the session cookie's name.
@@ -181,7 +181,7 @@ export const lifetimeOf = (response) => {
  * @param {{method: string, url: string, headers: object}} request - The request as sent, header names in lower case.
  * @param {function} send - Sends the request. Resolves to `{ status, headers, body }`, the body as text.
  * @param {object} [flags] - How this request uses the cache.
- * @param {boolean} [flags.bypass] - Send the request even when the cache holds an answer, and keep the new one.
+ * @param {boolean} [flags.bypass] - Send the request even when an answer is in the cache, and keep the new one.
  *
  * @returns {object} The response, as `send()` gives it. `entry` is set when the answer is in the cache.
  * @private
@@ -313,7 +313,7 @@ export const clearHttpCache = () => {
 }
 
 /**
- * What the cache holds, for a test or a debugger.
+ * The cache's contents, for a test or a debugger.
  *
  * @returns {object} Each area's URLs, and for each the size of every answer kept.
  * @private
@@ -334,9 +334,9 @@ const TEXT_RESPONSES = [undefined, 'json', 'text']
  * Puts the cache under an Axios instance.
  *
  * It wraps the instance's adapter, which gets each request after every
- * interceptor has run, so the headers read are the headers sent. Only a
- * request whose config has `druxtCache` uses the cache, so each client keeps
- * its own settings on an instance it shares, and the site's other requests
+ * interceptor has run. The headers read are then the headers sent. A request
+ * uses the cache when its config has `druxtCache`. Each client keeps its own
+ * settings that way on an instance it shares, and the site's other requests
  * are left alone.
  *
  * `config.druxtCache` holds `options`, the cache options, `area`, and
@@ -351,7 +351,7 @@ const TEXT_RESPONSES = [undefined, 'json', 'text']
 export const cacheAxios = (axios, getAdapter) => {
   const original = (axios.defaults || {}).adapter
   if (original && original.druxtCache) return true
-  // Axios 1 names its adapters, and only its own getAdapter() resolves them.
+  // Axios 1 gives its adapters as names, which its own getAdapter() resolves.
   const named = typeof getAdapter === 'function' && original ? (config) => getAdapter(original)(config) : null
   const inner = typeof original === 'function' ? original : named
   // An instance with no adapter, such as a test's stand-in, has no requests
@@ -363,7 +363,7 @@ export const cacheAxios = (axios, getAdapter) => {
     const cacheable = options && (area || options.content) &&
       String(config.method).toUpperCase() === 'GET' &&
       TEXT_RESPONSES.includes(config.responseType) &&
-      // Only a 200 is kept, so a caller whose validateStatus refuses one goes
+      // Only a 200 is kept. A caller whose validateStatus refuses one goes
       // to Drupal.
       (typeof config.validateStatus !== 'function' || config.validateStatus(200))
     if (!cacheable) return inner(config)
@@ -377,7 +377,7 @@ export const cacheAxios = (axios, getAdapter) => {
       if (Array.isArray(value)) headers[name] = value.join(name === 'cookie' ? '; ' : ', ')
       else if (value !== undefined && value !== null && value !== false && typeof value !== 'object') headers[name] = String(value)
     }
-    // Basic auth is credentials, whatever the header would hold.
+    // Basic auth is credentials, whatever the header's value would be.
     if (config.auth) headers.authorization = 'Basic'
     // The base URL of this request, which may not be the instance's.
     const { baseURL, allowAbsoluteUrls } = config

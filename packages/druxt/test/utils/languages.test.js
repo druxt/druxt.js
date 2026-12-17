@@ -81,7 +81,7 @@ describe('getLanguages()', () => {
         { langcode: 'es', prefix: 'spanish' },
         { langcode: 'fr', prefix: 'fr' },
       ])
-      // A given prefix is not asked for, so there is nothing to warn about.
+      // A prefix from the options is not asked for, so there is nothing to warn about.
       expect(site.urls()).not.toContain('/es/jsonapi')
       expect(warn).not.toHaveBeenCalled()
     } finally {
@@ -121,7 +121,7 @@ describe('getLanguages()', () => {
       { langcode: 'en', prefix: '', default: true },
       { langcode: 'es', prefix: 'spanish' },
     ])
-    // Nothing is asked for under the prefix the client assumes for Spanish.
+    // The read doesn't request anything under the prefix the client assumes for Spanish.
     expect(site.urls().filter((url) => url.startsWith('/es/'))).toStrictEqual([])
   })
 
