@@ -4,10 +4,11 @@ description: 'Configures the Umami-based backend for the druxt.js frontend examp
 # image styles live in this recipe's config/ directory, not in the module's
 # config/install.
 install:
-  # jsonapi and image are already on an Umami site; listed so the recipe may
-  # act on their config and import its own image styles.
+  # jsonapi, image and views are already on an Umami site; listed so the
+  # recipe may act on their config and import its own image styles.
   - jsonapi
   - image
+  - views
   - druxt
   - simple_oauth
   - druxt_examples
@@ -27,3 +28,89 @@ config:
     user.role.authenticated:
       grantPermissions:
         - 'access druxt resources'
+    # No stock Umami View has an exposed filter a visitor can use, so nothing
+    # in the examples could show a view filtering, sorting, paging and writing
+    # each to the URL. The recipes view gets an exposed Difficulty filter, two
+    # exposed sorts and four recipes to a page. The Decoupled Drupal mock's
+    # overlay was recorded from this View, in test/.mock-overlays, so the
+    # examples see the same recipes page on this backend and on the mock. The
+    # sorts are given whole, as their order is the order they apply in.
+    views.view.recipes:
+      setProperties:
+        display.default.display_options.pager.options.items_per_page: 4
+        display.default.display_options.filters.field_difficulty_value:
+          id: field_difficulty_value
+          table: node__field_difficulty
+          field: field_difficulty_value
+          relationship: none
+          group_type: group
+          admin_label: ''
+          plugin_id: list_field
+          operator: or
+          value: {}
+          group: 1
+          exposed: true
+          expose:
+            operator_id: field_difficulty_value_op
+            label: Difficulty
+            description: ''
+            use_operator: false
+            operator: field_difficulty_value_op
+            operator_limit_selection: false
+            operator_list: {}
+            identifier: difficulty
+            required: false
+            remember: false
+            multiple: false
+            remember_roles:
+              authenticated: authenticated
+            reduce: false
+          is_grouped: false
+          reduce_duplicates: false
+        display.default.display_options.sorts:
+          created:
+            id: created
+            table: node_field_data
+            field: created
+            relationship: none
+            group_type: group
+            admin_label: ''
+            entity_type: node
+            entity_field: created
+            plugin_id: date
+            order: DESC
+            expose:
+              label: Newest
+              field_identifier: created
+            exposed: true
+            granularity: second
+          title:
+            id: title
+            table: node_field_data
+            field: title
+            relationship: none
+            group_type: group
+            admin_label: ''
+            entity_type: node
+            entity_field: title
+            plugin_id: standard
+            order: ASC
+            expose:
+              label: Title
+              field_identifier: title
+            exposed: true
+          nid:
+            id: nid
+            table: node_field_data
+            field: nid
+            relationship: none
+            group_type: group
+            admin_label: ''
+            entity_type: node
+            entity_field: nid
+            plugin_id: standard
+            order: ASC
+            expose:
+              label: ''
+              field_identifier: nid
+            exposed: false
