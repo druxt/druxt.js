@@ -6,12 +6,13 @@
 zero=0000000000000000000000000000000000000000
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ "$local_sha" = "$zero" ] && continue
-  # A new branch, or a remote commit this clone doesn't have (the branch
-  # moved elsewhere): check every commit no remote branch has yet.
-  if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
-    range="$local_sha --not --remotes"
-  else
-    range="$remote_sha..$local_sha"
+  # Only the commits no remote branch has yet. A commit already on a remote
+  # branch was checked when it got there, and can't be changed from here: the
+  # squash commit of a merged pull request reaches a rebased branch that way.
+  # The branch's own remote commit bounds the range too, when this clone has it.
+  range="$local_sha --not --remotes"
+  if [ "$remote_sha" != "$zero" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+    range="$range $remote_sha"
   fi
   # Fail rather than pass when git can't list the commits.
   # shellcheck disable=SC2086
