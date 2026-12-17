@@ -11,6 +11,9 @@ import { cacheAxios, clearHttpCache, derive, lifetimeOf } from './utils/httpCach
 // concurrent clients share one fetch.
 const indexCache = new WeakMap()
 
+// The Axios instances whose requests are already percent-encoded.
+const encoded = new WeakSet()
+
 // The response each fetched document came in, which says how long it may be
 // cached and which cache entry it is.
 const lifetimes = new WeakMap()
@@ -143,6 +146,23 @@ class DruxtClient {
         ...options.axios || {},
         // Set baseURL if proxy is not enabled.
         baseURL: baseUrl && !(options.proxy || {}).api ? baseUrl : undefined
+      })
+    }
+
+    // Percent-encode the characters outside ASCII in each request's URL, as a browser does. Node writes one as it
+    // is given, which is no URL, so a language prefix such as `français` reached Drupal as a path it doesn't serve.
+    // What is already percent-encoded is left as written. Once per instance, as clients can share one.
+    if (this.axios.interceptors && !encoded.has(this.axios)) {
+      encoded.add(this.axios)
+      this.axios.interceptors.request.use((config) => {
+        if (typeof config.url === 'string') {
+          try {
+            // The host of an absolute URL is left as written, for Axios to send as a domain name.
+            const [host] = config.url.match(/^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#]*/i) || ['']
+            config.url = host + config.url.slice(host.length).replace(/[\u0080-\uffff]+/g, encodeURIComponent)
+          } catch { /* Half of a surrogate pair can't be encoded, so the URL is sent as written. */ }
+        }
+        return config
       })
     }
 
