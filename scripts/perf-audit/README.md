@@ -80,8 +80,9 @@ A refresh's own merge does not queue another refresh. The guard is the `chore(pe
 commit prefix, so do not reuse it for anything else.
 
 `perf/baseline.local.json` has no CI runner behind it, so nothing refreshes it automatically.
-Update it yourself before a release, or after a change you want to re-measure locally:
-`mise exec node@22 -- yarn perf:audit --update-baseline`.
+Update it yourself before a release, or once you accept a change:
+`mise exec node@22 -- yarn perf:audit --update-baseline`. The flag writes the run's numbers
+into the baseline, so to re-measure a change against the old baseline, run the audit without it.
 
 ## Each release
 

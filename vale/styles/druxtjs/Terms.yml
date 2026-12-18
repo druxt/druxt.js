@@ -29,5 +29,4 @@ swap:
   '\b(?:Back|back)[- ]end\b': backend
   '\btheme components\b': wrapper components
   '\btheme component\b': wrapper component
-  '\bto setup\b': to set up
   '\blog-in\b': login

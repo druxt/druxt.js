@@ -108,35 +108,34 @@ fi
 marker="$styles_dir/ai-tells/.installed-version"
 if [ -f "$marker" ] && [ "$(cat "$marker")" = "$ai_tells_version" ]; then
   echo "ai-tells ${ai_tells_version} already installed in ${styles_dir}"
-  exit 0
-fi
-
-zip="$work/ai-tells.zip"
-fetch "https://github.com/tbhb/vale-ai-tells/releases/download/v${ai_tells_version}/ai-tells.zip" "$zip"
-verify "$zip" "$ai_tells_sha256" || exit 1
-
-# The package is a zip. Not every image has unzip, and every image that runs
-# this has one of the others.
-if command -v unzip >/dev/null 2>&1; then
-  unzip -q -o "$zip" -d "$work/unpacked"
-elif command -v python3 >/dev/null 2>&1; then
-  python3 -m zipfile -e "$zip" "$work/unpacked"
-elif command -v bsdtar >/dev/null 2>&1; then
-  mkdir -p "$work/unpacked" && bsdtar -xf "$zip" -C "$work/unpacked"
 else
-  echo "No unzip, python3 or bsdtar available to unpack the style package." >&2
-  exit 2
-fi
+  zip="$work/ai-tells.zip"
+  fetch "https://github.com/tbhb/vale-ai-tells/releases/download/v${ai_tells_version}/ai-tells.zip" "$zip"
+  verify "$zip" "$ai_tells_sha256" || exit 1
 
-if [ ! -d "$work/unpacked/ai-tells/styles/ai-tells" ]; then
-  echo "The style package did not contain styles/ai-tells; its layout has changed." >&2
-  exit 2
+  # The package is a zip. Not every image has unzip, and every image that runs
+  # this has one of the others.
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q -o "$zip" -d "$work/unpacked"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -m zipfile -e "$zip" "$work/unpacked"
+  elif command -v bsdtar >/dev/null 2>&1; then
+    mkdir -p "$work/unpacked" && bsdtar -xf "$zip" -C "$work/unpacked"
+  else
+    echo "No unzip, python3 or bsdtar available to unpack the style package." >&2
+    exit 2
+  fi
+
+  if [ ! -d "$work/unpacked/ai-tells/styles/ai-tells" ]; then
+    echo "The style package did not contain styles/ai-tells; its layout has changed." >&2
+    exit 2
+  fi
+  mkdir -p "$styles_dir"
+  rm -rf "$styles_dir/ai-tells"
+  cp -R "$work/unpacked/ai-tells/styles/ai-tells" "$styles_dir/ai-tells"
+  printf '%s\n' "$ai_tells_version" > "$marker"
+  echo "ai-tells ${ai_tells_version} installed in ${styles_dir}"
 fi
-mkdir -p "$styles_dir"
-rm -rf "$styles_dir/ai-tells"
-cp -R "$work/unpacked/ai-tells/styles/ai-tells" "$styles_dir/ai-tells"
-printf '%s\n' "$ai_tells_version" > "$marker"
-echo "ai-tells ${ai_tells_version} installed in ${styles_dir}"
 
 # --- the repository's own styles ----------------------------------------------
 # vale/styles holds the rules this repository keeps itself. They are copied on

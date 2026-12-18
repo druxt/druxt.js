@@ -209,14 +209,19 @@ import DruxtModule from 'druxt/dist/components/DruxtModule.vue';
 export default {
   extends: DruxtModule,
   druxt: {
-    stored: ({ $store, uuid }) => ({ key: uuid, held: !!$store.state.custom.items[uuid] }),
+    stored: ({ $store, lang, uuid }) => {
+      const page = ($store.state.druxt.resources['node--page'] || {})[uuid];
+      return { key: uuid, held: !!(page || {})[lang] };
+    },
   },
 };
 ```
 
 The `isFetchCurrent(lang)` method says whether an answer is still for the
 module's key and language. The `druxt/hasCollection` getter says whether
-`druxt/getCollection` would answer from the store.
+`druxt/getCollection` would answer from the store, which it never does with
+`bypassCache`. A store module of the site's own is not cleared by
+`druxt/clearCache`, so a `held` that reads one needs that store cleared too.
 
 API: [DruxtModule](https://druxtjs.org/api/packages/druxt/components/DruxtModule)
 
