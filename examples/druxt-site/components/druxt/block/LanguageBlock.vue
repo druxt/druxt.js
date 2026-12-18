@@ -27,7 +27,9 @@ export default {
   data: () => ({
     languages: undefined,
     // The page this one is in each language, by langcode.
-    paths: {}
+    paths: {},
+    // The path of the page those links were made for.
+    pathsFor: undefined
   }),
 
   async fetch() {
@@ -51,14 +53,22 @@ export default {
       paths = await Promise.all(langcodes.map((langcode) => this.pathIn(langcode).catch(() => undefined)))
     } while (path !== this.$route.path)
     this.paths = Object.fromEntries(langcodes.map((langcode, index) => [langcode, paths[index]]))
+    this.pathsFor = path
   },
 
   watch: {
     // The block stays as the page changes, so its links are made again.
-    '$route.path': '$fetch'
+    '$route.path': 'makeLinks'
   },
 
   methods: {
+    // Nuxt keeps a fetch pending for 200 ms at least, and a `$fetch()` in that time gives back the fetch that is
+    // ending, whose links are made already. So once it settles, links made for another page are made again.
+    async makeLinks() {
+      await this.$fetch()
+      if (this.pathsFor !== this.$route.path) await this.$fetch()
+    },
+
     // The language's front page, under the URL prefix Drupal serves it at, which needn't be its langcode.
     homePath(langcode) {
       const prefix = this.$druxt.urlPrefix(langcode)

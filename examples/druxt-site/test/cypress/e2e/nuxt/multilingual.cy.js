@@ -71,6 +71,24 @@ describe('Multilingual', () => {
     cy.get(languageBlock).contains('a', 'Spanish').should('have.attr', 'href', '/es/recipes')
   })
 
+  it('links the page it ends on when the page changes just after its links are made', () => {
+    const languageBlock = '[data-fetch-key^="DruxtBlockLanguageBlock"]'
+
+    // The articles are opened once, so the store has their route and the second visit below changes page at once.
+    cy.visit('/en')
+    cy.window().its('$nuxt.$router').then((router) => router.push('/en/articles'))
+    cy.get(languageBlock).contains('a', 'Spanish').should('have.attr', 'href', '/es/articles')
+
+    // The links for the recipes are made from the store, in a few milliseconds. Nuxt keeps that fetch pending for
+    // 200 ms at least, and the visitor is back on the articles before it ends.
+    cy.window().its('$nuxt.$router').then((router) => new Cypress.Promise((resolve) => {
+      router.push('/en/recipes', () => setTimeout(() => router.push('/en/articles', resolve), 50))
+    }))
+    cy.location('pathname').should('eq', '/en/articles')
+
+    cy.get(languageBlock).contains('a', 'Spanish').should('have.attr', 'href', '/es/articles')
+  })
+
   it('serves the Spanish front page directly at /es', () => {
     cy.visit('/es')
     cy.url().should('include', '/es')
