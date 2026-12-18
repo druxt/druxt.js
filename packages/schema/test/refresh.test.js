@@ -58,4 +58,23 @@ describe('createSchemaRefresh', () => {
     expect(await a.getSchema('node--page--default--view')).toStrictEqual({ id: 'node--page--default--view', baseUrl: 'https://a.example.com' })
     expect(await b.getSchema('node--page--default--view')).toStrictEqual({ id: 'node--page--default--view', baseUrl: 'https://b.example.com' })
   })
+
+  test('labels have their own getter, held until clear()', async () => {
+    const getLabels = jest.fn(async (langcode) => ({ langcode }))
+    DruxtSchema.mockImplementation(() => ({ getSchemaById, getLabels }))
+    const { getLabels: held, clear } = createSchemaRefresh('https://example.com')
+
+    expect(await held('es')).toStrictEqual({ langcode: 'es' })
+    await held('es')
+    expect(getLabels).toHaveBeenCalledTimes(1)
+    clear()
+    await held('es')
+    expect(getLabels).toHaveBeenCalledTimes(2)
+    expect(getSchemaById).not.toHaveBeenCalled()
+
+    const everyCall = createSchemaRefresh('https://example.com', {}, { hold: false })
+    await everyCall.getLabels('es')
+    await everyCall.getLabels('es')
+    expect(getLabels).toHaveBeenCalledTimes(4)
+  })
 })

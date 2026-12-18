@@ -8,7 +8,7 @@
 [![Known Vulnerabilities](https://snyk.io/test/github/druxt/druxt.js/badge.svg?targetFile=package.json)](https://snyk.io/test/github/druxt/druxt.js?targetFile=package.json)
 [![codecov](https://codecov.io/gh/druxt/druxt.js/graph/badge.svg)](https://codecov.io/gh/druxt/druxt.js)
 
-> Drupal Content Entity schema generator for Druxt with support for View and Form displays.
+> Generate schemas for Drupal content entities in Druxt, with support for view and form displays.
 
 DruxtSchema turns Drupal display configuration into build-time schemas. For
 each entity type, bundle and display mode it records which fields render, in
@@ -22,8 +22,7 @@ request.
 - **Generates schemas on build**
 - **Configurable schema filter**
 - **View and Form schemas**
-
----
+- **Field labels in each language Drupal translates them into**
 
 ## Installation
 
@@ -40,14 +39,17 @@ request.
    ```js
    export default {
      modules: ['druxt-schema'],
+     druxt: {
+       baseUrl: 'https://api.umami.demo.druxtjs.org',
+     },
    };
    ```
 
----
+   Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+A merge to `0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
 
 ```sh
 npm i druxt-schema@dev
@@ -59,9 +61,7 @@ These are unreleased builds. See [development releases](https://druxtjs.org/how-
 
 ### Filter schemas
 
-The Schema module will generate a schema for all available content entity type by bundle, display mode and schema type.
-
-This generated schemas can be filtered by providing a `druxt.schema.filter` setting in the `nuxt.config.js` file:
+The module generates a schema for every content entity type, bundle, display mode and schema type. Limit them with `druxt.schema.filter` in `nuxt.config.js`:
 
 ```js
 export default {
@@ -95,11 +95,11 @@ export default {
 ```
 
 - The server regenerates a schema the first time a page needs it, and holds it until the next cache clear, `POST /_druxt/cache/clear` or `druxt/clearCache`. Have Drupal call the clear when configuration changes, as for content.
-- The browser asks the server for a schema at `/_druxt/schema/<id>` and never reads Drupal's configuration itself. The server generates with the same access the build uses.
+- The browser requests a schema from the server at `/_druxt/schema/<id>` and never reads Drupal's configuration itself. The server generates with the same access the build uses.
 - Regeneration only covers schemas the build could generate. When it fails, the schema from the build is used.
 - The hold is per server process, so a site with several instances needs each one cleared.
 - A server started with a different base URL from its build still refreshes when it serves one site. A process serving several sites matches each by the base URL it was built with.
-- Under `nuxt dev` there is no cache to clear, so each request regenerates the schemas it uses.
+- `nuxt dev` has no cache to clear. Each request regenerates the schemas it uses.
 - A static site (`nuxt generate`) has no server and keeps the schemas from its build.
 
 #### On your own server
@@ -123,35 +123,20 @@ schemas.clear();
 
 Create the refresh once and keep it. A `DruxtSchema` instance keeps the configuration it has read for as long as it lives, so one held by your own code never shows a renamed field. The refresh starts a new instance on each clear.
 
----
+### Translated field labels
 
-## API
+Schemas are generated in Drupal's default language. For each other language, the build also reads the field labels and descriptions that Drupal's configuration translation gives. DruxtEntity shows a field's label in the entity's language. A label without a translation stays in the default language. With `schema.refresh`, the labels are read again after each cache clear.
 
-- For the full class and store reference, see the
-  [DruxtSchema API documentation](https://druxtjs.org/api/packages/schema).
-
----
+API: [DruxtSchema](https://druxtjs.org/api/packages/schema)
 
 ## Options
-
-### Druxt options
-
-These options are available to all Druxt modules.
-
-| Option     | Type     | Required | Default    | Description                                                                  |
-| ---------- | -------- | -------- | ---------- | ---------------------------------------------------------------------------- |
-| `axios`    | `object` | No       | `{}`       | [Axios instance settings](https://github.com/axios/axios#axioscreateconfig). |
-| `baseUrl`  | `string` | Yes      | `null`     | Base URL for the Drupal installation.                                        |
-| `endpoint` | `string` | No       | `/jsonapi` | JSON:API Endpoint of the Drupal installation.                                |
-
-### Druxt Schema options
-
-These options are specific to this module.
 
 | Option           | Type      | Required | Default | Description                                                                  |
 | ---------------- | --------- | -------- | ------- | ---------------------------------------------------------------------------- |
 | `schema.filter`  | `array`   | No       | `[]`    | Array of regular expression rules to filter generated schemas.               |
 | `schema.refresh` | `boolean` | No       | `false` | Regenerate schemas on the Nuxt server after each cache clear, with no build. |
+
+`baseUrl` is required. It and the other base options are in the [Druxt module's options](https://druxtjs.org/modules/druxt).
 
 ## Links
 

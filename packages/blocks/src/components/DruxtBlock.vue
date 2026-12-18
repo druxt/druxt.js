@@ -212,7 +212,7 @@ export default {
     },
 
     /**
-     * Says whether the store still holds the block: its resource for a UUID,
+     * Says whether the block is still in the store: its resource for a UUID,
      * or the collection that found it for an ID. After a flush, such as
      * `druxt/clearCache` on a sign-out, the block fetches again.
      *

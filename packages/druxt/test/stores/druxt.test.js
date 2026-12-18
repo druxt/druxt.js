@@ -568,7 +568,7 @@ describe('DruxtStore', () => {
     await store.dispatch('druxt/getResource', { type, id, bypassCache: true })
     expect(stored()).toBe('Newer')
 
-    // Without a resource it stores nothing, as the mutation.
+    // Without a resource it doesn't store anything, as the mutation.
     await store.dispatch('druxt/storeResource', { resource: {} })
     expect(stored()).toBe('Newer')
   })

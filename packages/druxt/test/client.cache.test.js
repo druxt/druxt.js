@@ -7,7 +7,7 @@
  * render would.
  *
  * To step through one scenario, see "Debugging a test" in CONTRIBUTING.md.
- * While paused, `dump()` in the debug console shows what the cache holds.
+ * While paused, `dump()` in the debug console shows what is in the cache.
  */
 const { DruxtClient } = require('../src')
 const cache = require('../src/utils/httpCache')
@@ -137,7 +137,7 @@ describe('DruxtClient server cache', () => {
       const resource = 'jsonapi_resource_config--jsonapi_resource_config'
       const path = '/jsonapi/jsonapi_resource_config/jsonapi_resource_config'
       const config = { data: [{ attributes: { drupal_internal__id: 'node--article', resourceType: 'node--article', resourceFields: { title: {} } } }] }
-      // The mock has no resource config, so an extension adds the link and the collection.
+      // The mock has no resource config. An extension adds the link and the collection.
       const withConfig = (status = 200) => server.drupal.use({ name: 'resource-config', answer: (request, next) => {
         const answer = next()
         if (request.path === '/jsonapi') {
@@ -161,7 +161,7 @@ describe('DruxtClient server cache', () => {
         withConfig(403)
         const index = await render({ options: {} }).getIndex('node--article')
         expect(index).toEqual({ href: '/en/jsonapi/node/article' })
-        // The refusal is not kept, so the next render asks again.
+        // The refusal is not kept. The next render requests it again.
         await render({ options: {} }).getIndex()
         expect(configs()).toHaveLength(2)
       })

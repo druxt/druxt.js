@@ -11,9 +11,9 @@
 > Drupal Menu and Menu item Druxt components, with support for the JSON:API Menu Items module.
 
 DruxtMenu renders Drupal menus in Nuxt. Ask for a menu by name and you get
-the tree Drupal manages; with the JSON:API Menu Items module it covers full
-menus, including module-defined links, not just content links. Every menu and
-menu item themes through the Druxt component suggestion system.
+the tree Drupal manages. With the JSON:API Menu Items module, the tree
+includes the links that modules define as well as content links. Every menu
+and menu item themes through the Druxt component suggestion system.
 
 ![Example DruxtMenu component](https://druxtjs.org/images/druxt-menu.png)
 
@@ -24,8 +24,6 @@ menu item themes through the Druxt component suggestion system.
 - **Druxt settings** filter JSON:API fields
 - **Drupal Menu blocks**
 - **@nuxtjs/Storybook** integration
-
----
 
 ## Installation
 
@@ -48,14 +46,11 @@ menu item themes through the Druxt component suggestion system.
    };
    ```
 
-   `druxt.baseUrl` is required: without it the generated plugin throws
-   `The 'baseUrl' parameter is required.`
-
----
+   `druxt.baseUrl` is required.
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+A merge to `0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
 
 ```sh
 npm i druxt-menu@dev
@@ -79,16 +74,12 @@ depends on what you want:
   drush pm:enable jsonapi_menu_items
   ```
 
-  Once enabled, set `druxt.menu.jsonApiMenuItems: true` to fetch menus
-  through the `jsonapi_menu_items` resource; without it Druxt keeps using
-  `menu_link_content`. Multilingual menus need `jsonapi_menu_items`
-  `1.2.4` or later.
+  The Nuxt module fetches menus through the `jsonapi_menu_items` resource by
+  default. Set `druxt.menu.jsonApiMenuItems: false` to use
+  `menu_link_content`. Multilingual menus need `jsonapi_menu_items` `1.2.4`
+  or later.
 
----
-
-## Vue.js Components
-
-### DruxtMenu
+## DruxtMenu component
 
 Renders a Drupal menu using either the default Drupal content menus, or the full menu via the [JSON:API Menu Items](https://www.drupal.org/project/jsonapi_menu_items) module.
 
@@ -96,19 +87,13 @@ Renders a Drupal menu using either the default Drupal content menus, or the full
 <DruxtMenu name="main" :depth="1" />
 ```
 
-- For more details, refer to the [DruxtMenu API documentation](https://druxtjs.org/api/packages/menu/components/DruxtMenu).
+A menu fetches again when a visitor signs in or out.
 
----
+API: [DruxtMenu](https://druxtjs.org/api/packages/menu/components/DruxtMenu)
 
-## Settings
+## Reducing JSON:API data
 
-### Reducing JSON:API data
-
-The default behaviour of the Menu module is to retrieve all available fields from the JSON:API.
-
-This behaviour is configurable using the modules `query` option, allowing for manually filtered `fields` or automatically filtered fields using the `requiredOnly` option.
-
-The default behaviour can be set via `nuxt.config.js`:
+A menu fetches every field by default. The `query` option limits them to the ones in `fields`, or with `requiredOnly` to the fields the module needs. Set the default in `nuxt.config.js`:
 
 ```js
 druxt: {
@@ -121,7 +106,7 @@ druxt: {
 }
 ```
 
-Alternatively, the behaviour can be set directly on a Menu wrapper component:
+Or set it on a menu's wrapper component:
 
 ```vue
 <script>
@@ -136,23 +121,13 @@ export default {
 </script>
 ```
 
----
-
 ## Menu blocks
 
-The DruxtMenu module provides a **DruxtBlockSystemMenuBlock** component that is used by the Druxt Block module to render Drupal menu blocks.
-
-- For more details, see the [Druxt Blocks module](https://druxtjs.org/modules/blocks).
-
----
+The [Druxt Blocks module](https://druxtjs.org/modules/blocks) renders Drupal menu blocks with the **DruxtBlockSystemMenuBlock** component, which this module provides.
 
 ## Storybook
 
-DruxtMenu provides zero-config, auto-generated Storybook integration with a live data connection to your Druxt backend.
-
-- For more details, see the [Storybook guide](https://druxtjs.org/how-to/storybook).
-
----
+DruxtMenu adds its stories to Storybook without configuration, with live data from your Drupal backend. See the [Storybook guide](https://druxtjs.org/how-to/storybook).
 
 ## Deprecations
 
@@ -160,29 +135,15 @@ The `items` computed property is deprecated in favour of `model`. See the
 [deprecations page](https://druxtjs.org/modules/menu/deprecations) for what replaces it, and what
 is unaffected.
 
----
-
 ## Options
 
-### Druxt Menu options
+| Option                    | Type       | Required | Default | Description                                                                                                                                                |
+| ------------------------- | ---------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `menu.jsonApiMenuItems`   | `boolean`  | No       | `true`  | Use the Drupal [JSON:API Menu Items](https://www.drupal.org/project/jsonapi_menu_items) resource. The `DruxtMenu` class used directly defaults to `false`. |
+| `menu.query.fields`       | `string[]` | No       | `false` | An array of fields to filter all JSON:API Menu queries.                                                                                                    |
+| `menu.query.requiredOnly` | `boolean`  | No       | `false` | Whether to automatically filter to module-defined minimum required fields.                                                                                 |
 
-These options are specific to this module.
-
-| Option                    | Type       | Required | Default | Description                                                                                                                                                                                                   |
-| ------------------------- | ---------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `menu.jsonApiMenuItems`   | `boolean`  | No       | `true`  | Use the Drupal [JSON:API Menu Items](https://www.drupal.org/project/jsonapi_menu_items) module resource. The Nuxt module enables this by default. The `DruxtMenu` class used directly defaults it to `false`. |
-| `menu.query.fields`       | `string[]` | No       | `false` | An array of fields to filter all JSON:API Menu queries.                                                                                                                                                       |
-| `menu.query.requiredOnly` | `boolean`  | No       | `false` | Whether to automatically filter to module-defined minimum required fields.                                                                                                                                    |
-
-### Base Druxt options
-
-These options are available to all Druxt modules.
-
-| Option     | Type     | Required | Default    | Description                                                                  |
-| ---------- | -------- | -------- | ---------- | ---------------------------------------------------------------------------- |
-| `axios`    | `object` | No       | `{}`       | [Axios instance settings](https://github.com/axios/axios#axioscreateconfig). |
-| `baseUrl`  | `string` | Yes      | `null`     | Base URL for the Drupal installation.                                        |
-| `endpoint` | `string` | No       | `/jsonapi` | JSON:API Endpoint of the Drupal installation.                                |
+`baseUrl` is required. It and the other base options are in the [Druxt module's options](https://druxtjs.org/modules/druxt).
 
 ## Links
 

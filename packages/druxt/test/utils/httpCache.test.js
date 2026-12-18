@@ -297,7 +297,7 @@ describe('cachedRequest', () => {
     }
     for (let n = 0; n < 5; n++) await cachedRequest(options, request({ 'x-n': `new${n}` }), send)
     expect(dumpHttpCache().content['https://drupal.test/jsonapi/node/1']).toHaveLength(MAX_VARIANTS)
-    // All but one of the answers that were read are still there.
+    // Of the answers read, all but one are still there.
     send.mockClear()
     for (let n = 1; n < MAX_VARIANTS; n++) await cachedRequest(options, request({ 'x-n': String(n) }), send)
     expect(send).not.toHaveBeenCalled()
@@ -454,7 +454,7 @@ describe('derive', () => {
     expect(derive('index', [a], build)).not.toBe(first)
     expect(derive('other', [a], build)).not.toBe(first)
     expect(build).toHaveBeenCalledTimes(4)
-    // A name's value stays beside another's on the same entry.
+    // One entry keeps a value for each name.
     derive('other', [a], build)
     expect(build).toHaveBeenCalledTimes(4)
   })
@@ -551,7 +551,7 @@ describe('cacheAxios', () => {
 
   test('a request with a base URL of its own is not answered with the instance\'s', async () => {
     const axios = instance()
-    // A newer Axios fills in the instance's base URL when getUri() is given none.
+    // A newer Axios fills in the instance's base URL when getUri() gets none.
     axios.getUri = ({ url, baseURL = 'https://drupal.test' }) => `${baseURL}${url}`
     cacheAxios(axios)
     await get(axios, { baseURL: 'https://drupal.test' })

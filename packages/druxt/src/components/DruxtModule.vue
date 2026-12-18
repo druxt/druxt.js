@@ -93,7 +93,10 @@ const hasChanged = (current = {}, next = {}) => {
  *     async fetchData(settings) {},
  *     componentOptions: () => ([['Default']]),
  *     propsData: ({ model }) => ({ value: model }),
- *     stored: ({ $store, uuid }) => ({ key: uuid, held: !!$store.state.custom.items[uuid] }),
+ *     stored: ({ $store, lang, uuid }) => {
+ *       const page = ($store.state.druxt.resources['node--page'] || {})[uuid]
+ *       return { key: uuid, held: !!(page || {})[lang] }
+ *     },
  *     slots(h) {
  *       return {
  *         default: (attrs) => h('div', { attrs }, [this.model])
@@ -388,8 +391,8 @@ export default {
   },
 
   created() {
-    // A module whose `druxt.stored` says the store no longer holds what it
-    // shows fetches again, such as after `druxt/clearCache` on a sign-out. It
+    // A module whose `druxt.stored` says the store has lost what it shows
+    // fetches again, such as after `druxt/clearCache` on a sign-out. It
     // keeps showing what it has until the answer arrives.
     const { stored } = this.$options.druxt || {}
     if (this.$isServer || typeof stored !== 'function') return
@@ -400,11 +403,11 @@ export default {
     // `$fetch()` joined the running fetch, or when the fetch refused its answer
     // for a new key or language, or when a flush happened meanwhile, since the
     // store then kept nothing from that fetch, or kept another module's
-    // partial copy. Failures are not retried. The store answers a fetch when it
-    // has what the fetch asks for.
+    // partial copy. Failures are not retried. A fetch doesn't make a request
+    // when the store has what it needs.
     this._druxtTrackFetch = () => {
       let flushed = false
-      // Every Druxt store names its flush mutations `flush…`.
+      // The flush mutations of the Druxt stores start with `flush`.
       const stop = typeof (this.$store || {}).subscribe === 'function'
         ? this.$store.subscribe(({ type }) => { if (/(^|\/)flush[A-Z]/.test(type)) flushed = true })
         : () => {}
@@ -518,13 +521,7 @@ export default {
           // Convert parts into a pascalCase component name.
           const name = pascalCase([this.$options.name, ...parts])
 
-          // Store set variant data to be used in next set item. (Only
-          // `.parts` is read back from `variants` - no `global` key is
-          // needed here; it was previously a bare `global` object-shorthand
-          // property, which happened to reference Node's global object in
-          // SSR/webpack contexts and silently did nothing, but throws
-          // `ReferenceError: global is not defined` in an actual browser -
-          // e.g. Vite, which doesn't polyfill it.)
+          // Store the variant, whose parts the next item in the set builds on.
           variants.unshift({ name, parts })
 
           // Add langcode suffixed component option.

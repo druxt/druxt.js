@@ -11,7 +11,7 @@ describe('a client with the languages\' prefixes', () => {
     if (site) site.restore()
     site = undefined
   })
-  // Clients on one Axios instance share the index, so each test starts without the last one's site.
+  // Clients on one Axios instance share the index. Clearing it starts each test without the last one's site.
   beforeEach(() => new DruxtClient(baseUrl).clearCache())
 
   test('a langcode reaches Drupal under its configured prefix', async () => {
@@ -98,7 +98,7 @@ describe('a client with the languages\' prefixes', () => {
   })
 
   test('a request without a langcode goes to the default language, under its prefix', async () => {
-    // Drupal links an unprefixed index under the default language's prefix, and a request there asks for that language
+    // Drupal links an unprefixed index under the default language's prefix, and a request there gets that language
     // whatever else Drupal would negotiate.
     site = stubLanguages({ baseUrl, prefixes: { en: 'en', es: 'es' } })
     const druxt = new DruxtClient(baseUrl, { prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'en' })

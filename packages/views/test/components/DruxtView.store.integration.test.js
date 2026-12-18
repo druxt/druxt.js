@@ -23,12 +23,12 @@ const resultsRequests = () => drupal.requests().filter(({ path }) => resultsPath
 // The store mountView() made last, for a test that flushes it mid-request.
 let lastStore
 
-// With `pair`, a second view of the same results sits beside the first, as
+// With `pair`, a second view of the same results mounts next to the first, as
 // a block elsewhere on the page shows the same view.
 // With `hydrate`, the view mounts on that store with that data and doesn't
 // fetch, as a server-rendered view does.
-// With `query`, the page opens at that URL query, and with `isStatic` it is
-// a page `nuxt generate` built.
+// With `query`, the page opens at that URL query, and with `isStatic` the
+// page was built by `nuxt generate`.
 const mountView = async ({ settings = {}, pair = false, hydrate, query = {}, isStatic = false } = {}) => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
@@ -103,7 +103,7 @@ describe('DruxtView follows the store', () => {
   test('a server-rendered view fetches its results again after a flush', async () => {
     const server = await mountView()
     const { component, model, resource, view: config } = server.view.$data
-    // Only the store and the data reach the browser.
+    // The browser gets the store and the data from the server, and mounts a new view.
     server.root.destroy()
     const { localVue, store, view, rows } = await mountView({ hydrate: { store: server.store, data: { component, model, resource, view: config } } })
     const ids = rows().map((row) => row.uuid)
@@ -149,7 +149,7 @@ describe('DruxtView follows the store', () => {
     const server = await mountView()
     const { component, model, view: config } = server.view.$data
     server.root.destroy()
-    // The server's request was refused, so the view arrives with no results.
+    // The server's request was refused. The view mounts without results.
     server.store.commit('druxt/views/flushResults', {})
     const { localVue, store, view, rows } = await mountView({ hydrate: { store: server.store, data: { component, model, resource: null, view: config } } })
     expect(rows()).toHaveLength(0)
@@ -311,8 +311,8 @@ describe('DruxtView follows the store', () => {
   })
 
   test('a generated page opened at a page of the view shows that page', async () => {
-    // `nuxt generate` renders the page with no query, so the payload holds the
-    // first page.
+    // `nuxt generate` renders the page without a query, and the payload
+    // contains the first page.
     const server = await mountView()
     const { component, model, resource, view: config } = server.view.$data
     server.root.destroy()

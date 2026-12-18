@@ -60,14 +60,14 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
     proxy: { ...options.proxy || {}, api: false },
   })
 
-  // Each language's URL prefix, read from Drupal, so the client reaches each language under the prefix Drupal serves
+  // Each language's URL prefix, read from Drupal. The client requests each language under the prefix Drupal serves
   // it at: `/jsonapi` for a default language without a prefix, rather than `/en/jsonapi`. The prefixes in the options
-  // override the ones read, language by language, and stand alone when Drupal can't be read.
+  // override the ones read, language by language, and are used alone when Drupal can't be read.
   const given = options.prefixes || {}
   const languages = await getLanguages(druxt, { build: this.nuxt, endpoint: options.endpoint, prefixes: given })
   if (languages.length) options.prefixes = Object.fromEntries(languages.map(({ langcode, prefix }) => [langcode, prefix]))
 
-  // The language a request without a langcode asks for. Drupal lets only the language it falls back to have no
+  // The language of a request without a langcode. Drupal lets only the language it falls back to have no
   // prefix, so an empty prefix in the options names it. Otherwise it is the one Drupal answers in.
   options.defaultLangcode = options.defaultLangcode ||
     Object.keys(given).find((langcode) => given[langcode] === '') ||
@@ -84,13 +84,26 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
       // Main API Endpoint.
       proxies[options.endpoint] = options.baseUrl
 
+      // Each language's prefix, as written and as a request writes it. A
+      // request percent-encodes a prefix such as `français`, and the proxy
+      // compares the path without decoding it.
+      // A prefix already written percent-encoded, or partly, is decoded first, so it isn't encoded twice.
+      const written = Object.values(options.prefixes || {}).filter((prefix) => prefix)
+      const encoded = (prefix) => {
+        try { return encodeURIComponent(decodeURIComponent(prefix)) } catch { return encodeURIComponent(prefix) }
+      }
+      const prefixes = [...new Set(written.reduce((all, prefix) => [...all, prefix, encoded(prefix)], []))]
+
       // The API endpoint under each language's prefix.
-      for (const prefix of Object.values(options.prefixes || {})) {
-        if (prefix) proxies[`/${prefix}${options.endpoint}`] = options.baseUrl
+      for (const prefix of prefixes) {
+        proxies[`/${prefix}${options.endpoint}`] = options.baseUrl
       }
 
-      // Decoupled Router Endpoint.
+      // Decoupled Router Endpoint, and under each language's prefix.
       proxies['/router/translate-path'] = options.baseUrl
+      for (const prefix of prefixes) {
+        proxies[`/${prefix}/router/translate-path`] = options.baseUrl
+      }
     }
 
     // Enable proxying of the Drupal site files.

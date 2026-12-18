@@ -2,8 +2,8 @@
 import { default as DruxtEntity } from './DruxtEntity.vue'
 
 /**
- * Merges the edits made while a save ran into the data Drupal returned, so
- * those edits survive the save.
+ * Merges the edits made while a save ran into the data Drupal returned.
+ * Without the merge, the returned data would replace those edits.
  *
  * @param {object} saved - The resource data Drupal returned.
  * @param {object} sent - The model as it was sent.
@@ -132,7 +132,7 @@ export default {
       if (this.storedEntity) {
         this.setModelFromStore(this.entity)
       } else if (this.uuid) {
-        // The store holds nothing, as it does while the entity loads again
+        // The store doesn't have the entity, as happens while it loads again
         // after a flush. Reset to the pristine copy instead. While another
         // entity loads, that copy is still the previous entity's, so it is
         // used only when its ID matches.
@@ -142,7 +142,7 @@ export default {
       }
       this.response = undefined
       /**
-       * Emitted once the form holds the stored entity again, without its unsaved edits or the last submission's response. Not emitted while the next language or another entity loads.
+       * Emitted once the form shows the stored entity again, without its unsaved edits or the last submission's response. Not emitted while the next language or another entity loads.
        */
       this.$emit('reset')
     },
@@ -196,14 +196,14 @@ export default {
           // and keep any edit made since the save started. After a language
           // change and back, the model can still be the other language's, and
           // then it doesn't hold edits to this one. A new entity's form has
-          // loaded nothing before its first save, so its model counts as
+          // not loaded an entity before its first save. Its model counts as
           // this language's.
           const model = this.model
           const inLang = !this._druxtLoaded || this._druxtModelLang === lang
           // Those edits are in the model when it is this language's. When it
           // isn't, the change to the other language put them away, and this
           // language has not loaded again since the change back. Either way,
-          // nothing stays put away for this language.
+          // the edits put away for this language are deleted.
           const drafts = this._druxtDrafts || {}
           const later = inLang ? model : (drafts[lang] || {}).model
           delete drafts[lang]
@@ -226,8 +226,8 @@ export default {
           }
         } else if (this._druxtLoaded && this._druxtModelLang === lang && this._druxtPristineLang === lang) {
           // Another language is chosen but has not started loading, as happens
-          // while a fetch waits out its delay. The form still holds the saved
-          // language's model. Make what was saved the pristine copy, or the
+          // while a fetch waits out its delay. The form's model is still in the
+          // saved language. Make what was saved the pristine copy, or the
           // language change would put the saved model away as unsaved edits.
           const model = this.model
           const edited = this.pristineOf(model) !== this.pristineOf(sent)

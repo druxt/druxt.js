@@ -1,0 +1,13 @@
+# From A11y 0.1.0, https://github.com/jdkato/a11y (MIT; see vale/NOTICE.md). The site's copy: the
+# level is error, the limit is 150 characters where the package has 125, and
+# the package's tests are left out.
+# Alt text is read in one pass, with no way to skim or go back. Past about
+# 150 characters, the detail belongs in the body or a caption.
+# https://www.w3.org/WAI/tutorials/images/complex/
+extends: metric
+message: 'Alt text of %s characters. Keep it under 150, and put the detail in the body or a caption.'
+link: https://www.w3.org/WAI/tutorials/images/complex/
+level: error
+scope: alt
+formula: characters
+condition: '> 150'

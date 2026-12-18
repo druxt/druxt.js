@@ -5,7 +5,7 @@ description: Writes the changeset that versions a druxt.js package change and be
 
 # Add a changeset
 
-A changeset is a Markdown file in `.changeset/` that names the packages a change affects, the bump each one gets, and the text of its changelog entry. [Changesets](https://github.com/changesets/changesets) reads it at release time.
+A changeset is a Markdown file in `.changeset/` that lists the packages a change affects, the bump each one gets, and the text of its changelog entry. [Changesets](https://github.com/changesets/changesets) reads it at release time.
 
 ## When one is needed
 

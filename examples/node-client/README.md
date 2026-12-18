@@ -69,5 +69,5 @@ yarn test   # Jest, against recorded fixtures - no backend required
 
 Or `yarn test:node-client` from the monorepo root.
 
-To re-record fixtures against a live backend (e.g. after a schema change),
+To re-record fixtures against a live backend, such as after a schema change,
 see `test/record.js`.

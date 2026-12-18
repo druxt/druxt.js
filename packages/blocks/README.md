@@ -26,8 +26,6 @@ component.
 - **Druxt settings** filter JSON:API fields
 - **@nuxtjs/Storybook** integration
 
----
-
 ## Installation
 
 > Included with [`druxt-site`](https://druxtjs.org/modules/site). Install it separately only when composing modules yourself.
@@ -43,14 +41,17 @@ component.
    ```js
    export default {
      modules: ['druxt-blocks'],
+     druxt: {
+       baseUrl: 'https://api.umami.demo.druxtjs.org',
+     },
    };
    ```
 
----
+   Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+A merge to `0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
 
 ```sh
 npm i druxt-blocks@dev
@@ -72,7 +73,7 @@ Renders a Drupal Block by UUID or Drupal's internal ID.
 <DruxtBlock :uuid="uuid" />
 ```
 
-- For more details, refer to the [DruxtBlock API documentation](https://druxtjs.org/api/packages/blocks/components/DruxtBlock).
+API: [DruxtBlock](https://druxtjs.org/api/packages/blocks/components/DruxtBlock)
 
 ### DruxtBlockRegion
 
@@ -82,61 +83,37 @@ Renders all visible blocks by theme and region name.
 <DruxtBlockRegion :name="name" :theme="theme" />
 ```
 
-- For more details, refer to the [DruxtBlockRegion API documentation](https://druxtjs.org/api/packages/blocks/components/DruxtBlockRegion).
+API: [DruxtBlockRegion](https://druxtjs.org/api/packages/blocks/components/DruxtBlockRegion)
 
----
+## Reducing block data
 
-## Settings
-
-### Reducing Block data
-
-The default behaviour of the Block module is to retrieve all available fields from the JSON:API.
-
-This behaviour is configurable using the modules `query` option, allowing for manually filtered `fields`.
-
-The default behaviour can be set via `nuxt.config.js`:
+A block fetches every field by default. The `query.fields` option limits them, in `nuxt.config.js`:
 
 ```js
-druxt: {
-  blocks: {
-    query: {
-      fields: ['dependencies'],
+export default {
+  druxt: {
+    blocks: {
+      query: {
+        fields: ['dependencies'],
+      },
     },
   },
-}
+};
 ```
-
----
 
 ## Storybook
 
-DruxtBlocks provides zero-config, auto-generated Storybook integration with a live data connection to your Druxt backend.
+DruxtBlocks adds its stories to Storybook without configuration, with live data from your Drupal backend. See the [Storybook guide](https://druxtjs.org/how-to/storybook).
 
 ![DruxtBlocks Storybook integration](https://druxtjs.org/images/druxt-block-storybook.png)
 
-- For more details, see the [Storybook guide](https://druxtjs.org/how-to/storybook).
-
----
-
 ## Options
-
-### DruxtBlock options
-
-These options are specific to this module.
 
 | Option                | Type       | Required | Default | Description                                              |
 | --------------------- | ---------- | -------- | ------- | -------------------------------------------------------- |
 | `blocks.query.fields` | `string[]` | No       | `[]`    | An array of fields to filter all Block JSON:API queries. |
 
-### Base Druxt options
-
-These options are available to all Druxt modules.
-
-| Option     | Type     | Required | Default    | Description                                                                  |
-| ---------- | -------- | -------- | ---------- | ---------------------------------------------------------------------------- |
-| `axios`    | `object` | No       | `{}`       | [Axios instance settings](https://github.com/axios/axios#axioscreateconfig). |
-| `baseUrl`  | `string` | Yes      | `null`     | Base URL for the Drupal installation.                                        |
-| `endpoint` | `string` | No       | `/jsonapi` | JSON:API Endpoint of the Drupal installation.                                |
+`baseUrl` is required. It and the other base options are in the [Druxt module's options](https://druxtjs.org/modules/druxt).
 
 ## Links
 

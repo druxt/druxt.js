@@ -8,7 +8,7 @@ import { fieldsWithIncludes, includesFor, subIncludes, topIncludes } from '../ut
 
 const dehydrateResources = ({ commit, queryObject, resources, prefix, older = () => false }) => {
   return (resources || []).map((data) => {
-    // The store already holds a newer copy of this resource. Keep that copy
+    // A newer copy of this resource is already in the store. Keep that copy
     // and return a reference to it.
     if (older(data, prefix)) return { id: data.id, type: data.type }
 
@@ -152,9 +152,10 @@ const DruxtStore = ({ store }) => {
      */
     getters: {
       /**
-       * Whether the store holds a collection, so `druxt/getCollection` would
+       * Whether a collection is in the store, so `druxt/getCollection` would
        * answer without a request. A flush of the collection or of any of its
-       * resources makes it `false`.
+       * resources makes it `false`. A `druxt/getCollection` call with
+       * `bypassCache` makes a request either way.
        *
        * @name hasCollection
        * @type {Function}

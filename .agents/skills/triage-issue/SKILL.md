@@ -36,11 +36,17 @@ Reproduce the bug on the release line, in the smallest way available:
 
    The backend is a minimal Umami site with English and Spanish content. See `examples/drupal/.devtools/README.md`.
 
-If it does not reproduce, ask for what is missing, such as the Druxt package and Nuxt versions, the Drupal core and module versions, the module configuration in `nuxt.config.js`, the JSON:API response involved, or a minimal reproduction repository.
+If it does not reproduce, ask for what is missing, such as:
+
+- the Druxt package and Nuxt versions
+- the Drupal core and module versions
+- the module configuration in `nuxt.config.js`
+- the JSON:API response involved
+- a minimal reproduction repository
 
 ## 4. Report
 
-Write the triage up in this shape:
+Write the triage up in this format:
 
 ```markdown
 **Type:** bug | feature | support | drupal-side

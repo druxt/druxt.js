@@ -1,0 +1,8 @@
+# A sentence a reader has to hold in their head is one they read twice. Thirty
+# words is the limit; most sentences here are under fifteen.
+extends: occurrence
+message: 'This sentence has more than 30 words. Split it, or cut it.'
+level: error
+scope: sentence
+max: 30
+token: '\b[\w''’-]+\b'

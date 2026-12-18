@@ -3,8 +3,8 @@
 The default DruxtField components were deprecated in version `0.16.0` and are removed in `2.0.0`.
 
 They are no longer imported by default (`entity.components.fields`
-defaults to `false`), so a current site carries
-no deprecated field components unless it opts back in:
+defaults to `false`). A current site has no deprecated field components
+unless it opts back in:
 
 ```js
 module.exports = {
@@ -20,12 +20,12 @@ module.exports = {
 
 ### What replaces them
 
-Field rendering is intended to be handled by **your own theme components**,
+Field rendering is intended to be handled by **your own wrapper components**,
 resolved per field via the
 [component suggestion system](/explanation/component-resolution):
 
 1. **Field wrapper components**: DruxtField generates candidates from the
-   field's formatter and field name, most specific first, e.g. for a
+   field's formatter and field name, most specific first. For a
    `text_default` formatter on `field_body`:
 
    ```text
@@ -81,7 +81,7 @@ resolved per field via the
    ```
 
 3. **Keep the defaults for now**: the deprecated components still render,
-   since deprecation just marks them for future removal. Tree-shake them
+   since deprecation only marks them for future removal. Tree-shake them
    only when your own components cover the fields in use.
 
 The [custom module tutorial](/tutorials/first-custom-module) covers the

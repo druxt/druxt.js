@@ -2,7 +2,7 @@
 
 The Umami preset publishes the stock site, as released modules answer it. An
 overlay is a recording of the same site with one change, kept as the difference
-from that baseline, and a consumer that needs one keeps its own copy.
+from that baseline. Each consumer that needs one stores a copy in its repository.
 
 `language-routing-patches.json.gz` is this repository's. It records
 [Druxt #3273228](https://www.drupal.org/i/3273228), which isn't in a release
@@ -16,12 +16,12 @@ the stock modules, and the front page is one. With no langcode there is no
 prefix for the redirect middleware to send a request for `/en/node` to. With
 this overlay the langcode is there, and the answer is `/en`, which is what
 `packages/router/test/router.test.js` pins for every path but the home path
-itself. So the overlay is what lets the suite assert the behaviour a patched
+itself. The overlay is what lets the suite assert the behaviour a patched
 Druxt module produces.
 
 It holds Decoupled Router's answers for the front page, Articles and Recipes
 alone. To record it again, follow [Recording](#recording) with the patch
-applied to the Druxt module as the change. Nothing here is edited by hand.
+applied to the Druxt module as the change. These files are never edited by hand.
 
 ## views-recipes-difficulty
 
@@ -36,7 +36,7 @@ display inherits:
 - An exposed filter on the Difficulty field, `field_difficulty_value`, with the
   identifier `difficulty`, the label "Difficulty", one value at a time, and
   "- Any -". Umami's recipes are 4 easy and 6 medium, with no hard ones.
-- Four recipes to a page instead of 12, so the medium recipes span two pages.
+- A page of 4 recipes instead of 12, which puts the medium recipes on two pages.
 - An exposed sort on the title, labelled "Title", and the view's own sort by
   date exposed as "Newest". Both come before the sort by node ID, so the one a
   visitor picks decides the order.
@@ -63,15 +63,15 @@ record it again, follow [Recording](#recording). The change is to set the
 
 ## Recording
 
-The preset's site was upgraded to Drupal 11.5.1, and a site stood up today is
+The preset's site was upgraded to Drupal 11.5.1, and a site set up today is
 a new install of it. A new install has the Default Admin theme's blocks where
 the preset has Claro's, and its default user display has no `member_for`
-component. An overlay taken as the difference between the
-preset and a new install holds all of that as well as its change. So each
-overlay here is the difference between two builds of the same new install,
+component. Taking an overlay as the difference between the preset and a new
+install would include all of that as well as the change. Each overlay here
+is instead the difference between two builds of the same new install,
 moved onto the preset afterwards.
 
-1. Stand up the site with the mock's own `presets/umami/site.sh`.
+1. Set up the site with the mock's own `presets/umami/site.sh`.
 2. Build it as the preset is built, with the preset's `build.json` less its
    `writesFile`, and with the preset's `oracle.txt` and
    `views-recipes-difficulty.queries.txt` appended as the oracle. This build
@@ -81,8 +81,8 @@ moved onto the preset afterwards.
    then `yarn overlay realign <baseline> <the preset's dump> <name> <dir>`,
    which moves the oracle with it.
 
-The site has `jsonapi.debug` on, which the build needs, so the oracle's answers
-list what they leave out. `test/mockOverlays.test.js` replays them against an
+The site has `jsonapi.debug` on, which the build needs. With it on, the oracle's
+answers list what they leave out. `test/mockOverlays.test.js` replays them against an
 engine with the same option. The oracle is the new install's answers, so that
 test sets aside the seven requests a new install answers differently from the
 preset.

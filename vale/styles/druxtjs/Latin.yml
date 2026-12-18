@@ -1,0 +1,19 @@
+# From Std 0.2.1, https://github.com/vale-cli/Std (MIT; see vale/NOTICE.md). The site's copy: the
+# level is error and the package's tests are left out.
+# Google's boundary style (the lookahead doesn't swallow the following comma
+# or space, and `$` catches abbreviations ending a heading or table cell),
+# extended over IBM's larger list.
+extends: substitution
+message: "Use '%s' instead of '%s'."
+level: error
+ignorecase: true
+nonword: true
+action:
+  name: replace
+swap:
+  '\b(?:eg|e\.g\.)(?=[\s,;]|$)': for example
+  '\b(?:ie|i\.e\.)(?=[\s,;]|$)': that is
+  # At the end of a sentence the period is the sentence's too, so it stays.
+  '\betc(?=\.(?:\s+(?-i:[A-Z])|\s*$))': and so on
+  '\betc\.(?=[\s,;]|$)': and so on
+  '\bvs\.(?=[\s,;]|$)': versus

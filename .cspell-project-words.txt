@@ -45,6 +45,7 @@ daisyui
 Databaseless
 davidanson
 dbaeumer
+DCIM
 ddev
 dealerdirect
 deasync
@@ -66,6 +67,7 @@ Drupals
 drush
 druxt
 druxtjs
+DSCN
 endswith
 esm
 extensionless
@@ -84,6 +86,7 @@ httpbundled
 humanises
 hverlin
 iconify
+ignorecase
 Inicio
 inspiración
 intelephense
@@ -91,6 +94,7 @@ interruptible
 italiana
 jsdocs
 jsonapi
+Kato
 knip
 Knip
 Ksection
@@ -136,6 +140,7 @@ neue
 Neue
 nodetype
 nohup
+nonword
 normalise
 normalised
 normalising
@@ -195,6 +200,7 @@ Standardised
 Stanislav
 startswith
 storybook
+Strawman
 stubber
 summarise
 swipeable
@@ -207,6 +213,7 @@ themable
 Tiempo
 toggleable
 topbar
+Tricolon
 trixie
 ttfb
 tspan
@@ -232,8 +239,10 @@ Vuedoc
 vuedraggable
 vuejs
 vuex
+WCAG
 webfonts
 webform
+webp
 wireframe
 wireframes
 worktree
@@ -271,3 +280,7 @@ buildx
 imagetools
 timonwong
 oneof
+Cuerpo
+Dificultad
+difícil
+Minutos

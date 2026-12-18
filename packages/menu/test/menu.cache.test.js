@@ -19,7 +19,7 @@ const requestMenu = ({ headers = {}, cache = {}, jsonApiMenuItems = true } = {})
 const asked = () => server.requests().filter(({ path }) => path.includes('/menu_')).map(({ path }) => path)
 
 describe('DruxtMenu server cache', () => {
-  // Empties the server cache the built client holds.
+  // Empties the built client's server cache.
   beforeEach(() => requestMenu().druxt.clearCache())
 
   test('a menu survives between requests', async () => {

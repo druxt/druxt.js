@@ -186,7 +186,7 @@ export default {
     },
 
     /**
-     * Says whether the store still holds the region's blocks, keyed by the
+     * Says whether the region's blocks are still in the store, keyed by the
      * region, theme and language. After a flush, such as `druxt/clearCache` on
      * a sign-out, the region fetches them again.
      *

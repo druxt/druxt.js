@@ -94,7 +94,7 @@ describe('DruxtField', () => {
     expect(wrapper.vm.value).toStrictEqual(expect.any(Object))
 
     // Fetch key.
-    expect(DruxtField.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtField:field_body:0')
+    expect(DruxtField.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtField:field_body:default:view:0')
 
     // Data.
     expect(wrapper.vm.model).toStrictEqual(wrapper.vm.value)
@@ -178,7 +178,29 @@ describe('DruxtField', () => {
     const field = wrapper.findComponent(DruxtField)
 
     expect(field.vm.$parent.$parent.$parent).toBe(wrapper.vm)
-    expect(DruxtField.fetchKey.call(field.vm, jest.fn(() => 0))).toBe('DruxtField:node--page:abc:title:0')
+    expect(DruxtField.fetchKey.call(field.vm, jest.fn(() => 0))).toBe('DruxtField:node--page:abc:title:view:0')
+  })
+
+  test('fetch key - one entity\'s field in a form and in each view mode has its own key', () => {
+    // A full static site gives a component created in the browser the page's stored data for its key, so a form's
+    // field with the key of the field the page rendered would show that field's formatter and never fetch.
+    const schema = (mode, schemaType) => ({ config: { mode, schemaType }, id: 'field_ingredients', settings: { display: {} }, type: 'string' })
+    const Entity = {
+      data: () => ({ entity: { id: 'abc', type: 'node--recipe' } }),
+      render(h) {
+        return h('div', [['default', 'view'], ['default', 'form'], ['card', 'view']].map(([mode, schemaType]) =>
+          h(DruxtField, { key: mode + schemaType, props: { schema: schema(mode, schemaType) } })
+        ))
+      },
+    }
+    const wrapper = mount(Entity, { localVue, mocks, store, stubs: ['DruxtDebug'] })
+    const keys = wrapper.findAllComponents(DruxtField).wrappers.map((field) => DruxtField.fetchKey.call(field.vm, jest.fn(() => 0)))
+
+    expect(keys).toStrictEqual([
+      'DruxtField:node--recipe:abc:field_ingredients:default:view:0',
+      'DruxtField:node--recipe:abc:field_ingredients:default:form:0',
+      'DruxtField:node--recipe:abc:field_ingredients:card:view:0',
+    ])
   })
 
   test('field_body - view', async () => {
@@ -197,7 +219,7 @@ describe('DruxtField', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtField.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtField:field_body:0')
+    expect(DruxtField.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtField:field_body:default:view:0')
 
     // Computed props.
     expect(wrapper.vm.data).toStrictEqual(wrapper.vm.model)
@@ -517,7 +539,7 @@ describe('DruxtField', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtField.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtField:field_media_image:0')
+    expect(DruxtField.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtField:field_media_image:card:view:0')
 
     // Computed props.
     expect(wrapper.vm.data).toStrictEqual(wrapper.vm.model)

@@ -1,0 +1,7 @@
+# A changeset is a changelog entry: what changed for someone upgrading, and what
+# they need to do. Anything longer belongs in a package's README.
+extends: metric
+message: 'This changeset has %s words, and the limit is 120. Move the detail to the README.'
+level: error
+formula: words
+condition: '> 120'

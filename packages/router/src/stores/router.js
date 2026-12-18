@@ -167,7 +167,7 @@ const DruxtRouterStore = ({ store }) => {
        *
        * @name get
        * @action get=route
-       * @param {string} path The router path.
+       * @param {string} path - The router path.
        * @return {object} The route and redirect information, or `{ error, route }` when the
        *   route has an error with a status code, such as a 403 or 404. The active route and
        *   redirect are not set in that case.

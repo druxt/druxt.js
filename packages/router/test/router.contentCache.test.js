@@ -17,7 +17,7 @@ const requestRouter = ({ cache = { content: true } } = {}) => {
 const lookups = () => server.requests().filter(({ path }) => path === '/router/translate-path').map(({ path, search }) => `${path}${search}`)
 
 describe('DruxtRouter content cache', () => {
-  // Empties the server cache the built client holds.
+  // Empties the built client's server cache.
   beforeEach(() => requestRouter().druxt.clearCache())
 
   test('a route lookup is answered from the server cache on the next server request', async () => {

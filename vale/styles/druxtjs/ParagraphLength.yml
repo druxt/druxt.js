@@ -1,0 +1,7 @@
+# A long paragraph hides the one sentence the reader came for.
+extends: occurrence
+message: 'This paragraph has more than 90 words. Split it, use a list, or cut it.'
+level: error
+scope: paragraph
+max: 90
+token: '\b[\w''’-]+\b'

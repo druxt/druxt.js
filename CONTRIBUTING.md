@@ -12,8 +12,8 @@ Druxt is an open source project, built, supported and maintained by the communit
 
 The Druxt development environment can be run in a dev container (VS Code, GitHub Codespaces, DevPod) or locally:
 
-First, fork [druxt/druxt.js](https://github.com/druxt/druxt.js) on GitHub,
-giving you `https://github.com/USER/druxt.js` to work from.
+First, fork [druxt/druxt.js](https://github.com/druxt/druxt.js) on GitHub.
+Your fork is `https://github.com/USER/druxt.js`.
 
 ### Dev container
 
@@ -31,7 +31,7 @@ The container covers package development, unit tests and linting. It does not pr
 
 ### Local development
 
-1. Clone the forked repository to your local development environment. e.g., `git clone https://github.com/USER/druxt.js`
+1. Clone the forked repository to your local development environment: `git clone https://github.com/USER/druxt.js`
 2. Set up the development environment: `make setup` (enables corepack and installs dependencies)
 3. Build packages: `yarn build`
 4. Start a Drupal backend (PHP 8.3 + SQLite, no Docker): `cd examples/drupal && make build` (or `.devtools/assemble && .devtools/provision && .devtools/start`)
@@ -41,7 +41,7 @@ The container covers package development, unit tests and linting. It does not pr
 
 ## Bug reports, feature requests
 
-One of the easiest ways to contribute to Druxt is to open issues, giving as much detail as possible to make it easier for other contributors and maintainers: [open an issue](https://github.com/druxt/druxt.js/issues/new/choose)
+One of the easiest ways to contribute to Druxt is to [open an issue](https://github.com/druxt/druxt.js/issues/new/choose). Give as much detail as possible, to help other contributors and maintainers.
 
 When reporting bugs please make sure to provide detailed steps to reproduce the issue, and when possible provide a minimal reproduction (a repo or snippet that triggers the bug).
 
@@ -52,13 +52,13 @@ To resolve an issue or propose an improvement, use the following process to crea
 1. If this a new issue, make sure to open a bug report or feature request.
 2. Fork the repository.
 3. Setup a development environment (see [steps above](#development-environment-setup)).
-4. Make a `feature/#` branch from the `develop` branch.
+4. Make a `feature/#` branch from the `0.x` branch.
 5. Make and commit your changes.
 6. Create a Pull request: https://github.com/druxt/druxt.js/compare
 
 ## AI-assisted contributions
 
-Druxt welcomes contributions written with AI coding agents. They go through the same process as any other change: an issue, a branch from `develop`, linting, tests, documentation, a pull request and review. CI checks every pull request the same way, and the person who opens the pull request is accountable for it.
+Druxt welcomes contributions written with AI coding agents. They go through the same process as any other change: an issue, a branch from `0.x`, linting, tests, documentation, a pull request and review. CI checks every pull request the same way, and the person who opens the pull request is accountable for it.
 
 The repository is set up for agents:
 
@@ -68,12 +68,12 @@ The repository is set up for agents:
 A few things to know:
 
 - **Claude Code reads `AGENTS.md` only when the project has no `CLAUDE.md` or `CLAUDE.local.md`.** If you keep a personal `CLAUDE.local.md`, or run a Claude Code version older than v2.1.277, put `@AGENTS.md` on its first line.
-- **On Windows**, `.claude/skills` is a symlink. Clone with `git clone -c core.symlinks=true` (which needs Developer Mode or an administrator shell), or Claude Code finds no skills.
+- **On Windows**, `.claude/skills` is a symlink. Clone with `git clone -c core.symlinks=true` (which needs Developer Mode or an administrator shell), or Claude Code doesn't find the skills.
 - **Workflow plugins are optional.** [superpowers](https://github.com/obra/superpowers) adds planning, test-driven development and review skills. Install it at user scope if you want it, since the repository does not depend on it.
 - **Commits are yours.** Commit under your own git `user.name` and `user.email`, with no AI attribution lines in the message. The `commit-msg` and `pre-push` hooks and CI refuse a commit made under an agent's identity (Claude, Cursor, Copilot, Codex) or crediting one. `.claude/settings.json` turns off Claude Code's own commit and pull request attribution.
-- **Claude Code on the web** runs `.claude/hooks/session-start.sh` when a session starts. It installs the pinned Node and Yarn (Yarn from the npm registry, because hosted sessions can't reach corepack's download host), runs `yarn install`, which also installs the git hooks, and builds the packages so the unit tests can run. On your own machine the hook does nothing: use `mise install` and `make setup`.
+- **Claude Code on the web** runs `.claude/hooks/session-start.sh` when a session starts. It installs the pinned Node and Yarn, taking Yarn from the npm registry because hosted sessions can't reach corepack's download host. It then runs `yarn install`, which also installs the git hooks, and builds the packages so the unit tests can run. On your own machine the hook does nothing: use `mise install` and `make setup`.
 - **OpenCode** finds the skills in both `.agents/skills/` and the `.claude/skills` symlink, and logs a duplicate-name warning for each. Set `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` to have it read `.agents/skills/` only.
-- **Skills are tested.** `yarn lint:skills` ([agnix](https://github.com/agent-sh/agnix)) runs in CI and before each commit that changes a skill. `yarn skills:eval` ([promptfoo](https://www.promptfoo.dev)) runs each skill's evals with your own Claude login, locally only, so CI spends no model tokens. The `write-skill` skill covers adding or changing one.
+- **Skills are tested.** `yarn lint:skills` ([agnix](https://github.com/agent-sh/agnix)) runs in CI and before each commit that changes a skill. `yarn skills:eval` ([promptfoo](https://www.promptfoo.dev)) runs each skill's evals with your own Claude login, locally only, so CI doesn't spend model tokens. The `write-skill` skill covers adding or changing one.
 
 ## Example projects
 
@@ -81,7 +81,7 @@ The Druxt monorepo contains a collection of example projects inside the `example
 
 The example projects run against the locally built codebase, for testing during development.
 
-All examples use the Drupal instance located at `examples/drupal` (`cd examples/drupal && make build`), a minimal Umami install. The full druxtjs.org site backend (translations, Tome content) lives in [druxt/druxtjs.org](https://github.com/druxt/druxtjs.org).
+The examples use the Drupal instance located at `examples/drupal` (`cd examples/drupal && make build`), a minimal Umami install. The full druxtjs.org site backend (translations, Tome content) is in [druxt/druxtjs.org](https://github.com/druxt/druxtjs.org).
 
 ### druxt-site
 
@@ -199,10 +199,10 @@ yarn test:e2e
 ```
 
 That doesn't need Drupal. It builds the packages and downloads Cypress's
-browser if it isn't there yet, then starts the
+browser if it isn't there yet. It then starts the
 [Decoupled Drupal mock](https://github.com/Decipher/decoupled-drupal-mock) on
-port 3005, which answers as a recorded Umami site does, runs the example site
-against it and then runs the specs.
+port 3005, which answers as a recorded Umami site does. Last, it runs the
+example site against the mock and then runs the specs.
 
 To run the same specs against the real example backend, start it first
 (`cd examples/drupal && make build`) and run `yarn test:e2e:drupal`. To have
@@ -216,7 +216,7 @@ start the example with `BASE_URL=http://127.0.0.1:3005`.
 Druxt uses a custom Docgen module (`packages/docgen`) to generate API
 documentation from the package source code, using a combination of **JSDoc**
 and the **Vue Docgen API**. The documentation website that renders the output
-lives in [druxt/druxtjs.org](https://github.com/druxt/druxtjs.org); this repo
+is in [druxt/druxtjs.org](https://github.com/druxt/druxtjs.org). This repo
 provides the generator, not the site.
 
 ### Jest
@@ -229,7 +229,7 @@ It is recommended to run Jest in **watch** mode when making changes:
 yarn test:unit --watch
 ```
 
-Test files are located within the relevant packages `test` directories. E.g., `packages/druxt/test`
+Test files are located within the relevant packages `test` directories, such as `packages/druxt/test`.
 
 #### Debugging a test
 
@@ -279,9 +279,9 @@ yarn lint
 
 ### Performance audit
 
-The performance audit builds the examples in production mode and measures each route: backend requests per server render, API calls after load, server-rendered components discarded after hydration, layout shift, inline payload and Lighthouse. It compares the run with a committed baseline.
+The performance audit builds the examples in production mode and measures each route. It counts backend requests per server render, API calls after load and server-rendered components discarded after hydration. It also records layout shift, inline payload and Lighthouse. It compares the run with a committed baseline.
 
-It does not run on every pull request. A maintainer adds the `perf-audit` label, and the run comments a summary on it. Ask for the label when a change touches a store, the client, a Nuxt module or how components fetch. A merge to `develop` refreshes the committed baseline on its own, so the comment on your pull request never mixes in a fix that already merged.
+It does not run on every pull request. A maintainer adds the `perf-audit` label, and the run comments a summary on it. Ask for the label when a change touches a store, the client, a Nuxt module or how components fetch. A merge to `0.x` refreshes the committed baseline on its own, so the comment on your pull request never mixes in a fix that already merged.
 
 In the comment, a lower number is an improvement. The counts are the same on every machine. The Lighthouse score and layout shift are not, and both can move between runs of the same code, so treat a small move in either as noise.
 

@@ -5,12 +5,12 @@ Swipe through recipes, keep the ones you like.
 A themed Druxt reference site on the `druxt-site` all-in-one module, styled
 with [DaisyUI](https://daisyui.com/) 4 on Tailwind 3. Instead of a
 brochure-style listing page, recipes are presented one at a time as a
-swipeable discovery deck: drag, tap Save/Skip, or use the arrow keys, all
-driving the same store action. Saves persist to `localStorage` and survive a
+swipeable discovery deck. Drag, tap Save/Skip, or use the arrow keys: each
+one runs the same store action. Saves persist to `localStorage` across a
 reload, entirely client-side.
 
 The full design brief (mood board, palette, typography, component specs)
-lives in the project's internal workspace wiki, not in this repo.
+is in the project's internal workspace wiki, not in this repo.
 
 ## What it demonstrates
 
@@ -18,9 +18,9 @@ lives in the project's internal workspace wiki, not in this repo.
   comparison, see `druxt-tailwind`/`druxt-bootstrapvue`'s bespoke-module
   approach).
 - `<transition>`/`<transition-group>` animation driving a real interaction,
-  not just a page-load effect.
+  not only a page-load effect.
 - A small Vuex module + persistence plugin writing to `localStorage`: state
-  that survives a refresh with zero backend involvement.
+  that persists across a refresh with zero backend involvement.
 - One store action reachable three ways (drag, buttons, keyboard). A
   concrete example of building an accessible interaction on top of one
   source of truth.
