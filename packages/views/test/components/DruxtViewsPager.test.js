@@ -1,5 +1,6 @@
 import 'regenerator-runtime/runtime'
 import { createLocalVue, mount, shallowMount } from '@vue/test-utils'
+import Vue from 'vue'
 import Vuex from 'vuex'
 
 import { DruxtClient, DruxtStore } from '../../../druxt/src'
@@ -103,6 +104,39 @@ describe('DruxtViewsPager', () => {
       expect((link.data.on || {}).click).toBeUndefined()
     }
     expect(wrapper.vm.model).toBe(1)
+  })
+
+  test('a wrapper gets the route setting', async () => {
+    const wrapper = mountComponent({ type: 'test', route: false })
+    expect(DruxtViewsPager.druxt.propsData(wrapper.vm).route).toBe(false)
+    await wrapper.setProps({ route: true })
+    expect(DruxtViewsPager.druxt.propsData(wrapper.vm).route).toBe(true)
+  })
+
+  test('a pager used alone takes its page from the URL its link opens', async () => {
+    const $route = Vue.observable({ query: {} })
+    const mounted = (propsData) => shallowMount(DruxtViewsPager, {
+      localVue,
+      mocks: { $fetch: jest.fn(), $fetchState: { pending: true }, $nuxt: { context: { isDev: false } }, $route },
+      propsData,
+      store,
+    })
+    const wrapper = mounted({ options: { id: 1 }, type: 'full' })
+    const kept = mounted({ route: false, type: 'full' })
+
+    $route.query = { page: '4,2' }
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe(2)
+    expect(wrapper.emitted().input.pop()).toStrictEqual([2])
+    // A pager kept out of the URL doesn't follow it.
+    expect(kept.emitted().input).toBeUndefined()
+
+    // The first page as the URL writes it changes nothing for a pager already there.
+    const first = mounted({ type: 'full', value: null })
+    $route.query = {}
+    await localVue.nextTick()
+    expect(first.emitted().input).toBeUndefined()
+    expect(wrapper.vm.model).toBe(0)
   })
 
   test('a pager with the route setting off changes the page without navigating', async () => {

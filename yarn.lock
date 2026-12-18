@@ -9030,6 +9030,9 @@ __metadata:
     druxt-schema: ^0.12.2
     druxt-test-utils: ^0.2.16
     vuex: ^3.6.2
+  peerDependencies:
+    vue: ^2.7.14
+    vuex: ^3.6.2
   languageName: unknown
   linkType: soft
 

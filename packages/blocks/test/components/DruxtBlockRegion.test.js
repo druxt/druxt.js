@@ -132,6 +132,24 @@ describe('Component - DruxtBlockRegion', () => {
     expect(wrapper.vm.blocks[0].attributes.weight < wrapper.vm.blocks[1].attributes.weight).toBeTruthy()
   })
 
+  test('a block limited to a path shows under a language prefix that is not the langcode', () => {
+    store.$druxt.options.prefixes = { en: '', es: 'spanish' }
+    const mocks = { $druxt: store.$druxt, $fetchState: { pending: true }, $route: { meta: {} } }
+    const wrapper = mountComponent('banner_top', { mocks, propsData: { langcode: 'es', name: 'banner_top', theme: 'umami' } })
+    const block = { attributes: { visibility: { request_path: { negate: false, pages: '/recipes' } } } }
+
+    store.state.druxtRouter.route = { isHomePath: false, resolvedPath: '/spanish/recipes' }
+    expect(wrapper.vm.isVisible(block)).toBe(true)
+
+    // The prefix is a whole path segment, percent-encoded or not.
+    store.state.druxtRouter.route = { isHomePath: false, resolvedPath: '/spanish-food/recipes' }
+    expect(wrapper.vm.isVisible(block)).toBe(false)
+    store.$druxt.options.prefixes = { en: '', fr: 'français' }
+    const french = mountComponent('banner_top', { mocks, propsData: { langcode: 'fr', name: 'banner_top', theme: 'umami' } })
+    store.state.druxtRouter.route = { isHomePath: false, resolvedPath: '/fran%C3%A7ais/recipes' }
+    expect(french.vm.isVisible(block)).toBe(true)
+  })
+
   test('custom default slot', async () => {
     const scopedSlots = { default: jest.fn() }
     const wrapper = mountComponent(null, { scopedSlots })
