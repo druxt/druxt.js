@@ -506,24 +506,26 @@ describe('DruxtEntity renders from the store', () => {
       const { id } = pages[0]
       const held = hold('get', (url) => url.includes(`/node/page/${id}`))
 
-      // A collection asked for with `fields[node--page]=id` answers before
-      // the entity's own request does, and stores the page without fields.
-      s.commit('druxt/flushResource', { type: 'node--page', id })
-      await held.hit
-      s.commit('druxt/addResource', {
-        prefix: 'en',
-        resource: {
-          data: { type: 'node--page', id, links: {} },
-          links: { self: { href: `${baseUrl}/en/jsonapi/node/page?fields[node--page]=id` } },
-        },
-      })
-      await localVue.nextTick()
-      for (const vm of [a, b]) {
-        expect(titleOf(vm)).toBe(title)
-        expect((vm.entity.attributes || {}).title).toBe(title)
+      try {
+        // A collection asked for with `fields[node--page]=id` answers before
+        // the entity's own request does, and stores the page without fields.
+        s.commit('druxt/flushResource', { type: 'node--page', id })
+        await held.hit
+        s.commit('druxt/addResource', {
+          prefix: 'en',
+          resource: {
+            data: { type: 'node--page', id, links: {} },
+            links: { self: { href: `${baseUrl}/en/jsonapi/node/page?fields[node--page]=id` } },
+          },
+        })
+        await localVue.nextTick()
+        for (const vm of [a, b]) {
+          expect(titleOf(vm)).toBe(title)
+          expect((vm.entity.attributes || {}).title).toBe(title)
+        }
+      } finally {
+        held.release()
       }
-
-      held.release()
       await settle(localVue)
       for (const vm of [a, b]) {
         expect(titleOf(vm)).toBe(title)
