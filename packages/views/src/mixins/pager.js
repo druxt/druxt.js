@@ -58,6 +58,17 @@ const DruxtViewsPagerMixin = {
     },
 
     /**
+     * Whether the pager's links change the URL. A wrapper renders links when it
+     * is `true`, and sets the value itself when it is `false`.
+     *
+     * @type {boolean}
+     */
+    route: {
+      type: Boolean,
+      default: true,
+    },
+
+    /**
      * The Pager type.
      *
      * @type {object}

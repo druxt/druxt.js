@@ -104,6 +104,14 @@ export default {
   },
 
   watch: {
+    // A link's click changes the URL and doesn't set the page. Inside a view
+    // the view passes the URL's page down. A pager used alone reads it here.
+    '$route.query.page'(to) {
+      if (!this.route) return
+      const page = parseInt(String(to === undefined || to === null ? '' : to).split(',')[this.pagerId]) || 0
+      if ((this.model || 0) !== page) this.model = page
+    },
+
     model(to, from) {
       if (to !== from) {
         /**
@@ -181,14 +189,16 @@ export default {
      * @param {boolean|number} context.count - The JSON:API Views results total count.
      * @param {object} context.options - The Pager options.
      * @param {object} context.resource - The JSON:API Views results resource.
+     * @param {boolean} context.route - Whether the pager's links change the URL.
      * @param {string} context.type - The Pager type.
      * @param {number} context.model - The DruxtViewsPager model value.
      * @returns {PropsData}
      */
-    propsData: ({ count, options, resource, type, model }) => ({
+    propsData: ({ count, options, resource, route, type, model }) => ({
       count: parseInt(count),
       options,
       resource,
+      route,
       type,
       value: model
     }),

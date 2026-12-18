@@ -3,6 +3,15 @@ import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 import { mapActions, mapState } from 'vuex'
 
+// A prefix decoded, or as written when it isn't valid percent-encoding.
+const decodePrefix = (text) => {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
 // A region fetches the published blocks of its region and theme, by weight.
 const regionCollection = ({ name, theme }) => {
   const type = 'block--block'
@@ -139,8 +148,13 @@ export default {
           visible = true
         }
 
-        // Remove langcode prefix from the resolved path before comparing.
-        const resolvedPath = (this.route.resolvedPath || '').replace(new RegExp(`^/${this.lang}`), '')
+        // Remove the language's URL prefix from the resolved path before
+        // comparing. The prefix needn't be the langcode, and a path can write
+        // it percent-encoded.
+        const path = this.route.resolvedPath || ''
+        const segment = path.split('/')[1] || ''
+        const prefix = typeof (this.$druxt || {}).urlPrefix === 'function' ? this.$druxt.urlPrefix(this.lang) : this.lang
+        const resolvedPath = prefix && decodePrefix(segment) === decodePrefix(prefix) ? path.slice(segment.length + 1) : path
         if (pages.includes(resolvedPath) || (!pages.includes(resolvedPath) && negate)) {
           visible = true
         }

@@ -48,6 +48,17 @@ const DruxtViewsSortsMixin = {
     },
 
     /**
+     * Whether the sorts' links change the URL. A wrapper renders links when it
+     * is `true`, and sets the value itself when it is `false`.
+     *
+     * @type {boolean}
+     */
+    route: {
+      type: Boolean,
+      default: true,
+    },
+
+    /**
      * The Exposed form type.
      *
      * @type {string}
