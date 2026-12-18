@@ -1065,6 +1065,40 @@ describe('DruxtEntity renders from the store', () => {
       expect(form.model.id).toBe(id)
     })
 
+    test('input typed while another entity loads is dropped when uuid changes back', async () => {
+      mockAxios.__signIn('editor')
+      const { localVue, root, form } = await mountRecipeForm()
+      const first = recipes[0]
+      const { id } = recipes[1]
+      const get = hold('get', (url) => url.includes(`/node/recipe/${id}`))
+      mockAxios.patch.mockClear()
+      try {
+        root.vm.uuid = id
+        await get.hit
+        expect(form.model.id).toBe(first.id)
+        form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Typed while loading' } }
+        root.vm.uuid = first.id
+        await localVue.nextTick()
+        expect(form.model.id).toBe(first.id)
+        expect(titleOf(form)).toBe(first.attributes.title)
+        expect(form.dirty).toBe(false)
+
+        // A save before the other entity arrives sends the first entity as
+        // stored, not the input typed while the form asked for the other one.
+        await form.onSubmit()
+        expect(mockAxios.patch).toHaveBeenCalledTimes(1)
+        expect(mockAxios.patch.mock.calls[0][1].data.attributes.title).toBe(first.attributes.title)
+      } finally {
+        get.release()
+      }
+      await settle(localVue)
+
+      expect(form.model.id).toBe(first.id)
+      expect(titleOf(form)).toBe(first.attributes.title)
+      expect(form.dirty).toBe(false)
+      expect(mockAxios.patch).toHaveBeenCalledTimes(1)
+    })
+
     test('a save that returns after the form moved to another entity leaves that entity alone', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountRecipeForm()

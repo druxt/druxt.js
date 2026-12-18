@@ -116,6 +116,27 @@ export default {
     errors: ({ response }) => (response || {}).errors,
   },
 
+  /**
+   * Vue.js Watchers.
+   */
+  watch: {
+    /**
+     * Drops edits typed while another entity loads when `uuid` changes back
+     * to the entity the model still holds.
+     */
+    uuid() {
+      if (this.value !== undefined && this.value !== null) return
+      if (!this.uuid || (this.model || {}).id !== this.uuid) return
+      if (this.storedEntity && this.hasModelFields(this.storedEntity)) {
+        this.setModelFromStore(this.entity)
+      } else {
+        const copy = typeof this._druxtPristine === 'string' ? JSON.parse(this._druxtPristine) : {}
+        if (copy.id !== this.uuid) return
+        this.setModelFromStore({ ...copy, included: (this.model || {}).included })
+      }
+    },
+  },
+
   methods: {
     /**
      * Reset event handler:
