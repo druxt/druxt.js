@@ -472,6 +472,17 @@ export default {
     },
 
     /**
+     * Whether entity data has every attribute and relationship the model has.
+     *
+     * @param {object} data - The JSON:API resource data.
+     * @return {boolean} `false` for a copy with fewer fields than the model.
+     * @private
+     */
+    hasModelFields(data) {
+      return hasFieldsOf(data, this.model)
+    },
+
+    /**
      * Whether the model differs from the pristine copy, worked out on each
      * call. `dirty` is the cached form of this check.
      *

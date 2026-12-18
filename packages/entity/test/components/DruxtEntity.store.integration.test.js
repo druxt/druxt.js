@@ -918,6 +918,27 @@ describe('DruxtEntity renders from the store', () => {
       expect(titleOf(form)).toBe(title)
     })
 
+    test('Reset while the store holds a copy without fields returns to what was loaded', async () => {
+      const { localVue, store: s, form } = await mountForm()
+      const title = titleOf(form)
+      const { id } = pages[0]
+      form.model.attributes.title = 'Changed'
+      const get = hold('get', (url) => url.includes(`/node/page/${id}`))
+      try {
+        s.commit('druxt/flushResource', { type: 'node--page', id })
+        await get.hit
+        s.commit('druxt/addResource', { prefix: 'en', resource: { data: { type: 'node--page', id, links: {} } } })
+        await localVue.nextTick()
+        form.onReset()
+        expect(titleOf(form)).toBe(title)
+        expect(form.dirty).toBe(false)
+      } finally {
+        get.release()
+      }
+      await settle(localVue)
+      expect(titleOf(form)).toBe(title)
+    })
+
     test('an edit back to the first value while a save runs stays after a language change', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm()
@@ -1017,6 +1038,29 @@ describe('DruxtEntity renders from the store', () => {
         get.release()
       }
       await settle(localVue)
+    })
+
+    test('a save while another entity loads sends nothing', async () => {
+      mockAxios.__signIn('editor')
+      const { localVue, store: s, root, form } = await mountRecipeForm()
+      const { id } = recipes[1]
+      const get = hold('get', (url) => url.includes(`/node/recipe/${id}`))
+      mockAxios.patch.mockClear()
+      try {
+        root.vm.uuid = id
+        await get.hit
+        // The store has the next entity without its fields, so the model is
+        // still the first entity's.
+        s.commit('druxt/addResource', { prefix: 'en', resource: { data: { type: 'node--recipe', id, links: {} } } })
+        await localVue.nextTick()
+        expect(await form.onSubmit()).toBe(false)
+      } finally {
+        get.release()
+      }
+      await settle(localVue)
+
+      expect(mockAxios.patch).not.toHaveBeenCalled()
+      expect(form.model.id).toBe(id)
     })
 
     test('a save that returns after the form moved to another entity leaves that entity alone', async () => {
