@@ -25,6 +25,70 @@ describe('Multilingual', () => {
     cy.get('.region-page_title').should('contain.text', 'Inicio')
   })
 
+  it('switches the language of the page it is on', () => {
+    const languageBlock = '[data-fetch-key^="DruxtBlockLanguageBlock"]'
+
+    // A recipe goes to its translation, at the alias it has in Spanish.
+    cy.visit('/en/recipes/deep-mediterranean-quiche')
+    cy.get(languageBlock).contains('a', 'Spanish').click()
+    cy.location('pathname').should('eq', '/es/recipes/quiche-mediterr%C3%A1neo-profundo')
+    cy.contains('h1, h2', 'Quiche mediterráneo profundo').should('exist')
+
+    // And back, from a link made on the client.
+    cy.get(languageBlock).contains('a', 'English').click()
+    cy.location('pathname').should('eq', '/en/recipes/deep-mediterranean-quiche')
+    cy.contains('h1, h2', 'Deep mediterranean quiche').should('exist')
+  })
+
+  it('switches the language of a view, and keeps its query', () => {
+    const languageBlock = '[data-fetch-key^="DruxtBlockLanguageBlock"]'
+
+    cy.visit('/en/recipes?page=1')
+    cy.get(languageBlock).contains('a', 'Spanish').click()
+    cy.location('pathname').should('eq', '/es/recipes')
+    cy.location('search').should('eq', '?page=1')
+    cy.get('.region-page_title').should('contain.text', 'Recetas')
+  })
+
+  it('links the page it ends on when the page changes while its links are made', () => {
+    const languageBlock = '[data-fetch-key^="DruxtBlockLanguageBlock"]'
+
+    // The recipe's translation is slow to answer, and the visitor has moved on to the recipes before it does. The
+    // browser's cache is emptied first, as it would answer for a translation it has kept, with no delay.
+    cy.wrap(Cypress.automation('remote:debugger:protocol', { command: 'Network.clearBrowserCache' }))
+    let asked = false
+    cy.intercept({ method: 'GET', url: /\/es\/jsonapi\/node\/recipe\// }, (req) => {
+      asked = true
+      req.on('response', (res) => { res.setDelay(1500) })
+    }).as('translation')
+    cy.visit('/en')
+    cy.window().its('$nuxt.$router').then((router) => router.push('/en/recipes/thai-green-curry'))
+    cy.wrap(null).should(() => expect(asked).to.equal(true))
+    cy.window().its('$nuxt.$router').then((router) => router.push('/en/recipes'))
+    cy.location('pathname').should('eq', '/en/recipes')
+    cy.wait('@translation')
+
+    cy.get(languageBlock).contains('a', 'Spanish').should('have.attr', 'href', '/es/recipes')
+  })
+
+  it('links the page it ends on when the page changes just after its links are made', () => {
+    const languageBlock = '[data-fetch-key^="DruxtBlockLanguageBlock"]'
+
+    // The articles are opened once, so the store has their route and the second visit below changes page at once.
+    cy.visit('/en')
+    cy.window().its('$nuxt.$router').then((router) => router.push('/en/articles'))
+    cy.get(languageBlock).contains('a', 'Spanish').should('have.attr', 'href', '/es/articles')
+
+    // The links for the recipes are made from the store, in a few milliseconds. Nuxt keeps that fetch pending for
+    // 200 ms at least, and the visitor is back on the articles before it ends.
+    cy.window().its('$nuxt.$router').then((router) => new Cypress.Promise((resolve) => {
+      router.push('/en/recipes', () => setTimeout(() => router.push('/en/articles', resolve), 50))
+    }))
+    cy.location('pathname').should('eq', '/en/articles')
+
+    cy.get(languageBlock).contains('a', 'Spanish').should('have.attr', 'href', '/es/articles')
+  })
+
   it('serves the Spanish front page directly at /es', () => {
     cy.visit('/es')
     cy.url().should('include', '/es')
