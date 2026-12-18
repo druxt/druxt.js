@@ -14,9 +14,9 @@
 
 Druxt connects a [Drupal](https://www.drupal.org) backend to a
 [Nuxt](https://v2.nuxt.com) frontend. Drupal stays the editorial system your
-authors know, Nuxt renders the site, and Druxt bridges the two: it
-reads Drupal's JSON:API and turns routes, content entities, menus, blocks and
-views into Vue components you can theme.
+authors know, and Nuxt renders the site. Druxt reads Drupal's JSON:API and
+turns routes, content entities, menus, blocks and views into Vue components
+you can theme.
 
 You choose how much of it to use. The `druxt-site` module gives you a complete
 decoupled site out of the box, driven by your Drupal display configuration. Or
@@ -91,13 +91,13 @@ These are unreleased builds. See [development releases](https://druxtjs.org/how-
 
 ## Demo
 
-The [Umami food magazine](https://umami.demo.druxtjs.org) demo renders
+The [Umami demo](https://umami.demo.druxtjs.org) is a food magazine. It renders
 Drupal's Umami install profile through Druxt, with a
 [Storybook](https://storybook.umami.demo.druxtjs.org) of its components.
 
 ## Documentation
 
-Everything lives at [druxtjs.org](https://druxtjs.org): tutorials, how-to
+The documentation is at [druxtjs.org](https://druxtjs.org): tutorials, how-to
 guides, module documentation and the full API reference.
 
 ## Support

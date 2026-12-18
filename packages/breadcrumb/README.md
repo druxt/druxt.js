@@ -1,4 +1,4 @@
-<img src="https://raw.githubusercontent.com/druxt/druxt.js/HEAD/packages/breadcrumb/banner.svg" alt="DruxtBreadcrumb: breadcrumb trails from the Drupal decoupled router">
+<img src="https://raw.githubusercontent.com/druxt/druxt.js/HEAD/packages/breadcrumb/banner.svg" alt="DruxtBreadcrumb: breadcrumb trails from the Drupal Decoupled Router">
 
 # DruxtBreadcrumb
 
@@ -8,12 +8,12 @@
 [![Known Vulnerabilities](https://snyk.io/test/github/druxt/druxt.js/badge.svg?targetFile=package.json)](https://snyk.io/test/github/druxt/druxt.js?targetFile=package.json)
 [![codecov](https://codecov.io/gh/druxt/druxt.js/graph/badge.svg)](https://codecov.io/gh/druxt/druxt.js)
 
-> Render a breadcrumb trail in Nuxt from the Drupal decoupled router, with the DruxtBreadcrumb component and its theming options.
+> Render a breadcrumb trail in Nuxt from the Drupal Decoupled Router, with the DruxtBreadcrumb component and its theming options.
 
-DruxtBreadcrumb builds a breadcrumb trail for the current route. It walks the
-route's parent paths through the decoupled router, so the trail follows your
-Drupal path hierarchy with no manual configuration, and it themes like every
-other Druxt component.
+DruxtBreadcrumb builds a breadcrumb trail for the current route. It resolves
+each parent path of the route through Drupal's Decoupled Router. The trail
+follows your Drupal path hierarchy without configuration, and it themes like
+every other Druxt component.
 
 ![Example DruxtBreadcrumb component](https://druxtjs.org/images/druxt-breadcrumb.png)
 
@@ -21,8 +21,6 @@ other Druxt component.
 
 - Vue.js components:
   - **DruxtBreadcrumb** renders Drupal breadcrumbs by route
-
----
 
 ## Installation
 
@@ -39,14 +37,17 @@ other Druxt component.
    ```js
    export default {
      modules: ['druxt-breadcrumb'],
+     druxt: {
+       baseUrl: 'https://api.umami.demo.druxtjs.org',
+     },
    };
    ```
 
----
+   Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+A merge to `0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
 
 ```sh
 npm i druxt-breadcrumb@dev
@@ -54,9 +55,7 @@ npm i druxt-breadcrumb@dev
 
 These are unreleased builds. See [development releases](https://druxtjs.org/how-to/use-development-releases) before using one.
 
-## Vue.js components
-
-### DruxtBreadcrumb
+## DruxtBreadcrumb component
 
 Renders a list of breadcrumbs based on the active route.
 
@@ -64,20 +63,11 @@ Renders a list of breadcrumbs based on the active route.
 <DruxtBreadcrumb />
 ```
 
-- For more details, refer to the [DruxtBreadcrumb API documentation](https://druxtjs.org/api/packages/breadcrumb/components/DruxtBreadcrumb).
-
----
+API: [DruxtBreadcrumb](https://druxtjs.org/api/packages/breadcrumb/components/DruxtBreadcrumb)
 
 ## Options
 
-### Base Druxt options
-
-These options are available to all Druxt modules, in the `nuxt.config.js` file.
-
-| Option          | Type     | Required | Default | Description                                                                  |
-| --------------- | -------- | -------- | ------- | ---------------------------------------------------------------------------- |
-| `druxt.axios`   | `object` | No       | `{}`    | [Axios instance settings](https://github.com/axios/axios#axioscreateconfig). |
-| `druxt.baseUrl` | `string` | Yes      | `null`  | Base URL for the Drupal installation.                                        |
+`baseUrl` is required. It and the other base options are in the [Druxt module's options](https://druxtjs.org/modules/druxt).
 
 ## Links
 

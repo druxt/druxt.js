@@ -3,11 +3,9 @@
 'druxt-entity': patch
 ---
 
-feat(#1056): field labels and descriptions now show in the entity's language. A Spanish recipe on Umami shows `Tiempo de preparación` above its preparation time, where it showed `Preparation time`.
+feat(#1056): field labels and descriptions show in the entity's language, such as `Tiempo de preparación` on a Spanish recipe.
 
-At build, Druxt reads the field labels each language translates, through that language's URL prefix, and writes them beside the schemas. `DruxtEntity`, from druxt-entity, applies them for its `langcode`. With `schema.refresh` on, the labels are read again after each cache clear, as the schemas are.
-
-A wrapper that calls `druxtSchema/get` itself can pass a `langcode` to get the schema with that language's labels. On a server, `getSchemaById()` takes a `langcode` option for the same, and `getLabels()` gives a language's labels on their own:
+Druxt reads each language's labels at build, and druxt-entity's `DruxtEntity` applies them for its `langcode`. A wrapper that calls `druxtSchema/get` can pass a `langcode`. On a server, `getSchemaById()` takes a `langcode` option and `getLabels()` returns the labels a language translates. It leaves out a label that matches the default language's, and returns none for the default language:
 
 ```js
 const schema = await druxtSchema.getSchemaById('node--recipe--default--view', { langcode: 'es' });

@@ -93,7 +93,10 @@ const hasChanged = (current = {}, next = {}) => {
  *     async fetchData(settings) {},
  *     componentOptions: () => ([['Default']]),
  *     propsData: ({ model }) => ({ value: model }),
- *     stored: ({ $store, uuid }) => ({ key: uuid, held: !!$store.state.custom.items[uuid] }),
+ *     stored: ({ $store, lang, uuid }) => {
+ *       const page = ($store.state.druxt.resources['node--page'] || {})[uuid]
+ *       return { key: uuid, held: !!(page || {})[lang] }
+ *     },
  *     slots(h) {
  *       return {
  *         default: (attrs) => h('div', { attrs }, [this.model])
@@ -518,13 +521,7 @@ export default {
           // Convert parts into a pascalCase component name.
           const name = pascalCase([this.$options.name, ...parts])
 
-          // Store set variant data to be used in next set item. (Only
-          // `.parts` is read back from `variants` - no `global` key is
-          // needed here; it was previously a bare `global` object-shorthand
-          // property, which happened to reference Node's global object in
-          // SSR/webpack contexts and silently did nothing, but throws
-          // `ReferenceError: global is not defined` in an actual browser -
-          // e.g. Vite, which doesn't polyfill it.)
+          // Store the variant, whose parts the next item in the set builds on.
           variants.unshift({ name, parts })
 
           // Add langcode suffixed component option.

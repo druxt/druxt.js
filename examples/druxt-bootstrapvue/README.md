@@ -4,35 +4,39 @@ A dense editorial table with authenticated inline write-back to Drupal's
 JSON:API.
 
 A themed Druxt reference site on a trimmed set of bespoke individual
-modules (`druxt-auth`, `druxt`, `druxt-entity`, `druxt-schema`, with no
+modules: `druxt-auth`, `druxt`, `druxt-entity` and `druxt-schema`. It has no
 router, menu, views, or breadcrumb modules, since this app has no page
-beyond the console itself), styled with [BootstrapVue](https://bootstrap-vue.org/) 2 on
-Bootstrap 4. Unlike the other examples, this one **writes**: a sidebar nav
-(Content / Recipes / Articles / Taxonomy) drives a sortable, filterable
-table with single-cell inline editing, covering both recipes/articles and
-taxonomy terms (recipe categories, tags). Edits are optimistic (the cell
-updates immediately, the row shows "Saving" then "Saved" without waiting on
-the round-trip) and PATCH to Drupal over a real OAuth2 Authorization Code +
-PKCE login, not a mocked one. A filter flags content missing required fields
-as "needs attention", computed from data already fetched.
+beyond the console itself. It is styled with
+[BootstrapVue](https://bootstrap-vue.org/) 2 on Bootstrap 4.
 
-The full design brief lives in the project's internal workspace wiki, not
+Unlike the other examples, this one **writes**. A sidebar nav (Content /
+Recipes / Articles / Taxonomy) drives a sortable, filterable table with
+single-cell inline editing. The table covers both recipes/articles and
+taxonomy terms (recipe categories, tags).
+
+Edits are optimistic: the cell updates immediately, and the row shows
+"Saving" then "Saved" without waiting on the round-trip. They PATCH to
+Drupal over a real OAuth2 Authorization Code + PKCE login.
+A filter flags content missing required fields as "needs attention",
+computed from data already fetched.
+
+The full design brief is in the project's internal workspace wiki, not
 in this repo. Not to be confused with `examples/node-client`'s
 `druxt-inspect`. That's a literal terminal CLI; this is a full web app
 despite the "console" name.
 
 ## What it demonstrates
 
-- `DruxtEntityForm`'s `updateResource`/PATCH path: the write side, not just
-  read/render, and the first place in this suite that exercises it.
+- `DruxtEntityForm`'s `updateResource`/PATCH path. This is the write
+  side as well as read/render, and the first place in this suite that
+  exercises it.
 - Real authentication (`druxt-auth` + `@nuxtjs/auth-next`, OAuth2
   Authorization Code + PKCE against the `simple_oauth` Consumer that
-  `examples/drupal` provisions) gating what's editable.
+  `examples/drupal` provisions) deciding what's editable.
 - Optimistic UI: local state updates ahead of server confirmation, with a
   visible in-flight state.
 - Failure handling as a first-class case: a network or validation failure
-  shows the JSON:API `errors[0].detail` shape plus Retry/Revert actions,
-  rather than crashing or failing silently.
+  shows the JSON:API `errors[0].detail` shape plus Retry/Revert actions.
 
 ## Quick start
 
@@ -55,12 +59,12 @@ OAuth consumer's redirect URI is `http://localhost:3004/callback`, so
 changing it breaks login.
 
 Sign in with **admin / druxt123** (the `examples/drupal` admin, set by its
-provision) to unlock
-editing. The same credentials are shown directly in the app's sidebar
-whenever you're signed out, so there's nothing to look up. The table itself
-renders read-only when signed out; attempting an edit while signed out is a
-real (not simulated) way to see the failure path, since Drupal
-rejects the unauthenticated write.
+provision) to unlock editing. The same credentials are shown directly in the
+app's sidebar whenever you're signed out, so there's nothing to look up.
+
+The table itself renders read-only when signed out. Attempting an edit while
+signed out is a real (not simulated) way to see the failure path, since
+Drupal rejects the unauthenticated write.
 
 ## Configuration
 

@@ -22,12 +22,10 @@ what shows where. Your Nuxt components decide how it looks.
 
 - Vue.js components:
   - **DruxtEntity** renders a Drupal Content Entity by UUID
-  - **DruxtEntityForm** renders a Drupal Content Entity form
+  - **DruxtEntityForm** renders the form of a Drupal content entity
 - **Druxt settings** include and filter resource fields
 - **Druxt Router** integration
 - **@nuxtjs/Storybook** integration
-
----
 
 ## Installation
 
@@ -44,14 +42,17 @@ what shows where. Your Nuxt components decide how it looks.
    ```js
    export default {
      modules: ['druxt-entity'],
+     druxt: {
+       baseUrl: 'https://api.umami.demo.druxtjs.org',
+     },
    };
    ```
 
----
+   Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+A merge to `0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
 
 ```sh
 npm i druxt-entity@dev
@@ -59,25 +60,25 @@ npm i druxt-entity@dev
 
 These are unreleased builds. See [development releases](https://druxtjs.org/how-to/use-development-releases) before using one.
 
-## Vue.js Components
+## Vue.js components
 
 ### DruxtEntity
 
 Renders a Drupal Content Entity by JSON:API resource type, UUID, view mode and schema type.
 
-Fields are rendered as [DruxtField](https://druxtjs.org/api/packages/entity/components/DruxtField) components, based on the Drupal display mode configuration.
+Fields render as [DruxtField](https://druxtjs.org/api/packages/entity/components/DruxtField) components, as the Drupal display mode configures them.
 
 ```vue
 <DruxtEntity :type="resourceType" :uuid="uuid" :mode="displayMode" />
 ```
 
-An entity renders from the Vuex store, so a newer copy stored anywhere, such as a save, shows everywhere it renders, the rows of a view included. Unsaved edits stay on the component that holds them.
+An entity renders from the Vuex store, so a newer copy stored anywhere, such as a save, shows everywhere it renders, the rows of a view included. Unsaved edits stay on the component that holds them, and each language keeps its own. For an entity loaded by its `uuid`, the `entity` property is a copy of the stored entity without edits, with the `included` data of `model`. With `v-model`, or with nothing stored, it is a copy of `model`, edits included. Read `model` for the edited one.
 
-- For more details, refer to the [DruxtEntity component API documentation](https://druxtjs.org/api/packages/entity/components/DruxtEntity).
+API: [DruxtEntity](https://druxtjs.org/api/packages/entity/components/DruxtEntity)
 
 ### DruxtEntityForm
 
-Renders a Drupal Content Entity form with submission and validation support.
+Renders the form of a Drupal content entity, with submission and validation.
 
 ```vue
 <DruxtEntityForm
@@ -101,15 +102,11 @@ Flip `schemaType` between `form` and `view` to preview unsaved edits on the form
 
 `v-model` works through the `Druxt` component too: `<Druxt v-model="entity" module="entity-form" :props-data="{ type, uuid }" />`.
 
-- For more details, refer to the [DruxtEntityForm component API documentation](https://druxtjs.org/api/packages/entity/components/DruxtEntityForm).
+API: [DruxtEntityForm](https://druxtjs.org/api/packages/entity/components/DruxtEntityForm)
 
----
+## Entity queries
 
-## Settings
-
-### Entity queries
-
-Entity query settings can be provided to include related resources and filter the returned fields.
+The `query` setting includes related resources and filters the returned fields.
 
 - **fields** is an array of strings, or an array of arrays. Formatted for the Drupal JSON:API Params `addFields` method, used to filter the returned resource fields.
 - **include** is an array of relationship id's to include in the returned resources.
@@ -163,36 +160,20 @@ druxt: {
 }
 ```
 
----
-
 ## Router support
 
-The DruxtEntity module provides a **DruxtRouterEntity** component that is used by the Druxt Router module to render a Content Entity route.
-
-- For more details, see the [Druxt Router module](https://druxtjs.org/modules/router).
-
----
+The [Druxt Router module](https://druxtjs.org/modules/router) renders a content entity's route with the **DruxtRouterEntity** component, which this module provides.
 
 ## Storybook
 
-DruxtEntity provides zero-config, auto-generated Storybook integration with a live data connection to your Druxt backend.
-
-- For more details, see the [Storybook guide](https://druxtjs.org/how-to/storybook).
-
----
+DruxtEntity adds its stories to Storybook without configuration, with live data from your Drupal backend. See the [Storybook guide](https://druxtjs.org/how-to/storybook).
 
 ## Deprecations
 
 The default DruxtField components are deprecated. See the
 [deprecations page](https://druxtjs.org/modules/entity/deprecations) for what replaces them.
 
----
-
 ## Options
-
-### Druxt Entity options
-
-These options are specific to this module.
 
 | Option                     | Type                     | Required | Default | Description                                                                    |
 | -------------------------- | ------------------------ | -------- | ------- | ------------------------------------------------------------------------------ |
@@ -200,14 +181,7 @@ These options are specific to this module.
 | `entity.query.fields`      | `string[] \| string[][]` | No       | `[]`    | An array of fields, or of field arrays, to filter all Entity JSON:API queries. |
 | `entity.query.schema`      | `boolean`                | No       | `false` | Whether to automatically filter fields based on Display schema.                |
 
-### Base Druxt options
-
-These options are available to all Druxt modules.
-
-| Option    | Type     | Required | Default | Description                                                                  |
-| --------- | -------- | -------- | ------- | ---------------------------------------------------------------------------- |
-| `axios`   | `object` | No       | `{}`    | [Axios instance settings](https://github.com/axios/axios#axioscreateconfig). |
-| `baseUrl` | `string` | Yes      | `null`  | Base URL for the Drupal installation.                                        |
+`baseUrl` is required. It and the other base options are in the [Druxt module's options](https://druxtjs.org/modules/druxt).
 
 ## Links
 

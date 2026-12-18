@@ -21,9 +21,9 @@ set -euo pipefail
 bin_dir="${1:?usage: install-vale.sh <bin-dir> [<styles-dir>]}"
 styles_dir="${2:-}"
 
-pinned_vale="3.17.1"
-pinned_ai_tells="1.31.0"
-pinned_ai_tells_sha256="bc1267248f13e65928475c439ad7ae1bf806a20d09254c08d7d8c4a9c8b811f0"
+pinned_vale="3.30.0"
+pinned_ai_tells="1.37.0"
+pinned_ai_tells_sha256="f8d1e981abbfbac1aa092d1623a1ac9bc935f0b15e8071e7a072915abddf0570"
 
 vale_version="${VALE_VERSION:-$pinned_vale}"
 ai_tells_version="${AI_TELLS_VERSION:-$pinned_ai_tells}"
@@ -31,16 +31,16 @@ ai_tells_version="${AI_TELLS_VERSION:-$pinned_ai_tells}"
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)
     asset="Linux_64-bit"
-    pinned_vale_sha256="db947f89f2292e6a0381a61de155f6a5f5cb4cb460ca178ea412ef605559cefd" ;;
+    pinned_vale_sha256="7405d6da97dc2484650a96fefad003f844ff968def2d7a816e6953f001ab4819" ;;
   Linux-aarch64|Linux-arm64)
     asset="Linux_arm64"
-    pinned_vale_sha256="92d91ebf9ee69ec077379be95cd09e6710ab33d3d5bab66bb482e66ebc80dc23" ;;
+    pinned_vale_sha256="0ca729cfa7bf51f92033c7524a1c8ec9dfe8f6636935de0dc87d8a77ff5b0584" ;;
   Darwin-x86_64)
     asset="macOS_64-bit"
-    pinned_vale_sha256="b37ab999dfd1414d041bd2e94ced103292d634da76f954c385bf789dc7f5f939" ;;
+    pinned_vale_sha256="8e2f00a4b64a211b47ec97303c15cea6ded191d83baf3d548782194fbc4523fa" ;;
   Darwin-arm64)
     asset="macOS_arm64"
-    pinned_vale_sha256="80cacf85ef23f53cfdd77355ec41a6ef99aec136f15dfb3517723482f35593f9" ;;
+    pinned_vale_sha256="c8680746aef073cbb35d84b4e56de5c0d62d03e6d8b7eb6335410c145731cfdc" ;;
   *)
     echo "Unsupported platform: $(uname -s) $(uname -m)" >&2
     exit 2 ;;
@@ -108,32 +108,45 @@ fi
 marker="$styles_dir/ai-tells/.installed-version"
 if [ -f "$marker" ] && [ "$(cat "$marker")" = "$ai_tells_version" ]; then
   echo "ai-tells ${ai_tells_version} already installed in ${styles_dir}"
-  exit 0
-fi
-
-zip="$work/ai-tells.zip"
-fetch "https://github.com/tbhb/vale-ai-tells/releases/download/v${ai_tells_version}/ai-tells.zip" "$zip"
-verify "$zip" "$ai_tells_sha256" || exit 1
-
-# The package is a zip. Not every image has unzip, and every image that runs
-# this has one of the others.
-if command -v unzip >/dev/null 2>&1; then
-  unzip -q -o "$zip" -d "$work/unpacked"
-elif command -v python3 >/dev/null 2>&1; then
-  python3 -m zipfile -e "$zip" "$work/unpacked"
-elif command -v bsdtar >/dev/null 2>&1; then
-  mkdir -p "$work/unpacked" && bsdtar -xf "$zip" -C "$work/unpacked"
 else
-  echo "No unzip, python3 or bsdtar available to unpack the style package." >&2
-  exit 2
+  zip="$work/ai-tells.zip"
+  fetch "https://github.com/tbhb/vale-ai-tells/releases/download/v${ai_tells_version}/ai-tells.zip" "$zip"
+  verify "$zip" "$ai_tells_sha256" || exit 1
+
+  # The package is a zip. Not every image has unzip, and every image that runs
+  # this has one of the others.
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q -o "$zip" -d "$work/unpacked"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -m zipfile -e "$zip" "$work/unpacked"
+  elif command -v bsdtar >/dev/null 2>&1; then
+    mkdir -p "$work/unpacked" && bsdtar -xf "$zip" -C "$work/unpacked"
+  else
+    echo "No unzip, python3 or bsdtar available to unpack the style package." >&2
+    exit 2
+  fi
+
+  if [ ! -d "$work/unpacked/ai-tells/styles/ai-tells" ]; then
+    echo "The style package did not contain styles/ai-tells; its layout has changed." >&2
+    exit 2
+  fi
+  mkdir -p "$styles_dir"
+  rm -rf "$styles_dir/ai-tells"
+  cp -R "$work/unpacked/ai-tells/styles/ai-tells" "$styles_dir/ai-tells"
+  printf '%s\n' "$ai_tells_version" > "$marker"
+  echo "ai-tells ${ai_tells_version} installed in ${styles_dir}"
 fi
 
-if [ ! -d "$work/unpacked/ai-tells/styles/ai-tells" ]; then
-  echo "The style package did not contain styles/ai-tells; its layout has changed." >&2
-  exit 2
+# --- the repository's own styles ----------------------------------------------
+# vale/styles holds the rules this repository keeps itself. They are copied on
+# every run, as they change with the repository and not with the pinned package.
+own_styles="$(cd "$(dirname "$0")/.." && pwd)/vale/styles"
+if [ -d "$own_styles" ]; then
+  mkdir -p "$styles_dir"
+  for style in "$own_styles"/*/; do
+    name="$(basename "$style")"
+    rm -rf "${styles_dir:?}/$name"
+    cp -R "$style" "$styles_dir/$name"
+    echo "style $name installed in ${styles_dir}"
+  done
 fi
-mkdir -p "$styles_dir"
-rm -rf "$styles_dir/ai-tells"
-cp -R "$work/unpacked/ai-tells/styles/ai-tells" "$styles_dir/ai-tells"
-printf '%s\n' "$ai_tells_version" > "$marker"
-echo "ai-tells ${ai_tells_version} installed in ${styles_dir}"

@@ -1,0 +1,12 @@
+# From A11y 0.1.0, https://github.com/jdkato/a11y (MIT; see vale/NOTICE.md). The site's copy: the
+# level is error and the package's tests are left out.
+# Alt text that is the file name: what an editor fills in by default, and
+# what a screen reader would have read anyway.
+extends: existence
+message: "Alt text '%s' is a file name. Describe the image."
+link: https://webaim.org/techniques/alttext/
+level: error
+scope: alt
+nonword: true
+raw:
+  - '(?i)^\s*(?:(?:IMG|DSC|DSCN|DCIM|Screen ?Shot|Screenshot)[ _-]?\d\S*|\S+\.(?:png|jpe?g|gif|svg|webp|bmp|tiff?|avif))\s*$'
