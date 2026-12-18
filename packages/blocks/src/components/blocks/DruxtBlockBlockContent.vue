@@ -88,6 +88,7 @@ export default {
      */
     async langcode() {
       if (this._fetchPromise) await this._fetchPromise
+      if (this._isDestroyed) return
       return this.$fetch()
     },
   },
