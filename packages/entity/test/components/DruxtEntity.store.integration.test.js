@@ -500,6 +500,40 @@ describe('DruxtEntity renders from the store', () => {
       expect(titleOf(b)).toBe(title)
     })
 
+    test('a copy without fields stored while the entity fetches again leaves its content', async () => {
+      const { localVue, store: s, a, b } = await mountPair()
+      const title = titleOf(a)
+      const { id } = pages[0]
+      const held = hold('get', (url) => url.includes(`/node/page/${id}`))
+
+      try {
+        // A collection asked for with `fields[node--page]=id` answers before
+        // the entity's own request does, and stores the page without fields.
+        s.commit('druxt/flushResource', { type: 'node--page', id })
+        await held.hit
+        s.commit('druxt/addResource', {
+          prefix: 'en',
+          resource: {
+            data: { type: 'node--page', id, links: {} },
+            links: { self: { href: `${baseUrl}/en/jsonapi/node/page?fields[node--page]=id` } },
+          },
+        })
+        await localVue.nextTick()
+        for (const vm of [a, b]) {
+          expect(titleOf(vm)).toBe(title)
+          expect((vm.entity.attributes || {}).title).toBe(title)
+        }
+      } finally {
+        held.release()
+      }
+      await settle(localVue)
+      for (const vm of [a, b]) {
+        expect(titleOf(vm)).toBe(title)
+        expect((vm.entity.attributes || {}).title).toBe(title)
+      }
+      expect(a.storedEntity.attributes.title).toBe(title)
+    })
+
     test('a flush during a running fetch fetches after it', async () => {
       // The first answer for the page arrives just after a flush, so the store
       // drops it, as it drops anything fetched before a flush.
@@ -886,6 +920,27 @@ describe('DruxtEntity renders from the store', () => {
       expect(titleOf(form)).toBe(title)
     })
 
+    test('Reset while the store holds a copy without fields returns to what was loaded', async () => {
+      const { localVue, store: s, form } = await mountForm()
+      const title = titleOf(form)
+      const { id } = pages[0]
+      form.model.attributes.title = 'Changed'
+      const get = hold('get', (url) => url.includes(`/node/page/${id}`))
+      try {
+        s.commit('druxt/flushResource', { type: 'node--page', id })
+        await get.hit
+        s.commit('druxt/addResource', { prefix: 'en', resource: { data: { type: 'node--page', id, links: {} } } })
+        await localVue.nextTick()
+        form.onReset()
+        expect(titleOf(form)).toBe(title)
+        expect(form.dirty).toBe(false)
+      } finally {
+        get.release()
+      }
+      await settle(localVue)
+      expect(titleOf(form)).toBe(title)
+    })
+
     test('an edit back to the first value while a save runs stays after a language change', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm()
@@ -985,6 +1040,29 @@ describe('DruxtEntity renders from the store', () => {
         get.release()
       }
       await settle(localVue)
+    })
+
+    test('a save while another entity loads sends nothing', async () => {
+      mockAxios.__signIn('editor')
+      const { localVue, store: s, root, form } = await mountRecipeForm()
+      const { id } = recipes[1]
+      const get = hold('get', (url) => url.includes(`/node/recipe/${id}`))
+      mockAxios.patch.mockClear()
+      try {
+        root.vm.uuid = id
+        await get.hit
+        // The store has the next entity without its fields, so the model is
+        // still the first entity's.
+        s.commit('druxt/addResource', { prefix: 'en', resource: { data: { type: 'node--recipe', id, links: {} } } })
+        await localVue.nextTick()
+        expect(await form.onSubmit()).toBe(false)
+      } finally {
+        get.release()
+      }
+      await settle(localVue)
+
+      expect(mockAxios.patch).not.toHaveBeenCalled()
+      expect(form.model.id).toBe(id)
     })
 
     test('a save that returns after the form moved to another entity leaves that entity alone', async () => {
@@ -1213,6 +1291,29 @@ describe('DruxtEntity renders from the store', () => {
       expect(form.model.attributes.langcode).toBe('es')
       expect(titleOf(form)).not.toBe('Default edit')
       expect(form.dirty).toBe(false)
+    })
+
+    test("Reset of a parent's value clears the response when the stored copy has fewer fields", async () => {
+      const { localVue, store: s } = setup()
+      localVue.component('DruxtEntityForm', DruxtEntityForm)
+      const { id } = pages[0]
+      const reset = jest.fn()
+      const root = mount({
+        data: () => ({ value: { ...copy(pages[0]), included: undefined } }),
+        template: '<DruxtEntityForm ref="form" v-model="value" type="node--page" langcode="en" @reset="reset" />',
+        methods: { reset },
+      }, { localVue, store: s, mocks: { ...mocks, $druxt: s.$druxt }, stubs: ['DruxtDebug', 'DruxtEntityFormButtons'] })
+      await settle(localVue)
+      const form = root.vm.$refs.form
+
+      s.commit('druxt/addResource', { prefix: 'en', resource: { data: { type: 'node--page', id, links: {} } } })
+      await localVue.nextTick()
+      form.response = { errors: [{ detail: 'Refused' }] }
+
+      expect(form.onReset()).toBe(undefined)
+      expect(form.response).toBe(undefined)
+      expect(reset).toHaveBeenCalledTimes(1)
+      expect(titleOf(form)).toBe(pages[0].attributes.title)
     })
 
     test('Reset returns to the stored resource', async () => {

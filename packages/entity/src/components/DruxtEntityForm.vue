@@ -129,15 +129,18 @@ export default {
       // Until this language loads, `entity` can still be the previous
       // language's model. A reset now would mark that model as this language's.
       if (this._druxtLoaded && this._druxtModelLang !== this.lang) return false
-      if (this.storedEntity) {
+      // A parent's value is the model whatever the store has, so `entity` is
+      // that value.
+      const fromParent = this.value !== undefined && this.value !== null
+      if (this.storedEntity && (fromParent || this.hasModelFields(this.storedEntity))) {
         this.setModelFromStore(this.entity)
-      } else if (this.uuid) {
-        // The store doesn't have the entity, as happens while it loads again
-        // after a flush. Reset to the pristine copy instead. While another
+      } else if (this.uuid || this.storedEntity) {
+        // The store doesn't have the whole entity, as happens while it loads
+        // again after a flush. Reset to the pristine copy instead. While another
         // entity loads, that copy is still the previous entity's, so it is
         // used only when its ID matches.
         const copy = typeof this._druxtPristine === 'string' ? JSON.parse(this._druxtPristine) : {}
-        if (copy.id !== this.uuid) return false
+        if (copy.id !== (this.uuid || (this.model || {}).id)) return false
         this.setModelFromStore({ ...copy, included: (this.model || {}).included })
       }
       this.response = undefined
@@ -153,13 +156,17 @@ export default {
      * - Catches errors.
      * - Emits `submit` or `error` event.
      *
-     * @return {Promise<(boolean|undefined)>} `false` when nothing is sent: a save is already running, or the next language is still loading.
+     * @return {Promise<(boolean|undefined)>} `false` when nothing is sent: a save is already running, or the next language or another entity is still loading.
      */
     async onSubmit() {
       if (this.submitting) return false
       // After a language change, the model is still the previous language's
       // until this language loads. A save now would write it to this language.
       if (this._druxtLoaded && this._druxtModelLang !== this.lang) return false
+      // While another entity loads, the model is still the previous entity's.
+      // A save now would write to that entity.
+      const fromParent = this.value !== undefined && this.value !== null
+      if (!fromParent && this.uuid && (this.model || {}).id && this.model.id !== this.uuid) return false
       this.submitting = true
 
       let method = 'createResource'
