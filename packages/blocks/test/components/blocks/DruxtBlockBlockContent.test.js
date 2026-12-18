@@ -71,6 +71,29 @@ describe('Component - DruxtBlockBlockContent', () => {
     expect($fetch).toHaveBeenCalledTimes(1)
   })
 
+  test('a switch during a fetch waits for it, then fetches the new language', async () => {
+    const query = new DrupalJsonApiParams().addFilter('settings.provider', 'block_content')
+    const mockBlock = await getMockResource('block--block', query)
+    store.commit('druxt/addResource', { resource: mockBlock, prefix: 'en' })
+
+    const $fetch = jest.fn()
+    const wrapper = mountComponent(mockBlock.data, {
+      mocks: { $fetchState: { pending: false }, $fetch, $store: store, $route: { meta: {} } },
+      propsData: { block: mockBlock.data, langcode: 'en' },
+    })
+
+    // Nuxt 2 keeps a running fetch here, and $fetch() returns it while it runs.
+    let settle
+    wrapper.vm._fetchPromise = new Promise((resolve) => { settle = resolve })
+
+    await wrapper.setProps({ langcode: 'es' })
+    expect($fetch).not.toHaveBeenCalled()
+
+    settle()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect($fetch).toHaveBeenCalledTimes(1)
+  })
+
   test('renders nothing while the store holds no resource, and again after a flush', async () => {
     const query = new DrupalJsonApiParams().addFilter('settings.provider', 'block_content')
     const mockBlock = await getMockResource('block--block', query)
