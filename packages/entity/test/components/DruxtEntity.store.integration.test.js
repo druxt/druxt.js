@@ -1291,6 +1291,29 @@ describe('DruxtEntity renders from the store', () => {
       expect(form.dirty).toBe(false)
     })
 
+    test("Reset of a parent's value clears the response when the stored copy has fewer fields", async () => {
+      const { localVue, store: s } = setup()
+      localVue.component('DruxtEntityForm', DruxtEntityForm)
+      const { id } = pages[0]
+      const reset = jest.fn()
+      const root = mount({
+        data: () => ({ value: { ...copy(pages[0]), included: undefined } }),
+        template: '<DruxtEntityForm ref="form" v-model="value" type="node--page" langcode="en" @reset="reset" />',
+        methods: { reset },
+      }, { localVue, store: s, mocks: { ...mocks, $druxt: s.$druxt }, stubs: ['DruxtDebug', 'DruxtEntityFormButtons'] })
+      await settle(localVue)
+      const form = root.vm.$refs.form
+
+      s.commit('druxt/addResource', { prefix: 'en', resource: { data: { type: 'node--page', id, links: {} } } })
+      await localVue.nextTick()
+      form.response = { errors: [{ detail: 'Refused' }] }
+
+      expect(form.onReset()).toBe(undefined)
+      expect(form.response).toBe(undefined)
+      expect(reset).toHaveBeenCalledTimes(1)
+      expect(titleOf(form)).toBe(pages[0].attributes.title)
+    })
+
     test('Reset returns to the stored resource', async () => {
       const { localVue, store: s, form } = await mountForm()
       form.model.attributes.title = 'Changed'

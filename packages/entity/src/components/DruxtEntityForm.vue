@@ -129,7 +129,10 @@ export default {
       // Until this language loads, `entity` can still be the previous
       // language's model. A reset now would mark that model as this language's.
       if (this._druxtLoaded && this._druxtModelLang !== this.lang) return false
-      if (this.storedEntity && this.hasModelFields(this.storedEntity)) {
+      // A parent's value is the model whatever the store has, so `entity` is
+      // that value.
+      const fromParent = this.value !== undefined && this.value !== null
+      if (this.storedEntity && (fromParent || this.hasModelFields(this.storedEntity))) {
         this.setModelFromStore(this.entity)
       } else if (this.uuid || this.storedEntity) {
         // The store doesn't have the whole entity, as happens while it loads
