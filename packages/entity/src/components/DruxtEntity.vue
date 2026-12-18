@@ -23,6 +23,20 @@ const pristineOf = (data) => {
 }
 
 /**
+ * Checks that a stored copy of an entity has every field the model has. A
+ * collection fetched with fewer fields can store the entity before the
+ * entity's own fetch does, as it does after a flush, and that copy can't
+ * stand in for the model.
+ *
+ * @param {object} stored - The stored JSON:API resource data.
+ * @param {object} model - The model object.
+ * @return {boolean} True when the stored copy has the model's fields.
+ */
+const hasFieldsOf = (stored, model) => ['attributes', 'relationships'].every((key) =>
+  Object.keys((model || {})[key] || {}).every((field) => field in ((stored || {})[key] || {}))
+)
+
+/**
  * Returns, as JSON, the resources that the relationships of entity data link
  * to. Included resources belong to those links, so two copies of an entity
  * can share them only when this JSON matches.
@@ -198,10 +212,10 @@ export default {
      * @param {object} vm.model - The model object.
      * @param {object} vm.storedEntity - The entity's resource in the store.
      * @param {object} vm.value - The Vue.js v-model value.
-     * @return {object} A copy of the stored entity, with the model's included resource data, or a copy of the model when nothing is stored or the parent passes `value`.
+     * @return {object} A copy of the stored entity, with the model's included resource data. A copy of the model when nothing is stored, the parent passes `value`, or the stored entity lacks fields the model has.
      */
     entity: ({ model, storedEntity, value }) => {
-      if ((value !== undefined && value !== null) || !storedEntity) return { ...model }
+      if ((value !== undefined && value !== null) || !storedEntity || !hasFieldsOf(storedEntity, model)) return { ...model }
       const entity = JSON.parse(JSON.stringify(storedEntity))
       if ((model || {}).included !== undefined) entity.included = model.included
       return entity
@@ -337,6 +351,9 @@ export default {
         return
       }
       if (this.value !== undefined && this.value !== null) return
+      // A copy with fewer fields than the model isn't the whole entity. The
+      // fetch that follows a flush brings the rest.
+      if (!hasFieldsOf(to, this.model)) return
       // The store makes a new object for each write, even one that changes
       // nothing, such as this entity's own fetch. Skip a write that matches
       // the pristine copy.

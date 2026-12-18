@@ -500,6 +500,38 @@ describe('DruxtEntity renders from the store', () => {
       expect(titleOf(b)).toBe(title)
     })
 
+    test('a copy without fields stored while the entity fetches again leaves its content', async () => {
+      const { localVue, store: s, a, b } = await mountPair()
+      const title = titleOf(a)
+      const { id } = pages[0]
+      const held = hold('get', (url) => url.includes(`/node/page/${id}`))
+
+      // A collection asked for with `fields[node--page]=id` answers before
+      // the entity's own request does, and stores the page without fields.
+      s.commit('druxt/flushResource', { type: 'node--page', id })
+      await held.hit
+      s.commit('druxt/addResource', {
+        prefix: 'en',
+        resource: {
+          data: { type: 'node--page', id, links: {} },
+          links: { self: { href: `${baseUrl}/en/jsonapi/node/page?fields[node--page]=id` } },
+        },
+      })
+      await localVue.nextTick()
+      for (const vm of [a, b]) {
+        expect(titleOf(vm)).toBe(title)
+        expect((vm.entity.attributes || {}).title).toBe(title)
+      }
+
+      held.release()
+      await settle(localVue)
+      for (const vm of [a, b]) {
+        expect(titleOf(vm)).toBe(title)
+        expect((vm.entity.attributes || {}).title).toBe(title)
+      }
+      expect(a.storedEntity.attributes.title).toBe(title)
+    })
+
     test('a flush during a running fetch fetches after it', async () => {
       // The first answer for the page arrives just after a flush, so the store
       // drops it, as it drops anything fetched before a flush.
