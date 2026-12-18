@@ -61,6 +61,13 @@ export default {
   },
 
   watch: {
+    // A link's click changes the URL and doesn't set the sort. Inside a view
+    // the view passes the URL's sort down. Sorts used alone read it here.
+    '$route.query.sort'(to) {
+      if (!this.route || to === this.model) return
+      if ((this.sorts || []).some((sort) => sort.id === to)) this.model = to
+    },
+
     model(to, from) {
       if (to !== from) {
         /**
@@ -102,11 +109,12 @@ export default {
      * @param {object} context - The module component ViewModel.
      * @param {string} context.model - The selected sort ID.
      * @param {object} context.options - The Exposed form options.
+     * @param {boolean} context.route - Whether the sorts' links change the URL.
      * @param {object[]} context.sorts - The Exposed Sort objects.
      * @param {string} context.type - The Exposed form type.
      * @returns {PropsData}
      */
-    propsData: ({ model, options, sorts, type }) => ({ options, sorts, type, value: model }),
+    propsData: ({ model, options, route, sorts, type }) => ({ options, route, sorts, type, value: model }),
 
     /**
      * Provides the scoped slots object for the Module render function.

@@ -1,5 +1,6 @@
 import 'regenerator-runtime/runtime'
 import { createLocalVue, mount } from '@vue/test-utils'
+import Vue from 'vue'
 import Vuex from 'vuex'
 
 import { DruxtClient, DruxtStore } from '../../../druxt/src'
@@ -98,6 +99,34 @@ describe('DruxtViewsSorts', () => {
       'DruxtViewsSortsTest',
       'DruxtViewsSortsDefault'
     ])
+  })
+
+  test('a wrapper gets the route setting', async () => {
+    const wrapper = mountComponent({ type: 'test', route: false })
+    expect(DruxtViewsSorts.druxt.propsData(wrapper.vm).route).toBe(false)
+  })
+
+  test('sorts used alone take the sort from the URL a link opens', async () => {
+    const $route = Vue.observable({ query: {} })
+    const mounted = (propsData) => mount(DruxtViewsSorts, {
+      localVue,
+      mocks: { $fetch: jest.fn(), $fetchState: { pending: true }, $nuxt: { context: { isDev: false } }, $route },
+      propsData: { type: 'test', sorts: [{ expose: { label: 'Test' }, id: 'test' }], ...propsData },
+      store,
+    })
+    const wrapper = mounted()
+    const kept = mounted({ route: false })
+
+    // A sort the component doesn't have is another view's.
+    $route.query = { sort: 'other' }
+    await localVue.nextTick()
+    expect(wrapper.emitted().input).toBeUndefined()
+
+    $route.query = { sort: 'test' }
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('test')
+    expect(wrapper.emitted().input.pop()).toStrictEqual(['test'])
+    expect(kept.emitted().input).toBeUndefined()
   })
 
   test('sorts with the route setting off change the sort without navigating', async () => {

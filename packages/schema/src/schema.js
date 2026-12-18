@@ -256,6 +256,7 @@ class DruxtSchema {
    * @param {object} [options] - The options, as `getPrefixes()` takes them.
    *
    * @returns {Promise<void>}
+   * @private
    */
   async defaultPrefix(options) {
     await this.getPrefixes(options).catch(() => {})
