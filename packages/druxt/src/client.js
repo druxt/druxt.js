@@ -475,7 +475,7 @@ class DruxtClient {
    *
    * @param {string} url - The URL to GET.
    * @param {object} [options] - An Axios options object.
-   * @param {boolean} [options.bypassCache] - Fetch from Drupal even when the server cache holds the URL, and store the fresh response.
+   * @param {boolean} [options.bypassCache] - Fetch from Drupal even when the URL is in the server cache, and store the fresh response.
    * @param {string} [options.cacheArea] - A cache area of the caller's own, such as `menu`. Its responses are kept without `cache.content`.
    *
    * @returns {object} The Axios response.
@@ -617,7 +617,7 @@ class DruxtClient {
   async fetchIndex(prefix) {
     const url = [prefix, this.options.endpoint].join('')
     const { data } = await this.get(url, { cacheArea: 'index' })
-    // Built once for as long as the cache answers with the same responses.
+    // Built once for as long as the cache returns the same responses.
     const entryOf = (document) => (lifetimes.get(document) || {}).entry
     const resourceConfig = (data.links || {})[this.options.jsonapiResourceConfig]
     let config

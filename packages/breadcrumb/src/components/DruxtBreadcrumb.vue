@@ -198,7 +198,7 @@ export default {
     },
 
     /**
-     * Says whether the store still holds the route for the breadcrumb's path.
+     * Says whether the route for the breadcrumb's path is still in the store.
      * After a flush, such as `druxt/clearCache` on a sign-out, the breadcrumb
      * fetches its crumbs again. Crumbs given by v-model are never fetched.
      *

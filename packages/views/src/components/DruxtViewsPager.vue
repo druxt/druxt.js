@@ -2,7 +2,7 @@
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
 /**
- * Writes one pager's page into a `page` query value, keeping the others.
+ * Writes one pager's page into a `page` query value and keeps the other pagers' pages.
  *
  * Drupal keeps every pager on a page in one value, comma separated in pager ID
  * order, so `0,2` is page 2 for pager 1.
@@ -204,7 +204,7 @@ export default {
     slots(h) {
       const self = this
       // A link to the page, or a button for a pager kept out of the URL. The
-      // view follows the URL the link opens, so the link leaves the page to it.
+      // view follows the URL the link opens. The link doesn't set the page itself.
       const link = (target, label) => (self.route
         ? h('NuxtLink', {
           props: { to: self.getRoute(target) },

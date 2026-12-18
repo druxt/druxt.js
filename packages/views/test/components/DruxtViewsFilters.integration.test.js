@@ -627,8 +627,8 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     })
 
     test('two writes in flight at once keep each other\'s keys', async () => {
-      // page_2 is page_1 with pager 1 and no exposed filter, so the two views
-      // own different keys of the URL.
+      // page_2 is page_1 with pager 1 and without an exposed filter. The two
+      // views write different keys of the URL.
       const get = mockAxios.get.getMockImplementation()
       mockAxios.get.mockImplementation((url, config) => get(url.replace('/page_2', '/page_1'), config))
       try {
@@ -704,7 +704,7 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
     const { wrapper, route, flush, requests } = await mountView({ propsData: recipes })
     await flush()
 
-    // The request for the easy recipes is held until the URL has moved on.
+    // The request for the easy recipes waits until the URL has moved on.
     const get = mockAxios.get.getMockImplementation()
     let release
     const held = new Promise((resolve) => { release = resolve })
@@ -767,8 +767,8 @@ describe('DruxtViewsFilters, mounted in a DruxtView against the mock', () => {
   test('clearing a filter while its URL write is pending leaves the URL clear', async () => {
     const { wrapper, route, router, flush } = await mountView({ propsData: recipes })
     await flush()
-    // Each navigation is held back, as an async guard holds it, and only the
-    // newest commits, since Vue Router cancels a pending one for a newer one.
+    // Each navigation is delayed, as an async guard delays it. The newest one
+    // commits, since Vue Router cancels a pending one for a newer one.
     const pending = []
     router.replace.mockImplementation(({ query: to }) => new Promise((resolve) => {
       pending.push(() => { route.query = to; resolve() })

@@ -256,7 +256,7 @@ class DruxtRouter {
    */
   getRedirect (path, route = {}) {
     // The URL prefix the route's language is served under, which needn't be its langcode. A released Decoupled
-    // Router reports no langcode, and was asked under the path's own prefix, so that prefix is the route's.
+    // Router doesn't report a langcode. It was asked under the path's own prefix, and that prefix is the route's.
     const langcode = (route.props || {}).langcode || ''
     const prefix = !langcode
       ? this.pathPrefix(Url(path).pathname)
@@ -267,7 +267,7 @@ class DruxtRouter {
       return route.redirect[0].to
     }
     const url = Url(path)
-    // The route was found by the path alone, so a redirect keeps the query and hash.
+    // The route was found by the path alone. A redirect keeps the query and hash.
     const rest = `${url.query || ''}${url.hash || ''}`
 
     // Redirect to root if route is home path but path isn't root.

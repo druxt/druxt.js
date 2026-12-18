@@ -73,7 +73,7 @@ const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
     // Nuxt runs the server bundle in a new context under `nuxt dev`, sharing process but not globalThis.
     // Keyed by base URL, so apps for different sites in one process never share a refresh.
     // The plugin asks by the built file's path: a schema ID, or `labels/<langcode>` for a language's labels. A path
-    // that is neither resolves to null, so the server render uses the built file for it.
+    // that is neither resolves to null. The server render then uses the built file for it.
     const refreshes = process[Symbol.for('druxt.schemaRefresh')] || (process[Symbol.for('druxt.schemaRefresh')] = new Map())
     refreshes.set(options.baseUrl, (path) => {
       const langcode = parseLabelsPath(path)
@@ -92,8 +92,8 @@ const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
     // The languages are read first, with the build's own read, so the schemas are in the default language.
     const { schemas } = await druxtSchema.get({ build: this.nuxt })
 
-    // Throw error if no schema files generated. Drupal only reports the displays
-    // it withheld when `jsonapi.debug` is on, so the message names both causes.
+    // Throw error if no schema files generated. The message gives both causes,
+    // because Drupal only reports the displays it withheld when `jsonapi.debug` is on.
     if (!Object.entries(schemas).length) {
       throw new Error([
         'No Druxt Schema files generated.',

@@ -90,7 +90,7 @@ describe('DruxtEntityForm', () => {
     expect(wrapper.vm.errors).toBe(undefined)
     expect(wrapper.vm.$refs.title.errors.length).toBe(0)
 
-    // The save reached the store, under the ID Drupal gave the new page.
+    // The store has the saved page, under the ID Drupal gave it.
     const id = wrapper.vm.response.data.data.id
     expect(store.state.druxt.resources['node--page'][id][undefined].data.attributes.title).toBe('Test')
 

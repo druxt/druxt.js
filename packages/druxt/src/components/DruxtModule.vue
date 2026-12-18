@@ -391,8 +391,8 @@ export default {
   },
 
   created() {
-    // A module whose `druxt.stored` says the store no longer holds what it
-    // shows fetches again, such as after `druxt/clearCache` on a sign-out. It
+    // A module whose `druxt.stored` says the store has lost what it shows
+    // fetches again, such as after `druxt/clearCache` on a sign-out. It
     // keeps showing what it has until the answer arrives.
     const { stored } = this.$options.druxt || {}
     if (this.$isServer || typeof stored !== 'function') return
@@ -403,11 +403,11 @@ export default {
     // `$fetch()` joined the running fetch, or when the fetch refused its answer
     // for a new key or language, or when a flush happened meanwhile, since the
     // store then kept nothing from that fetch, or kept another module's
-    // partial copy. Failures are not retried. The store answers a fetch when it
-    // has what the fetch asks for.
+    // partial copy. Failures are not retried. A fetch doesn't make a request
+    // when the store has what it needs.
     this._druxtTrackFetch = () => {
       let flushed = false
-      // Every Druxt store names its flush mutations `flush…`.
+      // The flush mutations of the Druxt stores start with `flush`.
       const stop = typeof (this.$store || {}).subscribe === 'function'
         ? this.$store.subscribe(({ type }) => { if (/(^|\/)flush[A-Z]/.test(type)) flushed = true })
         : () => {}

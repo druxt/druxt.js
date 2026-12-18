@@ -81,7 +81,7 @@ describe('DruxtViewsSorts', () => {
     const link = defaultSlot.children[1].children[0].children[0]
     expect(link.data.props.to).toStrictEqual({ query: { sort: 'test' } })
     // The view follows the URL the link opens. A click that also set the sort
-    // made the view write the URL while a navigation guard held the link's
+    // made the view write the URL while a navigation guard delayed the link's
     // own navigation. That write cancelled it, and Back then skipped a page.
     expect((link.data.nativeOn || {}).click).toBeUndefined()
     expect((link.data.on || {}).click).toBeUndefined()

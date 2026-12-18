@@ -31,7 +31,7 @@ app.post('/add', async (req, res) => {
   const dest = 'components/' + path.replace(settings.component, prefix) + '.vue'
 
   // The checks above keep the file inside the project's components directory.
-  // This one holds whatever they become: nothing is written outside of it.
+  // This one applies whatever they become: nothing is written outside of it.
   const root = resolve('components')
   const file = resolve(dest)
   if (!file.startsWith(root + sep)) {

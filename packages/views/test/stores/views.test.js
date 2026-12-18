@@ -68,7 +68,7 @@ describe('DruxtViewsStore', () => {
     store.commit('druxt/views/flushResults', { viewId, displayId, prefix})
     expect(store.state['druxt/views'].results[viewId][displayId]).toStrictEqual({})
 
-    // A flush of results that aren't stored changes nothing.
+    // A flush of results that aren't stored doesn't change the store.
     store.commit('druxt/views/flushResults', { viewId, displayId, prefix, hash: '_default'})
     store.commit('druxt/views/flushResults', { viewId: 'missing', displayId, prefix})
     expect(store.state['druxt/views'].results[viewId][displayId]).toStrictEqual({})

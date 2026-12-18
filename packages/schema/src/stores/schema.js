@@ -102,7 +102,7 @@ const DruxtSchemaStore = ({ store }) => {
        *
        * @name get
        * @action get=schema
-       * @param {SchemaConfiguration} resource - The requested resource schema configuration object, and an optional `langcode`.
+       * @param {SchemaConfiguration} resource - The configuration of the requested schema, and an optional `langcode`.
        * @returns {Schema} The Druxt Schema object.
        *
        * @example @lang js

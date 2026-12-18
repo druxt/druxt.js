@@ -330,7 +330,7 @@ export default {
     propsData: ({ model, parentId }) => ({ items: model, parentId, value: model }),
 
     /**
-     * Says whether the store still holds the menu, keyed by its language, name
+     * Says whether the menu is still in the store, keyed by its language, name
      * and query. After a flush, such as `druxt/clearCache` or a sign-out, the
      * menu fetches again. A menu given by v-model is never fetched.
      *

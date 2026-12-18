@@ -1058,7 +1058,7 @@ describe('DruxtEntity renders from the store', () => {
         expect(form._druxtPristineLang).toBe('en')
         expect(form._druxtDrafts.en).toBeUndefined()
         save.release()
-        // The save returns while the form still holds the English model, with Spanish chosen.
+        // The save returns while the form's model is still English, with Spanish chosen.
         await saving
         expect(form._druxtModelLang).toBe('en')
         expect(form._druxtPristineLang).toBe('en')

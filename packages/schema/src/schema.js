@@ -83,7 +83,7 @@ class DruxtSchema {
    *
    * The collection is read page by page. When a page after the first fails,
    * it is read again filtered by entity type, and by bundle for an entity type
-   * with more than one page of items, so that every request asks for a
+   * with more than one page of items. Each of those requests is for a
    * first page. Drupal Canvas 1.12.0 answers 500 to any page of a
    * configuration collection after the first. A bundle with more than one
    * page of items of its own is still read to its last page, so on such a
@@ -249,8 +249,8 @@ class DruxtSchema {
   }
 
   /**
-   * Reads the languages before a schema is generated. The default language's URL prefix can come from that read, and
-   * the labels are compared with the default language's, so the schemas are generated under the same prefix. A read
+   * Reads the languages before a schema is generated. That read can give the default language's URL prefix. The
+   * schemas are generated under that prefix, because the labels are compared with the default language's. A read
    * that fails leaves the prefixes the options give.
    *
    * @param {object} [options] - The options, as `getPrefixes()` takes them.
@@ -263,11 +263,11 @@ class DruxtSchema {
 
   /**
    * Each language's URL prefix, read from Drupal once, with the prefixes in the `prefixes` option over them, as
-   * `getLanguages()` gives them. A read that finds no languages isn't kept, as an unreachable Drupal gives none
-   * too, so the next call reads again.
+   * `getLanguages()` gives them. A read that returns an empty list isn't cached, because an unreachable Drupal
+   * returns one too. The next call reads again.
    *
    * @param {object} [options] - The options.
-   * @param {object} [options.build] - The build reading them, so its modules share one read, as `getLanguages()` takes it.
+   * @param {object} [options.build] - The build reading them, as `getLanguages()` takes it. The modules of one build share one read.
    *
    * @returns {Promise<object>} The URL prefix of each langcode, empty for a site with one language.
    */
@@ -279,7 +279,7 @@ class DruxtSchema {
           if (this.prefixesRead === read) this.prefixesRead = null
           return {}
         }
-        // The client reaches each language under these too.
+        // The client requests each language under these too.
         this.druxt.options.prefixes = Object.fromEntries(languages.map((language) => [language.langcode, language.prefix]))
         return this.druxt.options.prefixes
       })

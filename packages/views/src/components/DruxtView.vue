@@ -18,7 +18,7 @@ import { mapActions } from 'vuex'
 const readPage = (value, id) => parseInt(String(value === undefined || value === null ? '' : value).split(',')[id]) || null
 
 /**
- * Writes one pager's page into a `page` query value, keeping the others.
+ * Writes one pager's page into a `page` query value and keeps the other pagers' pages.
  *
  * @param {string} [value] - The `page` query value.
  * @param {number} id - The pager ID.
@@ -262,7 +262,7 @@ export default {
     },
 
     /**
-     * Whether the store still holds the results this view shows. A flush at
+     * Whether the results this view shows are still in the store. A flush at
      * any level removes them, and this turns `false`.
      *
      * @type {boolean}
@@ -274,8 +274,8 @@ export default {
     },
 
     /**
-     * The URL query keys of the exposed filters: each filter's identifier, its
-     * operator's when the operator is exposed, and a grouped filter's.
+     * The URL query keys of the exposed filters. Each filter adds its
+     * identifier. An exposed operator and a grouped filter add theirs too.
      *
      * Views on a page with the same identifier share its value, as they do
      * on a page Drupal renders.
@@ -379,8 +379,8 @@ export default {
      */
     storedResults() {
       const viewId = this.viewId || (((this.view || {}).data || {}).attributes || {}).drupal_internal__id
-      // The views store is one module named `druxt/views`, so its state sits
-      // under that key.
+      // The views store is one module named `druxt/views`. Its state is under
+      // that key.
       return ((((this.$store.state['druxt/views'] || {}).results || {})[viewId] || {})[this.displayId] || {})[this.lang] || {}
     },
 
@@ -396,8 +396,8 @@ export default {
 
   watch: {
     '$route.query'(to, from) {
-      // A navigation that commits overtakes a write still held, which won't
-      // commit now, so the next write starts from this query.
+      // A navigation that commits replaces a write still pending. That write
+      // won't commit now, and the next write starts from this query.
       const pending = this.$router && pendingQueries.get(this.$router)
       if (pending && stringify(pending) !== stringify(to || {})) pendingQueries.delete(this.$router)
 
@@ -411,7 +411,7 @@ export default {
       // the hash, so compare what the query holds.
       if (stringify(to || {}) === stringify(from || {})) return
 
-      // A view kept out of the URL keeps its own values, whatever the URL holds.
+      // A view kept out of the URL ignores the URL and keeps the values it has.
       if (!this.writesRoute()) return
 
       // Another view or a link changed the URL. A view that writes the URL
@@ -440,7 +440,7 @@ export default {
       // Another display can own other parts of the URL, such as another
       // pager's place in `page`.
       // A view kept out of the URL opens the new display at its page there,
-      // and keeps its own filter and sort.
+      // and keeps the filter and sort it has.
       if (this.view && this.$route) {
         if (this.writesRoute()) this.applyRoute(this.$route.query, false, this.keptFilter(this.$route.query))
         else this.model.page = this.fromRoute(this.$route.query).page
@@ -549,7 +549,7 @@ export default {
   },
 
   mounted() {
-    // A view that mounts with no results and no fetch running was rendered on
+    // A view that mounts without results while it isn't fetching was rendered on
     // the server, and Drupal refused its results there. Mark it as refused, so
     // that the next flush fetches them.
     if (!this.resource && !(this.$fetchState || {}).pending) this._druxtRefused = true
@@ -557,7 +557,7 @@ export default {
     // If static, re-fetch data allowing for cache-bypass.
     // @TODO - Don't re-fetch in serverless configuration.
     if (this.$store.app.context.isStatic) {
-      // `nuxt generate` rendered the page with no query, so the view opens
+      // `nuxt generate` rendered the page without a query, and the view opens
       // with the first page. It takes what it owns of the URL the page opened
       // at, as a server-rendered view does, before the URL hears from it.
       if (this.view && this.$route) this.applyRoute(this.$route.query, false, (this.value || {}).filter)

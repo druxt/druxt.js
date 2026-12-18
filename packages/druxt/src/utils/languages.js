@@ -8,7 +8,7 @@ const languageType = 'configurable_language--configurable_language'
 const timeout = 30000
 
 // One read per build, by backend and endpoint, as the Druxt and router modules each read the languages. A build is
-// known by its Nuxt instance, so a new build reads again.
+// known by its Nuxt instance. A new build reads again.
 const builds = new WeakMap()
 
 /**
@@ -30,7 +30,7 @@ const builds = new WeakMap()
  * JSON:API index or the language list can't be read, or takes more than 30 seconds, no languages are returned.
  *
  * The `prefixes` option overrides what is read, language by language. A language it names is not asked for, a
- * language only it names is added, and it stands alone when Drupal can't be reached.
+ * language only it names is added, and it is used alone when Drupal can't be reached.
  *
  * @example @lang js
  * const languages = await getLanguages(druxt, { endpoint: '/jsonapi' })
@@ -39,7 +39,7 @@ const builds = new WeakMap()
  * @param {DruxtClient} druxt - A Druxt client, without the API proxy.
  * @param {object} [options] - The options.
  * @param {string} [options.endpoint=/jsonapi] - The JSON:API endpoint.
- * @param {object} [options.build] - The build reading them, such as a Nuxt module's `this.nuxt`, so its modules share
+ * @param {object} [options.build] - The build reading them, such as a Nuxt module's `this.nuxt`. Its modules share
  *   one read and its warnings show once. Without it, each call reads again.
  * @param {object} [options.prefixes] - The URL prefixes to use whatever Drupal gives, by langcode, such as
  *   `{ es: 'spanish' }`.
@@ -90,8 +90,8 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
     return `${url.pathname.slice(basePath.length - 1)}${url.search}`
   }
 
-  // The language Drupal answers a request at `path` in, the path its index names itself at, and the resource types
-  // it lists. Nothing, for a failed request.
+  // Requests `path` and returns the language of Drupal's response, with the path its index names itself at and the
+  // resource types it lists. Nothing, for a failed request.
   const answer = async (path) => {
     try {
       const response = await druxt.axios.get(path, { timeout, validateStatus: () => true })
@@ -126,7 +126,7 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
   if (!unprefixed.types.includes(languageType)) return []
 
   // The language list is read where the unprefixed index says it is, which was just found to answer. The client's
-  // own collection request goes under the default language's prefix. When the options name a default language and
+  // own collection request goes under the default language's prefix. When the options set a default language and
   // leave its prefix out, that prefix is taken to be the langcode, which Drupal needn't serve.
   let langcodes
   try {

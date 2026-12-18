@@ -6,7 +6,7 @@ import net from 'net'
 
 import { DruxtClient } from '../src/client'
 
-// The real Axios, so each request goes over HTTP.
+// The real Axios, to send each request over HTTP.
 jest.mock('axios', () => jest.requireActual('axios'))
 
 // A server that keeps the first line of each request as its bytes, and answers with an empty JSON:API document.

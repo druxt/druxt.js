@@ -133,7 +133,7 @@ describe('DruxtRouter follows the store', () => {
       await localVue.nextTick()
       next = mockAxios.__hold(/\/router\/translate-path/)
       old.release()
-      // The fetch for '/' has settled, and the one for the new path is held.
+      // The fetch for '/' has settled, and the mock is delaying the one for the new path.
       await next.entered
       expect(router.model).toBe(shown)
     } finally {

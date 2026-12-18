@@ -37,8 +37,8 @@ const english = {
   'node.recipe.field_difficulty': ['Difficulty', null],
 }
 
-// A Drupal that isn't read, so the prefixes in the options are the languages there are, as `getLanguages()` gives them
-// then. The tests of a site whose languages are read set their own answer.
+// A Drupal that isn't read. The languages are then the prefixes in the options, as `getLanguages()` gives them.
+// The tests of a site whose languages are read set their own answer.
 const unread = async (druxt, { prefixes = {} } = {}) => Object.entries(prefixes).map(([langcode, prefix]) => ({ langcode, prefix }))
 
 describe('DruxtSchema.getLabels', () => {
