@@ -54,6 +54,23 @@ describe('Component - DruxtBlockBlockContent', () => {
     ])
   })
 
+  test('fetches the block again in the language switched to', async () => {
+    const query = new DrupalJsonApiParams().addFilter('settings.provider', 'block_content')
+    const mockBlock = await getMockResource('block--block', query)
+    store.commit('druxt/addResource', { resource: mockBlock, prefix: 'en' })
+
+    const $fetch = jest.fn()
+    const wrapper = mountComponent(mockBlock.data, {
+      mocks: { $fetchState: { pending: false }, $fetch, $store: store, $route: { meta: {} } },
+    })
+    await wrapper.setProps({ langcode: 'en' })
+    $fetch.mockClear()
+
+    // The same component, reused on the page's translation.
+    await wrapper.setProps({ langcode: 'es' })
+    expect($fetch).toHaveBeenCalledTimes(1)
+  })
+
   test('renders nothing while the store holds no resource, and again after a flush', async () => {
     const query = new DrupalJsonApiParams().addFilter('settings.provider', 'block_content')
     const mockBlock = await getMockResource('block--block', query)

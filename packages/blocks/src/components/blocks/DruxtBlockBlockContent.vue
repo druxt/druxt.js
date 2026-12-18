@@ -73,5 +73,19 @@ export default {
       }
     },
   },
+
+  /**
+   * Vue.js Watch properties.
+   */
+  watch: {
+    /**
+     * Fetches the block in the new language. The component is reused when
+     * the page changes language, and the store keeps each language's copy
+     * apart, so the copy already fetched does not stand in for it.
+     */
+    langcode() {
+      this.$fetch()
+    },
+  },
 }
 </script>
