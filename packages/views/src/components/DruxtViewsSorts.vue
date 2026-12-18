@@ -65,7 +65,11 @@ export default {
     // the view passes the URL's sort down. Sorts used alone read it here.
     '$route.query.sort'(to) {
       if (!this.route || to === this.model) return
-      if ((this.sorts || []).some((sort) => sort.id === to)) this.model = to
+      // A URL without a sort clears it. A sort this component doesn't have is
+      // another view's, and leaves the value as it is.
+      if (to === undefined || to === null || to === '') {
+        if (this.model) this.model = null
+      } else if ((this.sorts || []).some((sort) => sort.id === to)) this.model = to
     },
 
     model(to, from) {

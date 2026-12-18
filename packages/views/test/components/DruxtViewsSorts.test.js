@@ -127,6 +127,15 @@ describe('DruxtViewsSorts', () => {
     expect(wrapper.vm.model).toBe('test')
     expect(wrapper.emitted().input.pop()).toStrictEqual(['test'])
     expect(kept.emitted().input).toBeUndefined()
+
+    // Back to a URL without a sort clears it. A sort of another view's leaves it.
+    $route.query = { sort: 'other' }
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('test')
+    $route.query = {}
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe(null)
+    expect(wrapper.emitted().input.pop()).toStrictEqual([null])
   })
 
   test('sorts with the route setting off change the sort without navigating', async () => {
