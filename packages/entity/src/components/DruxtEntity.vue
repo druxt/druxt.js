@@ -23,10 +23,9 @@ const pristineOf = (data) => {
 }
 
 /**
- * Checks that a stored copy of an entity has every field the model has. A
- * collection fetched with fewer fields can store the entity before the
- * entity's own fetch does, as it does after a flush, and that copy can't
- * stand in for the model.
+ * Checks that a stored copy of an entity has every field the model has.
+ * After a flush, a collection can store a copy with fewer fields before the
+ * entity's own fetch answers.
  *
  * @param {object} stored - The stored JSON:API resource data.
  * @param {object} model - The model object.
@@ -212,7 +211,7 @@ export default {
      * @param {object} vm.model - The model object.
      * @param {object} vm.storedEntity - The entity's resource in the store.
      * @param {object} vm.value - The Vue.js v-model value.
-     * @return {object} A copy of the stored entity, with the model's included resource data. A copy of the model when nothing is stored, the parent passes `value`, or the stored entity lacks fields the model has.
+     * @return {object} A copy of the stored entity, with the model's included resource data. A copy of the model when the parent passes `value`. Also a copy of the model when nothing is stored or the stored entity lacks fields the model has.
      */
     entity: ({ model, storedEntity, value }) => {
       if ((value !== undefined && value !== null) || !storedEntity || !hasFieldsOf(storedEntity, model)) return { ...model }
