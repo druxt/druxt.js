@@ -73,5 +73,24 @@ export default {
       }
     },
   },
+
+  /**
+   * Vue.js Watch properties.
+   */
+  watch: {
+    /**
+     * Fetches the block in the new language. The component is reused when
+     * the page changes language, and the store keeps each language's copy
+     * apart, so the copy already fetched does not stand in for it.
+     *
+     * Nuxt 2's `$fetch()` returns a fetch that is still running, and that
+     * fetch has the old language. The watcher waits for it to end first.
+     */
+    async langcode() {
+      if (this._fetchPromise) await this._fetchPromise
+      if (this._isDestroyed) return
+      return this.$fetch()
+    },
+  },
 }
 </script>
