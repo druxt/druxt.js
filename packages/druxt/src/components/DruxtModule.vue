@@ -93,7 +93,10 @@ const hasChanged = (current = {}, next = {}) => {
  *     async fetchData(settings) {},
  *     componentOptions: () => ([['Default']]),
  *     propsData: ({ model }) => ({ value: model }),
- *     stored: ({ $store, uuid }) => ({ key: uuid, held: !!$store.state.custom.items[uuid] }),
+ *     stored: ({ $store, lang, uuid }) => {
+ *       const page = ($store.state.druxt.resources['node--page'] || {})[uuid]
+ *       return { key: uuid, held: !!(page || {})[lang] }
+ *     },
  *     slots(h) {
  *       return {
  *         default: (attrs) => h('div', { attrs }, [this.model])

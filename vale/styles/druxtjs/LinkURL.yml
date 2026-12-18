@@ -3,11 +3,27 @@
 # A URL as link text is read out character by character. The page has a
 # name; use it.
 # https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context
-extends: existence
+# Vale hides a URL before a rule reads the text, so the rule reads the file
+# as written. The script leaves out fenced code and code spans, where a link
+# is an example and not a link.
+extends: script
 message: 'A URL as link text. A screen reader spells it out; name the page instead.'
 link: https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context
 level: error
 scope: raw
-nonword: true
-raw:
-  - '(?i)(?:(?<!`)\[\s*(?:https?://|www\.)[^\]]*\](?:\(|\[)|<a\b[^>]*>\s*(?:https?://|www\.)[^<]*</a>)'
+script: |
+  text := import("text")
+  matches := []
+  fence := "(?m)^[ \\t]*```[\\s\\S]*?^[ \\t]*```[ \\t]*$|^[ \\t]*~~~[\\s\\S]*?^[ \\t]*~~~[ \\t]*$"
+  code := text.re_find(fence + "|`[^`\\n]+`", scope, -1)
+  label := "(?i)\\[\\s*(?:https?://|www\\.)[^\\]]*\\](?:\\(|\\[)|<a\\b[^>]*>\\s*(?:https?://|www\\.)[^<]*</a>"
+  links := text.re_find(label, scope, -1)
+  if links == undefined { links = [] }
+  if code == undefined { code = [] }
+  for link in links {
+    inside := false
+    for span in code {
+      if link[0].begin >= span[0].begin && link[0].end <= span[0].end { inside = true }
+    }
+    if !inside { matches = append(matches, {begin: link[0].begin, end: link[0].end}) }
+  }

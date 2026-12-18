@@ -25,8 +25,9 @@ const builds = new WeakMap()
  * - Any other language is asked for under its langcode, and Drupal answers with its index at that prefix when the
  *   langcode is its prefix.
  *
- * A language whose prefix can't be read is taken to be served under its langcode, with a warning. A Drupal that
- * can't be reached, or that takes more than 30 seconds to answer, has no languages.
+ * A language whose prefix can't be read is taken to be served under its langcode, with a warning. A failed or slow
+ * read of decoupled settings, or of a language's own index, keeps the languages and falls back that way. When the
+ * JSON:API index or the language list can't be read, or takes more than 30 seconds, no languages are returned.
  *
  * The `prefixes` option overrides what is read, language by language. A language it names is not asked for, a
  * language only it names is added, and it is used alone when Drupal can't be reached.

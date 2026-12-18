@@ -72,7 +72,7 @@ Fields render as [DruxtField](https://druxtjs.org/api/packages/entity/components
 <DruxtEntity :type="resourceType" :uuid="uuid" :mode="displayMode" />
 ```
 
-An entity renders from the Vuex store, so a newer copy stored anywhere, such as a save, shows everywhere it renders, the rows of a view included. Unsaved edits stay on the component that holds them, and each language keeps its own. The `entity` property is the stored entity without edits. Read `model` for the edited one.
+An entity renders from the Vuex store, so a newer copy stored anywhere, such as a save, shows everywhere it renders, the rows of a view included. Unsaved edits stay on the component that holds them, and each language keeps its own. For an entity loaded by its `uuid`, the `entity` property is a copy of the stored entity without edits, with the `included` data of `model`. With `v-model`, or with nothing stored, it is a copy of `model`, edits included. Read `model` for the edited one.
 
 API: [DruxtEntity](https://druxtjs.org/api/packages/entity/components/DruxtEntity)
 

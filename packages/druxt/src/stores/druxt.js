@@ -154,7 +154,8 @@ const DruxtStore = ({ store }) => {
       /**
        * Whether a collection is in the store, so `druxt/getCollection` would
        * answer without a request. A flush of the collection or of any of its
-       * resources makes it `false`.
+       * resources makes it `false`. A `druxt/getCollection` call with
+       * `bypassCache` makes a request either way.
        *
        * @name hasCollection
        * @type {Function}
