@@ -534,9 +534,10 @@ export default {
 
     /**
      * Puts away the previous language's unsaved edits and brings back the
-     * current language's. The model then has only the current language's
-     * edits. Does nothing unless the language has changed since the pristine
-     * copy was taken.
+     * current language's. With edits to bring back, the model changes to the
+     * current language at once. Without any, the model stays in the previous
+     * language, edits included, until the current one loads. Does nothing
+     * unless the language has changed since the pristine copy was taken.
      *
      * @private
      */
