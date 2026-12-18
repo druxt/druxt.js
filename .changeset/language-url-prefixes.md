@@ -18,4 +18,4 @@ export default {
 
 A request without a langcode goes under the default language's prefix. Set `defaultLangcode` to choose that language.
 
-Each prefixed language has two routes. With the prefix above, Spanish has `druxt-router__es__home` at `/spanish` and `druxt-router__es` at `/spanish/*`. The router adds them in a `modules:done` hook. A site module that edits them must use that hook too, and be listed after Druxt's.
+A language without a prefix has no `druxt-router__<langcode>` route now: `druxt-router` serves it. Each prefixed language has two routes. With the prefix above, Spanish has `druxt-router__es__home` at `/spanish` and `druxt-router__es` at `/spanish/*`. The router adds them in a `modules:done` hook. A site module that edits them must use that hook, and be listed after Druxt's.
