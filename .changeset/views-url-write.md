@@ -2,7 +2,7 @@
 'druxt-views': minor
 ---
 
-feat(#1043): a view writes its exposed filters, page and sort to the URL query as they change, and a reload or a shared link shows the same results.
+feat(#1043)!: a view writes its exposed filters, page and sort to the URL query as they change, and a reload or a shared link shows the same results.
 
 A filter change doesn't add a browser history entry. The pager's and the sorts' links add one. On a page with several views, give each view's pager its own ID in Drupal. Views with the same exposed filter identifier still share its value.
 

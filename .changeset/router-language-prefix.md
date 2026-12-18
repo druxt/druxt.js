@@ -1,9 +1,9 @@
 ---
-'druxt': patch
-'druxt-router': patch
+'druxt': minor
+'druxt-router': minor
 ---
 
-fix(#1065): a page under a language prefix loads in that language, and `/es/recipes` no longer loads in English and redirects to `/recipes`.
+fix(#1065)!: a page under a language prefix loads in that language, and `/es/recipes` no longer loads in English and redirects to `/recipes`.
 
 A path resolves only in the language of its prefix. A Spanish prefix with an English alias, such as `/es/recipes/borscht-with-pork-ribs`, is not found. A language switcher must link to the translated alias, not swap the prefix alone.
 
