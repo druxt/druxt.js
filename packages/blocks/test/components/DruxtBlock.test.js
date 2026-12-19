@@ -176,6 +176,29 @@ describe('Component - DruxtBlock', () => {
     expect(wrapper.html()).toMatchSnapshot()
   })
 
+  test('a filtered block query asks for dependencies once', async () => {
+    const wrapper = mountComponent({ id: 'umami_branding' }, {}, {
+      $druxt: {
+        settings: {
+          blocks: {
+            query: {
+              fields: ['dependencies'],
+            },
+          },
+        },
+      },
+    })
+    await wrapper.vm.$options.fetch.call(wrapper.vm)
+
+    const request = mockAxios.get.mock.calls
+      .map(([url]) => url)
+      .find((url) => /\/jsonapi\/block\/block\?/.test(url))
+    const fields = new DrupalJsonApiParams()
+      .addFields('block--block', ['dependencies', 'plugin', 'region', 'settings', 'theme'])
+      .getQueryString()
+    expect(request).toContain(fields)
+  })
+
   test('a fetch whose language changed while it ran leaves the block alone', async () => {
     // Each request waits for the test, so the language can change while it runs.
     const pending = []
