@@ -1,5 +1,90 @@
 # druxt-entity
 
+## 0.30.0 - 2026-12-19
+
+### Minor Changes
+
+- The built files include source maps, and a debugger attached to a Nuxt build or server steps through the original source. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  By default, VS Code doesn't read source maps inside `node_modules`. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages and nothing to what a browser downloads.
+
+- **Breaking:** Saving a `DruxtEntityForm` stores the entity Drupal returns, and the rest of the page shows the saved entity. ([#1019](https://github.com/druxt/druxt.js/issues/1019), [`ea59309`](https://github.com/druxt/druxt.js/commit/ea5930941df1aa2c823c82ca950f92f6498befbc))
+
+  A form saves to the translation it shows. That is the language of its `langcode` prop, or of the route when it has none. Earlier releases wrote to the default language. To keep a form on the default language, give it that language as its `langcode`.
+
+  Reset returns the form to the saved entity and discards unsaved edits.
+
+  A site's own fetch after a save can go, unless the site reads included resources. A save leaves those as they were loaded, and a fetch updates them.
+
+- **Breaking:** A rendered entity follows its resource in the store, and a save shows everywhere the entity renders, a view's rows included. ([#1019](https://github.com/druxt/druxt.js/issues/1019), [`ea59309`](https://github.com/druxt/druxt.js/commit/ea5930941df1aa2c823c82ca950f92f6498befbc))
+
+  Unsaved edits stay on their component until a save or Reset. `dirty` says whether there are any, and stays `false` for a new entity before its first save. Its own `entity` is the stored entity without those edits, or a copy of the model when the store's copy is missing or has fewer fields.
+
+  After `druxt/clearCache` the entity keeps its content and fetches again.
+
+  A wrapper's `entity` and `value` props include the edits. Without unsaved edits, both are new objects when the stored entity changes. A change in place counts as an unsaved edit.
+
+- An entity given with `v-model` stays the parent's value, and the store doesn't replace it. ([#1019](https://github.com/druxt/druxt.js/issues/1019), [`3eca1b6`](https://github.com/druxt/druxt.js/commit/3eca1b6268e64a8bccc7218819bc978cba468f7b))
+
+  This applies while the value is an object. With `null` or `undefined` and a `uuid`, the component loads the entity itself.
+
+  The component doesn't fetch the parent's value, after `druxt/clearCache` included. Updating it is the parent's job. `dirty` stays `false`, and the component's own `entity` is a copy of the value with any edits made to it.
+
+- **Breaking:** A field in a form or another view mode no longer takes the data of the same field elsewhere on a full static page. ([#1140](https://github.com/druxt/druxt.js/issues/1140), [`92746fe`](https://github.com/druxt/druxt.js/commit/92746fe0f3381483fdb67d925eeb3ee24d6ebd30))
+
+  A field's fetch key ends with its view mode and schema type, as in `DruxtField:node--recipe:<uuid>:field_ingredients:default:view:0`. A test or selector that matches a field's whole `data-fetch-key` needs the new ending.
+
+### Patch Changes
+
+- A deprecated default `DruxtField` component warns once, not on every mount, with a working link to its entry on the deprecations page. ([#1101](https://github.com/druxt/druxt.js/issues/1101), [`4caf0fd`](https://github.com/druxt/druxt.js/commit/4caf0fd669da97140f8b10fad36cffb155d6a661))
+
+  The deprecated `options` prop of `DruxtField` and `DruxtEntityComponentSuggestionMixin` print a warning too.
+
+- `DruxtEntityForm` sends nothing when it is submitted while another entity loads. ([#1149](https://github.com/druxt/druxt.js/issues/1149), [`3e2a726`](https://github.com/druxt/druxt.js/commit/3e2a7262637f2898e69afe42c01af6bac607c79d))
+
+  `onSubmit()` returns `false` between a change of the `uuid` prop and the next entity's arrival. Before, a save in that moment went to the previous entity.
+
+  With rendering from the store, new in this release, Reset goes back to the entity the form loaded while that entity loads again after `druxt/clearCache`.
+
+- An image field rendered by `DruxtField` has the `width`, `height`, `alt` and `title` of its field item. ([#1088](https://github.com/druxt/druxt.js/issues/1088), [`1440283`](https://github.com/druxt/druxt.js/commit/1440283bd294d9fa8f0097c42d52f514ed982ef9))
+
+  An image with a `height` attribute is drawn stretched when CSS sets its width alone. If your styles give images a width, add `height: auto`:
+
+  ```css
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+  ```
+
+- In development, druxt-entity's `DruxtEntity` says why an entity's display settings failed to load. ([#836](https://github.com/druxt/druxt.js/issues/836), [`6cea376`](https://github.com/druxt/druxt.js/commit/6cea37676b496de51e1fa98ec94cfb9fc828b20c))
+
+  The panel shows the resource type and the mode. It also shows the error, such as a 403, when the display exists but couldn't be loaded. Production builds are unchanged.
+
+- A rendered entity keeps its content when a collection fetched with fewer fields stores it during the fetch that follows a cache clear. ([#1149](https://github.com/druxt/druxt.js/issues/1149), [`3e2a726`](https://github.com/druxt/druxt.js/commit/3e2a7262637f2898e69afe42c01af6bac607c79d))
+
+  Rendering from the store is new in this release, and this completes it. A module that fetches a collection of IDs and renders a `DruxtEntity` for each one keeps its entities after `druxt/clearCache`.
+
+- `druxt-entity` declares `vue` and `vuex` as peer dependencies, with the ranges the other Druxt packages use. ([#1154](https://github.com/druxt/druxt.js/issues/1154), [`79afa1b`](https://github.com/druxt/druxt.js/commit/79afa1b4dee6377f794fb6934762c038a4bd6cdf))
+- A view, entity, block or menu shows the new language after a client-side language switch that comes while the previous fetch is still running. ([#940](https://github.com/druxt/druxt.js/issues/940), [`2651ff7`](https://github.com/druxt/druxt.js/commit/2651ff765ebc324cc868e4f7bb4db495e9fa8959))
+
+  A site with a patch that adds a `lang` watcher to `DruxtView` (druxt-views) or `DruxtEntity` (druxt-entity) can drop it.
+
+- Reword the source comments and API reference text written for this release. ([#1145](https://github.com/druxt/druxt.js/issues/1145), [`fa66385`](https://github.com/druxt/druxt.js/commit/fa663857d07174a03f20f36dd8408c06cc6e54bc))
+
+  The packages behave as before.
+
+- Field labels and descriptions show in the entity's language, such as `Tiempo de preparación` on a Spanish recipe. ([#1056](https://github.com/druxt/druxt.js/issues/1056), [`06d5b74`](https://github.com/druxt/druxt.js/commit/06d5b74d3d457039cc508d574c41cf386ec22d90))
+
+  Druxt reads each language's labels at build, and druxt-entity's `DruxtEntity` applies them for its `langcode`. A wrapper that calls `druxtSchema/get` can pass a `langcode`. On a server, `getSchemaById()` takes a `langcode` option and `getLabels()` returns the labels a language translates. It leaves out a label that matches the default language's, and returns none for the default language:
+
+  ```js
+  const schema = await druxtSchema.getSchemaById('node--recipe--default--view', { langcode: 'es' });
+  const labels = await druxtSchema.getLabels('es');
+  ```
+
+- Updated dependencies: druxt@0.26.0, druxt-router@0.33.0, druxt-schema@0.13.0.
+
 ## 0.29.2 - 2026-11-22
 
 ### Patch Changes
