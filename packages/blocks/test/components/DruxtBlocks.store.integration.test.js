@@ -8,6 +8,7 @@ import { DruxtClient, DruxtStore } from '../../../druxt/src'
 import DruxtWrapper from '../../../druxt/src/components/DruxtWrapper.vue'
 import { DruxtRouterStore } from '../../../router/src'
 import DruxtBlock from '../../src/components/DruxtBlock.vue'
+import DruxtBlockBlockContent from '../../src/components/blocks/DruxtBlockBlockContent.vue'
 import DruxtBlockRegion from '../../src/components/DruxtBlockRegion.vue'
 
 const { baseUrl, drupal } = require('../../../../test/drupal')
@@ -21,11 +22,19 @@ const blockRequests = () => drupal.requests().filter(({ path }) => /\/jsonapi\/b
 // renders each fetch their own resource as well.
 const regionRequests = () => drupal.requests().filter(({ path }) => /\/jsonapi\/block\/block$/.test(path)).length
 
-const mountBlocks = async (template, data = {}) => {
+const DruxtEntityStub = {
+  name: 'DruxtEntity',
+  props: ['uuid'],
+  render(h) {
+    return h('div', { class: 'druxt-entity', attrs: { 'data-uuid': this.uuid } })
+  },
+}
+
+const mountBlocks = async (template, data = {}, { components = [], settings = {} } = {}) => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
   localVue.mixin(NuxtFetch)
-  for (const component of [DruxtBlock, DruxtBlockRegion, DruxtWrapper]) {
+  for (const component of [DruxtBlock, DruxtBlockRegion, DruxtWrapper, ...components]) {
     localVue.component(component.name, component)
   }
 
@@ -39,7 +48,7 @@ const mountBlocks = async (template, data = {}) => {
   const root = mount({ data: () => data, template: `<div>${template}</div>` }, {
     localVue,
     mocks: {
-      $druxt: { settings: {} },
+      $druxt: { settings },
       $nuxt: { context: { isDev: false } },
       $route: { meta: {}, path: '/' },
     },
@@ -203,5 +212,23 @@ describe('DruxtBlock follows the store', () => {
 
     expect(blockRequests()).toBe(before + 1)
     expect(block.block.attributes.drupal_internal__id).toBe(id)
+  })
+
+  test('a content block renders again after clearCache when blocks.query.fields is set', async () => {
+    const { localVue, store, root } = await mountBlocks('<DruxtBlock ref="block" id="umami_banner_home" />', {}, {
+      components: [DruxtBlockBlockContent, DruxtEntityStub],
+      settings: { blocks: { query: { fields: [] } } },
+    })
+    const entity = root.find('.druxt-entity')
+    expect(entity.exists()).toBe(true)
+    const uuid = entity.attributes('data-uuid')
+    expect(uuid).toBeTruthy()
+
+    store.dispatch('druxt/clearCache')
+    await settle(localVue)
+
+    const restored = root.find('.druxt-entity')
+    expect(restored.exists()).toBe(true)
+    expect(restored.attributes('data-uuid')).toBe(uuid)
   })
 })

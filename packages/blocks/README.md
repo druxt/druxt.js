@@ -94,7 +94,7 @@ export default {
   druxt: {
     blocks: {
       query: {
-        fields: ['dependencies'],
+        fields: ['status'],
       },
     },
   },
@@ -109,9 +109,9 @@ DruxtBlocks adds its stories to Storybook without configuration, with live data 
 
 ## Options
 
-| Option                | Type       | Required | Default | Description                                              |
-| --------------------- | ---------- | -------- | ------- | -------------------------------------------------------- |
-| `blocks.query.fields` | `string[]` | No       | `[]`    | An array of fields to filter all Block JSON:API queries. |
+| Option                | Type       | Required | Default | Description                                                                                                                                    |
+| --------------------- | ---------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blocks.query.fields` | `string[]` | No       | `[]`    | An array of fields to request for all Block JSON:API queries. `dependencies`, `plugin`, `region`, `settings`, and `theme` are always included. |
 
 `baseUrl` is required. It and the other base options are in the [Druxt module's options](https://druxtjs.org/modules/druxt).
 

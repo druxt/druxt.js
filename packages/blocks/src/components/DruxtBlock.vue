@@ -4,20 +4,21 @@ import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 import { mapActions } from 'vuex'
 
 // The resource type and query a block is fetched with. The fields come from
-// the `blocks.query.fields` option, and a block found by its ID is filtered
-// to that ID.
+// the `blocks.query.fields` option plus those a block needs, and a block
+// found by its ID is filtered to that ID.
 const blockQuery = ({ $druxt, id, uuid }) => {
   const type = 'block--block'
   const query = new DrupalJsonApiParams()
   const fields = (($druxt.settings.blocks || {}).query || {}).fields
   if (Array.isArray(fields)) {
-    query.addFields(type, [
+    query.addFields(type, [...new Set([
       ...fields,
+      'dependencies',
       'plugin',
       'region',
       'settings',
       'theme',
-    ])
+    ])])
   }
   if (!uuid && id) query.addFilter('drupal_internal__id', id)
   return { type, query }
