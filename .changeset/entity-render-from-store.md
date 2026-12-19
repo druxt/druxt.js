@@ -8,4 +8,4 @@ Unsaved edits stay on their component until a save or Reset. `dirty` says whethe
 
 After `druxt/clearCache` the entity keeps its content and fetches again.
 
-A site's own fetch after a save can go. A wrapper's `entity` and `value` props include the edits. Without unsaved edits, both are new objects when the stored entity changes. A change in place counts as an unsaved edit.
+A wrapper's `entity` and `value` props include the edits. Without unsaved edits, both are new objects when the stored entity changes. A change in place counts as an unsaved edit.
