@@ -23,21 +23,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 669,
-        "totalMs": 674,
-        "htmlBytes": 251298,
-        "nuxtBytes": 221389,
+        "ttfbMs": 522,
+        "totalMs": 526,
+        "htmlBytes": 251872,
+        "nuxtBytes": 221436,
         "fetchKeys": 129,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 79,
-        "lcpMs": 5940,
+        "performance": 87,
+        "lcpMs": 4134,
         "clsScore": 0,
-        "tbtMs": 40,
-        "fcpMs": 788,
-        "requests": 28,
-        "bytes": 979112,
+        "tbtMs": 19,
+        "fcpMs": 777,
+        "requests": 27,
+        "bytes": 990170,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -52,10 +52,10 @@
         "collections": 16,
         "resources": 70,
         "router": 2,
-        "menu": 3,
+        "menu": 0,
         "files": 0,
         "other": 0,
-        "total": 91
+        "total": 88
       },
       "backendWarm": {
         "index": 0,
@@ -69,21 +69,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 762,
-        "totalMs": 772,
-        "htmlBytes": 223503,
-        "nuxtBytes": 194603,
+        "ttfbMs": 570,
+        "totalMs": 580,
+        "htmlBytes": 224146,
+        "nuxtBytes": 194670,
         "fetchKeys": 138,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 76,
-        "lcpMs": 7219,
+        "performance": 79,
+        "lcpMs": 5639,
         "clsScore": 0,
-        "tbtMs": 31,
-        "fcpMs": 789,
+        "tbtMs": 17,
+        "fcpMs": 781,
         "requests": 30,
-        "bytes": 1394500,
+        "bytes": 1405817,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -115,21 +115,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 453,
-        "totalMs": 454,
-        "htmlBytes": 144990,
-        "nuxtBytes": 120087,
+        "ttfbMs": 359,
+        "totalMs": 360,
+        "htmlBytes": 145236,
+        "nuxtBytes": 119814,
         "fetchKeys": 113,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 777,
+        "lcpMs": 769,
         "clsScore": 0,
-        "tbtMs": 21,
-        "fcpMs": 777,
+        "tbtMs": 7,
+        "fcpMs": 769,
         "requests": 19,
-        "bytes": 391174,
+        "bytes": 402439,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -161,21 +161,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 481,
-        "totalMs": 483,
-        "htmlBytes": 138655,
-        "nuxtBytes": 116037,
+        "ttfbMs": 384,
+        "totalMs": 386,
+        "htmlBytes": 138599,
+        "nuxtBytes": 115752,
         "fetchKeys": 85,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 91,
-        "lcpMs": 3492,
+        "performance": 98,
+        "lcpMs": 2423,
         "clsScore": 0,
-        "tbtMs": 18,
-        "fcpMs": 778,
+        "tbtMs": 7,
+        "fcpMs": 776,
         "requests": 19,
-        "bytes": 505410,
+        "bytes": 516674,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -207,21 +207,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 459,
-        "totalMs": 461,
-        "htmlBytes": 118877,
-        "nuxtBytes": 100128,
+        "ttfbMs": 337,
+        "totalMs": 339,
+        "htmlBytes": 118704,
+        "nuxtBytes": 99796,
         "fetchKeys": 74,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 100,
-        "lcpMs": 1825,
+        "performance": 99,
+        "lcpMs": 1958,
         "clsScore": 0,
-        "tbtMs": 14,
-        "fcpMs": 789,
+        "tbtMs": 3,
+        "fcpMs": 773,
         "requests": 18,
-        "bytes": 385166,
+        "bytes": 396330,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -255,21 +255,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 42,
-        "totalMs": 52,
-        "htmlBytes": 122406,
-        "nuxtBytes": 49173,
+        "ttfbMs": 32,
+        "totalMs": 41,
+        "htmlBytes": 122416,
+        "nuxtBytes": 49183,
         "fetchKeys": 1,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 93,
-        "lcpMs": 3248,
+        "performance": 99,
+        "lcpMs": 1971,
         "clsScore": 0,
         "tbtMs": 0,
-        "fcpMs": 771,
+        "fcpMs": 764,
         "requests": 13,
-        "bytes": 380761,
+        "bytes": 390278,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -303,21 +303,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 86,
-        "totalMs": 110,
-        "htmlBytes": 386851,
-        "nuxtBytes": 128296,
+        "ttfbMs": 65,
+        "totalMs": 78,
+        "htmlBytes": 386821,
+        "nuxtBytes": 128274,
         "fetchKeys": 1,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 928,
+        "lcpMs": 931,
         "clsScore": 0.047,
-        "tbtMs": 10,
-        "fcpMs": 928,
+        "tbtMs": 3,
+        "fcpMs": 931,
         "requests": 10,
-        "bytes": 476669,
+        "bytes": 484450,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -330,14 +330,14 @@
   "druxt-site-cached": {
     "/": {
       "backendCold": {
-        "index": 2,
+        "index": 1,
         "collections": 19,
         "resources": 47,
         "router": 1,
         "menu": 3,
         "files": 0,
         "other": 0,
-        "total": 72
+        "total": 71
       },
       "backendWarm": {
         "index": 0,
@@ -351,21 +351,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 170,
-        "totalMs": 184,
-        "htmlBytes": 251225,
-        "nuxtBytes": 221316,
+        "ttfbMs": 150,
+        "totalMs": 153,
+        "htmlBytes": 251805,
+        "nuxtBytes": 221369,
         "fetchKeys": 129,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 79,
-        "lcpMs": 5939,
+        "performance": 87,
+        "lcpMs": 4134,
         "clsScore": 0,
-        "tbtMs": 34,
-        "fcpMs": 796,
-        "requests": 28,
-        "bytes": 979005,
+        "tbtMs": 16,
+        "fcpMs": 783,
+        "requests": 27,
+        "bytes": 990079,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -377,13 +377,13 @@
     "/en/recipes": {
       "backendCold": {
         "index": 0,
-        "collections": 2,
+        "collections": 1,
         "resources": 35,
         "router": 2,
-        "menu": 3,
+        "menu": 0,
         "files": 0,
         "other": 0,
-        "total": 42
+        "total": 38
       },
       "backendWarm": {
         "index": 0,
@@ -397,21 +397,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 142,
-        "totalMs": 145,
-        "htmlBytes": 223444,
-        "nuxtBytes": 194544,
+        "ttfbMs": 133,
+        "totalMs": 136,
+        "htmlBytes": 224120,
+        "nuxtBytes": 194644,
         "fetchKeys": 138,
         "errorState": null
       },
       "lighthouse": {
-        "performance": 76,
-        "lcpMs": 7523,
+        "performance": 79,
+        "lcpMs": 5640,
         "clsScore": 0,
-        "tbtMs": 31,
-        "fcpMs": 799,
+        "tbtMs": 16,
+        "fcpMs": 783,
         "requests": 30,
-        "bytes": 1394482,
+        "bytes": 1405799,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -443,21 +443,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 84,
-        "totalMs": 86,
-        "htmlBytes": 144859,
-        "nuxtBytes": 119956,
+        "ttfbMs": 77,
+        "totalMs": 78,
+        "htmlBytes": 145181,
+        "nuxtBytes": 119759,
         "fetchKeys": 113,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 785,
+        "lcpMs": 773,
         "clsScore": 0,
-        "tbtMs": 30,
-        "fcpMs": 785,
+        "tbtMs": 7,
+        "fcpMs": 773,
         "requests": 19,
-        "bytes": 391121,
+        "bytes": 402373,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -489,21 +489,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 85,
-        "totalMs": 88,
-        "htmlBytes": 138560,
-        "nuxtBytes": 115942,
+        "ttfbMs": 82,
+        "totalMs": 83,
+        "htmlBytes": 138527,
+        "nuxtBytes": 115680,
         "fetchKeys": 85,
         "errorState": null
       },
       "lighthouse": {
         "performance": 98,
-        "lcpMs": 2418,
+        "lcpMs": 2409,
         "clsScore": 0,
-        "tbtMs": 19,
-        "fcpMs": 790,
+        "tbtMs": 6,
+        "fcpMs": 765,
         "requests": 19,
-        "bytes": 505366,
+        "bytes": 516591,
         "postLoadApiCalls": 0
       },
       "hydration": {
@@ -535,21 +535,21 @@
       },
       "ssr": {
         "status": 200,
-        "ttfbMs": 84,
-        "totalMs": 86,
-        "htmlBytes": 118749,
-        "nuxtBytes": 100000,
+        "ttfbMs": 70,
+        "totalMs": 71,
+        "htmlBytes": 118571,
+        "nuxtBytes": 99663,
         "fetchKeys": 74,
         "errorState": null
       },
       "lighthouse": {
         "performance": 100,
-        "lcpMs": 1829,
+        "lcpMs": 1889,
         "clsScore": 0,
-        "tbtMs": 20,
-        "fcpMs": 776,
+        "tbtMs": 4,
+        "fcpMs": 765,
         "requests": 18,
-        "bytes": 385110,
+        "bytes": 396293,
         "postLoadApiCalls": 0
       },
       "hydration": {
