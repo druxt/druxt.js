@@ -1,5 +1,21 @@
 # druxt-site
 
+## 0.16.0 - 2026-12-19
+
+### Minor Changes
+
+- The built files include source maps, and a debugger attached to a Nuxt build or server steps through the original source. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  By default, VS Code doesn't read source maps inside `node_modules`. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages and nothing to what a browser downloads.
+
+- **Breaking:** The modules DruxtSite loads have breaking changes in this release, in language routing, entity wrappers and forms, views, field fetch keys and `DruxtClient.processCache()`. ([#1151](https://github.com/druxt/druxt.js/issues/1151), [`cebe8ce`](https://github.com/druxt/druxt.js/commit/cebe8ce7fd9c860ea4f4589b25fdfcfc36609371))
+
+  Read the [upgrade guide](https://druxtjs.org/how-to/upgrade) before you upgrade a site. The changelogs of `druxt`, `druxt-router`, `druxt-entity` and `druxt-views` list each change.
+
+### Patch Changes
+
+- Updated dependencies: druxt-blocks@0.19.0, druxt@0.26.0, druxt-breadcrumb@0.19.0, druxt-entity@0.30.0, druxt-menu@0.23.0, druxt-router@0.33.0, druxt-schema@0.13.0, druxt-views@0.24.0.
+
 ## 0.15.2 - 2026-11-22
 
 ### Patch Changes

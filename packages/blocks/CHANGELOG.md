@@ -1,5 +1,41 @@
 # druxt-blocks
 
+## 0.19.0 - 2026-12-19
+
+### Minor Changes
+
+- The built files include source maps, and a debugger attached to a Nuxt build or server steps through the original source. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  By default, VS Code doesn't read source maps inside `node_modules`. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages and nothing to what a browser downloads.
+
+### Patch Changes
+
+- After the page changes language in the browser, `DruxtBlockBlockContent` renders its block in the new language. ([#1152](https://github.com/druxt/druxt.js/issues/1152), [`d2fcadd`](https://github.com/druxt/druxt.js/commit/d2fcadd8307c768dda3005cba285396c5ffdbc16))
+
+  Before, the block didn't render after a switch such as `/en/recipes` to `/es/recipes`, on a site that runs Nuxt as a server or in `nuxt dev`, until the page was reloaded.
+
+- A block limited to some pages shows on those pages under a language prefix that isn't the langcode. ([#1154](https://github.com/druxt/druxt.js/issues/1154), [`79afa1b`](https://github.com/druxt/druxt.js/commit/79afa1b4dee6377f794fb6934762c038a4bd6cdf))
+
+  With `prefixes: { es: 'spanish' }`, a block limited to `/recipes` now shows on `/spanish/recipes`. The prefix is matched as a whole path segment.
+
+- A content block shows again after `druxt/clearCache` on a site that sets `druxt.blocks.query.fields`. ([#1160](https://github.com/druxt/druxt.js/issues/1160), [`10893e2`](https://github.com/druxt/druxt.js/commit/10893e253e73aa5bcfde3c048d0466f6ed01d7a5))
+
+  A request for a block now includes the `dependencies` field, and a site can remove it from that option. With a field list, a content block now loads with one request, not two.
+
+- A view, entity, block or menu shows the new language after a client-side language switch that comes while the previous fetch is still running. ([#940](https://github.com/druxt/druxt.js/issues/940), [`2651ff7`](https://github.com/druxt/druxt.js/commit/2651ff765ebc324cc868e4f7bb4db495e9fa8959))
+
+  A site with a patch that adds a `lang` watcher to `DruxtView` (druxt-views) or `DruxtEntity` (druxt-entity) can drop it.
+
+- A mounted menu, block region, block, breadcrumb or router fetches again after `druxt/clearCache`, and shows what it has until the answer arrives. ([#1115](https://github.com/druxt/druxt.js/issues/1115), [`ac8f19e`](https://github.com/druxt/druxt.js/commit/ac8f19e315e3dbdf1495d808b948de1422dbbe67))
+
+  After a sign-out, an editor's menu links, blocks and breadcrumbs no longer stay on the page until a full page load. A menu, breadcrumb or router given its data by `v-model` still never fetches.
+
+- Reword the source comments and API reference text written for this release. ([#1145](https://github.com/druxt/druxt.js/issues/1145), [`fa66385`](https://github.com/druxt/druxt.js/commit/fa663857d07174a03f20f36dd8408c06cc6e54bc))
+
+  The packages behave as before.
+
+- Updated dependencies: druxt@0.26.0.
+
 ## 0.18.2 - 2026-11-22
 
 ### Patch Changes

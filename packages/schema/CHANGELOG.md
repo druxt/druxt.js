@@ -1,5 +1,40 @@
 # druxt-schema
 
+## 0.13.0 - 2026-12-19
+
+### Minor Changes
+
+- The built files include source maps, and a debugger attached to a Nuxt build or server steps through the original source. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  By default, VS Code doesn't read source maps inside `node_modules`. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages and nothing to what a browser downloads.
+
+- Field labels and descriptions show in the entity's language, such as `Tiempo de preparación` on a Spanish recipe. ([#1056](https://github.com/druxt/druxt.js/issues/1056), [`06d5b74`](https://github.com/druxt/druxt.js/commit/06d5b74d3d457039cc508d574c41cf386ec22d90))
+
+  Druxt reads each language's labels at build, and druxt-entity's `DruxtEntity` applies them for its `langcode`. A wrapper that calls `druxtSchema/get` can pass a `langcode`. On a server, `getSchemaById()` takes a `langcode` option and `getLabels()` returns the labels a language translates. It leaves out a label that matches the default language's, and returns none for the default language:
+
+  ```js
+  const schema = await druxtSchema.getSchemaById('node--recipe--default--view', { langcode: 'es' });
+  const labels = await druxtSchema.getLabels('es');
+  ```
+
+### Patch Changes
+
+- In development, druxt-entity's `DruxtEntity` says why an entity's display settings failed to load. ([#836](https://github.com/druxt/druxt.js/issues/836), [`6cea376`](https://github.com/druxt/druxt.js/commit/6cea37676b496de51e1fa98ec94cfb9fc828b20c))
+
+  The panel shows the resource type and the mode. It also shows the error, such as a 403, when the display exists but couldn't be loaded. Production builds are unchanged.
+
+- A build that doesn't get any entity displays from Drupal names access as the likely cause, and the permission to grant, **access druxt resources**. ([#1128](https://github.com/druxt/druxt.js/issues/1128), [`8271095`](https://github.com/druxt/druxt.js/commit/8271095eaa17a8837a31e4921af59a8cbc534f2d))
+
+  Drupal's [SA-CORE-2026-020](https://www.drupal.org/sa-core-2026-020) security releases (12.0.1, 11.5.1, 11.4.15 and 10.6.24) stop JSON:API listing what it withheld. An updated site no longer sends the "Required permissions" error by default.
+
+  To see what Drupal withheld, set `jsonapi.debug: true` under `parameters` in the services file of a development site, then rebuild its cache.
+
+- Reword the source comments and API reference text written for this release. ([#1145](https://github.com/druxt/druxt.js/issues/1145), [`fa66385`](https://github.com/druxt/druxt.js/commit/fa663857d07174a03f20f36dd8408c06cc6e54bc))
+
+  The packages behave as before.
+
+- Updated dependencies: druxt@0.26.0.
+
 ## 0.12.2 - 2026-11-22
 
 ### Patch Changes

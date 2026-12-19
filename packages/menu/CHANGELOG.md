@@ -1,5 +1,61 @@
 # druxt-menu
 
+## 0.23.0 - 2026-12-19
+
+### Minor Changes
+
+- The built files include source maps, and a debugger attached to a Nuxt build or server steps through the original source. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  By default, VS Code doesn't read source maps inside `node_modules`. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages and nothing to what a browser downloads.
+
+- **Breaking:** Each language is requested from Drupal under the URL prefix Drupal serves it at, such as `/jsonapi` for a default language without a prefix. ([#1054](https://github.com/druxt/druxt.js/issues/1054), [`d11d801`](https://github.com/druxt/druxt.js/commit/d11d801a35a73dca4ec5ae67626ef61902826149))
+
+  Druxt reads the prefixes at build. A prefix that is neither the langcode nor the default language's is read from `/jsonapi/decoupled/settings`. If Drupal doesn't publish `language.negotiation` there, set the prefix yourself:
+
+  ```js
+  export default {
+    druxt: {
+      prefixes: { es: 'spanish' },
+    },
+  };
+  ```
+
+  A request without a langcode goes under the default language's prefix. Set `defaultLangcode` to choose that language.
+
+- **Breaking:** The server cache keeps a response once for each value of the request headers Drupal's `Vary` header names. ([#1017](https://github.com/druxt/druxt.js/issues/1017), [`8065520`](https://github.com/druxt/druxt.js/commit/806552006a594b6bfcfede1aad649afee9b014fa))
+
+  The `cache.vary` option lists request headers that change Drupal's answer when its `Vary` header doesn't name them. A site that picks the language from the browser can set it to `['Accept-Language']`:
+
+  ```js
+  export default {
+    druxt: {
+      cache: { content: true, vary: ['Accept-Language'] },
+    },
+  };
+  ```
+
+  `DruxtClient.processCache()` is deprecated and returns `null`. Fetch with `DruxtClient.get()` and its `cacheArea` option instead, which keeps the responses without `cache.content`.
+
+### Patch Changes
+
+- Reading the deprecated `items` computed property of `DruxtMenu` prints a warning that links to its entry on the deprecations page. ([#1101](https://github.com/druxt/druxt.js/issues/1101), [`4caf0fd`](https://github.com/druxt/druxt.js/commit/4caf0fd669da97140f8b10fad36cffb155d6a661))
+
+  Use `model` instead. Wrapper components and scoped slots still receive `items` and aren't affected.
+
+- A view, entity, block or menu shows the new language after a client-side language switch that comes while the previous fetch is still running. ([#940](https://github.com/druxt/druxt.js/issues/940), [`2651ff7`](https://github.com/druxt/druxt.js/commit/2651ff765ebc324cc868e4f7bb4db495e9fa8959))
+
+  A site with a patch that adds a `lang` watcher to `DruxtView` (druxt-views) or `DruxtEntity` (druxt-entity) can drop it.
+
+- A mounted menu, block region, block, breadcrumb or router fetches again after `druxt/clearCache`, and shows what it has until the answer arrives. ([#1115](https://github.com/druxt/druxt.js/issues/1115), [`ac8f19e`](https://github.com/druxt/druxt.js/commit/ac8f19e315e3dbdf1495d808b948de1422dbbe67))
+
+  After a sign-out, an editor's menu links, blocks and breadcrumbs no longer stay on the page until a full page load. A menu, breadcrumb or router given its data by `v-model` still never fetches.
+
+- Reword the source comments and API reference text written for this release. ([#1145](https://github.com/druxt/druxt.js/issues/1145), [`fa66385`](https://github.com/druxt/druxt.js/commit/fa663857d07174a03f20f36dd8408c06cc6e54bc))
+
+  The packages behave as before.
+
+- Updated dependencies: druxt-blocks@0.19.0, druxt@0.26.0.
+
 ## 0.22.2 - 2026-11-22
 
 ### Patch Changes
