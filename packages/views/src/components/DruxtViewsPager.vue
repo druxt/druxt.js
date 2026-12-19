@@ -279,6 +279,7 @@ export default {
  * @param {integer} count - The JSON:API Views results total count.
  * @param {object} options - The Pager options.
  * @param {object} resource - The JSON:API Views results resource.
+ * @param {boolean} route - Whether the pager's links change the URL.
  * @param {string} type - The Pager type.
  * @param {integer} value - The DruxtViewPager model value.
  *
@@ -297,6 +298,7 @@ export default {
  *     links: {},
  *     meta: {},
  *   },
+ *   route: true,
  *   type: 'full',
  *   value: 0,
  * }

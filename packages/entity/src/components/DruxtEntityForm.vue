@@ -119,7 +119,7 @@ export default {
   methods: {
     /**
      * Reset event handler:
-     * - Sets `model` back to the stored entity, or to the pristine copy when the store holds none.
+     * - Sets `model` back to the stored entity, or to the pristine copy when the store holds none or holds a copy with fewer fields.
      * - Unsets `response` data.
      * - Emits `reset`.
      *
@@ -134,7 +134,7 @@ export default {
       const fromParent = this.value !== undefined && this.value !== null
       if (this.storedEntity && (fromParent || this.hasModelFields(this.storedEntity))) {
         this.setModelFromStore(this.entity)
-      } else if (this.uuid || this.storedEntity) {
+      } else if (!fromParent && (this.uuid || this.storedEntity)) {
         // The store doesn't have the whole entity, as happens while it loads
         // again after a flush. Reset to the pristine copy instead. While another
         // entity loads, that copy is still the previous entity's, so it is

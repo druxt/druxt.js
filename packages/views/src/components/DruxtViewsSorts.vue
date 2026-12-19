@@ -193,6 +193,7 @@ export default {
  *
  * @typedef {object} PropsData
  * @param {object} options - The Exposed form options.
+ * @param {boolean} route - Whether the sorts' links change the URL.
  * @param {object[]} sorts - The Exposed Sort objects.
  * @param {string} type - The Exposed form type.
  * @param {string} value - The selected sort ID.
@@ -211,6 +212,7 @@ export default {
  *     exposed: true,
  *     ...
  *   }],
+ *   route: true,
  *   type: 'basic',
  *   value: undefined,
  * }

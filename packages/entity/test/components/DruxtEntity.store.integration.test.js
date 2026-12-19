@@ -1316,6 +1316,30 @@ describe('DruxtEntity renders from the store', () => {
       expect(titleOf(form)).toBe(pages[0].attributes.title)
     })
 
+    test("Reset of a parent's value with a uuid clears the response when the entity isn't stored", async () => {
+      const { localVue, store: s } = setup()
+      localVue.component('DruxtEntityForm', DruxtEntityForm)
+      const { id } = pages[0]
+      const reset = jest.fn()
+      const root = mount({
+        data: () => ({ id, value: { ...copy(pages[0]), included: undefined } }),
+        template: '<DruxtEntityForm ref="form" v-model="value" type="node--page" :uuid="id" langcode="en" @reset="reset" />',
+        methods: { reset },
+      }, { localVue, store: s, mocks: { ...mocks, $druxt: s.$druxt }, stubs: ['DruxtDebug', 'DruxtEntityFormButtons'] })
+      await settle(localVue)
+      const form = root.vm.$refs.form
+
+      s.commit('druxt/flushResource', { type: 'node--page', id })
+      await localVue.nextTick()
+      expect(form.storedEntity).toBeFalsy()
+      form.response = { errors: [{ detail: 'Refused' }] }
+
+      expect(form.onReset()).toBe(undefined)
+      expect(form.response).toBe(undefined)
+      expect(reset).toHaveBeenCalledTimes(1)
+      expect(titleOf(form)).toBe(pages[0].attributes.title)
+    })
+
     test('Reset returns to the stored resource', async () => {
       const { localVue, store: s, form } = await mountForm()
       form.model.attributes.title = 'Changed'
