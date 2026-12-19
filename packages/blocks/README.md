@@ -87,7 +87,7 @@ API: [DruxtBlockRegion](https://druxtjs.org/api/packages/blocks/components/Druxt
 
 ## Reducing block data
 
-A block fetches every field by default. The `query.fields` option limits them, in `nuxt.config.js`:
+A block fetches every field by default. The `query.fields` option limits them to the listed fields and the five that Druxt renders a block from: `dependencies`, `plugin`, `region`, `settings` and `theme`. Set it in `nuxt.config.js`:
 
 ```js
 export default {

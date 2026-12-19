@@ -13,6 +13,8 @@ const blockQuery = ({ $druxt, id, uuid }) => {
   if (Array.isArray(fields)) {
     query.addFields(type, [
       ...fields,
+      // DruxtBlockBlockContent finds its entity in the block's dependencies.
+      'dependencies',
       'plugin',
       'region',
       'settings',
