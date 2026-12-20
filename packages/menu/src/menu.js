@@ -1,5 +1,6 @@
 import { DruxtClient } from 'druxt'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
+import { getMenuLinkUrl } from './utils/link.js'
 
 // Where the code runs. Tests replace isServer, as jsdom always has a window.
 export const runtime = { isServer: () => typeof window === 'undefined' }
@@ -196,6 +197,8 @@ class DruxtMenu {
    *
    * - This method can only retrieve user created menu items.
    * - This is the default method for the `get()` method.
+   * - Sets `attributes.url` from the link field: `link.resolvable_uri` on
+   *   Drupal 11.4 and later, or else `link.uri`.
    *
    * @example @lang js
    * const menu = await druxtMenu.getMenuLinkContent('menu')
@@ -213,7 +216,13 @@ class DruxtMenu {
     for (const collection of collections) {
       // getCollection() returns false for a resource missing from the index.
       for (const entity of (collection || {}).data || []) {
-        entities.push(entity)
+        entities.push({
+          ...entity,
+          attributes: {
+            ...entity.attributes,
+            url: getMenuLinkUrl(entity.attributes),
+          },
+        })
       }
     }
 
