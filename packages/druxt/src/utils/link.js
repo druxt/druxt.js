@@ -86,6 +86,22 @@ const uriToUrl = (uri) => {
 }
 
 /**
+ * Says whether a path is a Drupal file below the Drupal base path, such as
+ * `/drupal/sites/default/files/guide.pdf` for a site installed under `/drupal`.
+ *
+ * @private
+ *
+ * @param {string} pathname - The path of the URL.
+ * @param {string} basePath - The path of the Drupal base URL.
+ *
+ * @returns {boolean} Whether the path is a file below the base path.
+ */
+const isBelowBasePathFile = (pathname, basePath) => {
+  const base = basePath.replace(/\/+$/, '')
+  return !!base && pathname.startsWith(`${base}/`) && filePath.test(pathname.slice(base.length))
+}
+
+/**
  * Builds a Vue Router location from a parsed URL.
  *
  * @private
@@ -99,7 +115,9 @@ const toLocation = ({ pathname, searchParams, hash }) => {
 
   const query = {}
   for (const [key, value] of searchParams) {
-    query[key] = Object.prototype.hasOwnProperty.call(query, key) ? [].concat(query[key], value) : value
+    const next = Object.prototype.hasOwnProperty.call(query, key) ? [].concat(query[key], value) : value
+    // Defined, not assigned, so a key such as `__proto__` is kept as a key.
+    Object.defineProperty(query, key, { value: next, enumerable: true, writable: true, configurable: true })
   }
   if (Object.keys(query).length) location.query = query
   if (hash) location.hash = hash
@@ -139,7 +157,11 @@ const getLinkUrl = (link) => {
  *   links to one host both match because the scheme is ignored.
  * - Drupal files, under `/sites/{site}/files/` or `/system/files/`, are plain
  *   links.
+ * - Drupal files below the Drupal base path, such as
+ *   `/drupal/sites/default/files/`, are plain links too.
  * - Any other absolute URL is a plain link.
+ * - A fragment or query alone, such as `#details` or `?tab=2`, is `to` as
+ *   given, so the router resolves it against the current route.
  * - An empty URL has no link, so it renders as text.
  *
  * @example @lang js
@@ -154,10 +176,18 @@ const getLinkUrl = (link) => {
 const resolveLink = (url, context = {}) => {
   if (typeof url !== 'string' || !url) return {}
 
+  // A fragment or query alone is on the current page, so the router resolves
+  // it against the current route.
+  if (/^[?#]/.test(url)) return { to: url }
+
   const target = parse(url)
   if (!target || filePath.test(target.pathname)) return { href: url }
 
   if (absoluteUrl.test(url)) {
+    const drupal = parse(context.baseUrl || '')
+    if (context.baseUrl && drupal && drupal.host === target.host && isBelowBasePathFile(target.pathname, drupal.pathname)) {
+      return { href: url }
+    }
     const hosts = [context.baseUrl, context.frontendUrl].map(getHost).filter(Boolean)
     const isSite = /^https?:$/.test(target.protocol) && hosts.includes(target.host)
     return isSite ? { to: toLocation(target) } : { href: url }
@@ -209,7 +239,7 @@ export { getFrontendUrl, getLinkUrl, resolveLink }
  *
  * @typedef {object} ResolvedLink
  *
- * @property {object} [to] - A Vue Router location, with `path`, and `query` and `hash` if the URL has them.
+ * @property {object|string} [to] - A Vue Router location, with `path`, and `query` and `hash` if the URL has them, or a fragment or query alone as a string.
  * @property {string} [href] - The URL for a plain link.
  *
  * @example @lang js

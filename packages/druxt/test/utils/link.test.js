@@ -54,6 +54,27 @@ describe('resolveLink', () => {
     expect(resolveLink(url, context)).toStrictEqual(expected)
   })
 
+  test.each([
+    ['a fragment on the current page', '#details', { to: '#details' }],
+    ['a query on the current page', '?tab=2', { to: '?tab=2' }],
+  ])('resolves %s relative to the current route', (_, url, expected) => {
+    expect(resolveLink(url, context)).toStrictEqual(expected)
+  })
+
+  test.each([
+    ['a public file', 'https://cms.example.com/drupal/sites/default/files/guide.pdf'],
+    ['a private file', 'https://cms.example.com/drupal/system/files/report.pdf'],
+  ])('keeps %s below the Drupal base path as a plain link', (_, url) => {
+    expect(resolveLink(url, { baseUrl: 'https://cms.example.com/drupal' })).toStrictEqual({ href: url })
+  })
+
+  test('keeps a __proto__ query parameter', () => {
+    const { to } = resolveLink('/search?__proto__=filter&q=menu', context)
+    expect(Object.keys(to.query)).toStrictEqual(['__proto__', 'q'])
+    expect(Object.getOwnPropertyDescriptor(to.query, '__proto__').value).toBe('filter')
+    expect(Object.getPrototypeOf(to.query)).toBe(Object.prototype)
+  })
+
   test('treats absolute URLs as external when no host is known', () => {
     expect(resolveLink('https://www.example.com/about')).toStrictEqual({ href: 'https://www.example.com/about' })
   })

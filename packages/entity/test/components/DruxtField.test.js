@@ -497,6 +497,12 @@ describe('DruxtField', () => {
       expect(element.textContent).toBe('Heading')
     })
 
+    test.each(['internal:#details', 'internal:?tab=2'])('keeps %s on the current page, in the current tab', async (uri) => {
+      const element = await renderLink({ title: 'Details', uri })
+      expect(JSON.parse(element.dataset.to)).toBe(uri.replace('internal:', ''))
+      expect(element.getAttribute('target')).toBeNull()
+    })
+
     test('routes an absolute URL on the Drupal host through the frontend router', async () => {
       mocks.$druxt.settings.baseUrl = 'https://api.umami.demo.druxtjs.org'
       const element = await renderLink({
