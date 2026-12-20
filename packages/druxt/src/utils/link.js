@@ -183,11 +183,15 @@ const resolveLink = (url, context = {}) => {
   const target = parse(url)
   if (!target || filePath.test(target.pathname)) return { href: url }
 
-  if (absoluteUrl.test(url)) {
-    const drupal = parse(context.baseUrl || '')
-    if (context.baseUrl && drupal && drupal.host === target.host && isBelowBasePathFile(target.pathname, drupal.pathname)) {
-      return { href: url }
-    }
+  // Drupal writes its paths with its base path, such as
+  // `/drupal/sites/default/files/` for a site installed under `/drupal`.
+  const drupal = context.baseUrl ? parse(context.baseUrl) : undefined
+  const isAbsolute = absoluteUrl.test(url)
+  if (drupal && (!isAbsolute || drupal.host === target.host) && isBelowBasePathFile(target.pathname, drupal.pathname)) {
+    return { href: url }
+  }
+
+  if (isAbsolute) {
     const hosts = [context.baseUrl, context.frontendUrl].map(getHost).filter(Boolean)
     const isSite = /^https?:$/.test(target.protocol) && hosts.includes(target.host)
     return isSite ? { to: toLocation(target) } : { href: url }

@@ -64,6 +64,8 @@ describe('resolveLink', () => {
   test.each([
     ['a public file', 'https://cms.example.com/drupal/sites/default/files/guide.pdf'],
     ['a private file', 'https://cms.example.com/drupal/system/files/report.pdf'],
+    ['a root-relative public file', '/drupal/sites/default/files/guide.pdf'],
+    ['a root-relative private file', '/drupal/system/files/report.pdf'],
   ])('keeps %s below the Drupal base path as a plain link', (_, url) => {
     expect(resolveLink(url, { baseUrl: 'https://cms.example.com/drupal' })).toStrictEqual({ href: url })
   })
