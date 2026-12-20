@@ -41,7 +41,7 @@
   await this.$druxt.getCollection('node--page', {
     filter: { status: 1 },
     page: { limit: 5 },
-  });
+  })
   // /jsonapi/node/page?filter[status]=1&page[limit]=5
   ```
 
@@ -73,7 +73,7 @@
     druxt: {
       cache: { secret: process.env.DRUXT_CACHE_SECRET },
     },
-  };
+  }
   ```
 
   ```sh
@@ -87,7 +87,7 @@
     druxt: {
       cache: { content: true, ttl: 300 }, // or `cache: false`
     },
-  };
+  }
   ```
 - `vue` and `vuex` are now peer dependencies, so the packages use the site's own copy. A second copy stopped Nuxt at startup with a version mismatch. ([#875](https://github.com/druxt/druxt.js/issues/875), [`46e77f7`](https://github.com/druxt/druxt.js/commit/46e77f7adc61e35d5a4c43595ca2ba8b647f17cb))
 - **Breaking:** Wrapper components no longer render module data as HTML attributes, such as `entity="[object Object]"`. Wrappers still read it from `$attrs`. An `id` set on a module no longer repeats on the modules below it. ([#872](https://github.com/druxt/druxt.js/issues/872), [`b9bc480`](https://github.com/druxt/druxt.js/commit/b9bc480692dd7bebf8b9c318a1b64d6b78adb491))
@@ -119,9 +119,9 @@
 
   ```js
   // Every stored node--article query in the `en` prefix.
-  this.$store.commit('druxt/flushCollection', { type: 'node--article', prefix: 'en' });
+  this.$store.commit('druxt/flushCollection', { type: 'node--article', prefix: 'en' })
   // One collection, named by the query that fetched it.
-  this.$store.commit('druxt/flushCollection', { type: 'node--article', query });
+  this.$store.commit('druxt/flushCollection', { type: 'node--article', query })
   ```
 
   `druxt/getResource` with `bypassCache` now fetches every requested field and returns the included resources from the fresh response. Reading a flushed resource with `include` used to throw.
@@ -191,7 +191,7 @@
 - Added langcode / prefix support to DruxtClient methods. ([`be21952`](https://github.com/druxt/druxt.js/commit/be21952))
 
   ```js
-  const data = await druxt.getResource('node--article', id, undefined, 'en');
+  const data = await druxt.getResource('node--article', id, undefined, 'en')
   ```
 
 - Added langcode-suffixed component options for multilingual templates. ([`be21952`](https://github.com/druxt/druxt.js/commit/be21952))
@@ -308,7 +308,7 @@
         api: true,
       },
     },
-  };
+  }
   ```
 
   Creates two proxy entries:
@@ -325,7 +325,7 @@
         files: 'default',
       },
     },
-  };
+  }
   ```
 
   Creates a proxy entry:
@@ -342,7 +342,7 @@
 - Added createResource method to DruxtClient. ([`897dcbc`](https://github.com/druxt/druxt.js/commit/897dcbc))
 
   ```js
-  this.$druxt.createResource({ type, attributes: {}, relationships: {} });
+  this.$druxt.createResource({ type, attributes: {}, relationships: {} })
   ```
 
 - Added updateResource method to DruxtClient. ([`897dcbc`](https://github.com/druxt/druxt.js/commit/897dcbc))
@@ -353,13 +353,13 @@
     id,
     attributes: {},
     relationships: {},
-  });
+  })
   ```
 
 - Added getRelated() method. ([`4504a2f`](https://github.com/druxt/druxt.js/commit/4504a2f))
 
   ```js
-  await this.$druxt.getRelated(type, id, related);
+  await this.$druxt.getRelated(type, id, related)
   ```
 
 - Enabled Components auto-discovery by default. ([`e3e634c`](https://github.com/druxt/druxt.js/commit/e3e634c))
@@ -502,11 +502,11 @@ Thanks to [d34dman](https://github.com/d34dman)
 
   ```vue
   <script>
-  import { DruxtModule } from 'druxt';
+  import { DruxtModule } from 'druxt'
   export default {
     name: 'MyCustomDruxtModule',
     extends: DruxtModule,
-  };
+  }
   </script>
   ```
 
@@ -560,10 +560,10 @@ Thanks to [d34dman](https://github.com/d34dman)
         type: 'node--article',
         id: uuid,
         query,
-      });
-      this.resource = resource;
+      })
+      this.resource = resource
     },
-  };
+  }
   </script>
   ```
 

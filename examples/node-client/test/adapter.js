@@ -60,7 +60,11 @@ const fixtureName = (method, url) => {
     .replace(/^\//, '')
     .replace(/[/?&=%]/g, '_')
     .slice(0, 80)
-  const hash = crypto.createHash('md5').update(`${method} ${url}`).digest('hex').slice(0, 16)
+  const hash = crypto
+    .createHash('md5')
+    .update(`${method} ${url}`)
+    .digest('hex')
+    .slice(0, 16)
   return `${method}-${slug}-${hash}.json`
 }
 
@@ -74,7 +78,9 @@ const fixtureName = (method, url) => {
  * @returns {object} An axios instance (callable, as DruxtClient expects).
  */
 const createFixtureAxios = ({ strict = true } = {}) => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, 'manifest.json'), 'utf8'))
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(FIXTURES_DIR, 'manifest.json'), 'utf8'),
+  )
 
   const adapter = (config) => {
     const url = normalize(config.url, config.baseURL)
@@ -84,13 +90,31 @@ const createFixtureAxios = ({ strict = true } = {}) => {
     const file = manifest[key]
     if (!file) {
       if (strict) {
-        return Promise.reject(new Error(`No fixture recorded for ${key}. Run 'node test/record.js' against a live backend to add it.`))
+        return Promise.reject(
+          new Error(
+            `No fixture recorded for ${key}. Run 'node test/record.js' against a live backend to add it.`,
+          ),
+        )
       }
-      return Promise.resolve({ status: 404, statusText: 'Not Found', headers: {}, data: {}, config })
+      return Promise.resolve({
+        status: 404,
+        statusText: 'Not Found',
+        headers: {},
+        data: {},
+        config,
+      })
     }
 
-    const data = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, file), 'utf8'))
-    return Promise.resolve({ status: 200, statusText: 'OK', headers: {}, data, config })
+    const data = JSON.parse(
+      fs.readFileSync(path.join(FIXTURES_DIR, file), 'utf8'),
+    )
+    return Promise.resolve({
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      data,
+      config,
+    })
   }
 
   return axios.create({ adapter })

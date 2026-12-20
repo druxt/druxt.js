@@ -22,10 +22,16 @@ const mountComponent = (entity, options = {}) => {
       pending: false,
     },
     $store: store,
-    $route: { meta: {} }
+    $route: { meta: {} },
   }
 
-  return mount(DruxtBlockBlockContent, { localVue, mocks, propsData, stubs: ['DruxtEntity'], ...options })
+  return mount(DruxtBlockBlockContent, {
+    localVue,
+    mocks,
+    propsData,
+    stubs: ['DruxtEntity'],
+    ...options,
+  })
 }
 
 describe('Component - DruxtBlockBlockContent', () => {
@@ -42,7 +48,10 @@ describe('Component - DruxtBlockBlockContent', () => {
   })
 
   test('default', async () => {
-    const query = new DrupalJsonApiParams().addFilter('settings.provider', 'block_content')
+    const query = new DrupalJsonApiParams().addFilter(
+      'settings.provider',
+      'block_content',
+    )
     const mockBlock = await getMockResource('block--block', query)
     store.commit('druxt/addResource', { resource: mockBlock })
 
@@ -50,18 +59,29 @@ describe('Component - DruxtBlockBlockContent', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     expect(Object.keys(wrapper.vm.propsData)).toStrictEqual([
-      'key', 'langcode', 'type', 'uuid',
+      'key',
+      'langcode',
+      'type',
+      'uuid',
     ])
   })
 
   test('fetches the block again in the language switched to', async () => {
-    const query = new DrupalJsonApiParams().addFilter('settings.provider', 'block_content')
+    const query = new DrupalJsonApiParams().addFilter(
+      'settings.provider',
+      'block_content',
+    )
     const mockBlock = await getMockResource('block--block', query)
     store.commit('druxt/addResource', { resource: mockBlock, prefix: 'en' })
 
     const $fetch = jest.fn()
     const wrapper = mountComponent(mockBlock.data, {
-      mocks: { $fetchState: { pending: false }, $fetch, $store: store, $route: { meta: {} } },
+      mocks: {
+        $fetchState: { pending: false },
+        $fetch,
+        $store: store,
+        $route: { meta: {} },
+      },
     })
     await wrapper.setProps({ langcode: 'en' })
     $fetch.mockClear()
@@ -72,19 +92,29 @@ describe('Component - DruxtBlockBlockContent', () => {
   })
 
   test('a switch during a fetch waits for it, then fetches the new language', async () => {
-    const query = new DrupalJsonApiParams().addFilter('settings.provider', 'block_content')
+    const query = new DrupalJsonApiParams().addFilter(
+      'settings.provider',
+      'block_content',
+    )
     const mockBlock = await getMockResource('block--block', query)
     store.commit('druxt/addResource', { resource: mockBlock, prefix: 'en' })
 
     const $fetch = jest.fn()
     const wrapper = mountComponent(mockBlock.data, {
-      mocks: { $fetchState: { pending: false }, $fetch, $store: store, $route: { meta: {} } },
+      mocks: {
+        $fetchState: { pending: false },
+        $fetch,
+        $store: store,
+        $route: { meta: {} },
+      },
       propsData: { block: mockBlock.data, langcode: 'en' },
     })
 
     // Nuxt 2 keeps a running fetch here, and $fetch() returns it while it runs.
     let settle
-    wrapper.vm._fetchPromise = new Promise((resolve) => { settle = resolve })
+    wrapper.vm._fetchPromise = new Promise((resolve) => {
+      settle = resolve
+    })
 
     await wrapper.setProps({ langcode: 'es' })
     expect($fetch).not.toHaveBeenCalled()
@@ -95,18 +125,28 @@ describe('Component - DruxtBlockBlockContent', () => {
   })
 
   test('a switch during a fetch skips the fetch once the component is destroyed', async () => {
-    const query = new DrupalJsonApiParams().addFilter('settings.provider', 'block_content')
+    const query = new DrupalJsonApiParams().addFilter(
+      'settings.provider',
+      'block_content',
+    )
     const mockBlock = await getMockResource('block--block', query)
     store.commit('druxt/addResource', { resource: mockBlock, prefix: 'en' })
 
     const $fetch = jest.fn()
     const wrapper = mountComponent(mockBlock.data, {
-      mocks: { $fetchState: { pending: false }, $fetch, $store: store, $route: { meta: {} } },
+      mocks: {
+        $fetchState: { pending: false },
+        $fetch,
+        $store: store,
+        $route: { meta: {} },
+      },
       propsData: { block: mockBlock.data, langcode: 'en' },
     })
 
     let settle
-    wrapper.vm._fetchPromise = new Promise((resolve) => { settle = resolve })
+    wrapper.vm._fetchPromise = new Promise((resolve) => {
+      settle = resolve
+    })
     await wrapper.setProps({ langcode: 'es' })
 
     // The page leaves before the running fetch ends.
@@ -117,7 +157,10 @@ describe('Component - DruxtBlockBlockContent', () => {
   })
 
   test('renders nothing while the store holds no resource, and again after a flush', async () => {
-    const query = new DrupalJsonApiParams().addFilter('settings.provider', 'block_content')
+    const query = new DrupalJsonApiParams().addFilter(
+      'settings.provider',
+      'block_content',
+    )
     const mockBlock = await getMockResource('block--block', query)
 
     // Mounted before anything is stored.

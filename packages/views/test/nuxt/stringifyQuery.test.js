@@ -3,7 +3,8 @@ import { stringifyQuery } from '../../src/nuxt/stringifyQuery'
 
 // Vue Router 3's own query string, for comparison.
 const router = new VueRouter()
-const vueRouter = (query) => router.resolve({ path: '/', query }).href.replace(/^#?\/?/, '')
+const vueRouter = (query) =>
+  router.resolve({ path: '/', query }).href.replace(/^#?\/?/, '')
 
 // Nuxt copies the function into the app's router by its source, so it can use
 // nothing from outside itself, and the copy is taken from the built module.
@@ -15,10 +16,14 @@ const built = () => {
     addPlugin: () => {},
     nuxt: { hook: () => {} },
     options,
-  }).then(() => new Function(`return ${options.router.stringifyQuery.toString()}`)())
+  }).then(() =>
+    new Function(`return ${options.router.stringifyQuery.toString()}`)(),
+  )
 }
 let copied
-beforeAll(async () => { copied = await built() })
+beforeAll(async () => {
+  copied = await built()
+})
 
 const queries = [
   {},
@@ -27,7 +32,7 @@ const queries = [
   { quote: "!'()*~" },
   { empty: '', none: null, missing: undefined },
   { list: ['a', null, undefined, 'b'] },
-  { 'ü': 'café' },
+  { ü: 'café' },
 ]
 
 test.each(queries)('encodes %j as Vue Router 3 does', (query) => {
@@ -36,9 +41,17 @@ test.each(queries)('encodes %j as Vue Router 3 does', (query) => {
 })
 
 test('leaves brackets readable, as Vue Router 4 does', () => {
-  const query = { 'filter[difficulty]': 'easy', 'views-sort[sort_by]': 'created', page: '0,1' }
-  expect(stringifyQuery(query)).toBe('?filter[difficulty]=easy&views-sort[sort_by]=created&page=0,1')
-  expect(copied(query)).toBe('?filter[difficulty]=easy&views-sort[sort_by]=created&page=0,1')
+  const query = {
+    'filter[difficulty]': 'easy',
+    'views-sort[sort_by]': 'created',
+    page: '0,1',
+  }
+  expect(stringifyQuery(query)).toBe(
+    '?filter[difficulty]=easy&views-sort[sort_by]=created&page=0,1',
+  )
+  expect(copied(query)).toBe(
+    '?filter[difficulty]=easy&views-sort[sort_by]=created&page=0,1',
+  )
 })
 
 test('a query Vue Router reads back is the same query', () => {

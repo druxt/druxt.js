@@ -18,26 +18,41 @@ describe('DruxtStore', () => {
     store = new Vuex.Store()
     DruxtMenuStore({ store })
     store.$druxtMenu = {
-      get: jest.fn()
+      get: jest.fn(),
     }
   })
 
   test('init', () => {
-    expect(() => { DruxtMenuStore({}) }).toThrow('Vuex store not found.')
+    expect(() => {
+      DruxtMenuStore({})
+    }).toThrow('Vuex store not found.')
   })
 
   test('get', async () => {
     await store.dispatch('druxtMenu/get', 'main')
-    expect(store.$druxtMenu.get).toHaveBeenCalledWith('main', undefined, undefined)
+    expect(store.$druxtMenu.get).toHaveBeenCalledWith(
+      'main',
+      undefined,
+      undefined,
+    )
 
-    await store.dispatch('druxtMenu/get', { name: 'main', settings: { test: true }})
-    expect(store.$druxtMenu.get).toHaveBeenCalledWith('main', { test: true }, undefined)
+    await store.dispatch('druxtMenu/get', {
+      name: 'main',
+      settings: { test: true },
+    })
+    expect(store.$druxtMenu.get).toHaveBeenCalledWith(
+      'main',
+      { test: true },
+      undefined,
+    )
     store.dispatch('druxtMenu/get', 'name')
   })
 
   test('get - a flush during the request fetches the menu again', async () => {
     const pending = []
-    store.$druxtMenu.get = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    store.$druxtMenu.get = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
 
     const request = store.dispatch('druxtMenu/get', 'main')
     await Promise.resolve()
@@ -51,15 +66,21 @@ describe('DruxtStore', () => {
 
     pending[1]({ entities: [{ id: 'fresh' }] })
     expect(await request).toStrictEqual([{ id: 'fresh' }])
-    expect(Object.keys(store.state.druxtMenu.entities[undefined])).toStrictEqual(['fresh'])
+    expect(
+      Object.keys(store.state.druxtMenu.entities[undefined]),
+    ).toStrictEqual(['fresh'])
   })
 
   test('get - a clear during the request fetches past the real menu cache', async () => {
     const isServer = runtime.isServer
     runtime.isServer = () => true
-    const menu = new DruxtMenu('https://api.umami.demo.druxtjs.org', { menu: { jsonApiMenuItems: true } })
+    const menu = new DruxtMenu('https://api.umami.demo.druxtjs.org', {
+      menu: { jsonApiMenuItems: true },
+    })
     const pending = []
-    menu.getJsonApiMenuItems = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    menu.getJsonApiMenuItems = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
     store.$druxtMenu = menu
 
     const request = store.dispatch('druxtMenu/get', 'main')
@@ -73,7 +94,9 @@ describe('DruxtStore', () => {
 
     pending[1]({ entities: [{ id: 'fresh' }] })
     expect(await request).toStrictEqual([{ id: 'fresh' }])
-    expect(Object.keys(store.state.druxtMenu.entities[undefined])).toStrictEqual(['fresh'])
+    expect(
+      Object.keys(store.state.druxtMenu.entities[undefined]),
+    ).toStrictEqual(['fresh'])
     runtime.isServer = isServer
   })
 
@@ -92,19 +115,39 @@ describe('DruxtStore', () => {
     const entities = [{ id: 'test' }]
     store.$druxtMenu.get = jest.fn(() => Promise.resolve({ entities }))
 
-    const fresh = await store.dispatch('druxtMenu/get', { name: 'main', settings: { test: true }, prefix: 'en' })
+    const fresh = await store.dispatch('druxtMenu/get', {
+      name: 'main',
+      settings: { test: true },
+      prefix: 'en',
+    })
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(1)
     expect(store.state.druxtMenu.entities.en.test).toStrictEqual({ id: 'test' })
 
     // An identical repeat returns the same items without a request.
-    const repeat = await store.dispatch('druxtMenu/get', { name: 'main', settings: { test: true }, prefix: 'en' })
+    const repeat = await store.dispatch('druxtMenu/get', {
+      name: 'main',
+      settings: { test: true },
+      prefix: 'en',
+    })
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(1)
     expect(repeat).toStrictEqual(fresh)
 
     // A different name, settings or prefix still fetches.
-    await store.dispatch('druxtMenu/get', { name: 'footer', settings: { test: true }, prefix: 'en' })
-    await store.dispatch('druxtMenu/get', { name: 'main', settings: { test: false }, prefix: 'en' })
-    await store.dispatch('druxtMenu/get', { name: 'main', settings: { test: true }, prefix: 'es' })
+    await store.dispatch('druxtMenu/get', {
+      name: 'footer',
+      settings: { test: true },
+      prefix: 'en',
+    })
+    await store.dispatch('druxtMenu/get', {
+      name: 'main',
+      settings: { test: false },
+      prefix: 'en',
+    })
+    await store.dispatch('druxtMenu/get', {
+      name: 'main',
+      settings: { test: true },
+      prefix: 'es',
+    })
     await store.dispatch('druxtMenu/get', 'main')
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(5)
 
@@ -114,9 +157,19 @@ describe('DruxtStore', () => {
   })
 
   test('get fetches again after a login or logout in the browser', async () => {
-    store.$druxtMenu.get = jest.fn(() => Promise.resolve({ entities: [{ id: 'test' }] }))
+    store.$druxtMenu.get = jest.fn(() =>
+      Promise.resolve({ entities: [{ id: 'test' }] }),
+    )
     // @nuxtjs/auth-next registers its module after the menu store.
-    store.registerModule('auth', { namespaced: true, state: () => ({ loggedIn: false }), mutations: { SET: (state, value) => { state.loggedIn = value } } })
+    store.registerModule('auth', {
+      namespaced: true,
+      state: () => ({ loggedIn: false }),
+      mutations: {
+        SET: (state, value) => {
+          state.loggedIn = value
+        },
+      },
+    })
 
     await store.dispatch('druxtMenu/get', { name: 'main', prefix: 'en' })
     // The next read follows the login at once, with no tick in between.
@@ -135,8 +188,18 @@ describe('DruxtStore', () => {
     store = new Vuex.Store()
     DruxtMenuStore({ store })
     runtime.isServer = isServer
-    store.$druxtMenu = { get: jest.fn(() => Promise.resolve({ entities: [{ id: 'test' }] })) }
-    store.registerModule('auth', { namespaced: true, state: () => ({ loggedIn: false }), mutations: { SET: (state, value) => { state.loggedIn = value } } })
+    store.$druxtMenu = {
+      get: jest.fn(() => Promise.resolve({ entities: [{ id: 'test' }] })),
+    }
+    store.registerModule('auth', {
+      namespaced: true,
+      state: () => ({ loggedIn: false }),
+      mutations: {
+        SET: (state, value) => {
+          state.loggedIn = value
+        },
+      },
+    })
 
     await store.dispatch('druxtMenu/get', { name: 'main', prefix: 'en' })
     store.commit('auth/SET', true)
@@ -146,7 +209,9 @@ describe('DruxtStore', () => {
   })
 
   test('get fetches again after flushEntities', async () => {
-    store.$druxtMenu.get = jest.fn(() => Promise.resolve({ entities: [{ id: 'test' }] }))
+    store.$druxtMenu.get = jest.fn(() =>
+      Promise.resolve({ entities: [{ id: 'test' }] }),
+    )
 
     await store.dispatch('druxtMenu/get', { name: 'main', prefix: 'en' })
     await store.dispatch('druxtMenu/get', { name: 'main', prefix: 'es' })
@@ -163,9 +228,16 @@ describe('DruxtStore', () => {
 
   test('get shares an in-flight request', async () => {
     let resolve
-    store.$druxtMenu.get = jest.fn(() => new Promise((r) => { resolve = r }))
+    store.$druxtMenu.get = jest.fn(
+      () =>
+        new Promise((r) => {
+          resolve = r
+        }),
+    )
 
-    const requests = [1, 2, 3].map(() => store.dispatch('druxtMenu/get', { name: 'main', prefix: 'en' }))
+    const requests = [1, 2, 3].map(() =>
+      store.dispatch('druxtMenu/get', { name: 'main', prefix: 'en' }),
+    )
     await Promise.resolve()
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(1)
 
@@ -177,9 +249,14 @@ describe('DruxtStore', () => {
 
   test('get stores only the menu fetched after a flush of its prefix', async () => {
     const pending = []
-    store.$druxtMenu.get = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    store.$druxtMenu.get = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
 
-    const request = store.dispatch('druxtMenu/get', { name: 'main', prefix: 'en' })
+    const request = store.dispatch('druxtMenu/get', {
+      name: 'main',
+      prefix: 'en',
+    })
     await Promise.resolve()
     store.commit('druxtMenu/flushEntities', { prefix: 'en' })
 
@@ -191,18 +268,28 @@ describe('DruxtStore', () => {
 
     pending[1]({ entities: [{ id: 'fresh' }] })
     expect(await request).toStrictEqual([{ id: 'fresh' }])
-    expect(store.state.druxtMenu.entities.en.fresh).toStrictEqual({ id: 'fresh' })
+    expect(store.state.druxtMenu.entities.en.fresh).toStrictEqual({
+      id: 'fresh',
+    })
     expect(store.state.druxtMenu.entities.en.stale).toBeUndefined()
   })
 
   test('get during a flushed request joins its retry', async () => {
     const pending = []
-    store.$druxtMenu.get = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    store.$druxtMenu.get = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
 
-    const before = store.dispatch('druxtMenu/get', { name: 'main', prefix: 'en' })
+    const before = store.dispatch('druxtMenu/get', {
+      name: 'main',
+      prefix: 'en',
+    })
     await Promise.resolve()
     store.commit('druxtMenu/flushEntities', { prefix: 'en' })
-    const after = store.dispatch('druxtMenu/get', { name: 'main', prefix: 'en' })
+    const after = store.dispatch('druxtMenu/get', {
+      name: 'main',
+      prefix: 'en',
+    })
 
     // One request is retried for both callers, not a second request started.
     pending[0]({ entities: [{ id: 'stale' }] })
@@ -210,15 +297,23 @@ describe('DruxtStore', () => {
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(2)
 
     pending[1]({ entities: [{ id: 'fresh' }] })
-    expect(await Promise.all([before, after])).toStrictEqual([[{ id: 'fresh' }], [{ id: 'fresh' }]])
+    expect(await Promise.all([before, after])).toStrictEqual([
+      [{ id: 'fresh' }],
+      [{ id: 'fresh' }],
+    ])
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(2)
   })
 
   test('get keeps a request a flush for another prefix does not name', async () => {
     const pending = []
-    store.$druxtMenu.get = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    store.$druxtMenu.get = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
 
-    const request = store.dispatch('druxtMenu/get', { name: 'main', prefix: 'en' })
+    const request = store.dispatch('druxtMenu/get', {
+      name: 'main',
+      prefix: 'en',
+    })
     await Promise.resolve()
     store.commit('druxtMenu/flushEntities', { prefix: 'es' })
 
@@ -226,47 +321,84 @@ describe('DruxtStore', () => {
     await request
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(1)
     expect(store.state.druxtMenu.entities.en.test).toStrictEqual({ id: 'test' })
-    expect(store.state.druxtMenu.loaded.en[JSON.stringify(['main', {}])]).toStrictEqual(['test'])
+    expect(
+      store.state.druxtMenu.loaded.en[JSON.stringify(['main', {}])],
+    ).toStrictEqual(['test'])
   })
 
   test('get retries after a failed request', async () => {
-    store.$druxtMenu.get = jest.fn(() => Promise.reject(new Error('Backend down')))
+    store.$druxtMenu.get = jest.fn(() =>
+      Promise.reject(new Error('Backend down')),
+    )
 
     const failed = [1, 2].map(() => store.dispatch('druxtMenu/get', 'main'))
     await expect(failed[0]).rejects.toThrow('Backend down')
     await expect(failed[1]).rejects.toThrow('Backend down')
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(1)
 
-    store.$druxtMenu.get.mockImplementation(() => Promise.resolve({ entities: [{ id: 'test' }] }))
+    store.$druxtMenu.get.mockImplementation(() =>
+      Promise.resolve({ entities: [{ id: 'test' }] }),
+    )
     await store.dispatch('druxtMenu/get', 'main')
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(2)
-    expect(store.state.druxtMenu.entities[undefined].test).toStrictEqual({ id: 'test' })
+    expect(store.state.druxtMenu.entities[undefined].test).toStrictEqual({
+      id: 'test',
+    })
   })
 
   test('get keeps the fields each menu asked for when items are shared', async () => {
     store.$druxtMenu.get = jest.fn(async (name, settings) => ({
-      entities: [{ id: 'home', attributes: settings.fields.includes('title') ? { title: 'Home' } : { url: '/' } }],
+      entities: [
+        {
+          id: 'home',
+          attributes: settings.fields.includes('title')
+            ? { title: 'Home' }
+            : { url: '/' },
+        },
+      ],
     }))
 
-    const titles = await store.dispatch('druxtMenu/get', { name: 'main', settings: { fields: ['title'] }, prefix: 'en' })
-    await store.dispatch('druxtMenu/get', { name: 'main', settings: { fields: ['url'] }, prefix: 'en' })
+    const titles = await store.dispatch('druxtMenu/get', {
+      name: 'main',
+      settings: { fields: ['title'] },
+      prefix: 'en',
+    })
+    await store.dispatch('druxtMenu/get', {
+      name: 'main',
+      settings: { fields: ['url'] },
+      prefix: 'en',
+    })
 
     // The repeat is answered from the store, with the title the first call fetched.
-    const repeat = await store.dispatch('druxtMenu/get', { name: 'main', settings: { fields: ['title'] }, prefix: 'en' })
+    const repeat = await store.dispatch('druxtMenu/get', {
+      name: 'main',
+      settings: { fields: ['title'] },
+      prefix: 'en',
+    })
     expect(store.$druxtMenu.get).toHaveBeenCalledTimes(2)
     expect(repeat[0].attributes.title).toBe(titles[0].attributes.title)
-    expect(store.state.druxtMenu.entities.en.home.attributes).toStrictEqual({ title: 'Home', url: '/' })
+    expect(store.state.druxtMenu.entities.en.home.attributes).toStrictEqual({
+      title: 'Home',
+      url: '/',
+    })
   })
 
   test('AddEntities', async () => {
     expect(store.state.druxtMenu.entities).toStrictEqual({})
     store.commit('druxtMenu/addEntities', { entities: [{ id: 'test' }] })
-    expect(Object.entries(store.state.druxtMenu.entities[undefined]).length).toBe(1)
-    expect(store.state.druxtMenu.entities[undefined].test).toStrictEqual({ id: 'test' })
+    expect(
+      Object.entries(store.state.druxtMenu.entities[undefined]).length,
+    ).toBe(1)
+    expect(store.state.druxtMenu.entities[undefined].test).toStrictEqual({
+      id: 'test',
+    })
   })
 
   test('getEntitiesByFilter survives a full flush', () => {
-    store.commit('druxtMenu/addEntities', { entities: [{ id: 'a' }], prefix: 'en' })
+    store.commit('druxtMenu/addEntities', {
+      entities: [{ id: 'a' }],
+      prefix: 'en',
+    })
 
     // What `druxt/clearCache` commits: no prefix, so the whole entities object
     // is replaced and `entities.en` stops existing.
@@ -275,17 +407,27 @@ describe('DruxtStore', () => {
     // A menu component re-renders on that state change and reads its own prefix
     // back before the next fetch stores it again.
     expect(
-      store.getters['druxtMenu/getEntitiesByFilter']({ filter: () => true, prefix: 'en' })
+      store.getters['druxtMenu/getEntitiesByFilter']({
+        filter: () => true,
+        prefix: 'en',
+      }),
     ).toStrictEqual({})
   })
 
   test('flushEntities', async () => {
     expect(store.state.druxtMenu.entities).toStrictEqual({})
     store.commit('druxtMenu/addEntities', { entities: [{ id: 'test' }] })
-    store.commit('druxtMenu/addEntities', { entities: [{ id: 'test2' }], prefix: 'es' })
-    expect(Object.entries(store.state.druxtMenu.entities[undefined]).length).toBe(1)
+    store.commit('druxtMenu/addEntities', {
+      entities: [{ id: 'test2' }],
+      prefix: 'es',
+    })
+    expect(
+      Object.entries(store.state.druxtMenu.entities[undefined]).length,
+    ).toBe(1)
     store.commit('druxtMenu/flushEntities', { prefix: 'undefined' })
-    expect(Object.entries(store.state.druxtMenu.entities[undefined]).length).toBe(0)
+    expect(
+      Object.entries(store.state.druxtMenu.entities[undefined]).length,
+    ).toBe(0)
     store.commit('druxtMenu/flushEntities', {})
     expect(Object.entries(store.state.druxtMenu.entities).length).toBe(0)
   })

@@ -70,7 +70,7 @@ class DruxtRouter {
    * @param {Function} [options.types[].props] - A function of the route data that returns the
    *   props object for the component.
    */
-  constructor (baseUrl, options = {}) {
+  constructor(baseUrl, options = {}) {
     /**
      * Druxt router options.
      * @type {object}
@@ -80,31 +80,31 @@ class DruxtRouter {
       types: [
         {
           type: 'entity',
-          canonical: route => route.entity.canonical,
+          canonical: (route) => route.entity.canonical,
           component: 'druxt-entity',
           property: 'entity',
-          props: route => ({
+          props: (route) => ({
             langcode: route.entity.langcode,
             type: route.jsonapi.resourceName,
-            uuid: route.entity.uuid
-          })
+            uuid: route.entity.uuid,
+          }),
         },
         {
           type: 'views',
-          canonical: route => route.resolved,
+          canonical: (route) => route.resolved,
           component: 'druxt-view',
           property: 'view',
-          props: route => ({
+          props: (route) => ({
             displayId: route.view.display_id,
             langcode: route.view.langcode || undefined,
             type: route.jsonapi.resourceName,
             uuid: route.view.uuid,
-            viewId: route.view.view_id
-          })
-        }
+            viewId: route.view.view_id,
+          }),
+        },
       ],
 
-      ...options
+      ...options,
     }
 
     /**
@@ -133,7 +133,7 @@ class DruxtRouter {
    *
    * @param {object} headers - An object containing HTTP headers.
    */
-  addHeaders (headers) {
+  addHeaders(headers) {
     deprecated('druxtrouter-addheaders')
     if (typeof headers === 'undefined') {
       return false
@@ -160,7 +160,7 @@ class DruxtRouter {
    *
    * @return {string} The URL with query string.
    */
-  buildQueryUrl (url, query) {
+  buildQueryUrl(url, query) {
     deprecated('druxtrouter-buildqueryurl')
     return this.druxt.buildQueryUrl(url, query)
   }
@@ -177,7 +177,7 @@ class DruxtRouter {
    *
    * @private
    */
-  checkPermissions (res) {
+  checkPermissions(res) {
     deprecated('druxtrouter-checkpermissions')
     return this.druxt.checkPermissions(res)
   }
@@ -192,7 +192,7 @@ class DruxtRouter {
    *
    * @returns {object} The route and redirect data.
    */
-  async get (path) {
+  async get(path) {
     const route = await this.getRoute(path)
     const redirect = this.getRedirect(path, route)
 
@@ -214,7 +214,7 @@ class DruxtRouter {
    *
    * @returns {object} The resource index object or the specified resource.
    */
-  async getIndex (resource) {
+  async getIndex(resource) {
     deprecated('druxtrouter-getindex')
     this.index = await this.druxt.getIndex(resource)
     return this.index
@@ -231,12 +231,19 @@ class DruxtRouter {
    * @param {string} path - The path.
    * @returns {string} The prefix, as the path writes it.
    */
-  pathPrefix (path) {
-    const prefixes = (this.druxt.options || {}).prefixes || this.options.prefixes || {}
+  pathPrefix(path) {
+    const prefixes =
+      (this.druxt.options || {}).prefixes || this.options.prefixes || {}
     const segment = String(path).split(/[/?#]/)[1] || ''
     // A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two are compared decoded. The prefix is
     // returned as the path writes it.
-    return segment && Object.values(prefixes).filter((o) => o).map(decodePrefix).includes(decodePrefix(segment)) ? segment : ''
+    return segment &&
+      Object.values(prefixes)
+        .filter((o) => o)
+        .map(decodePrefix)
+        .includes(decodePrefix(segment))
+      ? segment
+      : ''
   }
 
   /**
@@ -254,13 +261,15 @@ class DruxtRouter {
    *
    * @returns {boolean|string} The redirect path or false.
    */
-  getRedirect (path, route = {}) {
+  getRedirect(path, route = {}) {
     // The URL prefix the route's language is served under, which needn't be its langcode. A released Decoupled
     // Router doesn't report a langcode. It was asked under the path's own prefix, and that prefix is the route's.
     const langcode = (route.props || {}).langcode || ''
     const prefix = !langcode
       ? this.pathPrefix(Url(path).pathname)
-      : typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode
+      : typeof this.druxt.urlPrefix === 'function'
+        ? this.druxt.urlPrefix(langcode)
+        : langcode
 
     // Redirect to route provided redirect.
     if (((route.redirect || [])[0] || {}).to) {
@@ -276,7 +285,11 @@ class DruxtRouter {
       // An unprefixed path reports the default langcode, so "/" is already the
       // home path and redirecting it to "/<langcode>" is a redirect to itself.
       // A browser percent-encodes the prefix that the options write as text, so the two are compared decoded.
-      if (!['/', homePath, `${homePath}/`].map(decodePrefix).includes(decodePrefix(url.pathname))) {
+      if (
+        !['/', homePath, `${homePath}/`]
+          .map(decodePrefix)
+          .includes(decodePrefix(url.pathname))
+      ) {
         return homePath + rest
       }
       return false
@@ -311,7 +324,7 @@ class DruxtRouter {
    *
    * @returns {object} The JSON:API resource data.
    */
-  async getResource (query = {}) {
+  async getResource(query = {}) {
     deprecated('druxtrouter-getresource')
     const resource = await this.druxt.getResource(query.type, query.id)
     return resource.data || false
@@ -339,12 +352,16 @@ class DruxtRouter {
    * @param {boolean} [options.all=false] - Load all results.
    * @return {object[]} Array of resources.
    */
-  async getResources (resource, query, options = {}) {
+  async getResources(resource, query, options = {}) {
     deprecated('druxtrouter-getresources')
     let resources = { data: [] }
     if (options.all) {
       const collections = await this.druxt.getCollectionAll(resource, query)
-      collections.map((collection) => { (collection.data || []).map((resource) => { resources.data.push(resource) }) })
+      collections.map((collection) => {
+        ;(collection.data || []).map((resource) => {
+          resources.data.push(resource)
+        })
+      })
     } else {
       resources = await this.druxt.getCollection(resource, query)
     }
@@ -362,8 +379,13 @@ class DruxtRouter {
    *
    * @returns {object} The JSON:API resource data.
    */
-  async getResourceByRoute (route) {
-    const resource = await this.druxt.getResource(route.jsonapi.resourceName, route.entity.uuid, undefined, route.prefix)
+  async getResourceByRoute(route) {
+    const resource = await this.druxt.getResource(
+      route.jsonapi.resourceName,
+      route.entity.uuid,
+      undefined,
+      route.prefix,
+    )
     return resource.data || false
   }
 
@@ -377,7 +399,7 @@ class DruxtRouter {
    *
    * @returns {object} The route object.
    */
-  async getRoute (path = '/') {
+  async getRoute(path = '/') {
     // @TODO - Add validation/error handling.
     // Only the path goes to Drupal. A query or hash isn't part of what it resolves, and would be read as the endpoint's own.
     const pathname = String(path).split(/[?#]/)[0] || '/'
@@ -390,7 +412,7 @@ class DruxtRouter {
 
     const response = await this.druxt.get(url, {
       // Prevent invalid routes (404) from throwing validation errors.
-      validateStatus: status => status < 500
+      validateStatus: (status) => status < 500,
     })
 
     const data = {
@@ -399,7 +421,7 @@ class DruxtRouter {
       label: false,
       redirect: false,
 
-      ...response.data
+      ...response.data,
     }
 
     let route = {
@@ -413,7 +435,7 @@ class DruxtRouter {
       props: false,
       redirect: data.redirect,
       resolvedPath: Url(data.resolved).pathname,
-      entity: data.entity
+      entity: data.entity,
     }
 
     // Determine route type by configuration.
@@ -421,10 +443,13 @@ class DruxtRouter {
     // @SEE  - https://www.drupal.org/project/decoupled_router/issues/3146024
     for (const key in this.options.types) {
       const type = {
-        ...this.options.types[key]
+        ...this.options.types[key],
       }
 
-      if (typeof type.property !== 'string' || typeof data[type.property] === 'undefined') {
+      if (
+        typeof type.property !== 'string' ||
+        typeof data[type.property] === 'undefined'
+      ) {
         continue
       }
       delete type.property
@@ -442,7 +467,7 @@ class DruxtRouter {
       // Merge type
       route = {
         ...route,
-        ...type
+        ...type,
       }
       break
     }
@@ -450,8 +475,17 @@ class DruxtRouter {
     // A path under its language's URL prefix, which needn't be the langcode, has its resource requested in that
     // language. An unprefixed path can report the default langcode, and doesn't get a prefix.
     const langcode = (route.props || {}).langcode
-    const languagePrefix = langcode && (typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(langcode) : langcode)
-    if (languagePrefix && decodePrefix(pathname.split('/')[1] || '') === decodePrefix(languagePrefix)) route.prefix = langcode
+    const languagePrefix =
+      langcode &&
+      (typeof this.druxt.urlPrefix === 'function'
+        ? this.druxt.urlPrefix(langcode)
+        : langcode)
+    if (
+      languagePrefix &&
+      decodePrefix(pathname.split('/')[1] || '') ===
+        decodePrefix(languagePrefix)
+    )
+      route.prefix = langcode
 
     // Process Axios error.
     if (!(response.status >= 200 && response.status < 300)) {
@@ -459,13 +493,24 @@ class DruxtRouter {
       if (response.status === 404) {
         // Is the Decoupled Router installed?
         if (typeof response.data !== 'object') {
-          response.data = { errors: [{
-            detail: 'Please ensure the Decoupled Router module is installed and configured correctly.'
-          }]}
+          response.data = {
+            errors: [
+              {
+                detail:
+                  'Please ensure the Decoupled Router module is installed and configured correctly.',
+              },
+            ],
+          }
         }
         // Has the Decoupled Router provided an error message?
         else if (response.data.message || response.data.details) {
-          response.data.errors = [{ detail: [response.data.message, response.data.details].filter((s) => s).join('\n') }]
+          response.data.errors = [
+            {
+              detail: [response.data.message, response.data.details]
+                .filter((s) => s)
+                .join('\n'),
+            },
+          ]
         }
       }
 

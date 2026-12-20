@@ -9,10 +9,10 @@ const mock = {
     druxt: {
       baseUrl: 'https://api.umami.demo.druxtjs.org',
       menu: {
-        jsonApiMenuItems: true
-      }
-    }
-  }
+        jsonApiMenuItems: true,
+      },
+    },
+  },
 }
 
 test('Nuxt Storybook', async () => {

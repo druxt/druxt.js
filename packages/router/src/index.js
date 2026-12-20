@@ -37,26 +37,26 @@ export { DruxtRouterStore } from './stores/router'
  * }
  * </script>
  */
- export { DruxtRouterEntityMixin } from './mixins/entity'
+export { DruxtRouterEntityMixin } from './mixins/entity'
 
- /**
-  * Router Wrapper Vue.js Mixin.
-  *
-  * @type {object}
-  * @exports DruxtRouterMixin
-  * @name DruxtRouterMixin
-  * @see {@link ./mixins/router|DruxtRouterMixin}
-  *
-  * @example @lang vue
-  * <script>
-  * import { DruxtRouterMixin } from 'druxt-router'
-  *
-  * export default {
-  *   mixins: [DruxtRouterMixin]
-  * }
-  * </script>
-  */
- export { DruxtRouterMixin } from './mixins/router'
+/**
+ * Router Wrapper Vue.js Mixin.
+ *
+ * @type {object}
+ * @exports DruxtRouterMixin
+ * @name DruxtRouterMixin
+ * @see {@link ./mixins/router|DruxtRouterMixin}
+ *
+ * @example @lang vue
+ * <script>
+ * import { DruxtRouterMixin } from 'druxt-router'
+ *
+ * export default {
+ *   mixins: [DruxtRouterMixin]
+ * }
+ * </script>
+ */
+export { DruxtRouterMixin } from './mixins/router'
 
 /**
  * Warns, once, that something this package has deprecated is in use. The

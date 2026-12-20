@@ -39,17 +39,17 @@ class DruxtSchema {
    */
   constructor(baseUrl, options = {}) {
     // Check for URL.
-    if (!baseUrl) throw new Error('The \'baseUrl\' parameter is required.')
+    if (!baseUrl) throw new Error("The 'baseUrl' parameter is required.")
 
     this.options = {
       auth: {
-        type: false
+        type: false,
       },
       schema: {
         filter: [],
       },
 
-      ...options
+      ...options,
     }
 
     /**
@@ -74,7 +74,7 @@ class DruxtSchema {
     return this.getConfigAll(
       resourceType,
       () => new DrupalJsonApiParams().addSort('drupal_internal__id'),
-      { entityType: 'targetEntityType', bundle: 'bundle' }
+      { entityType: 'targetEntityType', bundle: 'bundle' },
     )
   }
 
@@ -112,23 +112,36 @@ class DruxtSchema {
     const bundles = {}
     for (const key of Object.keys(index || {})) {
       const [entityType, bundle] = key.split('--')
-      if (entityType && bundle) (bundles[entityType] = bundles[entityType] || []).push(bundle)
+      if (entityType && bundle)
+        (bundles[entityType] = bundles[entityType] || []).push(bundle)
     }
 
-    return (await Promise.all(Object.keys(bundles).map(async (entityType) => {
-      const byType = await this.druxt.getCollection(
-        resourceType,
-        query().addFilter(filters.entityType, entityType),
-        prefix
-      )
-      if (!((byType.links || {}).next || {}).href) return [byType]
+    return (
+      await Promise.all(
+        Object.keys(bundles).map(async (entityType) => {
+          const byType = await this.druxt.getCollection(
+            resourceType,
+            query().addFilter(filters.entityType, entityType),
+            prefix,
+          )
+          if (!((byType.links || {}).next || {}).href) return [byType]
 
-      return (await Promise.all(bundles[entityType].map((bundle) => this.druxt.getCollectionAll(
-        resourceType,
-        query().addFilter(filters.entityType, entityType).addFilter(filters.bundle, bundle),
-        prefix
-      )))).flat()
-    }))).flat()
+          return (
+            await Promise.all(
+              bundles[entityType].map((bundle) =>
+                this.druxt.getCollectionAll(
+                  resourceType,
+                  query()
+                    .addFilter(filters.entityType, entityType)
+                    .addFilter(filters.bundle, bundle),
+                  prefix,
+                ),
+              ),
+            )
+          ).flat()
+        }),
+      )
+    ).flat()
   }
 
   /**
@@ -148,20 +161,22 @@ class DruxtSchema {
     await this.defaultPrefix({ build })
     const index = await this.druxt.getIndex()
 
-    const displays = (await Promise.all([
-      ...['view', 'form'].map(async (schemaType) => {
-        const resourceType = `entity_${schemaType}_display--entity_${schemaType}_display`
-        const result = await this.getDisplays(resourceType)
+    const displays = (
+      await Promise.all([
+        ...['view', 'form'].map(async (schemaType) => {
+          const resourceType = `entity_${schemaType}_display--entity_${schemaType}_display`
+          const result = await this.getDisplays(resourceType)
 
-        // Check permissions.
-        try {
-          result.forEach((collection) => this.druxt.checkPermissions({ data: collection }))
-        } catch(err) {
-          this.druxt.error(err)
-        }
+          // Check permissions.
+          try {
+            result.forEach((collection) =>
+              this.druxt.checkPermissions({ data: collection }),
+            )
+          } catch (err) {
+            this.druxt.error(err)
+          }
 
-        return result
-          .map((collection) =>
+          return result.map((collection) =>
             collection.data
               .filter((data) => !!data.attributes.status)
               .map((data) => ({
@@ -170,15 +185,22 @@ class DruxtSchema {
                 mode: data.attributes.mode,
                 schemaType,
                 filter: this.options.schema.filter,
-                ...index[[data.attributes.targetEntityType, data.attributes.bundle].join('--')]
-              })))
-      })
-    ])).flat(2)
+                ...index[
+                  [
+                    data.attributes.targetEntityType,
+                    data.attributes.bundle,
+                  ].join('--')
+                ],
+              })),
+          )
+        }),
+      ])
+    ).flat(2)
 
     const schemas = Object.fromEntries(
       (await Promise.all(displays.map((config) => this.getSchema(config))))
         .filter((o) => o)
-        .map((schema) => ([schema.id, schema.schema]))
+        .map((schema) => [schema.id, schema.schema]),
     )
 
     return { index, schemas }
@@ -194,15 +216,28 @@ class DruxtSchema {
    */
   getDisplayIds() {
     if (!this.displayIds) {
-      this.displayIds = Promise.all(['view', 'form'].map(async (schemaType) => {
-        const resourceType = `entity_${schemaType}_display--entity_${schemaType}_display`
-        const result = await this.getDisplays(resourceType)
-        return result.flatMap((collection) => (collection.data || [])
-          .filter((data) => !!data.attributes.status)
-          .map((data) => [data.attributes.targetEntityType, data.attributes.bundle, data.attributes.mode, schemaType].join('--')))
-      })).then((ids) => new Set(ids.flat()))
+      this.displayIds = Promise.all(
+        ['view', 'form'].map(async (schemaType) => {
+          const resourceType = `entity_${schemaType}_display--entity_${schemaType}_display`
+          const result = await this.getDisplays(resourceType)
+          return result.flatMap((collection) =>
+            (collection.data || [])
+              .filter((data) => !!data.attributes.status)
+              .map((data) =>
+                [
+                  data.attributes.targetEntityType,
+                  data.attributes.bundle,
+                  data.attributes.mode,
+                  schemaType,
+                ].join('--'),
+              ),
+          )
+        }),
+      ).then((ids) => new Set(ids.flat()))
       // A failed read is not kept, so the next call tries again.
-      this.displayIds.catch(() => { this.displayIds = null })
+      this.displayIds.catch(() => {
+        this.displayIds = null
+      })
     }
     return this.displayIds
   }
@@ -239,7 +274,12 @@ class DruxtSchema {
     // Only a display that exists and is enabled, so an invented mode never reaches Drupal.
     if (!(await this.getDisplayIds()).has(id)) return false
 
-    const { schema } = await this.getSchema({ ...parts, filter: this.options.schema.filter, ...resource }) || {}
+    const { schema } =
+      (await this.getSchema({
+        ...parts,
+        filter: this.options.schema.filter,
+        ...resource,
+      })) || {}
     if (!schema || !langcode) return schema || false
 
     const labels = await this.getLabels(langcode)
@@ -275,15 +315,19 @@ class DruxtSchema {
   getPrefixes({ build } = {}) {
     if (!this.prefixesRead) {
       const { endpoint, prefixes } = this.druxt.options
-      const read = getLanguages(this.druxt, { endpoint, build, prefixes }).then((languages) => {
-        if (!languages.length) {
-          if (this.prefixesRead === read) this.prefixesRead = null
-          return {}
-        }
-        // The client requests each language under these too.
-        this.druxt.options.prefixes = Object.fromEntries(languages.map((language) => [language.langcode, language.prefix]))
-        return this.druxt.options.prefixes
-      })
+      const read = getLanguages(this.druxt, { endpoint, build, prefixes }).then(
+        (languages) => {
+          if (!languages.length) {
+            if (this.prefixesRead === read) this.prefixesRead = null
+            return {}
+          }
+          // The client requests each language under these too.
+          this.druxt.options.prefixes = Object.fromEntries(
+            languages.map((language) => [language.langcode, language.prefix]),
+          )
+          return this.druxt.options.prefixes
+        },
+      )
       this.prefixesRead = read
       read.catch(() => {
         if (this.prefixesRead === read) this.prefixesRead = null
@@ -306,7 +350,9 @@ class DruxtSchema {
    */
   async getAllLabels({ build } = {}) {
     const langcodes = Object.keys(await this.getPrefixes({ build }))
-    const reads = await Promise.allSettled(langcodes.map((langcode) => this.getLabels(langcode)))
+    const reads = await Promise.allSettled(
+      langcodes.map((langcode) => this.getLabels(langcode)),
+    )
 
     // One language that can't be read, a wrong prefix in the options for one, is no reason to lose the rest.
     const labels = {}
@@ -315,7 +361,9 @@ class DruxtSchema {
         labels[langcodes[index]] = value
         return
       }
-      consola.warn(`Druxt could not read the field labels for the language "${langcodes[index]}", so its fields keep the default language's labels: ${(reason || {}).message || reason}`)
+      consola.warn(
+        `Druxt could not read the field labels for the language "${langcodes[index]}", so its fields keep the default language's labels: ${(reason || {}).message || reason}`,
+      )
     })
     return labels
   }
@@ -340,28 +388,58 @@ class DruxtSchema {
     const prefixes = await this.getPrefixes()
     // No languages can be a Drupal that did not answer, which says nothing about this one. Failing sends a refresh
     // to the labels it was built with, where false would tell it the site has no such language.
-    if (!Object.keys(prefixes).length) throw new Error('The languages could not be read from Drupal.')
+    if (!Object.keys(prefixes).length)
+      throw new Error('The languages could not be read from Drupal.')
     if (!Object.prototype.hasOwnProperty.call(prefixes, langcode)) return false
     // The schemas are built under the default language's prefix, so that language translates nothing.
     if (this.druxt.urlPrefix(langcode) === this.druxt.urlPrefix()) return {}
 
     const type = 'field_config--field_config'
-    const query = () => new DrupalJsonApiParams().addFields(type, ['entity_type', 'bundle', 'field_name', 'label', 'description'])
-    const read = async (prefix) => (await this.getConfigAll(type, query, { entityType: 'entity_type', bundle: 'bundle' }, prefix) || [])
-      .flatMap((collection) => (collection || {}).data || [])
-      .map(({ attributes = {} }) => attributes)
-    const [index, built, translated] = await Promise.all([this.druxt.getIndex(), read(), read(langcode)])
+    const query = () =>
+      new DrupalJsonApiParams().addFields(type, [
+        'entity_type',
+        'bundle',
+        'field_name',
+        'label',
+        'description',
+      ])
+    const read = async (prefix) =>
+      (
+        (await this.getConfigAll(
+          type,
+          query,
+          { entityType: 'entity_type', bundle: 'bundle' },
+          prefix,
+        )) || []
+      )
+        .flatMap((collection) => (collection || {}).data || [])
+        .map(({ attributes = {} }) => attributes)
+    const [index, built, translated] = await Promise.all([
+      this.druxt.getIndex(),
+      read(),
+      read(langcode),
+    ])
 
-    const key = ({ entity_type, bundle, field_name }) => [entity_type, bundle, field_name].join('.')
-    const defaults = Object.fromEntries(built.map((field) => [key(field), field]))
+    const key = ({ entity_type, bundle, field_name }) =>
+      [entity_type, bundle, field_name].join('.')
+    const defaults = Object.fromEntries(
+      built.map((field) => [key(field), field]),
+    )
 
     const labels = {}
     for (const field of translated) {
       const original = defaults[key(field)] || {}
-      if (field.label === original.label && field.description === original.description) continue
+      if (
+        field.label === original.label &&
+        field.description === original.description
+      )
+        continue
 
       const resourceType = [field.entity_type, field.bundle].join('--')
-      const resourceField = (((index || {})[resourceType] || {}).resourceFields || {})[field.field_name] || {}
+      const resourceField =
+        (((index || {})[resourceType] || {}).resourceFields || {})[
+          field.field_name
+        ] || {}
       labels[resourceType] = labels[resourceType] || {}
       labels[resourceType][resourceField.publicName || field.field_name] = {
         label: field.label,

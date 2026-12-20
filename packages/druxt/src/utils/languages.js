@@ -47,29 +47,51 @@ const builds = new WeakMap()
  * @returns {Promise<object[]>} Each language's `langcode` and `prefix`, and `default` on the default language. Without
  *   `und` and `zxx`.
  */
-export const getLanguages = (druxt, { endpoint = '/jsonapi', build, prefixes } = {}) => {
-  const given = Object.fromEntries(Object.entries(prefixes || {}).filter(([, prefix]) => typeof prefix === 'string'))
-  if (!build) return readLanguages(druxt, endpoint, new Set(), given).then((languages) => withGiven(languages, given))
-  if (!builds.has(build)) builds.set(build, { reads: new Map(), warned: new Set() })
+export const getLanguages = (
+  druxt,
+  { endpoint = '/jsonapi', build, prefixes } = {},
+) => {
+  const given = Object.fromEntries(
+    Object.entries(prefixes || {}).filter(
+      ([, prefix]) => typeof prefix === 'string',
+    ),
+  )
+  if (!build)
+    return readLanguages(druxt, endpoint, new Set(), given).then((languages) =>
+      withGiven(languages, given),
+    )
+  if (!builds.has(build))
+    builds.set(build, { reads: new Map(), warned: new Set() })
   const { reads, warned } = builds.get(build)
   // A read leaves out the languages its caller gives, so callers share one only when they give the same prefixes.
-  const key = JSON.stringify([druxt.options.baseUrl, endpoint, Object.entries(given).sort()])
+  const key = JSON.stringify([
+    druxt.options.baseUrl,
+    endpoint,
+    Object.entries(given).sort(),
+  ])
   if (!reads.has(key)) {
     const read = readLanguages(druxt, endpoint, warned, given)
     reads.set(key, read)
     read.catch(() => reads.delete(key))
   }
   // Without prefixes to apply, each caller in the build that gives none gets the one list.
-  return Object.keys(given).length ? reads.get(key).then((languages) => withGiven(languages, given)) : reads.get(key)
+  return Object.keys(given).length
+    ? reads.get(key).then((languages) => withGiven(languages, given))
+    : reads.get(key)
 }
 
 // The languages with the prefixes the options give: each one's own replaced, and a language only they name added.
 const withGiven = (languages, given) => [
-  ...languages.map((language) => Object.prototype.hasOwnProperty.call(given, language.langcode)
-    ? { ...language, prefix: given[language.langcode] }
-    : language),
+  ...languages.map((language) =>
+    Object.prototype.hasOwnProperty.call(given, language.langcode)
+      ? { ...language, prefix: given[language.langcode] }
+      : language,
+  ),
   ...Object.keys(given)
-    .filter((langcode) => !languages.some((language) => language.langcode === langcode))
+    .filter(
+      (langcode) =>
+        !languages.some((language) => language.langcode === langcode),
+    )
     .map((langcode) => ({ langcode, prefix: given[langcode] })),
 ]
 
@@ -94,7 +116,10 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
   // resource types it lists. Nothing, for a failed request.
   const answer = async (path) => {
     try {
-      const response = await druxt.axios.get(path, { timeout, validateStatus: () => true })
+      const response = await druxt.axios.get(path, {
+        timeout,
+        validateStatus: () => true,
+      })
       if (response.status < 200 || response.status >= 300) return {}
       const links = (response.data || {}).links || {}
       const href = (links.self || {}).href
@@ -120,7 +145,9 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
   // Without the language type in its index, the site has one language and no prefixes.
   const unprefixed = await answer(endpoint)
   if (!unprefixed.types) {
-    warnOnce(`Drupal's languages couldn't be read from ${baseUrl}${endpoint}, so each langcode is taken to be its URL prefix.`)
+    warnOnce(
+      `Drupal's languages couldn't be read from ${baseUrl}${endpoint}, so each langcode is taken to be its URL prefix.`,
+    )
     return []
   }
   if (!unprefixed.types.includes(languageType)) return []
@@ -130,7 +157,9 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
   // leave its prefix out, that prefix is taken to be the langcode, which Drupal needn't serve.
   let langcodes
   try {
-    const query = new DrupalJsonApiParams().addFields(languageType, ['drupal_internal__id']).getQueryString()
+    const query = new DrupalJsonApiParams()
+      .addFields(languageType, ['drupal_internal__id'])
+      .getQueryString()
     const pages = []
     const first = pathOf(unprefixed.languages)
     let url = `${first}${first.includes('?') ? '&' : '?'}${query}`
@@ -146,16 +175,25 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
       .map((o) => ((o || {}).attributes || {}).drupal_internal__id)
       .filter((langcode) => langcode && !['und', 'zxx'].includes(langcode))
   } catch (err) {
-    warnOnce(`Drupal's languages couldn't be read from ${baseUrl}${endpoint}, so each langcode is taken to be its URL prefix.`)
+    warnOnce(
+      `Drupal's languages couldn't be read from ${baseUrl}${endpoint}, so each langcode is taken to be its URL prefix.`,
+    )
     return []
   }
 
   // The prefixes Decoupled Settings publishes, when it does.
   let configured
   try {
-    const response = await druxt.axios.get(`${endpoint}/decoupled/settings`, { timeout, validateStatus: () => true })
-    const settings = response.status === 200 ? ((((response.data || {}).data || {}).attributes || {}).settings || {}) : {}
-    const prefixes = ((settings['language.negotiation'] || {}).url || {}).prefixes
+    const response = await druxt.axios.get(`${endpoint}/decoupled/settings`, {
+      timeout,
+      validateStatus: () => true,
+    })
+    const settings =
+      response.status === 200
+        ? (((response.data || {}).data || {}).attributes || {}).settings || {}
+        : {}
+    const prefixes = ((settings['language.negotiation'] || {}).url || {})
+      .prefixes
     if (prefixes && typeof prefixes === 'object') configured = prefixes
   } catch (err) {
     configured = undefined
@@ -174,18 +212,27 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
   const defaultLangcode = unprefixed.langcode
   const named = prefixOf(unprefixed.self)
   const defaultPrefix = defaultLangcode
-    ? (named && await answersIn(named, defaultLangcode) ? named : '')
+    ? named && (await answersIn(named, defaultLangcode))
+      ? named
+      : ''
     : undefined
 
-  const prefixes = await Promise.all(langcodes.map(async (langcode) => {
-    // A prefix the options give is used as it is, so Drupal isn't asked for it.
-    if (Object.prototype.hasOwnProperty.call(given, langcode)) return given[langcode]
-    if (configured && typeof configured[langcode] === 'string') return configured[langcode]
-    if (langcode === defaultLangcode && defaultPrefix !== undefined) return defaultPrefix
-    if (await answersIn(langcode, langcode)) return langcode
-    warnOnce(`The URL prefix of the language '${langcode}' on ${baseUrl} couldn't be read, so '/${langcode}' is assumed. Set it in the \`prefixes\` option if Drupal serves it under another prefix.`)
-    return langcode
-  }))
+  const prefixes = await Promise.all(
+    langcodes.map(async (langcode) => {
+      // A prefix the options give is used as it is, so Drupal isn't asked for it.
+      if (Object.prototype.hasOwnProperty.call(given, langcode))
+        return given[langcode]
+      if (configured && typeof configured[langcode] === 'string')
+        return configured[langcode]
+      if (langcode === defaultLangcode && defaultPrefix !== undefined)
+        return defaultPrefix
+      if (await answersIn(langcode, langcode)) return langcode
+      warnOnce(
+        `The URL prefix of the language '${langcode}' on ${baseUrl} couldn't be read, so '/${langcode}' is assumed. Set it in the \`prefixes\` option if Drupal serves it under another prefix.`,
+      )
+      return langcode
+    }),
+  )
 
   return langcodes.map((langcode, index) => ({
     langcode,

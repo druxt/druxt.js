@@ -8,10 +8,10 @@ const mock = {
     hook: (hook, fn) => {
       const arg = {
         'components:dirs': [],
-        'storybook:config': { stories: [] }
+        'storybook:config': { stories: [] },
       }
       return fn(arg[hook])
-    }
+    },
   },
   DruxtEntityNuxtModule,
 }
@@ -31,12 +31,17 @@ test('Components register synchronously', async () => {
     ...mock,
     addModule: jest.fn(),
     nuxt: { ...mock.nuxt, hook },
-    options: { druxt: { entity: { components: { fields: true } } }, modules: [] },
+    options: {
+      druxt: { entity: { components: { fields: true } } },
+      modules: [],
+    },
   })
 
   // Expect every directory to mark its components as not async.
   expect(dirs).toHaveLength(2)
   for (const dir of dirs) {
-    expect(dir.extendComponent({ isAsync: null })).toStrictEqual({ isAsync: false })
+    expect(dir.extendComponent({ isAsync: null })).toStrictEqual({
+      isAsync: false,
+    })
   }
 })

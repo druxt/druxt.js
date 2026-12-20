@@ -35,7 +35,11 @@ describe('getLanguages()', () => {
   })
 
   test('a prefix that is not the langcode, from decoupled settings, with no probe', async () => {
-    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'spanish' }, decoupled: true })
+    site = stubLanguages({
+      baseUrl,
+      prefixes: { en: '', es: 'spanish' },
+      decoupled: true,
+    })
     expect(await read()).toStrictEqual([
       { langcode: 'en', prefix: '', default: true },
       { langcode: 'es', prefix: 'spanish' },
@@ -43,10 +47,14 @@ describe('getLanguages()', () => {
     expect(site.urls()).not.toContain('/es/jsonapi')
   })
 
-  test('an index cached with another prefix\'s links still reads each prefix', async () => {
+  test("an index cached with another prefix's links still reads each prefix", async () => {
     const warn = jest.spyOn(consola, 'warn').mockImplementation(() => {})
     // The unprefixed index cached from /es/jsonapi, and /es/jsonapi's from /jsonapi.
-    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'es' }, cachedAs: { '': 'es', es: '' } })
+    site = stubLanguages({
+      baseUrl,
+      prefixes: { en: '', es: 'es' },
+      cachedAs: { '': 'es', es: '' },
+    })
     try {
       expect(await read()).toStrictEqual([
         { langcode: 'en', prefix: '', default: true },
@@ -74,9 +82,14 @@ describe('getLanguages()', () => {
 
   test('a prefix the options give is used for its language, and the rest are read', async () => {
     const warn = jest.spyOn(consola, 'warn').mockImplementation(() => {})
-    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'spanish', fr: 'fr' } })
+    site = stubLanguages({
+      baseUrl,
+      prefixes: { en: '', es: 'spanish', fr: 'fr' },
+    })
     try {
-      expect(await getLanguages(client(), { prefixes: { es: 'spanish' } })).toStrictEqual([
+      expect(
+        await getLanguages(client(), { prefixes: { es: 'spanish' } }),
+      ).toStrictEqual([
         { langcode: 'en', prefix: '', default: true },
         { langcode: 'es', prefix: 'spanish' },
         { langcode: 'fr', prefix: 'fr' },
@@ -91,7 +104,9 @@ describe('getLanguages()', () => {
 
   test('a language only the options give is kept', async () => {
     site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'es' } })
-    expect(await getLanguages(client(), { prefixes: { fr: 'francais' } })).toStrictEqual([
+    expect(
+      await getLanguages(client(), { prefixes: { fr: 'francais' } }),
+    ).toStrictEqual([
       { langcode: 'en', prefix: '', default: true },
       { langcode: 'es', prefix: 'es' },
       { langcode: 'fr', prefix: 'francais' },
@@ -102,7 +117,9 @@ describe('getLanguages()', () => {
     const warn = jest.spyOn(consola, 'warn').mockImplementation(() => {})
     site = stubLanguages({ baseUrl, prefixes: { en: '' }, down: true })
     try {
-      expect(await getLanguages(client(), { prefixes: { en: '', es: 'spanish' } })).toStrictEqual([
+      expect(
+        await getLanguages(client(), { prefixes: { en: '', es: 'spanish' } }),
+      ).toStrictEqual([
         { langcode: 'en', prefix: '' },
         { langcode: 'es', prefix: 'spanish' },
       ])
@@ -113,16 +130,25 @@ describe('getLanguages()', () => {
   })
 
   test('a partial prefixes map with a default language it leaves out still reads the rest', async () => {
-    site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'spanish' }, decoupled: true })
+    site = stubLanguages({
+      baseUrl,
+      prefixes: { en: '', es: 'spanish' },
+      decoupled: true,
+    })
     // The client a Nuxt module reads with: the options' own prefixes and default language.
-    const druxt = new DruxtClient(baseUrl, { prefixes: { en: '' }, defaultLangcode: 'es' })
+    const druxt = new DruxtClient(baseUrl, {
+      prefixes: { en: '' },
+      defaultLangcode: 'es',
+    })
     druxt.clearCache()
     expect(await getLanguages(druxt, { prefixes: { en: '' } })).toStrictEqual([
       { langcode: 'en', prefix: '', default: true },
       { langcode: 'es', prefix: 'spanish' },
     ])
     // The read doesn't request anything under the prefix the client assumes for Spanish.
-    expect(site.urls().filter((url) => url.startsWith('/es/'))).toStrictEqual([])
+    expect(site.urls().filter((url) => url.startsWith('/es/'))).toStrictEqual(
+      [],
+    )
   })
 
   test('every request of the read gives up after a set time', async () => {
@@ -136,7 +162,11 @@ describe('getLanguages()', () => {
     }
     // Each is asked by its path on the base URL. Drupal builds its links on the scheme and host it saw, which behind
     // TLS or a proxy is not the base URL.
-    expect(mockAxios.get.mock.calls.map(([url]) => url).filter((url) => !url.startsWith('/'))).toStrictEqual([])
+    expect(
+      mockAxios.get.mock.calls
+        .map(([url]) => url)
+        .filter((url) => !url.startsWith('/')),
+    ).toStrictEqual([])
   })
 
   test('a Drupal that never answers has the languages the options give, with a warning', async () => {
@@ -144,9 +174,17 @@ describe('getLanguages()', () => {
     const warn = jest.spyOn(consola, 'warn').mockImplementation(() => {})
     const get = mockAxios.get.getMockImplementation()
     // As axios rejects a request that passes its timeout.
-    mockAxios.get.mockImplementation(() => Promise.reject(Object.assign(new Error('timeout of 30000ms exceeded'), { code: 'ECONNABORTED' })))
+    mockAxios.get.mockImplementation(() =>
+      Promise.reject(
+        Object.assign(new Error('timeout of 30000ms exceeded'), {
+          code: 'ECONNABORTED',
+        }),
+      ),
+    )
     try {
-      expect(await getLanguages(client(), { prefixes: { en: '', es: 'spanish' } })).toStrictEqual([
+      expect(
+        await getLanguages(client(), { prefixes: { en: '', es: 'spanish' } }),
+      ).toStrictEqual([
         { langcode: 'en', prefix: '' },
         { langcode: 'es', prefix: 'spanish' },
       ])
@@ -166,10 +204,12 @@ describe('getLanguages()', () => {
     expect(site.urls().length).toBe(requests)
   })
 
-  test('one build keeps a caller\'s prefixes out of what another caller reads', async () => {
+  test("one build keeps a caller's prefixes out of what another caller reads", async () => {
     site = stubLanguages({ baseUrl, prefixes: { en: '', es: 'es' } })
     const build = {}
-    expect(await getLanguages(client(), { build, prefixes: { es: 'spanish' } })).toStrictEqual([
+    expect(
+      await getLanguages(client(), { build, prefixes: { es: 'spanish' } }),
+    ).toStrictEqual([
       { langcode: 'en', prefix: '', default: true },
       { langcode: 'es', prefix: 'spanish' },
     ])
@@ -206,7 +246,15 @@ describe('getLanguages()', () => {
   })
 
   test('the Umami mock serves every language under its langcode', async () => {
-    const languages = await getLanguages(client('https://api.umami.demo.druxtjs.org'), { endpoint: '/jsonapi' })
-    expect(languages.map(({ langcode, prefix }) => [langcode, prefix])).toStrictEqual([['en', 'en'], ['es', 'es']])
+    const languages = await getLanguages(
+      client('https://api.umami.demo.druxtjs.org'),
+      { endpoint: '/jsonapi' },
+    )
+    expect(
+      languages.map(({ langcode, prefix }) => [langcode, prefix]),
+    ).toStrictEqual([
+      ['en', 'en'],
+      ['es', 'es'],
+    ])
   })
 })

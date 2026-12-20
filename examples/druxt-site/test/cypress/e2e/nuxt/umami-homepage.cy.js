@@ -19,10 +19,7 @@ describe('Umami: Homepage', () => {
       .first()
       .should('have.text', 'English')
 
-    cy.get(languageBlock)
-      .find('li')
-      .last()
-      .should('have.text', 'Spanish')
+    cy.get(languageBlock).find('li').last().should('have.text', 'Spanish')
   })
 
   it('offers a visitor the log in link in the account menu', () => {

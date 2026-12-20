@@ -14,7 +14,9 @@ const { NuxtFetch, settle } = require('../../../../test/nuxt-fetch')
 // A mounted DruxtMenu follows a flush of its menu (#1115), against the mock's
 // main menu.
 
-const menuRequests = () => drupal.requests().filter(({ path }) => /\/menu_items\/main$/.test(path)).length
+const menuRequests = () =>
+  drupal.requests().filter(({ path }) => /\/menu_items\/main$/.test(path))
+    .length
 
 const mountMenu = async ({ value, auth } = {}) => {
   const localVue = createLocalVue()
@@ -25,32 +27,54 @@ const mountMenu = async ({ value, auth } = {}) => {
   }
 
   // The auth module's state, for a test that signs out.
-  const store = new Vuex.Store(auth ? { modules: { auth: { namespaced: true, state: () => ({ loggedIn: true }), mutations: { SET: (state, value) => { state.loggedIn = value } } } } } : {})
+  const store = new Vuex.Store(
+    auth
+      ? {
+          modules: {
+            auth: {
+              namespaced: true,
+              state: () => ({ loggedIn: true }),
+              mutations: {
+                SET: (state, value) => {
+                  state.loggedIn = value
+                },
+              },
+            },
+          },
+        }
+      : {},
+  )
   DruxtStore({ store })
-  store.$druxtMenu = new DruxtMenu(baseUrl, { menu: { jsonApiMenuItems: true } })
+  store.$druxtMenu = new DruxtMenu(baseUrl, {
+    menu: { jsonApiMenuItems: true },
+  })
   DruxtMenuStore({ store })
   store.app = { context: { error: () => {}, isStatic: false }, store }
 
-  const root = mount({
-    data: () => ({ value }),
-    // v-model only for a test that gives the menu its items.
-    template: `<div><DruxtMenu ref="menu" ${value ? 'v-model="value"' : ''} name="main" /></div>`,
-  }, {
-    localVue,
-    mocks: {
-      $druxt: { settings: {} },
-      $nuxt: { context: { isDev: false } },
-      $route: { meta: {}, path: '/' },
+  const root = mount(
+    {
+      data: () => ({ value }),
+      // v-model only for a test that gives the menu its items.
+      template: `<div><DruxtMenu ref="menu" ${value ? 'v-model="value"' : ''} name="main" /></div>`,
     },
-    store,
-    stubs: ['DruxtDebug', 'DruxtMenuItem'],
-  })
+    {
+      localVue,
+      mocks: {
+        $druxt: { settings: {} },
+        $nuxt: { context: { isDev: false } },
+        $route: { meta: {}, path: '/' },
+      },
+      store,
+      stubs: ['DruxtDebug', 'DruxtMenuItem'],
+    },
+  )
   await settle(localVue)
 
   return { localVue, store, menu: root.vm.$refs.menu }
 }
 
-const titles = (model) => (model || []).map(({ entity }) => entity.attributes.title)
+const titles = (model) =>
+  (model || []).map(({ entity }) => entity.attributes.title)
 
 describe('DruxtMenu follows the store', () => {
   test('a mounted menu fetches once', async () => {

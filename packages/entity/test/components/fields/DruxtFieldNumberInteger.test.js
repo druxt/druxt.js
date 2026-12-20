@@ -19,16 +19,21 @@ const mountComponent = (prefix = false, suffix = false, options) => {
       settings: {
         config: {
           prefix,
-          suffix
+          suffix,
         },
         display: {
-          prefix_suffix: !!(prefix || suffix)
-        }
-      }
-    }
+          prefix_suffix: !!(prefix || suffix),
+        },
+      },
+    },
   }
 
-  return shallowMount(DruxtFieldNumberInteger, { ...options, localVue, propsData, stubs })
+  return shallowMount(DruxtFieldNumberInteger, {
+    ...options,
+    localVue,
+    propsData,
+    stubs,
+  })
 }
 
 describe('Component - DruxtFieldNumberInteger', () => {

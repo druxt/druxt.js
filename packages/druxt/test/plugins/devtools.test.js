@@ -20,7 +20,14 @@ describe('Vue DevTools plugin', () => {
     const hooks = {}
     const api = {
       addInspector: jest.fn(),
-      on: new Proxy({}, { get: (target, name) => (handler) => { hooks[name] = handler } }),
+      on: new Proxy(
+        {},
+        {
+          get: (target, name) => (handler) => {
+            hooks[name] = handler
+          },
+        },
+      ),
     }
     callback(api)
     return { api, descriptor, hooks, instance }
@@ -58,13 +65,21 @@ describe('Vue DevTools plugin', () => {
 
   test('registers the Druxt inspector', () => {
     const { api, descriptor, instance } = setup()
-    expect(descriptor).toMatchObject({ app: instance, componentStateTypes: ['druxt'], id: 'druxt' })
-    expect(api.addInspector).toHaveBeenCalledWith(expect.objectContaining({ id: 'druxt' }))
+    expect(descriptor).toMatchObject({
+      app: instance,
+      componentStateTypes: ['druxt'],
+      id: 'druxt',
+    })
+    expect(api.addInspector).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'druxt' }),
+    )
   })
 
   test('lists the component options of a Druxt component', () => {
     const { hooks } = setup()
-    const payload = componentPayload({ components: { DruxtEntityNodeArticle: {} } })
+    const payload = componentPayload({
+      components: { DruxtEntityNodeArticle: {} },
+    })
     hooks.inspectComponent(payload)
 
     const [state] = payload.instanceData.state
@@ -101,7 +116,8 @@ describe('Vue DevTools plugin', () => {
     })
     hooks.inspectComponent(payload)
 
-    const [action] = payload.instanceData.state[0].value._custom.value[0]._custom.actions
+    const [action] =
+      payload.instanceData.state[0].value._custom.value[0]._custom.actions
     expect(action.tooltip).toContain('DruxtEntityNodeArticleDefault')
     action.action()
 
@@ -112,7 +128,10 @@ describe('Vue DevTools plugin', () => {
         settings: {
           component: 'DruxtEntity',
           mixins: { DruxtEntityMixin: 'druxt-entity' },
-          props: [{ key: 'langcode', type: 'string' }, { key: 'value', type: 'object' }],
+          props: [
+            { key: 'langcode', type: 'string' },
+            { key: 'value', type: 'object' },
+          ],
           slots: ['default'],
         },
       },
@@ -127,7 +146,9 @@ describe('Vue DevTools plugin', () => {
     hooks.inspectComponent(payload)
     payload.instanceData.state[0].value._custom.value[0]._custom.actions[0].action()
 
-    expect(payload.app.$axios.mock.calls[0][0].data.settings.props).toStrictEqual([])
+    expect(
+      payload.app.$axios.mock.calls[0][0].data.settings.props,
+    ).toStrictEqual([])
   })
 
   test('shows the connection details in its own inspector', () => {
@@ -135,10 +156,19 @@ describe('Vue DevTools plugin', () => {
 
     const tree = { inspectorId: 'druxt' }
     hooks.getInspectorTree(tree)
-    expect(tree.rootNodes).toStrictEqual([{ id: 'connect', label: 'Connection details' }])
+    expect(tree.rootNodes).toStrictEqual([
+      { id: 'connect', label: 'Connection details' },
+    ])
 
     const state = {
-      app: { $druxt: { settings: { baseUrl: 'https://demo-api.druxtjs.org', endpoint: '/jsonapi' } } },
+      app: {
+        $druxt: {
+          settings: {
+            baseUrl: 'https://demo-api.druxtjs.org',
+            endpoint: '/jsonapi',
+          },
+        },
+      },
       inspectorId: 'druxt',
       nodeId: 'connect',
     }
@@ -147,7 +177,9 @@ describe('Vue DevTools plugin', () => {
       { key: 'baseUrl', value: 'https://demo-api.druxtjs.org' },
       { key: 'endpoint', value: '/jsonapi' },
     ])
-    expect(state.state.computed).toStrictEqual([{ key: 'jsonApi', value: 'https://demo-api.druxtjs.org/jsonapi' }])
+    expect(state.state.computed).toStrictEqual([
+      { key: 'jsonApi', value: 'https://demo-api.druxtjs.org/jsonapi' },
+    ])
   })
 
   test('leaves another inspector, and another node, alone', () => {
@@ -169,11 +201,19 @@ describe('Vue DevTools plugin', () => {
   test('tags the Druxt components in the component tree', () => {
     const { hooks } = setup()
 
-    const druxt = { componentInstance: { $options: { druxt: {} } }, treeNode: { tags: [] } }
+    const druxt = {
+      componentInstance: { $options: { druxt: {} } },
+      treeNode: { tags: [] },
+    }
     hooks.visitComponentTree(druxt)
-    expect(druxt.treeNode.tags).toStrictEqual([expect.objectContaining({ label: 'druxt' })])
+    expect(druxt.treeNode.tags).toStrictEqual([
+      expect.objectContaining({ label: 'druxt' }),
+    ])
 
-    const other = { componentInstance: { $options: {} }, treeNode: { tags: [] } }
+    const other = {
+      componentInstance: { $options: {} },
+      treeNode: { tags: [] },
+    }
     hooks.visitComponentTree(other)
     expect(other.treeNode.tags).toStrictEqual([])
   })

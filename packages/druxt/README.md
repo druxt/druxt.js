@@ -32,7 +32,7 @@ on. It provides the three pieces the whole framework shares:
    ```js
    export default {
      modules: [['druxt', { baseUrl: 'https://api.umami.demo.druxtjs.org' }]],
-   };
+   }
    ```
 
    \* _Replace `https://api.umami.demo.druxtjs.org` with your own
@@ -113,7 +113,7 @@ export default {
   druxt: {
     cache: { content: true, secret: process.env.DRUXT_CACHE_SECRET },
   },
-};
+}
 ```
 
 | Option                | Type      | Default             | Description                                                                                               |
@@ -153,10 +153,10 @@ JSON:API: resources, collections, indexing and authentication all flow
 through it.
 
 ```js
-import { DruxtClient } from 'druxt';
+import { DruxtClient } from 'druxt'
 
-const client = new DruxtClient('https://api.umami.demo.druxtjs.org');
-const collection = await client.getCollection('node--article');
+const client = new DruxtClient('https://api.umami.demo.druxtjs.org')
+const collection = await client.getCollection('node--article')
 ```
 
 - [Use the Druxt client directly](https://druxtjs.org/how-to/use-the-druxt-client): practical
@@ -173,7 +173,7 @@ data.
 const resource = await this.$store.dispatch('druxt/getResource', {
   type: 'node--article',
   id: 'd8dfd355-7f2f-4fc3-a149-288e4e293bdd',
-});
+})
 ```
 
 After a save, dispatch `druxt/storeResource` with Drupal's response and the
@@ -181,8 +181,8 @@ resource's `prefix`. It adds the resource to the store as the newest copy, so
 a request that started earlier can't replace the saved copy.
 
 ```js
-const response = await this.$druxt.updateResource(resource, prefix);
-this.$store.dispatch('druxt/storeResource', { resource: response.data, prefix });
+const response = await this.$druxt.updateResource(resource, prefix)
+this.$store.dispatch('druxt/storeResource', { resource: response.data, prefix })
 ```
 
 - [The DruxtStore concept page](https://druxtjs.org/explanation/druxt-store): how it works
@@ -204,17 +204,17 @@ A module that keeps its data in the Vuex store can fetch again after
 shows, and `held` for whether the store still has it:
 
 ```js
-import DruxtModule from 'druxt/dist/components/DruxtModule.vue';
+import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
 export default {
   extends: DruxtModule,
   druxt: {
     stored: ({ $store, lang, uuid }) => {
-      const page = ($store.state.druxt.resources['node--page'] || {})[uuid];
-      return { key: uuid, held: !!(page || {})[lang] };
+      const page = ($store.state.druxt.resources['node--page'] || {})[uuid]
+      return { key: uuid, held: !!(page || {})[lang] }
     },
   },
-};
+}
 ```
 
 The `isFetchCurrent(lang)` method says whether an answer is still for the

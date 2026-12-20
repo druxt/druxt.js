@@ -20,14 +20,14 @@ const mocks = {
     settings: {},
   },
   $fetchState: {
-    pending: false
+    pending: false,
   },
   $nuxt: {
     context: {
       isDev: false,
     },
   },
-  $route: { meta: {} }
+  $route: { meta: {} },
 }
 
 const mountComponent = (propsData) => {
@@ -37,7 +37,7 @@ const mountComponent = (propsData) => {
     mocks,
     propsData,
     store,
-    stubs
+    stubs,
   })
 }
 
@@ -59,7 +59,7 @@ describe('DruxtEntity', () => {
     store.$druxtSchema = {
       import: (schema) => {
         return require(`../../../../test/__fixtures__/schemas/${schema}.json`)
-      }
+      },
     }
 
     store.app = { context: { error: jest.fn() }, store }
@@ -68,11 +68,19 @@ describe('DruxtEntity', () => {
   test('component defaults', async () => {
     const mockPage = await getMockResource('node--page')
 
-    const wrapper = mountComponent({ uuid: mockPage.data.id, type: 'node--page' })
+    const wrapper = mountComponent({
+      uuid: mockPage.data.id,
+      type: 'node--page',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtEntity.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe(`DruxtEntity:node--page:${mockPage.data.id}:default:0`)
+    expect(
+      DruxtEntity.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe(`DruxtEntity:node--page:${mockPage.data.id}:default:0`)
 
     expect(mockAxios.get).toHaveBeenCalledTimes(2)
 
@@ -83,19 +91,37 @@ describe('DruxtEntity', () => {
 
     // Data.
     expect(Object.keys(wrapper.vm.component.$attrs)).toStrictEqual([
-      'langcode', 'entity', 'fields', 'schema', 'value'
+      'langcode',
+      'entity',
+      'fields',
+      'schema',
+      'value',
     ])
     expect(wrapper.vm.component.is).toBe('DruxtEntityNodePage')
     expect(wrapper.vm.component.options).toMatchSnapshot()
     expect(wrapper.vm.component.props).toStrictEqual({})
     expect(Object.keys(wrapper.vm.component.propsData)).toStrictEqual([
-      'langcode', 'entity', 'fields', 'schema', 'value',
+      'langcode',
+      'entity',
+      'fields',
+      'schema',
+      'value',
     ])
 
-    expect(Object.keys(wrapper.vm.entity)).toStrictEqual(['type', 'id', 'links', 'attributes', 'relationships'])
+    expect(Object.keys(wrapper.vm.entity)).toStrictEqual([
+      'type',
+      'id',
+      'links',
+      'attributes',
+      'relationships',
+    ])
     expect(Object.keys(wrapper.vm.fields)).toStrictEqual(['field_body'])
     expect(Object.keys(wrapper.vm.schema)).toStrictEqual([
-      'id', 'resourceType', 'fields', 'groups', 'config'
+      'id',
+      'resourceType',
+      'fields',
+      'groups',
+      'config',
     ])
 
     expect(wrapper.html()).toMatchSnapshot()
@@ -106,7 +132,9 @@ describe('DruxtEntity', () => {
     // components below, while the entity, fields and schema objects the
     // modules pass each other stay out of the markup.
     const mockPage = await getMockResource('node--page')
-    localVue.component('DruxtFieldTextDefault', { render: (h) => h('div', 'field') })
+    localVue.component('DruxtFieldTextDefault', {
+      render: (h) => h('div', 'field'),
+    })
 
     const wrapper = mount(DruxtEntity, {
       localVue,
@@ -153,25 +181,39 @@ describe('DruxtEntity', () => {
       },
       render(h) {
         return h('div', [JSON.stringify(this.entity)])
-      }
+      },
     })
 
-    const wrapper = mountComponent({ uuid: mockPage.data.id, type: 'node--page' })
+    const wrapper = mountComponent({
+      uuid: mockPage.data.id,
+      type: 'node--page',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Data.
     expect(wrapper.vm.component.$attrs).toStrictEqual({ langcode: undefined })
     expect(wrapper.vm.component.is).toBe('DruxtEntityNodePageDefault')
     expect(Object.keys(wrapper.vm.component.props)).toStrictEqual([
-      'value', 'schema', 'fields', 'entity'
+      'value',
+      'schema',
+      'fields',
+      'entity',
     ])
 
-    expect(Object.keys(wrapper.vm.entity)).toStrictEqual(['type', 'id', 'links', 'attributes'])
+    expect(Object.keys(wrapper.vm.entity)).toStrictEqual([
+      'type',
+      'id',
+      'links',
+      'attributes',
+    ])
 
     // Methods.
     const viewSchema = require('../../../../test/__fixtures__/schemas/node--page--default--view.json')
-    expect(wrapper.vm.getQuery(wrapper.vm.component.settings).data.fields['node--page'])
-      .toBe([...viewSchema.fields.map((field) => field.id), 'title'].join(','))
+    expect(
+      wrapper.vm.getQuery(wrapper.vm.component.settings).data.fields[
+        'node--page'
+      ],
+    ).toBe([...viewSchema.fields.map((field) => field.id), 'title'].join(','))
   })
 
   test('wrapper component - includes', async () => {
@@ -188,28 +230,47 @@ describe('DruxtEntity', () => {
       },
       render(h) {
         return h('div', [JSON.stringify(this.entity)])
-      }
+      },
     })
 
-    const wrapper = mountComponent({ uuid: mockPage.data.id, type: 'node--page' })
+    const wrapper = mountComponent({
+      uuid: mockPage.data.id,
+      type: 'node--page',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Data.
     expect(wrapper.vm.component.$attrs).toStrictEqual({ langcode: undefined })
     expect(wrapper.vm.component.is).toBe('DruxtEntityNodePageDefault')
     expect(Object.keys(wrapper.vm.component.props)).toStrictEqual([
-      'value', 'schema', 'fields', 'entity'
+      'value',
+      'schema',
+      'fields',
+      'entity',
     ])
 
-    expect(Object.keys(wrapper.vm.entity)).toStrictEqual(['type', 'id', 'links', 'attributes', 'relationships', 'included'])
+    expect(Object.keys(wrapper.vm.entity)).toStrictEqual([
+      'type',
+      'id',
+      'links',
+      'attributes',
+      'relationships',
+      'included',
+    ])
     expect(Object.keys(wrapper.vm.entity.included[0])).toStrictEqual([
-      'type', 'id', 'links', 'attributes'
+      'type',
+      'id',
+      'links',
+      'attributes',
     ])
 
     // Methods.
     const viewSchema = require('../../../../test/__fixtures__/schemas/node--page--default--view.json')
-    expect(wrapper.vm.getQuery(wrapper.vm.component.settings).data.fields['node--page'])
-      .toBe([...viewSchema.fields.map((field) => field.id), 'title'].join(','))
+    expect(
+      wrapper.vm.getQuery(wrapper.vm.component.settings).data.fields[
+        'node--page'
+      ],
+    ).toBe([...viewSchema.fields.map((field) => field.id), 'title'].join(','))
   })
 
   test('component - query settings', async () => {
@@ -218,18 +279,30 @@ describe('DruxtEntity', () => {
     const settings = {
       query: {
         fields: [['user--user', ['display_name']]],
-        include: ['uid']
-      }
+        include: ['uid'],
+      },
     }
-    const wrapper = mountComponent({ uuid: mockPage.data.id, type: 'node--page', settings })
+    const wrapper = mountComponent({
+      uuid: mockPage.data.id,
+      type: 'node--page',
+      settings,
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
-    expect(Object.keys(wrapper.vm.entity.included[0].attributes)).toStrictEqual(['display_name'])
+    expect(Object.keys(wrapper.vm.entity.included[0].attributes)).toStrictEqual(
+      ['display_name'],
+    )
   })
 
   test('v-model - entity', async () => {
-    const model = { attributes: {}, included: undefined, relationships: {}, type: 'node--page' }
+    const model = {
+      attributes: {},
+      included: undefined,
+      relationships: {},
+      type: 'node--page',
+    }
     const Component = {
-      template: "<DruxtEntity v-model='model' :type='model.type' ref='component' />",
+      template:
+        "<DruxtEntity v-model='model' :type='model.type' ref='component' />",
       components: { DruxtEntity },
       data: () => ({ model }),
     }
@@ -244,9 +317,9 @@ describe('DruxtEntity', () => {
       ...model,
       attributes: {
         field_body: {
-          value: 'Test'
-        }
-      }
+          value: 'Test',
+        },
+      },
     }
 
     wrapper.vm.$refs.component.$emit('input', mockData)
@@ -258,23 +331,40 @@ describe('DruxtEntity', () => {
     // holds its request until `respond` is called.
     const startFetch = () => {
       const Component = {
-        template: "<DruxtEntity v-model='model' type='node--page' uuid='abc' ref='entity' />",
+        template:
+          "<DruxtEntity v-model='model' type='node--page' uuid='abc' ref='entity' />",
         components: { DruxtEntity },
         data: () => ({ model: undefined }),
       }
       const wrapper = mount(Component, { localVue, mocks, store, stubs })
       const entity = wrapper.vm.$refs.entity
       let respond
-      entity.getResource = () => new Promise((resolve) => { respond = resolve })
-      const fetching = entity.$options.druxt.fetchData.call(entity, { query: {} })
-      const fetched = { data: { type: 'node--page', id: 'abc', attributes: { title: 'Fetched' }, relationships: {} } }
+      entity.getResource = () =>
+        new Promise((resolve) => {
+          respond = resolve
+        })
+      const fetching = entity.$options.druxt.fetchData.call(entity, {
+        query: {},
+      })
+      const fetched = {
+        data: {
+          type: 'node--page',
+          id: 'abc',
+          attributes: { title: 'Fetched' },
+          relationships: {},
+        },
+      }
       return { entity, fetching, respond: () => respond(fetched), wrapper }
     }
 
     test('leaves a value the parent set meanwhile in place', async () => {
       const { entity, fetching, respond, wrapper } = startFetch()
 
-      const draft = { type: 'node--page', attributes: { title: 'Draft' }, relationships: {} }
+      const draft = {
+        type: 'node--page',
+        attributes: { title: 'Draft' },
+        relationships: {},
+      }
       await wrapper.setData({ model: draft })
       respond()
       await fetching
@@ -295,14 +385,32 @@ describe('DruxtEntity', () => {
   })
 
   test('a fetch whose language changed while it ran leaves the model alone', async () => {
-    const wrapper = mount(DruxtEntity, { localVue, mocks: { ...mocks, $fetch: jest.fn() }, propsData: { type: 'node--page', uuid: 'abc', langcode: 'es' }, store, stubs })
+    const wrapper = mount(DruxtEntity, {
+      localVue,
+      mocks: { ...mocks, $fetch: jest.fn() },
+      propsData: { type: 'node--page', uuid: 'abc', langcode: 'es' },
+      store,
+      stubs,
+    })
     let respond
-    wrapper.vm.getResource = () => new Promise((resolve) => { respond = resolve })
+    wrapper.vm.getResource = () =>
+      new Promise((resolve) => {
+        respond = resolve
+      })
     const before = wrapper.vm.model
 
-    const fetching = wrapper.vm.$options.druxt.fetchData.call(wrapper.vm, { query: {} })
+    const fetching = wrapper.vm.$options.druxt.fetchData.call(wrapper.vm, {
+      query: {},
+    })
     await wrapper.setProps({ langcode: 'en' })
-    respond({ data: { type: 'node--page', id: 'abc', attributes: { title: 'Spanish title' }, relationships: {} } })
+    respond({
+      data: {
+        type: 'node--page',
+        id: 'abc',
+        attributes: { title: 'Spanish title' },
+        relationships: {},
+      },
+    })
     await fetching
 
     expect(wrapper.vm.model).toBe(before)
@@ -329,15 +437,24 @@ describe('DruxtEntity', () => {
     expect($fetch).toHaveBeenCalledTimes(2)
     DruxtEntity.watch.type.call({ $fetch })
     expect($fetch).toHaveBeenCalledTimes(3)
-    DruxtEntity.watch.uuid.call({ $fetch, fetchAgain: DruxtEntity.methods.fetchAgain })
+    DruxtEntity.watch.uuid.call({
+      $fetch,
+      fetchAgain: DruxtEntity.methods.fetchAgain,
+    })
     expect($fetch).toHaveBeenCalledTimes(4)
   })
 
   test('watch - uuid waits for a running fetch', async () => {
     const $fetch = jest.fn()
     let settle
-    const _fetchPromise = new Promise((resolve) => { settle = resolve })
-    DruxtEntity.watch.uuid.call({ $fetch, _fetchPromise, fetchAgain: DruxtEntity.methods.fetchAgain })
+    const _fetchPromise = new Promise((resolve) => {
+      settle = resolve
+    })
+    DruxtEntity.watch.uuid.call({
+      $fetch,
+      _fetchPromise,
+      fetchAgain: DruxtEntity.methods.fetchAgain,
+    })
     await Promise.resolve()
     expect($fetch).not.toHaveBeenCalled()
     settle()
@@ -346,23 +463,34 @@ describe('DruxtEntity', () => {
     expect($fetch).toHaveBeenCalledTimes(1)
   })
 
-  test('field labels in the entity\'s language', async () => {
+  test("field labels in the entity's language", async () => {
     const mockPage = await getMockResource('node--page')
-    store.$druxtSchema.labels = jest.fn(async (langcode) => (langcode === 'es'
-      ? { 'node--page': { body: { label: 'Cuerpo', description: null } } }
-      : {}))
+    store.$druxtSchema.labels = jest.fn(async (langcode) =>
+      langcode === 'es'
+        ? { 'node--page': { body: { label: 'Cuerpo', description: null } } }
+        : {},
+    )
 
-    const wrapper = mountComponent({ uuid: mockPage.data.id, type: 'node--page', langcode: 'es' })
+    const wrapper = mountComponent({
+      uuid: mockPage.data.id,
+      type: 'node--page',
+      langcode: 'es',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
-    expect(wrapper.vm.schema.fields.find((field) => field.id === 'body').label).toStrictEqual({ text: 'Cuerpo', position: 'above' })
+    expect(
+      wrapper.vm.schema.fields.find((field) => field.id === 'body').label,
+    ).toStrictEqual({ text: 'Cuerpo', position: 'above' })
     expect(store.$druxtSchema.labels).toHaveBeenCalledWith('es')
   })
 
   test('missing schema', async () => {
     mocks.$nuxt.context.isDev = true
     const mockFile = await getMockResource('file--file')
-    const wrapper = mountComponent({ uuid: mockFile.data.id, type: 'file--file' })
+    const wrapper = mountComponent({
+      uuid: mockFile.data.id,
+      type: 'file--file',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     expect(wrapper.vm.schema).toBe(null)
@@ -373,57 +501,83 @@ describe('DruxtEntity', () => {
     const html = wrapper.html()
     expect(html).toContain(mockFile.data.id)
     expect(html).toContain('file--file')
-    expect(html.replace(/<code>[\s\S]*?<\/code>/, '<code>{resource}</code>')).toMatchSnapshot()
+    expect(
+      html.replace(/<code>[\s\S]*?<\/code>/, '<code>{resource}</code>'),
+    ).toMatchSnapshot()
   })
 
   test('a missing display names the resource type and the mode', async () => {
     const mockFile = await getMockResource('file--file')
-    const wrapper = mountComponent({ uuid: mockFile.data.id, type: 'file--file', mode: 'teaser' })
+    const wrapper = mountComponent({
+      uuid: mockFile.data.id,
+      type: 'file--file',
+      mode: 'teaser',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     expect(wrapper.vm.schemaError).toBe(undefined)
-    expect(wrapper.find('druxtdebug-stub').attributes('summary'))
-      .toBe("Missing display settings for 'file--file' in the 'teaser' view mode")
+    expect(wrapper.find('druxtdebug-stub').attributes('summary')).toBe(
+      "Missing display settings for 'file--file' in the 'teaser' view mode",
+    )
   })
 
   test('a schema that fails to load shows the failure, not a missing display', async () => {
     const mockPage = await getMockResource('node--page')
-    store.$druxtSchema.import = () => Promise.reject(new Error('Request failed with status code 403'))
-    const wrapper = mountComponent({ uuid: mockPage.data.id, type: 'node--page' })
+    store.$druxtSchema.import = () =>
+      Promise.reject(new Error('Request failed with status code 403'))
+    const wrapper = mountComponent({
+      uuid: mockPage.data.id,
+      type: 'node--page',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     expect(wrapper.vm.schemaError).toBe('Request failed with status code 403')
     const debug = wrapper.find('druxtdebug-stub')
-    expect(debug.attributes('summary'))
-      .toBe("The display settings for 'node--page' in the 'default' view mode couldn't be loaded")
+    expect(debug.attributes('summary')).toBe(
+      "The display settings for 'node--page' in the 'default' view mode couldn't be loaded",
+    )
     expect(debug.text()).toContain('Request failed with status code 403')
   })
 
   test("a refreshed schema Drupal doesn't have is a missing display", async () => {
     const mockPage = await getMockResource('node--page')
-    store.$druxtSchema.import = () => Promise.reject(Object.assign(new Error('No Druxt schema in Drupal.'), { code: 'DRUXT_SCHEMA_MISSING' }))
-    const wrapper = mountComponent({ uuid: mockPage.data.id, type: 'node--page' })
+    store.$druxtSchema.import = () =>
+      Promise.reject(
+        Object.assign(new Error('No Druxt schema in Drupal.'), {
+          code: 'DRUXT_SCHEMA_MISSING',
+        }),
+      )
+    const wrapper = mountComponent({
+      uuid: mockPage.data.id,
+      type: 'node--page',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     expect(wrapper.vm.schemaError).toBe(undefined)
-    expect(wrapper.find('druxtdebug-stub').attributes('summary'))
-      .toBe("Missing display settings for 'node--page' in the 'default' view mode")
+    expect(wrapper.find('druxtdebug-stub').attributes('summary')).toBe(
+      "Missing display settings for 'node--page' in the 'default' view mode",
+    )
   })
 
   test('a refetch whose schema fails to load drops the schema it had', async () => {
     const mockPage = await getMockResource('node--page')
-    const wrapper = mountComponent({ uuid: mockPage.data.id, type: 'node--page' })
+    const wrapper = mountComponent({
+      uuid: mockPage.data.id,
+      type: 'node--page',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     expect(wrapper.vm.schema).toBeTruthy()
 
-    store.$druxtSchema.import = () => Promise.reject(new Error('Request failed with status code 403'))
+    store.$druxtSchema.import = () =>
+      Promise.reject(new Error('Request failed with status code 403'))
     await wrapper.setProps({ mode: 'teaser' })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     await wrapper.vm.$nextTick()
 
     expect(wrapper.vm.schema).toBe(null)
-    expect(wrapper.find('druxtdebug-stub').attributes('summary'))
-      .toBe("The display settings for 'node--page' in the 'teaser' view mode couldn't be loaded")
+    expect(wrapper.find('druxtdebug-stub').attributes('summary')).toBe(
+      "The display settings for 'node--page' in the 'teaser' view mode couldn't be loaded",
+    )
   })
 
   // test('deprecated', () => {

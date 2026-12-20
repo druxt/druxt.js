@@ -15,13 +15,18 @@ let store
 
 const mockBlock = {
   id: 'test-block',
-  attributes: {}
+  attributes: {},
 }
 
 const mountComponent = (entity, options = {}) => {
   const propsData = { block: entity }
 
-  return mount(DruxtBlockPageTitleBlock, { localVue, propsData, store, ...options })
+  return mount(DruxtBlockPageTitleBlock, {
+    localVue,
+    propsData,
+    store,
+    ...options,
+  })
 }
 
 describe('Component - DruxtBlockPageTitleBlock', () => {
@@ -30,13 +35,17 @@ describe('Component - DruxtBlockPageTitleBlock', () => {
     store = new Vuex.Store()
 
     DruxtRouterStore({ store })
-    store.$druxtRouter = () => new DruxtRouter('https://api.umami.demo.druxtjs.org')
+    store.$druxtRouter = () =>
+      new DruxtRouter('https://api.umami.demo.druxtjs.org')
 
     store.app = { context: { error: jest.fn() }, store }
   })
 
   test('default', async () => {
-    store.commit('druxtRouter/addRoute', { path: '/', route: { label: 'Test' } })
+    store.commit('druxtRouter/addRoute', {
+      path: '/',
+      route: { label: 'Test' },
+    })
     store.commit('druxtRouter/setRoute', '/')
     const wrapper = mountComponent(mockBlock)
 

@@ -34,7 +34,9 @@ describe('druxt-docgen CLI', () => {
 
   test('passes --destination to the docgen', async () => {
     await run(['--destination', 'site-content'])
-    expect(MockDruxtDocgen).toHaveBeenCalledWith({ destination: 'site-content' })
+    expect(MockDruxtDocgen).toHaveBeenCalledWith({
+      destination: 'site-content',
+    })
     expect(mockGenerateDocs).toHaveBeenCalledTimes(1)
   })
 })

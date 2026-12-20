@@ -45,7 +45,7 @@ const DruxtBreadcrumbMixin = {
     value: {
       type: Array,
       default: undefined,
-    }
+    },
   },
 }
 

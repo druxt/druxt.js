@@ -33,17 +33,17 @@ class DruxtMenu {
    * @param {string} baseUrl - The URL of the Drupal backend.
    * @param {ModuleOptions} options - The module options.
    */
-  constructor (baseUrl, options = {}) {
+  constructor(baseUrl, options = {}) {
     // Check for URL.
     if (!baseUrl) {
-      throw new Error('The \'baseUrl\' parameter is required.')
+      throw new Error("The 'baseUrl' parameter is required.")
     }
 
     this.options = {
       menu: {
-        jsonApiMenuItems: false
+        jsonApiMenuItems: false,
       },
-      ...options
+      ...options,
     }
 
     /**
@@ -100,8 +100,20 @@ class DruxtMenu {
    * @returns {DrupalJsonApiParams}
    */
   buildMenuLinkContentQuery(menuName, settings) {
-    const requiredFields = ['bundle', 'link', 'menu_name', 'parent', 'title', 'weight']
-    return this.buildQuery('menu_link_content--menu_link_content', menuName, requiredFields, settings)
+    const requiredFields = [
+      'bundle',
+      'link',
+      'menu_name',
+      'parent',
+      'title',
+      'weight',
+    ]
+    return this.buildQuery(
+      'menu_link_content--menu_link_content',
+      menuName,
+      requiredFields,
+      settings,
+    )
   }
 
   /**
@@ -116,7 +128,12 @@ class DruxtMenu {
    */
   buildJsonApiMenuItemsQuery(menuName, settings) {
     const requiredFields = ['menu_name', 'parent', 'title', 'url', 'weight']
-    const query = this.buildQuery('menu_link_content--menu_link_content', menuName, requiredFields, settings)
+    const query = this.buildQuery(
+      'menu_link_content--menu_link_content',
+      menuName,
+      requiredFields,
+      settings,
+    )
 
     if ((settings || {}).max_depth) {
       query.addFilter('max_depth', parseInt(settings.max_depth))
@@ -159,7 +176,12 @@ class DruxtMenu {
       ? this.buildJsonApiMenuItemsQuery(menuName, settings)
       : this.buildMenuLinkContentQuery(menuName, settings)
     // By the prefix the language resolves to, so clients with another default language don't share a menu.
-    const cacheKey = JSON.stringify([this.urlPrefix(prefix), menuName, jsonApiMenuItems, query.getQueryString()])
+    const cacheKey = JSON.stringify([
+      this.urlPrefix(prefix),
+      menuName,
+      jsonApiMenuItems,
+      query.getQueryString(),
+    ])
     if (!cache.has(cacheKey)) {
       // The fetch takes the query the key was built from, so settings changed meanwhile cannot part them.
       const request = jsonApiMenuItems
@@ -170,7 +192,9 @@ class DruxtMenu {
       request.catch(() => cache.delete(cacheKey))
       // A browser keeps one client for the whole tab, so a result would outlive a login: share it only in flight.
       if (!runtime.isServer()) {
-        const drop = () => { if (cache.get(cacheKey) === request) cache.delete(cacheKey) }
+        const drop = () => {
+          if (cache.get(cacheKey) === request) cache.delete(cacheKey)
+        }
         request.then(drop, drop)
       }
     }
@@ -189,7 +213,9 @@ class DruxtMenu {
    * @returns {string} The URL prefix.
    */
   urlPrefix(prefix) {
-    return typeof this.druxt.urlPrefix === 'function' ? this.druxt.urlPrefix(prefix) : (prefix || '')
+    return typeof this.druxt.urlPrefix === 'function'
+      ? this.druxt.urlPrefix(prefix)
+      : prefix || ''
   }
 
   /**
@@ -208,11 +234,21 @@ class DruxtMenu {
    * @param {string} prefix - (Optional) The JSON:API endpoint prefix or langcode.
    * @param {DrupalJsonApiParams} [query] - The query to send, built from the settings when omitted.
    */
-  async getMenuLinkContent(menuName, settings, prefix, query = this.buildMenuLinkContentQuery(menuName, settings)) {
+  async getMenuLinkContent(
+    menuName,
+    settings,
+    prefix,
+    query = this.buildMenuLinkContentQuery(menuName, settings),
+  ) {
     const resource = 'menu_link_content--menu_link_content'
 
     const entities = []
-    const collections = await this.druxt.getCollectionAll(resource, query, prefix, MENU_AREA)
+    const collections = await this.druxt.getCollectionAll(
+      resource,
+      query,
+      prefix,
+      MENU_AREA,
+    )
     for (const collection of collections) {
       // getCollection() returns false for a resource missing from the index.
       for (const entity of (collection || {}).data || []) {
@@ -250,7 +286,12 @@ class DruxtMenu {
    * @param {string} prefix - (Optional) The JSON:API endpoint prefix or langcode.
    * @param {DrupalJsonApiParams} [query] - The query to send, built from the settings when omitted.
    */
-  async getJsonApiMenuItems(menuName, settings, prefix, query = this.buildJsonApiMenuItemsQuery(menuName, settings)) {
+  async getJsonApiMenuItems(
+    menuName,
+    settings,
+    prefix,
+    query = this.buildJsonApiMenuItemsQuery(menuName, settings),
+  ) {
     const menuItemsResource = `menu_items--${menuName}`
 
     // Add the JSON API Menu items resource to the index.
@@ -262,18 +303,27 @@ class DruxtMenu {
     // as given on a client without `urlPrefix()`.
     const at = this.urlPrefix(prefix)
     const key = typeof this.druxt.urlPrefix === 'function' ? at : prefix
-    const held = () => Object.prototype.hasOwnProperty.call(this.druxt.index || {}, key) && this.druxt.index[key]
+    const held = () =>
+      Object.prototype.hasOwnProperty.call(this.druxt.index || {}, key) &&
+      this.druxt.index[key]
     if (!held()) await this.druxt.getIndex(undefined, prefix)
     const index = held() || {}
     if (!(index[menuItemsResource] || {}).href) {
-      index[menuItemsResource] = { href: `${at}${this.druxt.options.endpoint}/menu_items/${menuName}` }
+      index[menuItemsResource] = {
+        href: `${at}${this.druxt.options.endpoint}/menu_items/${menuName}`,
+      }
     }
 
     const entities = []
     let collections = []
     try {
-      collections = await this.druxt.getCollectionAll(menuItemsResource, query, prefix, MENU_AREA)
-    } catch(e) {
+      collections = await this.druxt.getCollectionAll(
+        menuItemsResource,
+        query,
+        prefix,
+        MENU_AREA,
+      )
+    } catch (e) {
       return { entities }
     }
     for (const collection of collections) {
@@ -287,7 +337,7 @@ class DruxtMenu {
               uri: `internal:${entity.attributes.url}`,
             },
             parent: entity.attributes.parent || null,
-          }
+          },
         })
       }
     }

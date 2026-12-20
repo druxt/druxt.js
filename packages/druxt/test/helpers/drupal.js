@@ -26,7 +26,15 @@ const drupalServer = () => {
     // The mock's own HTTP server is an ES module, which jest cannot load, so
     // this one hands each request to the mock and sends back its answer.
     listener = http.createServer((req, res) => {
-      const { status, headers: sent, body } = server.drupal.handle(req.method, `${server.baseUrl}${req.url}`, req.headers)
+      const {
+        status,
+        headers: sent,
+        body,
+      } = server.drupal.handle(
+        req.method,
+        `${server.baseUrl}${req.url}`,
+        req.headers,
+      )
       // The mock sends the cache headers its recorded site does. A test decides
       // them here, so with none of its own the answer says nothing about caching.
       const headers = { ...sent }
@@ -52,8 +60,15 @@ const drupalServer = () => {
       name: 'failures',
       answer: (request, next) => {
         const answer = next()
-        const failed = Object.keys(server.answers.fail).find((path) => request.path.includes(path))
-        if (failed) return { status: server.answers.fail[failed], headers: answer.headers, body: { errors: [] } }
+        const failed = Object.keys(server.answers.fail).find((path) =>
+          request.path.includes(path),
+        )
+        if (failed)
+          return {
+            status: server.answers.fail[failed],
+            headers: answer.headers,
+            body: { errors: [] },
+          }
         return answer
       },
     })
@@ -63,7 +78,8 @@ const drupalServer = () => {
   server.requests = () => server.drupal.requests()
   // One Axios instance, as @nuxtjs/axios makes for each request a visitor
   // sends. `headers` are its defaults, where the visitor's own headers go.
-  server.instance = (headers = {}, library = axios) => library.create({ baseURL: server.baseUrl, headers: { common: headers } })
+  server.instance = (headers = {}, library = axios) =>
+    library.create({ baseURL: server.baseUrl, headers: { common: headers } })
   return server
 }
 

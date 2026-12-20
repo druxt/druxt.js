@@ -52,7 +52,7 @@ export default {
   druxt: {
     baseUrl: 'https://api.umami.demo.druxtjs.org',
   },
-};
+}
 ```
 
 ### Development releases

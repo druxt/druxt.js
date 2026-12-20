@@ -43,7 +43,7 @@ and menu item themes through the Druxt component suggestion system.
      druxt: {
        baseUrl: 'https://api.umami.demo.druxtjs.org',
      },
-   };
+   }
    ```
 
    `druxt.baseUrl` is required.
@@ -143,7 +143,7 @@ export default {
       requiredOnly: false,
     },
   },
-};
+}
 </script>
 ```
 

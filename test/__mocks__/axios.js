@@ -16,8 +16,12 @@ const holds = []
  */
 mockAxios.__hold = (match) => {
   const hold = { match }
-  hold.gate = new Promise((resolve) => { hold.open = resolve })
-  const entered = new Promise((resolve) => { hold.reach = resolve })
+  hold.gate = new Promise((resolve) => {
+    hold.open = resolve
+  })
+  const entered = new Promise((resolve) => {
+    hold.reach = resolve
+  })
   holds.push(hold)
   return {
     entered,
@@ -37,8 +41,14 @@ mockAxios.get = jest.fn((url, config) => {
   hold.reach()
   return hold.gate.then(() => verbs.get(url, withToken(config)))
 })
-mockAxios.patch = jest.fn((url, data, config) => verbs.patch(url, data, withToken(config)))
-mockAxios.post = jest.fn((url, data, config) => verbs.post(url, data, withToken(config)))
-mockAxios.delete = jest.fn((url, config) => verbs.delete(url, withToken(config)))
+mockAxios.patch = jest.fn((url, data, config) =>
+  verbs.patch(url, data, withToken(config)),
+)
+mockAxios.post = jest.fn((url, data, config) =>
+  verbs.post(url, data, withToken(config)),
+)
+mockAxios.delete = jest.fn((url, config) =>
+  verbs.delete(url, withToken(config)),
+)
 
 export default mockAxios

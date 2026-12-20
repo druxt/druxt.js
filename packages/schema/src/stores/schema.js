@@ -39,7 +39,7 @@ const DruxtSchemaStore = ({ store }) => {
      */
     state: () => ({
       labels: {},
-      schemas: {}
+      schemas: {},
     }),
 
     /**
@@ -87,7 +87,7 @@ const DruxtSchemaStore = ({ store }) => {
         loadingLabels.clear()
         Vue.set(state, 'schemas', {})
         Vue.set(state, 'labels', {})
-      }
+      },
     },
 
     /**
@@ -117,17 +117,26 @@ const DruxtSchemaStore = ({ store }) => {
           mode: 'default',
           schemaType: 'view',
 
-          ...resource
+          ...resource,
         }
 
         // Build ID from resource type.
         if (!resource.id && resource.resourceType) {
-          resource.id = [resource.resourceType, resource.mode, resource.schemaType].join('--')
+          resource.id = [
+            resource.resourceType,
+            resource.mode,
+            resource.schemaType,
+          ].join('--')
         }
 
         // Build ID from entity and bundle types.
         if (!resource.id && resource.bundle) {
-          resource.id = [resource.entityType, resource.bundle, resource.mode, resource.schemaType].join('--')
+          resource.id = [
+            resource.entityType,
+            resource.bundle,
+            resource.mode,
+            resource.schemaType,
+          ].join('--')
         }
 
         if (!resource.id) {
@@ -141,13 +150,16 @@ const DruxtSchemaStore = ({ store }) => {
         if (state.schemas[id]) return state.schemas[id]
 
         const since = generation.value
-        const labels = (await dispatch('getLabels', resource.langcode))[schema.resourceType]
+        const labels = (await dispatch('getLabels', resource.langcode))[
+          schema.resourceType
+        ]
         if (!labels) return schema
 
         // Kept only beside the schema it was made from, and only when no flush came while the labels loaded, as a
         // built file loads as the same schema after one.
         const translated = withLabels(schema, labels)
-        if (since === generation.value && state.schemas[resource.id] === schema) commit('addSchema', { id, schema: translated })
+        if (since === generation.value && state.schemas[resource.id] === schema)
+          commit('addSchema', { id, schema: translated })
         return translated
       },
 
@@ -194,7 +206,8 @@ const DruxtSchemaStore = ({ store }) => {
        * const labels = await this.$store.dispatch('druxtSchema/getLabels', 'es')
        */
       async getLabels({ state, commit }, langcode) {
-        if (Object.prototype.hasOwnProperty.call(state.labels, langcode)) return state.labels[langcode]
+        if (Object.prototype.hasOwnProperty.call(state.labels, langcode))
+          return state.labels[langcode]
 
         if (!loadingLabels.has(langcode)) {
           const since = generation.value
@@ -212,12 +225,12 @@ const DruxtSchemaStore = ({ store }) => {
           loadingLabels.set(langcode, loading)
         }
         return loadingLabels.get(langcode)
-      }
-    }
+      },
+    },
   }
 
   store.registerModule(namespace, module, {
-    preserveState: Boolean(store.state[namespace])
+    preserveState: Boolean(store.state[namespace]),
   })
 }
 

@@ -127,10 +127,10 @@
 - Added DruxtBlocksRegionMixin. ([#112](https://github.com/druxt/druxt.js/issues/112), [`6d763ce`](https://github.com/druxt/druxt.js/commit/6d763ce))
 
   ```js
-  import { DruxtBlocksRegionMixin } from 'druxt-blocks';
+  import { DruxtBlocksRegionMixin } from 'druxt-blocks'
   export default {
     mixins: [DruxtBlocksRegionMixin],
-  };
+  }
   ```
 
 - Added watch for `name` and `theme` to the DruxtBlockRegion component. ([#429](https://github.com/druxt/druxt.js/issues/429), [`34d8397`](https://github.com/druxt/druxt.js/commit/34d8397))

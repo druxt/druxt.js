@@ -8,7 +8,13 @@
  */
 export const withLabels = (schema, labels) => ({
   ...schema,
-  fields: (schema.fields || []).map((field) => labels[field.id]
-    ? { ...field, description: labels[field.id].description, label: { ...field.label, text: labels[field.id].label } }
-    : field),
+  fields: (schema.fields || []).map((field) =>
+    labels[field.id]
+      ? {
+          ...field,
+          description: labels[field.id].description,
+          label: { ...field.label, text: labels[field.id].label },
+        }
+      : field,
+  ),
 })

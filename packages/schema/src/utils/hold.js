@@ -11,7 +11,9 @@ const clears = () => (globalThis[GENERATION] || { value: 0 }).value
  * @returns {object|boolean} The entity type, bundle, mode and schema type, or false for any other string.
  */
 export const parseSchemaId = (id) => {
-  const match = /^([a-z0-9_]+)--([a-z0-9_]+)--([a-z0-9_]+)--(view|form)$/.exec(String(id))
+  const match = /^([a-z0-9_]+)--([a-z0-9_]+)--([a-z0-9_]+)--(view|form)$/.exec(
+    String(id),
+  )
   if (!match) return false
   const [, entityType, bundle, mode, schemaType] = match
   return { entityType, bundle, mode, schemaType }
@@ -49,7 +51,12 @@ export const parseLabelsPath = (path) => {
  *   the hold.
  */
 export const createHold = (createDruxtSchema) => {
-  const hold = { generation: undefined, generator: null, schemas: new Map(), pending: new Map() }
+  const hold = {
+    generation: undefined,
+    generator: null,
+    schemas: new Map(),
+    pending: new Map(),
+  }
 
   const clear = () => {
     hold.schemas.clear()
@@ -73,7 +80,13 @@ export const createHold = (createDruxtSchema) => {
       const request = generate(hold.generator)
         .then((schema) => {
           // A request from before a clear is no longer the pending one, and its schema isn't cached.
-          if (schema && hold.generation === now && clears() === now && hold.pending.get(id) === request) hold.schemas.set(id, schema)
+          if (
+            schema &&
+            hold.generation === now &&
+            clears() === now &&
+            hold.pending.get(id) === request
+          )
+            hold.schemas.set(id, schema)
           return schema
         })
         .finally(() => {
@@ -87,7 +100,8 @@ export const createHold = (createDruxtSchema) => {
 
   const get = (id) => held(id, (generator) => generator.getSchemaById(id))
   // No schema ID has a slash. A labels key never matches a schema ID.
-  const getLabels = (langcode) => held(`labels/${langcode}`, (generator) => generator.getLabels(langcode))
+  const getLabels = (langcode) =>
+    held(`labels/${langcode}`, (generator) => generator.getLabels(langcode))
 
   return { get, getLabels, clear }
 }

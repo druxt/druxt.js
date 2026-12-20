@@ -10,7 +10,13 @@ import DruxtEntityForm from '../../src/components/DruxtEntityForm.vue'
 import DruxtField from '../../src/components/DruxtField.vue'
 
 const { baseUrl } = require('../../../../test/drupal')
-const { NuxtFetch, holdFetchDelay, setFetchDelay, setHydration, settle } = require('../../../../test/nuxt-fetch')
+const {
+  NuxtFetch,
+  holdFetchDelay,
+  setFetchDelay,
+  setHydration,
+  settle,
+} = require('../../../../test/nuxt-fetch')
 
 // A mounted DruxtEntity follows its resource in the store (#1019), against
 // the mock in test/drupal.js. The pages come from a client of their own, so
@@ -60,27 +66,37 @@ const setup = ({ fetch = true } = {}) => {
   DruxtStore({ store })
   store.$druxt = new DruxtClient(baseUrl)
   DruxtSchemaStore({ store })
-  store.$druxtSchema = { import: (schema) => require(`../../../../test/__fixtures__/schemas/${schema}.json`) }
+  store.$druxtSchema = {
+    import: (schema) =>
+      require(`../../../../test/__fixtures__/schemas/${schema}.json`),
+  }
   store.app = { context: { error: jest.fn(), isStatic: false }, store }
 
   return { localVue, store }
 }
 
-const mocks = { $druxt: { settings: {} }, $nuxt: { context: { isDev: false } }, $route: { meta: {}, query: {} } }
+const mocks = {
+  $druxt: { settings: {} },
+  $nuxt: { context: { isDev: false } },
+  $route: { meta: {}, query: {} },
+}
 
 // Entity A, whose schema type a test can flip, and entity B beside it, as a
 // teaser elsewhere on the page shows the same entity.
 const mountPair = async ({ langcode = 'en', type = 'node--page' } = {}) => {
   const { localVue, store } = setup()
   const first = (type === 'node--page' ? pages : recipes)[0].id
-  const root = mount({
-    data: () => ({ schemaType: 'view', uuid: first, langcode, type }),
-    template: `<div>
+  const root = mount(
+    {
+      data: () => ({ schemaType: 'view', uuid: first, langcode, type }),
+      template: `<div>
       <DruxtEntity ref="a" :type="type" :uuid="uuid" :langcode="langcode" :schema-type="schemaType" />
       <DruxtEntity ref="b" :type="type" :uuid="first" langcode="en" />
     </div>`,
-    computed: { first: () => first },
-  }, { localVue, store, mocks, stubs: ['DruxtDebug'] })
+      computed: { first: () => first },
+    },
+    { localVue, store, mocks, stubs: ['DruxtDebug'] },
+  )
   await settle(localVue)
   return { localVue, store, root, a: root.vm.$refs.a, b: root.vm.$refs.b }
 }
@@ -91,8 +107,12 @@ const hold = (method, match) => {
   const impl = mockAxios[method].getMockImplementation()
   let release
   let reached
-  const opened = new Promise((resolve) => { release = resolve })
-  const hit = new Promise((resolve) => { reached = resolve })
+  const opened = new Promise((resolve) => {
+    release = resolve
+  })
+  const hit = new Promise((resolve) => {
+    reached = resolve
+  })
   mockAxios[method].mockImplementation(async (url, ...args) => {
     if (reached && match(decodeURIComponent(url))) {
       const reach = reached
@@ -102,11 +122,20 @@ const hold = (method, match) => {
     }
     return impl(url, ...args)
   })
-  return { hit, release: () => { release(); mockAxios[method].mockImplementation(impl) } }
+  return {
+    hit,
+    release: () => {
+      release()
+      mockAxios[method].mockImplementation(impl)
+    },
+  }
 }
 
 // The requests made for a page.
-const pageRequests = (id) => mockAxios.get.mock.calls.filter(([url]) => decodeURIComponent(url).includes(`/node/page/${id}`))
+const pageRequests = (id) =>
+  mockAxios.get.mock.calls.filter(([url]) =>
+    decodeURIComponent(url).includes(`/node/page/${id}`),
+  )
 
 // Writes a page into the store with a title, as a save or a preview does.
 const store = (s, page, title, prefix = 'en') => {
@@ -134,7 +163,10 @@ describe('DruxtEntity renders from the store', () => {
 
   test('an entity with unsaved edits keeps them', async () => {
     const { localVue, store: s, a, b } = await mountPair()
-    a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'Edited in A' } }
+    a.model = {
+      ...a.model,
+      attributes: { ...a.model.attributes, title: 'Edited in A' },
+    }
     store(s, pages[0], 'Stored')
     await settle(localVue)
 
@@ -158,7 +190,10 @@ describe('DruxtEntity renders from the store', () => {
 
     root.vm.schemaType = 'form'
     await settle(localVue)
-    a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'Draft' } }
+    a.model = {
+      ...a.model,
+      attributes: { ...a.model.attributes, title: 'Draft' },
+    }
 
     mockAxios.get.mockClear()
     root.vm.schemaType = 'view'
@@ -215,7 +250,10 @@ describe('DruxtEntity renders from the store', () => {
 
     // Both entities show the page.
     expect(renders[pages[0].id] - before).toBe(2)
-    expect(root.findAll('h2').wrappers.map((h2) => h2.text())).toStrictEqual(['Stored', 'Stored'])
+    expect(root.findAll('h2').wrappers.map((h2) => h2.text())).toStrictEqual([
+      'Stored',
+      'Stored',
+    ])
   })
 
   test('an entity copies what it fetched once, and tells its parent once', async () => {
@@ -225,11 +263,15 @@ describe('DruxtEntity renders from the store', () => {
     const input = jest.fn()
     try {
       // No wrapper of the site's own, as with a `#default` template.
-      const root = mount({
-        template: '<div><DruxtEntity ref="a" type="node--page" :uuid="uuid" langcode="en" :wrapper="false" @input="input" /></div>',
-        data: () => ({ uuid: pages[0].id }),
-        methods: { input },
-      }, { localVue, store: s, mocks, stubs: ['DruxtDebug'] })
+      const root = mount(
+        {
+          template:
+            '<div><DruxtEntity ref="a" type="node--page" :uuid="uuid" langcode="en" :wrapper="false" @input="input" /></div>',
+          data: () => ({ uuid: pages[0].id }),
+          methods: { input },
+        },
+        { localVue, store: s, mocks, stubs: ['DruxtDebug'] },
+      )
       await settle(localVue)
       expect(titleOf(root.vm.$refs.a)).toBe(pages[0].attributes.title)
       expect(copies).toHaveBeenCalledTimes(1)
@@ -249,7 +291,13 @@ describe('DruxtEntity renders from the store', () => {
     const get = hold('get', (url) => url.includes(`/node/page/${pages[0].id}`))
     let wrapper
     try {
-      wrapper = mount(DruxtEntity, { localVue, store: s, mocks, propsData: { type: 'node--page', uuid: pages[0].id, langcode: 'en' }, stubs: ['DruxtDebug'] })
+      wrapper = mount(DruxtEntity, {
+        localVue,
+        store: s,
+        mocks,
+        propsData: { type: 'node--page', uuid: pages[0].id, langcode: 'en' },
+        stubs: ['DruxtDebug'],
+      })
       await get.hit
       // As a page's "unsaved changes" notice reads it while the entity loads.
       expect(wrapper.vm.dirty).toBe(false)
@@ -267,11 +315,15 @@ describe('DruxtEntity renders from the store', () => {
     const { localVue, store: s } = setup()
     const value = { ...copy(pages[0]), included: undefined }
     value.attributes.title = 'Parent'
-    const root = mount({
-      data: () => ({ value }),
-      template: '<DruxtEntity ref="a" :value="value" type="node--page" :uuid="id" langcode="en" />',
-      computed: { id: () => pages[0].id },
-    }, { localVue, store: s, mocks, stubs: ['DruxtDebug'] })
+    const root = mount(
+      {
+        data: () => ({ value }),
+        template:
+          '<DruxtEntity ref="a" :value="value" type="node--page" :uuid="id" langcode="en" />',
+        computed: { id: () => pages[0].id },
+      },
+      { localVue, store: s, mocks, stubs: ['DruxtDebug'] },
+    )
     await settle(localVue)
     expect(titleOf(root.vm.$refs.a)).toBe('Parent')
 
@@ -291,7 +343,13 @@ describe('DruxtEntity renders from the store', () => {
     const get = hold('get', (url) => url.includes(`/node/page/${pages[0].id}`))
     let wrapper
     try {
-      wrapper = mount(DruxtEntity, { localVue, store: s, mocks, propsData: { type: 'node--page', uuid: pages[0].id, langcode: 'en' }, stubs: ['DruxtDebug'] })
+      wrapper = mount(DruxtEntity, {
+        localVue,
+        store: s,
+        mocks,
+        propsData: { type: 'node--page', uuid: pages[0].id, langcode: 'en' },
+        stubs: ['DruxtDebug'],
+      })
       await get.hit
       // The store drops the answer of a request a flush overtook, and something else stores a newer copy.
       s.commit('druxt/flushResource', {})
@@ -305,14 +363,40 @@ describe('DruxtEntity renders from the store', () => {
 
   test('included resources from before a flush stay off a newer copy that links elsewhere', async () => {
     const { localVue, store: s } = setup()
-    const linked = (recipe, key) => [].concat((recipe.relationships[key] || {}).data || []).map((o) => o.id)
+    const linked = (recipe, key) =>
+      [].concat((recipe.relationships[key] || {}).data || []).map((o) => o.id)
     // A relationship two recipes fill differently.
-    const key = Object.keys(recipes[0].relationships).find((k) => linked(recipes[0], k).length && recipes.some((r) => linked(r, k).length && linked(r, k).join() !== linked(recipes[0], k).join()))
-    const other = recipes.find((r) => linked(r, key).length && linked(r, key).join() !== linked(recipes[0], key).join())
-    const get = hold('get', (url) => url.includes(`/node/recipe/${recipes[0].id}`))
+    const key = Object.keys(recipes[0].relationships).find(
+      (k) =>
+        linked(recipes[0], k).length &&
+        recipes.some(
+          (r) =>
+            linked(r, k).length &&
+            linked(r, k).join() !== linked(recipes[0], k).join(),
+        ),
+    )
+    const other = recipes.find(
+      (r) =>
+        linked(r, key).length &&
+        linked(r, key).join() !== linked(recipes[0], key).join(),
+    )
+    const get = hold('get', (url) =>
+      url.includes(`/node/recipe/${recipes[0].id}`),
+    )
     let wrapper
     try {
-      wrapper = mount(DruxtEntity, { localVue, store: s, mocks, propsData: { type: 'node--recipe', uuid: recipes[0].id, langcode: 'en', settings: { query: { include: [key] } } }, stubs: ['DruxtDebug'] })
+      wrapper = mount(DruxtEntity, {
+        localVue,
+        store: s,
+        mocks,
+        propsData: {
+          type: 'node--recipe',
+          uuid: recipes[0].id,
+          langcode: 'en',
+          settings: { query: { include: [key] } },
+        },
+        stubs: ['DruxtDebug'],
+      })
       await get.hit
       // A flush overtakes the request, and something stores a newer copy whose relationship points elsewhere.
       s.commit('druxt/flushResource', {})
@@ -327,7 +411,9 @@ describe('DruxtEntity renders from the store', () => {
     const model = wrapper.vm.model
     expect(linked(model, key)).toStrictEqual(linked(other, key))
     // What is included is what the model links to, not what the older answer linked to.
-    expect((model.included || []).map((o) => o.id).sort()).toStrictEqual([...linked(other, key)].sort())
+    expect((model.included || []).map((o) => o.id).sort()).toStrictEqual(
+      [...linked(other, key)].sort(),
+    )
   })
 
   test('a cleared field is an unsaved edit, which a store write leaves alone', async () => {
@@ -374,7 +460,10 @@ describe('DruxtEntity renders from the store', () => {
 
   test("a uuid change drops the old entity's edits", async () => {
     const { localVue, root, a } = await mountPair({ type: 'node--recipe' })
-    a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'Edited' } }
+    a.model = {
+      ...a.model,
+      attributes: { ...a.model.attributes, title: 'Edited' },
+    }
 
     root.vm.uuid = recipes[1].id
     await settle(localVue)
@@ -387,7 +476,9 @@ describe('DruxtEntity renders from the store', () => {
     // A server render leaves the store and the model; the client doesn't fetch.
     const { localVue, store: s } = setup({ fetch: false })
     store(s, pages[0], pages[0].attributes.title)
-    const model = copy(s.state.druxt.resources['node--page'][pages[0].id].en.data)
+    const model = copy(
+      s.state.druxt.resources['node--page'][pages[0].id].en.data,
+    )
 
     const wrapper = mount(DruxtEntity, {
       localVue,
@@ -406,8 +497,15 @@ describe('DruxtEntity renders from the store', () => {
   test('a server-rendered entity fetches again after a flush, and keeps its content meanwhile', async () => {
     const { localVue, store: s } = setup({ fetch: false })
     store(s, pages[0], pages[0].attributes.title)
-    const model = copy(s.state.druxt.resources['node--page'][pages[0].id].en.data)
-    const Hydrated = { extends: DruxtEntity, created() { this.model = copy(model) } }
+    const model = copy(
+      s.state.druxt.resources['node--page'][pages[0].id].en.data,
+    )
+    const Hydrated = {
+      extends: DruxtEntity,
+      created() {
+        this.model = copy(model)
+      },
+    }
     const wrapper = mount(Hydrated, {
       localVue,
       store: s,
@@ -432,10 +530,14 @@ describe('DruxtEntity renders from the store', () => {
     // component's own, so the component's created() sees the default model.
     const { localVue, store: s } = setup({ fetch: false })
     store(s, pages[0], pages[0].attributes.title)
-    const model = copy(s.state.druxt.resources['node--page'][pages[0].id].en.data)
+    const model = copy(
+      s.state.druxt.resources['node--page'][pages[0].id].en.data,
+    )
     const Hydrated = {
       extends: DruxtEntity,
-      created() { this.model = copy(model) },
+      created() {
+        this.model = copy(model)
+      },
     }
 
     const wrapper = mount(Hydrated, {
@@ -459,11 +561,15 @@ describe('DruxtEntity renders from the store', () => {
     const { localVue, store: s } = setup()
     const value = { ...copy(pages[0]), included: undefined }
     value.attributes.title = 'Parent'
-    const root = mount({
-      data: () => ({ value }),
-      template: '<DruxtEntity ref="a" v-model="value" type="node--page" :uuid="id" langcode="en" />',
-      computed: { id: () => pages[0].id },
-    }, { localVue, store: s, mocks, stubs: ['DruxtDebug'] })
+    const root = mount(
+      {
+        data: () => ({ value }),
+        template:
+          '<DruxtEntity ref="a" v-model="value" type="node--page" :uuid="id" langcode="en" />',
+        computed: { id: () => pages[0].id },
+      },
+      { localVue, store: s, mocks, stubs: ['DruxtDebug'] },
+    )
     await settle(localVue)
 
     store(s, pages[0], 'Stored')
@@ -483,7 +589,6 @@ describe('DruxtEntity renders from the store', () => {
   })
 
   describe('when the store empties', () => {
-
     test('clearCache keeps the content and fetches again', async () => {
       const { localVue, store: s, a, b } = await mountPair()
       const title = titleOf(a)
@@ -515,7 +620,11 @@ describe('DruxtEntity renders from the store', () => {
           prefix: 'en',
           resource: {
             data: { type: 'node--page', id, links: {} },
-            links: { self: { href: `${baseUrl}/en/jsonapi/node/page?fields[node--page]=id` } },
+            links: {
+              self: {
+                href: `${baseUrl}/en/jsonapi/node/page?fields[node--page]=id`,
+              },
+            },
           },
         })
         await localVue.nextTick()
@@ -541,7 +650,10 @@ describe('DruxtEntity renders from the store', () => {
       let flushed = false
       mockAxios.get.mockImplementation(async (url, config) => {
         const response = await get(url, config)
-        if (!flushed && decodeURIComponent(url).includes(`/node/page/${pages[0].id}`)) {
+        if (
+          !flushed &&
+          decodeURIComponent(url).includes(`/node/page/${pages[0].id}`)
+        ) {
           flushed = true
           lastStore.commit('druxt/flushResource', {})
         }
@@ -550,7 +662,7 @@ describe('DruxtEntity renders from the store', () => {
 
       let a
       try {
-        ({ a } = await mountPair())
+        ;({ a } = await mountPair())
       } finally {
         mockAxios.get.mockImplementation(get)
       }
@@ -567,9 +679,14 @@ describe('DruxtEntity renders from the store', () => {
       // After a sign-out, Drupal refuses the page.
       const get = mockAxios.get.getMockImplementation()
       mockAxios.get.mockImplementation((url, config) => {
-        if (!decodeURIComponent(url).includes(`/node/page/${pages[0].id}`)) return get(url, config)
+        if (!decodeURIComponent(url).includes(`/node/page/${pages[0].id}`))
+          return get(url, config)
         const err = new Error('Request failed with status code 403')
-        err.response = { status: 403, statusText: 'Forbidden', data: { errors: [{ status: '403', title: 'Forbidden' }] } }
+        err.response = {
+          status: 403,
+          statusText: 'Forbidden',
+          data: { errors: [{ status: '403', title: 'Forbidden' }] },
+        }
         return Promise.reject(err)
       })
       try {
@@ -593,7 +710,10 @@ describe('DruxtEntity renders from the store', () => {
     test('a flush keeps unsaved edits', async () => {
       const { localVue, store: s, a, b } = await mountPair()
       const title = titleOf(b)
-      a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'Edited in A' } }
+      a.model = {
+        ...a.model,
+        attributes: { ...a.model.attributes, title: 'Edited in A' },
+      }
 
       s.dispatch('druxt/clearCache')
       await settle(localVue)
@@ -610,25 +730,45 @@ describe('DruxtEntity renders from the store', () => {
       localVue.component('DruxtEntityForm', DruxtEntityForm)
       const $druxt = s.$druxt
       $druxt.settings = {}
-      const root = mount({
-        template: `<div>
+      const root = mount(
+        {
+          template: `<div>
           <DruxtEntityForm ref="form" type="node--page" :uuid="id" :langcode="langcode" />
           <DruxtEntity ref="b" type="node--page" :uuid="id" :langcode="langcode" />
         </div>`,
-        data: () => ({ langcode }),
-        computed: { id: () => pages[0].id },
-      }, { localVue, store: s, mocks: { ...mocks, $druxt }, stubs: ['DruxtDebug', 'DruxtEntityFormButtons'] })
+          data: () => ({ langcode }),
+          computed: { id: () => pages[0].id },
+        },
+        {
+          localVue,
+          store: s,
+          mocks: { ...mocks, $druxt },
+          stubs: ['DruxtDebug', 'DruxtEntityFormButtons'],
+        },
+      )
       await settle(localVue)
-      return { localVue, store: s, root, form: root.vm.$refs.form, b: root.vm.$refs.b }
+      return {
+        localVue,
+        store: s,
+        root,
+        form: root.vm.$refs.form,
+        b: root.vm.$refs.b,
+      }
     }
 
     test('a save writes the current language and keeps the others', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'English edit' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'English edit' },
+      }
       root.vm.langcode = 'es'
       await settle(localVue)
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Spanish edit' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Spanish edit' },
+      }
       root.vm.langcode = 'en'
       await settle(localVue)
       expect(titleOf(form)).toBe('English edit')
@@ -637,8 +777,12 @@ describe('DruxtEntity renders from the store', () => {
       await form.onSubmit()
       await settle(localVue)
       expect(mockAxios.patch).toHaveBeenCalledTimes(1)
-      expect(decodeURIComponent(mockAxios.patch.mock.calls[0][0])).toContain('/en/jsonapi/')
-      expect(mockAxios.patch.mock.calls[0][1].data.attributes.title).toBe('English edit')
+      expect(decodeURIComponent(mockAxios.patch.mock.calls[0][0])).toContain(
+        '/en/jsonapi/',
+      )
+      expect(mockAxios.patch.mock.calls[0][1].data.attributes.title).toBe(
+        'English edit',
+      )
       expect(form.dirty).toBe(false)
 
       root.vm.langcode = 'es'
@@ -647,14 +791,19 @@ describe('DruxtEntity renders from the store', () => {
       expect(form.dirty).toBe(true)
     })
 
-    const storedTitle = (s) => s.state.druxt.resources['node--page'][pages[0].id].en.data.attributes.title
+    const storedTitle = (s) =>
+      s.state.druxt.resources['node--page'][pages[0].id].en.data.attributes
+        .title
 
     afterEach(() => mockAxios.__signIn(null))
 
     test('a language change during a save keeps the answer in the saved language', async () => {
       mockAxios.__signIn('editor')
       const { localVue, store: s, root, form } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved' },
+      }
       const save = hold('patch', () => true)
       let saving
       try {
@@ -669,7 +818,10 @@ describe('DruxtEntity renders from the store', () => {
       await settle(localVue)
 
       expect(storedTitle(s)).toBe('Saved')
-      expect(s.state.druxt.resources['node--page'][pages[0].id].es.data.attributes.title).not.toBe('Saved')
+      expect(
+        s.state.druxt.resources['node--page'][pages[0].id].es.data.attributes
+          .title,
+      ).not.toBe('Saved')
       expect(form.model.attributes.langcode).toBe('es')
       expect(titleOf(form)).not.toBe('Saved')
 
@@ -683,7 +835,10 @@ describe('DruxtEntity renders from the store', () => {
     test('a save while the next language loads sends nothing', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm()
-      const load = hold('get', (url) => url.includes('/es/jsonapi/') && url.includes(pages[0].id))
+      const load = hold(
+        'get',
+        (url) => url.includes('/es/jsonapi/') && url.includes(pages[0].id),
+      )
       mockAxios.patch.mockClear()
       try {
         root.vm.langcode = 'es'
@@ -701,8 +856,15 @@ describe('DruxtEntity renders from the store', () => {
     test('a hydrated form sends nothing while the next language loads', async () => {
       const { localVue, store: s } = setup({ fetch: false })
       store(s, pages[0], pages[0].attributes.title)
-      const model = copy(s.state.druxt.resources['node--page'][pages[0].id].en.data)
-      const Hydrated = { extends: DruxtEntityForm, created() { this.model = copy(model) } }
+      const model = copy(
+        s.state.druxt.resources['node--page'][pages[0].id].en.data,
+      )
+      const Hydrated = {
+        extends: DruxtEntityForm,
+        created() {
+          this.model = copy(model)
+        },
+      }
       const wrapper = mount(Hydrated, {
         localVue,
         store: s,
@@ -723,13 +885,22 @@ describe('DruxtEntity renders from the store', () => {
     test('an edit while a save runs stays', async () => {
       mockAxios.__signIn('editor')
       const { localVue, form } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved' },
+      }
       const save = hold('patch', () => true)
       let saving
       try {
         saving = form.onSubmit()
         await save.hit
-        form.model = { ...form.model, attributes: { ...form.model.attributes, body: { value: 'Edited during the save', format: 'basic_html' } } }
+        form.model = {
+          ...form.model,
+          attributes: {
+            ...form.model.attributes,
+            body: { value: 'Edited during the save', format: 'basic_html' },
+          },
+        }
       } finally {
         save.release()
       }
@@ -738,20 +909,31 @@ describe('DruxtEntity renders from the store', () => {
 
       expect(titleOf(form)).toBe('Saved')
       expect(form.model.attributes.body.value).toBe('Edited during the save')
-      expect(form.model.attributes.changed).toBe(form.response.data.data.attributes.changed)
+      expect(form.model.attributes.changed).toBe(
+        form.response.data.data.attributes.changed,
+      )
       expect(form.dirty).toBe(true)
     })
 
     test('an edit while a save runs stays after a language change', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved' },
+      }
       const save = hold('patch', () => true)
       let saving
       try {
         saving = form.onSubmit()
         await save.hit
-        form.model = { ...form.model, attributes: { ...form.model.attributes, body: { value: 'Edited during the save', format: 'basic_html' } } }
+        form.model = {
+          ...form.model,
+          attributes: {
+            ...form.model.attributes,
+            body: { value: 'Edited during the save', format: 'basic_html' },
+          },
+        }
         root.vm.langcode = 'es'
         await settle(localVue)
       } finally {
@@ -764,14 +946,19 @@ describe('DruxtEntity renders from the store', () => {
       await settle(localVue)
       expect(titleOf(form)).toBe('Saved')
       expect(form.model.attributes.body.value).toBe('Edited during the save')
-      expect(form.model.attributes.changed).toBe(form.response.data.data.attributes.changed)
+      expect(form.model.attributes.changed).toBe(
+        form.response.data.data.attributes.changed,
+      )
       expect(form.dirty).toBe(true)
     })
 
     test('a field cleared while a save runs stays cleared', async () => {
       mockAxios.__signIn('editor')
       const { localVue, form } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved' },
+      }
       const save = hold('patch', () => true)
       let saving
       try {
@@ -797,10 +984,20 @@ describe('DruxtEntity renders from the store', () => {
       const { localVue, store: s } = setup({ fetch: false })
       s.$druxt.settings = {}
       store(s, pages[0], pages[0].attributes.title)
-      store(s, { ...pages[0], attributes: { ...pages[0].attributes, langcode: 'es' } }, 'En español', 'es')
+      store(
+        s,
+        { ...pages[0], attributes: { ...pages[0].attributes, langcode: 'es' } },
+        'En español',
+        'es',
+      )
       const resources = s.state.druxt.resources['node--page'][pages[0].id]
       const english = copy(resources.en.data)
-      const Hydrated = { extends: DruxtEntityForm, created() { this.model = copy(english) } }
+      const Hydrated = {
+        extends: DruxtEntityForm,
+        created() {
+          this.model = copy(english)
+        },
+      }
       const wrapper = mount(Hydrated, {
         localVue,
         store: s,
@@ -836,7 +1033,10 @@ describe('DruxtEntity renders from the store', () => {
     test('Reset while the next language loads leaves a save refused', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm()
-      const load = hold('get', (url) => url.includes('/es/jsonapi/') && url.includes(pages[0].id))
+      const load = hold(
+        'get',
+        (url) => url.includes('/es/jsonapi/') && url.includes(pages[0].id),
+      )
       mockAxios.patch.mockClear()
       try {
         root.vm.langcode = 'es'
@@ -856,7 +1056,10 @@ describe('DruxtEntity renders from the store', () => {
       // umami's editor may edit any page.
       mockAxios.__signIn('editor')
       const { localVue, store: s, form, b } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved' },
+      }
       expect(form.dirty).toBe(true)
 
       await form.onSubmit()
@@ -868,29 +1071,52 @@ describe('DruxtEntity renders from the store', () => {
       expect(form.dirty).toBe(false)
       const model = { ...form.model }
       delete model.included
-      expect(model).toStrictEqual(JSON.parse(JSON.stringify(form.response.data.data)))
+      expect(model).toStrictEqual(
+        JSON.parse(JSON.stringify(form.response.data.data)),
+      )
     })
 
     test('a save in another language goes to that translation', async () => {
       mockAxios.__signIn('editor')
-      const { localVue, store: s, form, b } = await mountForm({ langcode: 'es' })
+      const {
+        localVue,
+        store: s,
+        form,
+        b,
+      } = await mountForm({ langcode: 'es' })
       const english = s.state.druxt.resources['node--page'][pages[0].id].en
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved in Spanish' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved in Spanish' },
+      }
 
       await form.onSubmit()
       await settle(localVue)
 
-      expect(decodeURIComponent(mockAxios.patch.mock.calls[0][0])).toContain('/es/jsonapi/')
-      expect(s.state.druxt.resources['node--page'][pages[0].id].es.data.attributes.title).toBe('Saved in Spanish')
-      expect(s.state.druxt.resources['node--page'][pages[0].id].es.data.attributes.langcode).toBe('es')
-      expect(s.state.druxt.resources['node--page'][pages[0].id].en).toBe(english)
+      expect(decodeURIComponent(mockAxios.patch.mock.calls[0][0])).toContain(
+        '/es/jsonapi/',
+      )
+      expect(
+        s.state.druxt.resources['node--page'][pages[0].id].es.data.attributes
+          .title,
+      ).toBe('Saved in Spanish')
+      expect(
+        s.state.druxt.resources['node--page'][pages[0].id].es.data.attributes
+          .langcode,
+      ).toBe('es')
+      expect(s.state.druxt.resources['node--page'][pages[0].id].en).toBe(
+        english,
+      )
       expect(titleOf(b)).toBe('Saved in Spanish')
     })
 
     test('a failed save leaves the store and the edits', async () => {
       const { localVue, store: s, form } = await mountForm()
       const title = storedTitle(s)
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Not saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Not saved' },
+      }
 
       await form.onSubmit()
       await settle(localVue)
@@ -905,7 +1131,9 @@ describe('DruxtEntity renders from the store', () => {
       const { localVue, store: s, form } = await mountForm()
       const title = titleOf(form)
       form.model.attributes.title = 'Changed'
-      const get = hold('get', (url) => url.includes(`/node/page/${pages[0].id}`))
+      const get = hold('get', (url) =>
+        url.includes(`/node/page/${pages[0].id}`),
+      )
       try {
         s.commit('druxt/flushResource', {})
         await get.hit
@@ -929,7 +1157,10 @@ describe('DruxtEntity renders from the store', () => {
       try {
         s.commit('druxt/flushResource', { type: 'node--page', id })
         await get.hit
-        s.commit('druxt/addResource', { prefix: 'en', resource: { data: { type: 'node--page', id, links: {} } } })
+        s.commit('druxt/addResource', {
+          prefix: 'en',
+          resource: { data: { type: 'node--page', id, links: {} } },
+        })
         await localVue.nextTick()
         form.onReset()
         expect(titleOf(form)).toBe(title)
@@ -945,14 +1176,20 @@ describe('DruxtEntity renders from the store', () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm()
       const title = titleOf(form)
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Submitted' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Submitted' },
+      }
       const save = hold('patch', () => true)
       let saving
       try {
         saving = form.onSubmit()
         await save.hit
         // Back to what it was before the save, which is an edit of what is being saved.
-        form.model = { ...form.model, attributes: { ...form.model.attributes, title } }
+        form.model = {
+          ...form.model,
+          attributes: { ...form.model.attributes, title },
+        }
         root.vm.langcode = 'es'
         await settle(localVue)
       } finally {
@@ -972,18 +1209,36 @@ describe('DruxtEntity renders from the store', () => {
       const { localVue, root, form } = await mountForm()
       // The fetch delay is held until the save has returned.
       let release
-      setFetchDelay(new Promise((resolve) => { release = resolve }))
+      setFetchDelay(
+        new Promise((resolve) => {
+          release = resolve
+        }),
+      )
       try {
-        form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+        form.model = {
+          ...form.model,
+          attributes: { ...form.model.attributes, title: 'Saved' },
+        }
         const save = hold('patch', () => true)
         let saving
         try {
           saving = form.onSubmit()
           await save.hit
-          form.model = { ...form.model, attributes: { ...form.model.attributes, body: { value: 'Edited during the save', format: 'basic_html' } } }
+          form.model = {
+            ...form.model,
+            attributes: {
+              ...form.model.attributes,
+              body: { value: 'Edited during the save', format: 'basic_html' },
+            },
+          }
           root.vm.langcode = 'es'
           // Spanish has loaded, and its fetch is still running out the delay when English is chosen again.
-          for (let i = 0; i < 200 && form.model.attributes.langcode !== 'es'; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+          for (
+            let i = 0;
+            i < 200 && form.model.attributes.langcode !== 'es';
+            i++
+          )
+            await new Promise((resolve) => setTimeout(resolve, 5))
           expect(form.model.attributes.langcode).toBe('es')
           expect(form._fetchPromise).toBeTruthy()
           root.vm.langcode = 'en'
@@ -1010,17 +1265,30 @@ describe('DruxtEntity renders from the store', () => {
     })
 
     // A form whose entity a test can change, on the recipes.
-    const mountRecipeForm = async ({ langcode = 'en', uuid = recipes[0].id, wait = true } = {}) => {
+    const mountRecipeForm = async ({
+      langcode = 'en',
+      uuid = recipes[0].id,
+      wait = true,
+    } = {}) => {
       const { localVue, store: s } = setup()
       localVue.component('DruxtEntityForm', DruxtEntityForm)
       const $druxt = s.$druxt
       $druxt.settings = {}
       const reset = jest.fn()
-      const root = mount({
-        template: '<div><DruxtEntityForm ref="form" type="node--recipe" :uuid="uuid" :langcode="langcode" @reset="reset" /></div>',
-        data: () => ({ uuid, langcode }),
-        methods: { reset },
-      }, { localVue, store: s, mocks: { ...mocks, $druxt }, stubs: ['DruxtDebug', 'DruxtEntityFormButtons'] })
+      const root = mount(
+        {
+          template:
+            '<div><DruxtEntityForm ref="form" type="node--recipe" :uuid="uuid" :langcode="langcode" @reset="reset" /></div>',
+          data: () => ({ uuid, langcode }),
+          methods: { reset },
+        },
+        {
+          localVue,
+          store: s,
+          mocks: { ...mocks, $druxt },
+          stubs: ['DruxtDebug', 'DruxtEntityFormButtons'],
+        },
+      )
       if (wait) await settle(localVue)
       return { localVue, store: s, root, form: root.vm.$refs.form, reset }
     }
@@ -1028,7 +1296,9 @@ describe('DruxtEntity renders from the store', () => {
     test('Reset while another entity loads leaves the edits, and says nothing', async () => {
       const { localVue, root, form, reset } = await mountRecipeForm()
       form.model.attributes.title = 'Changed'
-      const get = hold('get', (url) => url.includes(`/node/recipe/${recipes[1].id}`))
+      const get = hold('get', (url) =>
+        url.includes(`/node/recipe/${recipes[1].id}`),
+      )
       try {
         root.vm.uuid = recipes[1].id
         await get.hit
@@ -1053,7 +1323,10 @@ describe('DruxtEntity renders from the store', () => {
         await get.hit
         // The store has the next entity without its fields, so the model is
         // still the first entity's.
-        s.commit('druxt/addResource', { prefix: 'en', resource: { data: { type: 'node--recipe', id, links: {} } } })
+        s.commit('druxt/addResource', {
+          prefix: 'en',
+          resource: { data: { type: 'node--recipe', id, links: {} } },
+        })
         await localVue.nextTick()
         expect(await form.onSubmit()).toBe(false)
       } finally {
@@ -1076,7 +1349,13 @@ describe('DruxtEntity renders from the store', () => {
         root.vm.uuid = id
         await get.hit
         expect(form.model.id).toBe(first.id)
-        form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Typed while loading' } }
+        form.model = {
+          ...form.model,
+          attributes: {
+            ...form.model.attributes,
+            title: 'Typed while loading',
+          },
+        }
         root.vm.uuid = first.id
         await localVue.nextTick()
         expect(form.model.id).toBe(first.id)
@@ -1087,7 +1366,9 @@ describe('DruxtEntity renders from the store', () => {
         // stored, not the input typed while the form asked for the other one.
         await form.onSubmit()
         expect(mockAxios.patch).toHaveBeenCalledTimes(1)
-        expect(mockAxios.patch.mock.calls[0][1].data.attributes.title).toBe(first.attributes.title)
+        expect(mockAxios.patch.mock.calls[0][1].data.attributes.title).toBe(
+          first.attributes.title,
+        )
       } finally {
         get.release()
       }
@@ -1099,13 +1380,15 @@ describe('DruxtEntity renders from the store', () => {
       expect(mockAxios.patch).toHaveBeenCalledTimes(1)
     })
 
-    test('the first entity\'s copy in the previous language is not taken as this language\'s when uuid changes back', async () => {
+    test("the first entity's copy in the previous language is not taken as this language's when uuid changes back", async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountRecipeForm()
       const first = recipes[0]
       const { id } = recipes[1]
       const other = hold('get', (url) => url.includes(`/node/recipe/${id}`))
-      const spanish = hold('get', (url) => url.includes(`/es/jsonapi/node/recipe/${first.id}`))
+      const spanish = hold('get', (url) =>
+        url.includes(`/es/jsonapi/node/recipe/${first.id}`),
+      )
       mockAxios.patch.mockClear()
       try {
         root.vm.uuid = id
@@ -1129,7 +1412,7 @@ describe('DruxtEntity renders from the store', () => {
       expect(form.model.attributes.langcode).toBe('es')
     })
 
-    test('the other entity\'s answer is not taken once uuid changes back', async () => {
+    test("the other entity's answer is not taken once uuid changes back", async () => {
       mockAxios.__signIn('editor')
       const { localVue, store: s, root, form } = await mountRecipeForm()
       const first = recipes[0]
@@ -1139,9 +1422,14 @@ describe('DruxtEntity renders from the store', () => {
       // so the store holds no copy of it.
       const get = mockAxios.get.getMockImplementation()
       mockAxios.get.mockImplementation((url, config) => {
-        if (!decodeURIComponent(url).includes(`/node/recipe/${first.id}`)) return get(url, config)
+        if (!decodeURIComponent(url).includes(`/node/recipe/${first.id}`))
+          return get(url, config)
         const err = new Error('Request failed with status code 403')
-        err.response = { status: 403, statusText: 'Forbidden', data: { errors: [{ status: '403', title: 'Forbidden' }] } }
+        err.response = {
+          status: 403,
+          statusText: 'Forbidden',
+          data: { errors: [{ status: '403', title: 'Forbidden' }] },
+        }
         return Promise.reject(err)
       })
       s.dispatch('druxt/clearCache')
@@ -1152,7 +1440,13 @@ describe('DruxtEntity renders from the store', () => {
       try {
         root.vm.uuid = id
         await other.hit
-        form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Typed while loading' } }
+        form.model = {
+          ...form.model,
+          attributes: {
+            ...form.model.attributes,
+            title: 'Typed while loading',
+          },
+        }
         root.vm.uuid = first.id
         await localVue.nextTick()
         expect(titleOf(form)).toBe(first.attributes.title)
@@ -1170,8 +1464,13 @@ describe('DruxtEntity renders from the store', () => {
     test('a uuid set while the first entity loads is fetched once that fetch ends', async () => {
       const [, first, next] = recipes
       // Neither entity is stored, so the store has nothing to follow.
-      const loading = hold('get', (url) => url.includes(`/node/recipe/${first.id}`))
-      const { localVue, root, form } = await mountRecipeForm({ uuid: first.id, wait: false })
+      const loading = hold('get', (url) =>
+        url.includes(`/node/recipe/${first.id}`),
+      )
+      const { localVue, root, form } = await mountRecipeForm({
+        uuid: first.id,
+        wait: false,
+      })
       try {
         await loading.hit
         // Nuxt hands back the running fetch, which is for the first entity.
@@ -1181,7 +1480,11 @@ describe('DruxtEntity renders from the store', () => {
         loading.release()
       }
       await settle(localVue)
-      expect(mockAxios.get.mock.calls.some(([url]) => decodeURIComponent(url).includes(`/node/recipe/${next.id}`))).toBe(true)
+      expect(
+        mockAxios.get.mock.calls.some(([url]) =>
+          decodeURIComponent(url).includes(`/node/recipe/${next.id}`),
+        ),
+      ).toBe(true)
       expect(form.model.id).toBe(next.id)
       expect(titleOf(form)).toBe(next.attributes.title)
     })
@@ -1189,7 +1492,10 @@ describe('DruxtEntity renders from the store', () => {
     test('a save that returns after the form moved to another entity leaves that entity alone', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountRecipeForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved first' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved first' },
+      }
       const save = hold('patch', () => true)
       let saving
       try {
@@ -1206,10 +1512,13 @@ describe('DruxtEntity renders from the store', () => {
       expect(titleOf(form)).toBe(recipes[1].attributes.title)
     })
 
-    test('a save that returns before the next language starts loading is the saved language\'s new copy', async () => {
+    test("a save that returns before the next language starts loading is the saved language's new copy", async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved' },
+      }
       const save = hold('patch', () => true)
       // A fetch is running out its delay, so the change of language waits for it.
       const delay = holdFetchDelay()
@@ -1242,7 +1551,10 @@ describe('DruxtEntity renders from the store', () => {
     test('a save that returns before the next language loads is not an edit when its language comes back', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved' },
+      }
       const save = hold('patch', () => true)
       const delay = holdFetchDelay()
       try {
@@ -1283,12 +1595,20 @@ describe('DruxtEntity renders from the store', () => {
     test('an edit made after the save started and before its request is built stays out of the request', async () => {
       mockAxios.__signIn('editor')
       const { localVue, store: s, form } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved' },
+      }
       // The client looks up the resource's endpoint before it builds the request.
       const getIndex = s.$druxt.getIndex.bind(s.$druxt)
       let open
-      const gate = new Promise((resolve) => { open = resolve })
-      s.$druxt.getIndex = async (...args) => { await gate; return getIndex(...args) }
+      const gate = new Promise((resolve) => {
+        open = resolve
+      })
+      s.$druxt.getIndex = async (...args) => {
+        await gate
+        return getIndex(...args)
+      }
       let saving
       try {
         saving = form.onSubmit()
@@ -1301,7 +1621,8 @@ describe('DruxtEntity renders from the store', () => {
       await saving
       await settle(localVue)
 
-      const [, body] = mockAxios.patch.mock.calls[mockAxios.patch.mock.calls.length - 1]
+      const [, body] =
+        mockAxios.patch.mock.calls[mockAxios.patch.mock.calls.length - 1]
       expect(body.data.attributes.title).toBe('Saved')
       expect(titleOf(form)).toBe('Edited during the save')
       expect(form.dirty).toBe(true)
@@ -1311,14 +1632,20 @@ describe('DruxtEntity renders from the store', () => {
       mockAxios.__signIn('editor')
       const { localVue, store: s, form } = await mountForm()
       const title = titleOf(form)
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Submitted' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Submitted' },
+      }
       const save = hold('patch', () => true)
       let saving
       try {
         saving = form.onSubmit()
         await save.hit
         // Back to what it was before the save, which is an edit of what is being saved.
-        form.model = { ...form.model, attributes: { ...form.model.attributes, title } }
+        form.model = {
+          ...form.model,
+          attributes: { ...form.model.attributes, title },
+        }
         store(s, pages[0], 'From elsewhere')
         await settle(localVue)
         expect(titleOf(form)).toBe(title)
@@ -1336,13 +1663,19 @@ describe('DruxtEntity renders from the store', () => {
       mockAxios.__signIn('editor')
       const { localVue, store: s, form } = await mountForm()
       const title = titleOf(form)
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Submitted' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Submitted' },
+      }
       const save = hold('patch', () => true)
       let saving
       try {
         saving = form.onSubmit()
         await save.hit
-        form.model = { ...form.model, attributes: { ...form.model.attributes, title } }
+        form.model = {
+          ...form.model,
+          attributes: { ...form.model.attributes, title },
+        }
         store(s, pages[0], 'From elsewhere')
         await form.$fetch()
         await settle(localVue)
@@ -1360,16 +1693,24 @@ describe('DruxtEntity renders from the store', () => {
     test('a request that started before a save does not bring the old copy back', async () => {
       mockAxios.__signIn('editor')
       const { localVue, store: s, form, b } = await mountForm()
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Saved' } }
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Saved' },
+      }
       // Drupal answers the request before the save, and the answer arrives after it.
       const get = mockAxios.get.getMockImplementation()
       let open
       let reach
-      const gate = new Promise((resolve) => { open = resolve })
-      const answered = new Promise((resolve) => { reach = resolve })
+      const gate = new Promise((resolve) => {
+        open = resolve
+      })
+      const answered = new Promise((resolve) => {
+        reach = resolve
+      })
       mockAxios.get.mockImplementation(async (url, config) => {
         const response = await get(url, config)
-        if (!decodeURIComponent(url).includes(`/node/page/${pages[0].id}`)) return response
+        if (!decodeURIComponent(url).includes(`/node/page/${pages[0].id}`))
+          return response
         const before = { ...response, data: copy(response.data) }
         reach()
         await gate
@@ -1377,7 +1718,12 @@ describe('DruxtEntity renders from the store', () => {
       })
       let older
       try {
-        older = s.dispatch('druxt/getResource', { type: 'node--page', id: pages[0].id, prefix: 'en', bypassCache: true })
+        older = s.dispatch('druxt/getResource', {
+          type: 'node--page',
+          id: pages[0].id,
+          prefix: 'en',
+          bypassCache: true,
+        })
         await answered
         await form.onSubmit()
       } finally {
@@ -1387,7 +1733,10 @@ describe('DruxtEntity renders from the store', () => {
       expect((await older).data.attributes.title).toBe('Saved')
       await settle(localVue)
 
-      expect(s.state.druxt.resources['node--page'][pages[0].id].en.data.attributes.title).toBe('Saved')
+      expect(
+        s.state.druxt.resources['node--page'][pages[0].id].en.data.attributes
+          .title,
+      ).toBe('Saved')
       expect(titleOf(form)).toBe('Saved')
       expect(titleOf(b)).toBe('Saved')
       expect(form.dirty).toBe(false)
@@ -1396,8 +1745,14 @@ describe('DruxtEntity renders from the store', () => {
     test('a form in the default language sends nothing while the next language loads', async () => {
       mockAxios.__signIn('editor')
       const { localVue, root, form } = await mountForm({ langcode: '' })
-      form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Default edit' } }
-      const load = hold('get', (url) => url.includes('/es/jsonapi/') && url.includes(pages[0].id))
+      form.model = {
+        ...form.model,
+        attributes: { ...form.model.attributes, title: 'Default edit' },
+      }
+      const load = hold(
+        'get',
+        (url) => url.includes('/es/jsonapi/') && url.includes(pages[0].id),
+      )
       try {
         root.vm.langcode = 'es'
         await load.hit
@@ -1419,15 +1774,27 @@ describe('DruxtEntity renders from the store', () => {
       localVue.component('DruxtEntityForm', DruxtEntityForm)
       const { id } = pages[0]
       const reset = jest.fn()
-      const root = mount({
-        data: () => ({ value: { ...copy(pages[0]), included: undefined } }),
-        template: '<DruxtEntityForm ref="form" v-model="value" type="node--page" langcode="en" @reset="reset" />',
-        methods: { reset },
-      }, { localVue, store: s, mocks: { ...mocks, $druxt: s.$druxt }, stubs: ['DruxtDebug', 'DruxtEntityFormButtons'] })
+      const root = mount(
+        {
+          data: () => ({ value: { ...copy(pages[0]), included: undefined } }),
+          template:
+            '<DruxtEntityForm ref="form" v-model="value" type="node--page" langcode="en" @reset="reset" />',
+          methods: { reset },
+        },
+        {
+          localVue,
+          store: s,
+          mocks: { ...mocks, $druxt: s.$druxt },
+          stubs: ['DruxtDebug', 'DruxtEntityFormButtons'],
+        },
+      )
       await settle(localVue)
       const form = root.vm.$refs.form
 
-      s.commit('druxt/addResource', { prefix: 'en', resource: { data: { type: 'node--page', id, links: {} } } })
+      s.commit('druxt/addResource', {
+        prefix: 'en',
+        resource: { data: { type: 'node--page', id, links: {} } },
+      })
       await localVue.nextTick()
       form.response = { errors: [{ detail: 'Refused' }] }
 
@@ -1442,11 +1809,23 @@ describe('DruxtEntity renders from the store', () => {
       localVue.component('DruxtEntityForm', DruxtEntityForm)
       const { id } = pages[0]
       const reset = jest.fn()
-      const root = mount({
-        data: () => ({ id, value: { ...copy(pages[0]), included: undefined } }),
-        template: '<DruxtEntityForm ref="form" v-model="value" type="node--page" :uuid="id" langcode="en" @reset="reset" />',
-        methods: { reset },
-      }, { localVue, store: s, mocks: { ...mocks, $druxt: s.$druxt }, stubs: ['DruxtDebug', 'DruxtEntityFormButtons'] })
+      const root = mount(
+        {
+          data: () => ({
+            id,
+            value: { ...copy(pages[0]), included: undefined },
+          }),
+          template:
+            '<DruxtEntityForm ref="form" v-model="value" type="node--page" :uuid="id" langcode="en" @reset="reset" />',
+          methods: { reset },
+        },
+        {
+          localVue,
+          store: s,
+          mocks: { ...mocks, $druxt: s.$druxt },
+          stubs: ['DruxtDebug', 'DruxtEntityFormButtons'],
+        },
+      )
       await settle(localVue)
       const form = root.vm.$refs.form
 
@@ -1470,16 +1849,24 @@ describe('DruxtEntity renders from the store', () => {
       await localVue.nextTick()
       const model = { ...form.model }
       delete model.included
-      expect(model).toStrictEqual(JSON.parse(JSON.stringify(s.state.druxt.resources['node--page'][pages[0].id].en.data)))
+      expect(model).toStrictEqual(
+        JSON.parse(
+          JSON.stringify(
+            s.state.druxt.resources['node--page'][pages[0].id].en.data,
+          ),
+        ),
+      )
       expect(form.dirty).toBe(false)
     })
   })
 
   describe('edits per language', () => {
-
     test("a language switch shows that language, not the other's edits", async () => {
       const { localVue, root, a } = await mountPair()
-      a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'English edit' } }
+      a.model = {
+        ...a.model,
+        attributes: { ...a.model.attributes, title: 'English edit' },
+      }
 
       root.vm.langcode = 'es'
       await settle(localVue)
@@ -1491,7 +1878,10 @@ describe('DruxtEntity renders from the store', () => {
     test('edits in the default language are put away when a language is chosen', async () => {
       // No langcode and no language on the route: Drupal's default language.
       const { localVue, root, a } = await mountPair({ langcode: '' })
-      a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'Default edit' } }
+      a.model = {
+        ...a.model,
+        attributes: { ...a.model.attributes, title: 'Default edit' },
+      }
 
       root.vm.langcode = 'es'
       await settle(localVue)
@@ -1507,10 +1897,16 @@ describe('DruxtEntity renders from the store', () => {
 
     test('each language keeps its own edits', async () => {
       const { localVue, root, a } = await mountPair()
-      a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'English edit' } }
+      a.model = {
+        ...a.model,
+        attributes: { ...a.model.attributes, title: 'English edit' },
+      }
       root.vm.langcode = 'es'
       await settle(localVue)
-      a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'Spanish edit' } }
+      a.model = {
+        ...a.model,
+        attributes: { ...a.model.attributes, title: 'Spanish edit' },
+      }
 
       root.vm.langcode = 'en'
       await settle(localVue)
@@ -1535,11 +1931,15 @@ describe('DruxtEntity renders from the store', () => {
       expect(pageRequests(pages[0].id)).toHaveLength(1)
     })
 
-    const spanishPage = (url) => url.includes(`/es/jsonapi/node/page/${pages[0].id}`)
+    const spanishPage = (url) =>
+      url.includes(`/es/jsonapi/node/page/${pages[0].id}`)
 
     test('an edit while the next language loads stays out of the kept edits', async () => {
       const { localVue, root, a } = await mountPair()
-      a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'English edit' } }
+      a.model = {
+        ...a.model,
+        attributes: { ...a.model.attributes, title: 'English edit' },
+      }
       const es = hold('get', spanishPage)
       try {
         root.vm.langcode = 'es'
@@ -1557,7 +1957,10 @@ describe('DruxtEntity renders from the store', () => {
 
     test('switching back while the other language loads keeps this language', async () => {
       const { localVue, root, a } = await mountPair()
-      a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'English edit' } }
+      a.model = {
+        ...a.model,
+        attributes: { ...a.model.attributes, title: 'English edit' },
+      }
       const es = hold('get', spanishPage)
       try {
         root.vm.langcode = 'es'
@@ -1580,11 +1983,16 @@ describe('DruxtEntity renders from the store', () => {
       // language has changed back.
       const { localVue, root, a } = await mountPair()
       let release
-      setFetchDelay(new Promise((resolve) => { release = resolve }))
+      setFetchDelay(
+        new Promise((resolve) => {
+          release = resolve
+        }),
+      )
       try {
         root.vm.langcode = 'es'
         // Spanish has loaded, and its fetch is still running out the delay.
-        for (let i = 0; i < 200 && a.model.attributes.langcode !== 'es'; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+        for (let i = 0; i < 200 && a.model.attributes.langcode !== 'es'; i++)
+          await new Promise((resolve) => setTimeout(resolve, 5))
         expect(a.model.attributes.langcode).toBe('es')
         expect(a._fetchPromise).toBeTruthy()
         root.vm.langcode = 'en'
@@ -1603,7 +2011,10 @@ describe('DruxtEntity renders from the store', () => {
 
     test("a uuid change drops every language's edits", async () => {
       const { localVue, root, a } = await mountPair({ type: 'node--recipe' })
-      a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'English edit' } }
+      a.model = {
+        ...a.model,
+        attributes: { ...a.model.attributes, title: 'English edit' },
+      }
       root.vm.langcode = 'es'
       await settle(localVue)
 
@@ -1617,12 +2028,24 @@ describe('DruxtEntity renders from the store', () => {
     })
 
     test("a uuid change to an entity the store already holds drops every language's edits", async () => {
-      const { localVue, store: s, root, a } = await mountPair({ type: 'node--recipe' })
+      const {
+        localVue,
+        store: s,
+        root,
+        a,
+      } = await mountPair({ type: 'node--recipe' })
       // The next entity is in the store already, as from a listing.
-      await s.dispatch('druxt/getResource', { type: 'node--recipe', id: recipes[1].id, prefix: 'en' })
+      await s.dispatch('druxt/getResource', {
+        type: 'node--recipe',
+        id: recipes[1].id,
+        prefix: 'en',
+      })
       root.vm.langcode = 'es'
       await settle(localVue)
-      a.model = { ...a.model, attributes: { ...a.model.attributes, title: 'Spanish edit' } }
+      a.model = {
+        ...a.model,
+        attributes: { ...a.model.attributes, title: 'Spanish edit' },
+      }
       root.vm.langcode = 'en'
       await settle(localVue)
       expect(Object.keys(a._druxtDrafts)).toStrictEqual(['es'])
@@ -1632,7 +2055,9 @@ describe('DruxtEntity renders from the store', () => {
       expect(Object.keys(a._druxtDrafts || {})).toStrictEqual([])
 
       // The other language shows the new entity, never the first one's edit.
-      const es = hold('get', (url) => url.includes(`/es/jsonapi/node/recipe/${recipes[1].id}`))
+      const es = hold('get', (url) =>
+        url.includes(`/es/jsonapi/node/recipe/${recipes[1].id}`),
+      )
       try {
         root.vm.langcode = 'es'
         await es.hit

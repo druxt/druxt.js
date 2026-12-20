@@ -13,7 +13,7 @@ export default {
   druxt: {
     prefixes: { es: 'spanish' },
   },
-};
+}
 ```
 
 A request without a langcode goes under the default language's prefix. Set `defaultLangcode` to choose that language.

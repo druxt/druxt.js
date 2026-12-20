@@ -2,7 +2,12 @@ import axios from 'axios'
 import { stringify } from 'querystring'
 import consola from 'consola'
 import { deprecated } from './deprecate'
-import { cacheAxios, clearHttpCache, derive, lifetimeOf } from './utils/httpCache'
+import {
+  cacheAxios,
+  clearHttpCache,
+  derive,
+  lifetimeOf,
+} from './utils/httpCache'
 
 // Shared JSON:API index cache. Keyed by the Axios instance, which carries the
 // credentials, then by base URL, endpoint and resource config, so clients on
@@ -24,7 +29,10 @@ const DEFAULT_MAX_SIZE = 50 * 1024 * 1024
 
 // The extra get() argument a bypass or a cache area needs, and none otherwise.
 const requestOptions = ({ bypassCache, cacheArea } = {}) => {
-  const options = { ...(bypassCache && { bypassCache: true }), ...(cacheArea && { cacheArea }) }
+  const options = {
+    ...(bypassCache && { bypassCache: true }),
+    ...(cacheArea && { cacheArea }),
+  }
   return Object.keys(options).length ? [options] : []
 }
 
@@ -67,7 +75,10 @@ const urlPath = (url) => {
 const stripOrigin = (href, basePath) => {
   if (!/^[a-z][a-z\d+.-]*:\/\//i.test(href || '')) return href
   const url = new URL(href)
-  const path = basePath && url.pathname.startsWith(`${basePath}/`) ? url.pathname.slice(basePath.length) : url.pathname
+  const path =
+    basePath && url.pathname.startsWith(`${basePath}/`)
+      ? url.pathname.slice(basePath.length)
+      : url.pathname
   // One leading slash: `//jsonapi` would be a URL on the host `jsonapi`.
   return `${path.replace(/^\/{2,}/, '/')}${url.search}${url.hash}`
 }
@@ -81,19 +92,23 @@ const stripOrigin = (href, basePath) => {
  * @returns {string} The query string, or an empty string when the object holds nothing.
  * @private
  */
-const stringifyNested = (value, name) => Object.entries(value)
-  .map(([key, item]) => {
-    // A top-level value or array is serialized as before, nested ones in bracket notation.
-    if (!name && (!isNested(item) || Array.isArray(item))) return stringify({ [key]: item })
-    // A nested null is left out, as an `IS NULL` condition must have no value.
-    if (item === null || typeof item === 'undefined') return ''
-    const nested = name ? `${name}[${encodeURIComponent(key)}]` : encodeURIComponent(key)
-    return isNested(item)
-      ? stringifyNested(item, nested)
-      : `${nested}=${encodeURIComponent(item)}`
-  })
-  .filter((part) => part)
-  .join('&')
+const stringifyNested = (value, name) =>
+  Object.entries(value)
+    .map(([key, item]) => {
+      // A top-level value or array is serialized as before, nested ones in bracket notation.
+      if (!name && (!isNested(item) || Array.isArray(item)))
+        return stringify({ [key]: item })
+      // A nested null is left out, as an `IS NULL` condition must have no value.
+      if (item === null || typeof item === 'undefined') return ''
+      const nested = name
+        ? `${name}[${encodeURIComponent(key)}]`
+        : encodeURIComponent(key)
+      return isNested(item)
+        ? stringifyNested(item, nested)
+        : `${nested}=${encodeURIComponent(item)}`
+    })
+    .filter((part) => part)
+    .join('&')
 
 /**
  * The Druxt JSON:API client.
@@ -119,13 +134,15 @@ class DruxtClient {
    */
   constructor(baseUrl, options = {}) {
     // Consola logger.
-    this.log = consola.create({ defaults: {
-      tag: 'DruxtClient'
-    }})
+    this.log = consola.create({
+      defaults: {
+        tag: 'DruxtClient',
+      },
+    })
 
     // Check for URL.
     if (!baseUrl) {
-      throw new Error('The \'baseUrl\' parameter is required.')
+      throw new Error("The 'baseUrl' parameter is required.")
     }
 
     /**
@@ -143,9 +160,9 @@ class DruxtClient {
     // Else, setup new instance of Axios.
     else {
       this.axios = axios.create({
-        ...options.axios || {},
+        ...(options.axios || {}),
         // Set baseURL if proxy is not enabled.
-        baseURL: baseUrl && !(options.proxy || {}).api ? baseUrl : undefined
+        baseURL: baseUrl && !(options.proxy || {}).api ? baseUrl : undefined,
       })
     }
 
@@ -158,9 +175,17 @@ class DruxtClient {
         if (typeof config.url === 'string') {
           try {
             // The host of an absolute URL is left as written, for Axios to send as a domain name.
-            const [host] = config.url.match(/^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#]*/i) || ['']
-            config.url = host + config.url.slice(host.length).replace(/[\u0080-\uffff]+/g, encodeURIComponent)
-          } catch { /* Half of a surrogate pair can't be encoded, so the URL is sent as written. */ }
+            const [host] = config.url.match(
+              /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#]*/i,
+            ) || ['']
+            config.url =
+              host +
+              config.url
+                .slice(host.length)
+                .replace(/[\u0080-\uffff]+/g, encodeURIComponent)
+          } catch {
+            /* Half of a surrogate pair can't be encoded, so the URL is sent as written. */
+          }
         }
         return config
       })
@@ -171,13 +196,16 @@ class DruxtClient {
     if (options.debug) {
       const log = this.log
       // @TODO - Add test coverage.
-      this.axios.interceptors.request.use((config) => {
-        log.info(config.url)
-        return config
-      }, (error) => {
-        log.error(error)
-        return Promise.reject(error)
-      })
+      this.axios.interceptors.request.use(
+        (config) => {
+          log.info(config.url)
+          return config
+        },
+        (error) => {
+          log.error(error)
+          return Promise.reject(error)
+        },
+      )
     }
 
     /**
@@ -191,7 +219,7 @@ class DruxtClient {
       endpoint: '/jsonapi',
       jsonapiResourceConfig: 'jsonapi_resource_config--jsonapi_resource_config',
 
-      ...options
+      ...options,
     }
     // A leading slash, so a prefix joins the endpoint as `/es/api` however it was given.
     this.options.endpoint = `/${String(this.options.endpoint).replace(/^\/+/, '')}`
@@ -200,16 +228,24 @@ class DruxtClient {
     // it is sent.
     if (this.options.cache) {
       if (cacheAxios(this.axios, axios.getAdapter) === false) {
-        this.log.warn('The server cache is off: the adapter of this Axios instance cannot be wrapped.')
+        this.log.warn(
+          'The server cache is off: the adapter of this Axios instance cannot be wrapped.',
+        )
       }
     }
 
     // Share the index between clients on the same Axios instance, base URL,
     // endpoint, resource config and prefixes, as an index's links follow the prefixes.
-    const indexKey = JSON.stringify([baseUrl, this.options.endpoint, this.options.jsonapiResourceConfig, this.options.prefixes || null])
+    const indexKey = JSON.stringify([
+      baseUrl,
+      this.options.endpoint,
+      this.options.jsonapiResourceConfig,
+      this.options.prefixes || null,
+    ])
     this.indexKey = indexKey
     // The generation moves on each clear, so an index fetched before one is not kept.
-    if (!indexCache.has(this.axios)) indexCache.set(this.axios, { index: {}, requests: {}, generation: 0 })
+    if (!indexCache.has(this.axios))
+      indexCache.set(this.axios, { index: {}, requests: {}, generation: 0 })
     const cache = indexCache.get(this.axios)
     this.indexCache = cache
     this.indexRequests = cache.requests
@@ -223,7 +259,8 @@ class DruxtClient {
      * @type {object}
      */
     // Keyed by URL prefix, so without a prototype for a prefix such as `constructor` to find.
-    this.index = cache.index[indexKey] || (cache.index[indexKey] = Object.create(null))
+    this.index =
+      cache.index[indexKey] || (cache.index[indexKey] = Object.create(null))
 
     /**
      * Moves on each time `clearCache()` runs, so caches keyed by this client know to empty.
@@ -245,7 +282,8 @@ class DruxtClient {
   clearCache() {
     for (const prefix of Object.keys(this.index)) delete this.index[prefix]
     // A request in flight predates the clear: later callers start their own.
-    for (const key of Object.keys(this.indexRequests)) delete this.indexRequests[key]
+    for (const key of Object.keys(this.indexRequests))
+      delete this.indexRequests[key]
     this.indexCache.generation += 1
     clearHttpCache()
     this.cacheGeneration += 1
@@ -273,7 +311,9 @@ class DruxtClient {
    * @returns {number} Seconds, from the response's Cache-Control. 0 when it may not be cached or is unknown.
    */
   cacheLifetime(document) {
-    return lifetimeOf(document && typeof document === 'object' && lifetimes.get(document))
+    return lifetimeOf(
+      document && typeof document === 'object' && lifetimes.get(document),
+    )
   }
 
   /**
@@ -284,7 +324,7 @@ class DruxtClient {
    *
    * @param {object} headers - An object containing HTTP headers.
    */
-  addHeaders (headers) {
+  addHeaders(headers) {
     if (typeof headers === 'undefined') {
       return false
     }
@@ -307,7 +347,7 @@ class DruxtClient {
    *
    * @return {string} The URL with query string.
    */
-  buildQueryUrl (url, query) {
+  buildQueryUrl(url, query) {
     if (!query) {
       return url
     }
@@ -318,7 +358,11 @@ class DruxtClient {
     }
 
     // If Query is object with 'getQueryString' function, (e.g., drupal-jsonapi-params)...
-    if (typeof query === 'object' && typeof query.getQueryString === 'function' && (query = query.getQueryString())) {
+    if (
+      typeof query === 'object' &&
+      typeof query.getQueryString === 'function' &&
+      (query = query.getQueryString())
+    ) {
       return [url, query].join('?')
     }
 
@@ -340,7 +384,7 @@ class DruxtClient {
    *
    * @private
    */
-  checkPermissions (res) {
+  checkPermissions(res) {
     // Error handling: Required permissions.
     if (res.data.meta && res.data.meta.omitted) {
       const permissions = {}
@@ -359,9 +403,13 @@ class DruxtClient {
           response: {
             statusText: res.data.meta.omitted.detail,
             data: {
-              errors: [{ detail: `Required permissions:\n - ${Object.keys(permissions).join('\n - ')}` }]
-            }
-          }
+              errors: [
+                {
+                  detail: `Required permissions:\n - ${Object.keys(permissions).join('\n - ')}`,
+                },
+              ],
+            },
+          },
         }
         throw err
       }
@@ -403,9 +451,9 @@ class DruxtClient {
         { data: resource },
         {
           headers: {
-            'Content-Type': 'application/vnd.api+json'
-          }
-        }
+            'Content-Type': 'application/vnd.api+json',
+          },
+        },
       )
     } catch (err) {
       this.error(err, { url: href })
@@ -437,17 +485,28 @@ class DruxtClient {
 
     const title = [
       (err.response || {}).status,
-      (err.response || {}).statusText || err.message
-    ].filter((s) => s).join(': ')
+      (err.response || {}).statusText || err.message,
+    ]
+      .filter((s) => s)
+      .join(': ')
     // A path is shown with the base URL, an absolute URL as it is.
-    const meta = { url: url && (/^https?:\/\//.test(url) ? url : [this.options.baseUrl, url].join('')) }
+    const meta = {
+      url:
+        url &&
+        (/^https?:\/\//.test(url) ? url : [this.options.baseUrl, url].join('')),
+    }
 
     // Build message.
     let message = [title]
 
     // Add meta information.
     if (Object.values(meta).filter((o) => o).length) {
-      message.push(Object.entries(meta).filter(([, v]) => v).map(([key, value]) => `${key.toUpperCase()}: ${value}`).join('\n'))
+      message.push(
+        Object.entries(meta)
+          .filter(([, v]) => v)
+          .map(([key, value]) => `${key.toUpperCase()}: ${value}`)
+          .join('\n'),
+      )
     }
 
     // Add main error details.
@@ -483,21 +542,30 @@ class DruxtClient {
   async get(url, options) {
     const { bypassCache, cacheArea, ...config } = options || {}
     // Options that were all the client's own leave nothing for Axios.
-    const own = options && Object.keys(options).length > 0 && !Object.keys(config).length
+    const own =
+      options && Object.keys(options).length > 0 && !Object.keys(config).length
     // Read by the cache under Axios, which leaves a request without it alone.
     // An area keeps the response without `cache.content`.
     const cache = this.options.cache && {
-      druxtCache: { options: { maxSize: DEFAULT_MAX_SIZE, ...this.options.cache }, bypass: !!bypassCache, area: cacheArea }
+      druxtCache: {
+        options: { maxSize: DEFAULT_MAX_SIZE, ...this.options.cache },
+        bypass: !!bypassCache,
+        area: cacheArea,
+      },
     }
 
     try {
-      const res = await this.axios.get(url, cache ? { ...config, ...cache } : options && !own ? config : undefined)
+      const res = await this.axios.get(
+        url,
+        cache ? { ...config, ...cache } : options && !own ? config : undefined,
+      )
       // Kept with the response, so its lifetime and cache entry can be read
       // later.
-      if (res && res.data && typeof res.data === 'object') lifetimes.set(res.data, res)
+      if (res && res.data && typeof res.data === 'object')
+        lifetimes.set(res.data, res)
 
       return res
-    } catch(err) {
+    } catch (err) {
       // Throw formatted error.
       this.error(err, { url })
     }
@@ -619,17 +687,26 @@ class DruxtClient {
     const { data } = await this.get(url, { cacheArea: 'index' })
     // Built once for as long as the cache returns the same responses.
     const entryOf = (document) => (lifetimes.get(document) || {}).entry
-    const resourceConfig = (data.links || {})[this.options.jsonapiResourceConfig]
+    const resourceConfig = (data.links || {})[
+      this.options.jsonapiResourceConfig
+    ]
     let config
     if (resourceConfig) {
       try {
-        config = (await this.get(stripOrigin(resourceConfig.href, urlPath(this.options.baseUrl)), { cacheArea: 'index' })).data
-      } catch(err) {
+        config = (
+          await this.get(
+            stripOrigin(resourceConfig.href, urlPath(this.options.baseUrl)),
+            { cacheArea: 'index' },
+          )
+        ).data
+      } catch (err) {
         this.log.warn(err.message)
       }
     }
     const documents = [data, config].filter(Boolean)
-    const index = derive(`index:${this.indexKey}`, documents.map(entryOf), () => this.buildIndex(data, config, url, prefix))
+    const index = derive(`index:${this.indexKey}`, documents.map(entryOf), () =>
+      this.buildIndex(data, config, url, prefix),
+    )
     return { index }
   }
 
@@ -649,7 +726,7 @@ class DruxtClient {
 
     // Throw error if index is invalid.
     if (typeof index !== 'object') {
-      const err = { response: { statusText: 'Invalid JSON:API endpoint' }}
+      const err = { response: { statusText: 'Invalid JSON:API endpoint' } }
       this.error(err, { url })
     }
 
@@ -657,10 +734,12 @@ class DruxtClient {
     // host it saw, which behind TLS or a proxy is not the base URL, so they
     // are cut by path rather than by the base URL's text.
     const basePath = urlPath(this.options.baseUrl)
-    index = Object.fromEntries(Object.entries(index).map(([key, value]) => {
-      value.href = this.atPrefix(stripOrigin(value.href, basePath), prefix)
-      return [key, value]
-    }))
+    index = Object.fromEntries(
+      Object.entries(index).map(([key, value]) => {
+        value.href = this.atPrefix(stripOrigin(value.href, basePath), prefix)
+        return [key, value]
+      }),
+    )
 
     // Use JSON:API resource config to decorate the index.
     // @TODO - Add test coverage.
@@ -674,13 +753,13 @@ class DruxtClient {
           resourceType: resource.attributes.resourceType,
           entityType: internal[0],
           bundle: internal[1],
-          resourceFields: resource.attributes.resourceFields
+          resourceFields: resource.attributes.resourceFields,
         }
 
         const id = [item.entityType, item.bundle].join('--')
         index[id] = {
           ...item,
-          ...index[id]
+          ...index[id],
         }
       }
     }
@@ -712,16 +791,32 @@ class DruxtClient {
       }
     }
     const wanted = String(prefix || '').replace(/^\/+/, '')
-    const known = new Set(Object.values(this.options.prefixes).filter((o) => o).map(decode))
+    const known = new Set(
+      Object.values(this.options.prefixes)
+        .filter((o) => o)
+        .map(decode),
+    )
     const endpoint = this.options.endpoint
     // The endpoint as a whole path segment, so a prefix such as `jsonapi-es` is not taken for it.
-    const isEndpoint = (path) => path.startsWith(endpoint) && /^([/?#]|$)/.test(path.slice(endpoint.length))
+    const isEndpoint = (path) =>
+      path.startsWith(endpoint) &&
+      /^([/?#]|$)/.test(path.slice(endpoint.length))
     // A known prefix with the endpoint after it, before the endpoint alone, so a prefix named `jsonapi` is a prefix.
     const first = href.slice(1).split('/')[0]
-    const at = known.has(decode(first)) && isEndpoint(href.slice(first.length + 1)) ? first : isEndpoint(href) ? '' : first
+    const at =
+      known.has(decode(first)) && isEndpoint(href.slice(first.length + 1))
+        ? first
+        : isEndpoint(href)
+          ? ''
+          : first
     // Cut by the segment as written, which is longer than its decoded text.
     const rest = at ? href.slice(at.length + 1) : href
-    if (decode(at) === decode(wanted) || !isEndpoint(rest) || (at && !known.has(decode(at)))) return href
+    if (
+      decode(at) === decode(wanted) ||
+      !isEndpoint(rest) ||
+      (at && !known.has(decode(at)))
+    )
+      return href
     return `${wanted ? `/${wanted}` : ''}${rest}`
   }
 
@@ -752,7 +847,12 @@ class DruxtClient {
     let { href } = await this.getIndex(type, prefix)
     // A type the index does not list, such as a View, is served under the prefix too.
     if (!href) {
-      href = [this.urlPrefix(prefix), this.options.endpoint].join('').replace(/^\/*/, '/') + '/' + type.replace('--', '/')
+      href =
+        [this.urlPrefix(prefix), this.options.endpoint]
+          .join('')
+          .replace(/^\/*/, '/') +
+        '/' +
+        type.replace('--', '/')
     }
 
     const url = this.buildQueryUrl(`${href}/${id}/${related}`, query)
@@ -791,7 +891,12 @@ class DruxtClient {
     let { href } = await this.getIndex(type, prefix)
     // A type the index does not list, such as a View, is served under the prefix too.
     if (!href) {
-      href = [this.urlPrefix(prefix), this.options.endpoint].join('').replace(/^\/*/, '/') + '/' + type.replace('--', '/')
+      href =
+        [this.urlPrefix(prefix), this.options.endpoint]
+          .join('')
+          .replace(/^\/*/, '/') +
+        '/' +
+        type.replace('--', '/')
     }
 
     const url = this.buildQueryUrl([href, id].join('/'), query)
@@ -818,7 +923,7 @@ class DruxtClient {
    *
    * @returns {object} The response data
    */
-   async updateResource(resource, prefix) {
+  async updateResource(resource, prefix) {
     const { href } = await this.getIndex(resource.type, prefix)
     if (!href) {
       return false
@@ -832,9 +937,9 @@ class DruxtClient {
         { data: resource },
         {
           headers: {
-            'Content-Type': 'application/vnd.api+json'
-          }
-        }
+            'Content-Type': 'application/vnd.api+json',
+          },
+        },
       )
     } catch (err) {
       this.error(err)
@@ -864,51 +969,53 @@ class DruxtClient {
     const langcode = prefix || this.options.defaultLangcode || ''
     if (!prefixes) return prefix || ''
     // A langcode the map lacks is its own prefix, the default language's too.
-    return Object.prototype.hasOwnProperty.call(prefixes, langcode) ? prefixes[langcode] : langcode
+    return Object.prototype.hasOwnProperty.call(prefixes, langcode)
+      ? prefixes[langcode]
+      : langcode
   }
 }
 
 export { DruxtClient }
 
- /**
-  * DruxtClient options object.
-  *
-  * @typedef {object} DruxtClientOptions
-  *
-  * @param {object} [axios] - Axios instance settings.
-  * @param {object} [cache] - Server-side cache shared between requests that do not send credentials, each
-  *   response kept for as long as its Cache-Control allows. Off by default. The Nuxt module turns it on in production.
-  * @param {boolean} [cache.content=false] - Also keep entities, collections, views and route lookups, not only the index and menus.
-  * @param {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, each counted with its URL and headers.
-  * @param {number} [cache.ttl] - Seconds a cached response may live at most. It never extends Cache-Control.
-  * @param {string[]} [cache.vary] - Request headers that change Drupal's answer when its `Vary` header does not name them.
-  * @param {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the session cookie name.
-  * @param {boolean} [debug=false] - Enable Debug mode for verbose console log messages.
-  * @param {string} [defaultLangcode] - The langcode a request without one asks for, under its prefix, such as `en` for
-  *   `/en/jsonapi` with the prefixes `{ en: 'en', es: 'es' }`. Without it, such a request is unprefixed. The Nuxt
-  *   module reads it from Drupal at build.
-  * @param {string} [endpoint=jsonapi] - The JSON:API endpoint.
-  * @param {string} [jsonapiResourceConfig=jsonapi_resource_config--jsonapi_resource_config] -
-  *   The JSON:API resource config type, used for [JSON:API Extras](https://www.drupal.org/project/jsonapi_extras) support.
-  * @param {object} [prefixes] - The URL prefix Drupal serves each langcode under, such as `{ en: '', es: 'spanish' }`,
-  *   so a method's `prefix` argument takes a langcode. A langcode the map lacks is its own prefix. The Nuxt module reads
-  *   it from Drupal at build.
-  *
-  * @see {@link https://github.com/axios/axios#request-config}
-  *
-  * @example @lang js
-  * {
-  *   // Axios instance settings.
-  *   axios: {
-  *     // Set axios headers.
-  *     headers: { 'X-Custom-Header': true },
-  *   },
-  *   // Enable debug console log messages.
-  *   debug: true,
-  *   // JSON:API endpoint.
-  *   endpoint: 'api',
-  * }
-  */
+/**
+ * DruxtClient options object.
+ *
+ * @typedef {object} DruxtClientOptions
+ *
+ * @param {object} [axios] - Axios instance settings.
+ * @param {object} [cache] - Server-side cache shared between requests that do not send credentials, each
+ *   response kept for as long as its Cache-Control allows. Off by default. The Nuxt module turns it on in production.
+ * @param {boolean} [cache.content=false] - Also keep entities, collections, views and route lookups, not only the index and menus.
+ * @param {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, each counted with its URL and headers.
+ * @param {number} [cache.ttl] - Seconds a cached response may live at most. It never extends Cache-Control.
+ * @param {string[]} [cache.vary] - Request headers that change Drupal's answer when its `Vary` header does not name them.
+ * @param {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the session cookie name.
+ * @param {boolean} [debug=false] - Enable Debug mode for verbose console log messages.
+ * @param {string} [defaultLangcode] - The langcode a request without one asks for, under its prefix, such as `en` for
+ *   `/en/jsonapi` with the prefixes `{ en: 'en', es: 'es' }`. Without it, such a request is unprefixed. The Nuxt
+ *   module reads it from Drupal at build.
+ * @param {string} [endpoint=jsonapi] - The JSON:API endpoint.
+ * @param {string} [jsonapiResourceConfig=jsonapi_resource_config--jsonapi_resource_config] -
+ *   The JSON:API resource config type, used for [JSON:API Extras](https://www.drupal.org/project/jsonapi_extras) support.
+ * @param {object} [prefixes] - The URL prefix Drupal serves each langcode under, such as `{ en: '', es: 'spanish' }`,
+ *   so a method's `prefix` argument takes a langcode. A langcode the map lacks is its own prefix. The Nuxt module reads
+ *   it from Drupal at build.
+ *
+ * @see {@link https://github.com/axios/axios#request-config}
+ *
+ * @example @lang js
+ * {
+ *   // Axios instance settings.
+ *   axios: {
+ *     // Set axios headers.
+ *     headers: { 'X-Custom-Header': true },
+ *   },
+ *   // Enable debug console log messages.
+ *   debug: true,
+ *   // JSON:API endpoint.
+ *   endpoint: 'api',
+ * }
+ */
 
 /**
  * A correctly formatted JSON:API query string or object.

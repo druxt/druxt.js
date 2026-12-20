@@ -18,26 +18,27 @@ let store
 const mocks = {
   $createElement: jest.fn(),
   $druxt: {
-    settings: {}
+    settings: {},
   },
   $fetch: jest.fn(),
   $fetchState: {
-    pending: true
+    pending: true,
   },
   // The watchers that DruxtView.watch calls with this object use it.
   writesRoute: DruxtView.methods.writesRoute,
   $nuxt: {
     context: {
       isDev: false,
-    }
+    },
   },
   $route: {
-    query: {}
-  }
+    query: {},
+  },
 }
 
 const stubs = ['DruxtDebug', 'DruxtEntity']
-const mountComponent = (propsData) => shallowMount(DruxtView, { localVue, mocks, propsData, store, stubs })
+const mountComponent = (propsData) =>
+  shallowMount(DruxtView, { localVue, mocks, propsData, store, stubs })
 
 describe('DruxtView', () => {
   beforeEach(() => {
@@ -55,18 +56,26 @@ describe('DruxtView', () => {
     // One of the component names below is built from the view's uuid, which
     // belongs to the install. It is read here, before the component fetches,
     // and taken out of the snapshot.
-    const viewQuery = new DrupalJsonApiParams().addFilter('drupal_internal__id', 'featured_articles')
+    const viewQuery = new DrupalJsonApiParams().addFilter(
+      'drupal_internal__id',
+      'featured_articles',
+    )
     const mockView = await getMockResource('view--view', viewQuery)
     const viewUuid = mockView.data.id.replace(/-/g, '')
 
     const wrapper = mountComponent({
       displayId: 'page_1',
-      viewId: 'featured_articles'
+      viewId: 'featured_articles',
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtView.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtView:featured_articles:page_1:0')
+    expect(
+      DruxtView.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe('DruxtView:featured_articles:page_1:0')
 
     // Props.
     expect(wrapper.vm.displayId).toBe('page_1')
@@ -87,7 +96,7 @@ describe('DruxtView', () => {
       'results',
       'pager',
       'attachments_after',
-      'default'
+      'default',
     ])
 
     const h = jest.fn()
@@ -103,10 +112,12 @@ describe('DruxtView', () => {
     expect(h).toHaveBeenCalledWith('DruxtEntity', expect.any(Object))
 
     // Test empty results.
-    slotsMock.display.display_options.empty = [{
-      content: '<p>No content</p>',
-      plugin_id: 'text_custom',
-    }]
+    slotsMock.display.display_options.empty = [
+      {
+        content: '<p>No content</p>',
+        plugin_id: 'text_custom',
+      },
+    ]
     slotsMock.results = []
     expect(DruxtView.druxt.slots.call(slotsMock, h).results({}).length).toBe(1)
     expect(h).toHaveBeenCalledTimes(9)
@@ -114,7 +125,11 @@ describe('DruxtView', () => {
 
     // DruxtModule.
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
-    expect(wrapper.vm.component.options.map((option) => option.replace(new RegExp(viewUuid, 'i'), '{uuid}'))).toMatchSnapshot()
+    expect(
+      wrapper.vm.component.options.map((option) =>
+        option.replace(new RegExp(viewUuid, 'i'), '{uuid}'),
+      ),
+    ).toMatchSnapshot()
 
     // A URL holding a filter, which is cleared below. A query that holds
     // nothing new does not reset the view.
@@ -126,7 +141,7 @@ describe('DruxtView', () => {
     wrapper.vm.model = {
       page: 1,
       filter: { test: 1 },
-      sort: 'test'
+      sort: 'test',
     }
     // featured_articles exposes neither a `test` filter nor a sort, so only
     // the page goes to Drupal.
@@ -151,7 +166,7 @@ describe('DruxtView', () => {
     expect(wrapper.vm.model).toStrictEqual({
       filter: {},
       page: null,
-      sort: null
+      sort: null,
     })
     expect(wrapper.vm.getQuery(wrapper.vm.component.settings)).toStrictEqual({})
 
@@ -177,11 +192,18 @@ describe('DruxtView', () => {
     // and the pager's `resource` prop takes an object: false there is a Vue
     // prop warning on every render.
     const getResource = store.$druxt.getResource.bind(store.$druxt)
-    jest.spyOn(store.$druxt, 'getResource').mockImplementation((type, ...rest) => (
-      String(type).startsWith('views--') ? Promise.reject(new Error('Not found')) : getResource(type, ...rest)
-    ))
+    jest
+      .spyOn(store.$druxt, 'getResource')
+      .mockImplementation((type, ...rest) =>
+        String(type).startsWith('views--')
+          ? Promise.reject(new Error('Not found'))
+          : getResource(type, ...rest),
+      )
 
-    const wrapper = mountComponent({ displayId: 'page_1', viewId: 'featured_articles' })
+    const wrapper = mountComponent({
+      displayId: 'page_1',
+      viewId: 'featured_articles',
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     expect(wrapper.vm.resource).toBe(null)
@@ -197,7 +219,12 @@ describe('DruxtView', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtView.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe(`DruxtView:${mockView.data.id}:default:0`)
+    expect(
+      DruxtView.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe(`DruxtView:${mockView.data.id}:default:0`)
   })
 
   // TODO : Fix test for filters / attachments, etc.
@@ -244,20 +271,26 @@ describe('DruxtView', () => {
     const mock = { arguments: [], model: {} }
     expect(DruxtView.methods.getQuery.call(mock)).toStrictEqual({})
 
-    mock.display = { display_options: { filters: [{
-      entity_type: 'node',
-      plugin_id: 'bundle',
-      value: { page: 'page' }
-    }] } }
+    mock.display = {
+      display_options: {
+        filters: [
+          {
+            entity_type: 'node',
+            plugin_id: 'bundle',
+            value: { page: 'page' },
+          },
+        ],
+      },
+    }
     expect(DruxtView.methods.getQuery.call(mock)).toStrictEqual({})
 
     // Druxt query settings.
-    const settings = { query: { fields: ['title'] }}
+    const settings = { query: { fields: ['title'] } }
     expect(DruxtView.methods.getQuery.call(mock, settings)).toStrictEqual({})
 
     settings.query.bundleFilter = true
     expect(DruxtView.methods.getQuery.call(mock, settings)).toStrictEqual({
-      'fields[node--page]': 'uuid,title'
+      'fields[node--page]': 'uuid,title',
     })
   })
 
@@ -266,13 +299,15 @@ describe('DruxtView', () => {
       options.on.input.call(mock, options.attrs.mock)
     })
     const mock = {
-      filters: [{
-        id: 'test',
-        plugin_id: 'test',
-        expose: {
-          identifier: 'test',
+      filters: [
+        {
+          id: 'test',
+          plugin_id: 'test',
+          expose: {
+            identifier: 'test',
+          },
         },
-      }],
+      ],
       model: {
         filter: {},
         page: null,
@@ -281,7 +316,7 @@ describe('DruxtView', () => {
       results: [],
       showPager: true,
       showSorts: true,
-      viewId: 'test'
+      viewId: 'test',
     }
     const slots = DruxtView.druxt.slots.call(mock, h)
 
@@ -303,16 +338,37 @@ describe('DruxtView', () => {
 
   test('the pager gets the route setting', () => {
     const h = jest.fn((tag, data) => data)
-    const mock = { component: { settings: { route: false } }, filters: [], headers: {}, model: { page: null }, results: [], showPager: true, viewId: 'test' }
-    expect(DruxtView.druxt.slots.call(mock, h).pager({}).props.route).toBe(false)
+    const mock = {
+      component: { settings: { route: false } },
+      filters: [],
+      headers: {},
+      model: { page: null },
+      results: [],
+      showPager: true,
+      viewId: 'test',
+    }
+    expect(DruxtView.druxt.slots.call(mock, h).pager({}).props.route).toBe(
+      false,
+    )
     mock.component.settings = {}
     expect(DruxtView.druxt.slots.call(mock, h).pager({}).props.route).toBe(true)
   })
 
   test('the sorts get the route setting', () => {
     const h = jest.fn((tag, data) => data)
-    const mock = { component: { settings: { route: false } }, filters: [], headers: {}, model: { sort: null }, results: [], showSorts: true, sorts: [], viewId: 'test' }
-    expect(DruxtView.druxt.slots.call(mock, h).sorts({}).props.route).toBe(false)
+    const mock = {
+      component: { settings: { route: false } },
+      filters: [],
+      headers: {},
+      model: { sort: null },
+      results: [],
+      showSorts: true,
+      sorts: [],
+      viewId: 'test',
+    }
+    expect(DruxtView.druxt.slots.call(mock, h).sorts({}).props.route).toBe(
+      false,
+    )
     mock.component.settings = {}
     expect(DruxtView.druxt.slots.call(mock, h).sorts({}).props.route).toBe(true)
   })
@@ -335,7 +391,7 @@ describe('DruxtView', () => {
     expect(h).toHaveBeenCalledWith(
       'DruxtDebug',
       expect.any(Object),
-      expect.any(Array)
+      expect.any(Array),
     )
   })
 
@@ -343,21 +399,33 @@ describe('DruxtView', () => {
     // Each request waits for the test, so the language can change while it runs.
     const pending = []
     const hold = () => new Promise((resolve) => pending.push(resolve))
-    const wrapper = mountComponent({ uuid: 'view-uuid', displayId: 'default', type: 'view--view', langcode: 'es' })
+    const wrapper = mountComponent({
+      uuid: 'view-uuid',
+      displayId: 'default',
+      type: 'view--view',
+      langcode: 'es',
+    })
     wrapper.vm.getResource = hold
     wrapper.vm.getResults = hold
     const before = { view: wrapper.vm.view, resource: wrapper.vm.resource }
 
     const config = wrapper.vm.$options.druxt.fetchConfig.call(wrapper.vm)
     await wrapper.setProps({ langcode: 'en' })
-    pending.shift()({ data: { id: 'view-uuid', attributes: { drupal_internal__id: 'spanish-view' } } })
+    pending.shift()({
+      data: {
+        id: 'view-uuid',
+        attributes: { drupal_internal__id: 'spanish-view' },
+      },
+    })
     await config
     expect(wrapper.vm.view).toBe(before.view)
 
     const view = { data: { attributes: { drupal_internal__id: 'recipes' } } }
     await wrapper.setProps({ langcode: 'es' })
     wrapper.vm.view = view
-    const data = wrapper.vm.$options.druxt.fetchData.call(wrapper.vm, { query: {} })
+    const data = wrapper.vm.$options.druxt.fetchData.call(wrapper.vm, {
+      query: {},
+    })
     await wrapper.setProps({ langcode: 'en' })
     pending.shift()({ data: [{ id: 'spanish-result' }] })
     await data
@@ -376,43 +444,109 @@ describe('DruxtView', () => {
     }
 
     test('filterKeys', () => {
-      expect(DruxtView.computed.filterKeys.call({ filters: [
-        { expose: { identifier: 'title', operator_id: 'title_op', use_operator: true } },
-        { expose: { identifier: 'type', operator_id: 'type_op', use_operator: false } },
-        { expose: { identifier: 'status' }, group_info: { identifier: 'published' }, is_grouped: true },
-      ] })).toStrictEqual(['title', 'title_op', 'type', 'status', 'published'])
+      expect(
+        DruxtView.computed.filterKeys.call({
+          filters: [
+            {
+              expose: {
+                identifier: 'title',
+                operator_id: 'title_op',
+                use_operator: true,
+              },
+            },
+            {
+              expose: {
+                identifier: 'type',
+                operator_id: 'type_op',
+                use_operator: false,
+              },
+            },
+            {
+              expose: { identifier: 'status' },
+              group_info: { identifier: 'published' },
+              is_grouped: true,
+            },
+          ],
+        }),
+      ).toStrictEqual(['title', 'title_op', 'type', 'status', 'published'])
     })
 
     test('pagerId', () => {
-      expect(DruxtView.computed.pagerId.call({ pager: { options: { id: 1 } } })).toBe(1)
-      expect(DruxtView.computed.pagerId.call({ pager: { options: { id: '2' } } })).toBe(2)
-      expect(DruxtView.computed.pagerId.call({ pager: { type: 'full' } })).toBe(0)
+      expect(
+        DruxtView.computed.pagerId.call({ pager: { options: { id: 1 } } }),
+      ).toBe(1)
+      expect(
+        DruxtView.computed.pagerId.call({ pager: { options: { id: '2' } } }),
+      ).toBe(2)
+      expect(DruxtView.computed.pagerId.call({ pager: { type: 'full' } })).toBe(
+        0,
+      )
       expect(DruxtView.computed.pagerId.call({ pager: false })).toBe(0)
     })
 
     test('fromRoute', () => {
-      const fromRoute = (query, vm = owner) => DruxtView.methods.fromRoute.call(vm, query)
+      const fromRoute = (query, vm = owner) =>
+        DruxtView.methods.fromRoute.call(vm, query)
 
-      expect(fromRoute({ page: '0,2', 'filter[difficulty]': 'easy', 'filter[other]': 'x', sort: 'title', utm: 'a' }))
-        .toStrictEqual({ filter: { difficulty: 'easy' }, page: 2, sort: null })
+      expect(
+        fromRoute({
+          page: '0,2',
+          'filter[difficulty]': 'easy',
+          'filter[other]': 'x',
+          sort: 'title',
+          utm: 'a',
+        }),
+      ).toStrictEqual({ filter: { difficulty: 'easy' }, page: 2, sort: null })
       // A bare page is pager 0's.
-      expect(fromRoute({ page: '3', sort: 'created' })).toStrictEqual({ filter: {}, page: null, sort: 'created' })
-      expect(fromRoute({ page: '3' }, { ...owner, pagerId: 0 })).toStrictEqual({ filter: {}, page: 3, sort: null })
+      expect(fromRoute({ page: '3', sort: 'created' })).toStrictEqual({
+        filter: {},
+        page: null,
+        sort: 'created',
+      })
+      expect(fromRoute({ page: '3' }, { ...owner, pagerId: 0 })).toStrictEqual({
+        filter: {},
+        page: 3,
+        sort: null,
+      })
       // A view with no pager takes no page.
-      expect(fromRoute({ page: '0,2' }, { ...owner, showPager: false })).toStrictEqual({ filter: {}, page: null, sort: null })
+      expect(
+        fromRoute({ page: '0,2' }, { ...owner, showPager: false }),
+      ).toStrictEqual({ filter: {}, page: null, sort: null })
       // Nested values, as qs writes a range.
-      expect(fromRoute({ 'filter[difficulty][min]': '1' })).toStrictEqual({ filter: { difficulty: { min: '1' } }, page: null, sort: null })
+      expect(fromRoute({ 'filter[difficulty][min]': '1' })).toStrictEqual({
+        filter: { difficulty: { min: '1' } },
+        page: null,
+        sort: null,
+      })
     })
 
     test('getQuery', () => {
-      const mock = { arguments: [], ...owner, model: { filter: { difficulty: 'easy', other: 'x' }, page: 2, sort: 'title' } }
-      expect(DruxtView.methods.getQuery.call(mock)).toStrictEqual({ page: '0,2', 'views-filter': { difficulty: 'easy' } })
+      const mock = {
+        arguments: [],
+        ...owner,
+        model: {
+          filter: { difficulty: 'easy', other: 'x' },
+          page: 2,
+          sort: 'title',
+        },
+      }
+      expect(DruxtView.methods.getQuery.call(mock)).toStrictEqual({
+        page: '0,2',
+        'views-filter': { difficulty: 'easy' },
+      })
 
       mock.model = { filter: { other: 'x' }, page: null, sort: 'created' }
-      expect(DruxtView.methods.getQuery.call(mock)).toStrictEqual({ 'views-sort[sort_by]': 'created' })
+      expect(DruxtView.methods.getQuery.call(mock)).toStrictEqual({
+        'views-sort[sort_by]': 'created',
+      })
 
-      expect(DruxtView.methods.getQuery.call({ ...mock, pagerId: 0, model: { filter: {}, page: 1, sort: null } }))
-        .toStrictEqual({ page: '1' })
+      expect(
+        DruxtView.methods.getQuery.call({
+          ...mock,
+          pagerId: 0,
+          model: { filter: {}, page: 1, sort: null },
+        }),
+      ).toStrictEqual({ page: '1' })
     })
 
     describe('updateRoute', () => {
@@ -432,33 +566,67 @@ describe('DruxtView', () => {
         return call && call[0].query
       }
 
-      test('the page goes in the pager\'s place', () => {
-        expect(write({ page: '3', utm: 'a' }, { page: 2 })).toStrictEqual({ page: '3,2', utm: 'a' })
-        expect(write({ page: '3,2', utm: 'a' }, { page: null })).toStrictEqual({ page: '3', utm: 'a' })
-        expect(write({ page: '0,2' }, { page: 1 }, { pagerId: 0 })).toStrictEqual({ page: '1,2' })
-        expect(write({ page: '1,2' }, { page: null }, { pagerId: 0 })).toStrictEqual({ page: '0,2' })
-        expect(write({ page: '0,2' }, { page: null }, { pagerId: 0 })).toBeUndefined()
-        expect(write({}, { page: 2 }, { pagerId: 2 })).toStrictEqual({ page: '0,0,2' })
+      test("the page goes in the pager's place", () => {
+        expect(write({ page: '3', utm: 'a' }, { page: 2 })).toStrictEqual({
+          page: '3,2',
+          utm: 'a',
+        })
+        expect(write({ page: '3,2', utm: 'a' }, { page: null })).toStrictEqual({
+          page: '3',
+          utm: 'a',
+        })
+        expect(
+          write({ page: '0,2' }, { page: 1 }, { pagerId: 0 }),
+        ).toStrictEqual({ page: '1,2' })
+        expect(
+          write({ page: '1,2' }, { page: null }, { pagerId: 0 }),
+        ).toStrictEqual({ page: '0,2' })
+        expect(
+          write({ page: '0,2' }, { page: null }, { pagerId: 0 }),
+        ).toBeUndefined()
+        expect(write({}, { page: 2 }, { pagerId: 2 })).toStrictEqual({
+          page: '0,0,2',
+        })
       })
 
       test('a view with no pager leaves the page alone', () => {
-        expect(write({ page: '2' }, { filter: { difficulty: 'easy' } }, { pagerId: 0, showPager: false }))
-          .toStrictEqual({ page: '2', 'filter[difficulty]': 'easy' })
+        expect(
+          write(
+            { page: '2' },
+            { filter: { difficulty: 'easy' } },
+            { pagerId: 0, showPager: false },
+          ),
+        ).toStrictEqual({ page: '2', 'filter[difficulty]': 'easy' })
       })
 
-      test('only the view\'s own filters are written', () => {
-        expect(write({ 'filter[difficulty]': 'medium', 'filter[other]': 'x' }, { filter: { difficulty: 'easy', other: 'y' } }))
-          .toStrictEqual({ 'filter[difficulty]': 'easy', 'filter[other]': 'x' })
-        expect(write({ 'filter[difficulty]': 'medium', 'filter[other]': 'x' }, { filter: {} }))
-          .toStrictEqual({ 'filter[other]': 'x' })
-        expect(write({ 'filter[other]': 'x' }, { filter: { difficulty: 'easy' } }, { filterKeys: [] }))
-          .toBeUndefined()
+      test("only the view's own filters are written", () => {
+        expect(
+          write(
+            { 'filter[difficulty]': 'medium', 'filter[other]': 'x' },
+            { filter: { difficulty: 'easy', other: 'y' } },
+          ),
+        ).toStrictEqual({ 'filter[difficulty]': 'easy', 'filter[other]': 'x' })
+        expect(
+          write(
+            { 'filter[difficulty]': 'medium', 'filter[other]': 'x' },
+            { filter: {} },
+          ),
+        ).toStrictEqual({ 'filter[other]': 'x' })
+        expect(
+          write(
+            { 'filter[other]': 'x' },
+            { filter: { difficulty: 'easy' } },
+            { filterKeys: [] },
+          ),
+        ).toBeUndefined()
       })
 
       test('a sort the view exposes, and no other', () => {
         const vm = { showSorts: true }
         expect(write({ sort: 'title' }, { sort: null }, vm)).toBeUndefined()
-        expect(write({ sort: 'title' }, { sort: 'created' }, vm)).toStrictEqual({ sort: 'created' })
+        expect(write({ sort: 'title' }, { sort: 'created' }, vm)).toStrictEqual(
+          { sort: 'created' },
+        )
         expect(write({ sort: 'created' }, { sort: null }, vm)).toStrictEqual({})
       })
     })

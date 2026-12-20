@@ -21,27 +21,37 @@ const mountComponent = (propsData = {}, options = {}, mocks = {}) => {
       settings: {
         blocks: {
           query: {
-            fields: []
-          }
-        }
-      }
+            fields: [],
+          },
+        },
+      },
     },
     $fetchState: { pending: false },
     $nuxt: {
       context: {
         isDev: false,
-      }
+      },
     },
     $route: { meta: {} },
-    ...mocks
+    ...mocks,
   }
-  return mount(DruxtBlock, { localVue, mocks, propsData, store, stubs: ['DruxtDebug'], ...options })
+  return mount(DruxtBlock, {
+    localVue,
+    mocks,
+    propsData,
+    store,
+    stubs: ['DruxtDebug'],
+    ...options,
+  })
 }
 
 // The block config's own uuid belongs to the install. Its plugin names the
 // block_content it renders, which is stable, so tests look the block up by that.
-const bannerBlockQuery = () => new DrupalJsonApiParams()
-  .addFilter('plugin', 'block_content:9aadf4a1-ded6-4017-a10d-a5e043396edf')
+const bannerBlockQuery = () =>
+  new DrupalJsonApiParams().addFilter(
+    'plugin',
+    'block_content:9aadf4a1-ded6-4017-a10d-a5e043396edf',
+  )
 
 describe('Component - DruxtBlock', () => {
   beforeEach(() => {
@@ -62,7 +72,12 @@ describe('Component - DruxtBlock', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtBlock.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe(`DruxtBlock:${mockPage.data.id}:0`)
+    expect(
+      DruxtBlock.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe(`DruxtBlock:${mockPage.data.id}:0`)
 
     // Props
     expect(wrapper.vm.id).toBe(null)
@@ -72,7 +87,9 @@ describe('Component - DruxtBlock', () => {
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
 
     // Default slot.
-    expect(wrapper.vm.getScopedSlots().default).toStrictEqual(expect.any(Function))
+    expect(wrapper.vm.getScopedSlots().default).toStrictEqual(
+      expect.any(Function),
+    )
   })
 
   test('uuid - pluginId', async () => {
@@ -82,7 +99,12 @@ describe('Component - DruxtBlock', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtBlock.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe(`DruxtBlock:${mockBlock.data.id}:0`)
+    expect(
+      DruxtBlock.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe(`DruxtBlock:${mockBlock.data.id}:0`)
 
     // DruxtModule
     expect(wrapper.vm.component.options.length).toBe(9)
@@ -104,7 +126,12 @@ describe('Component - DruxtBlock', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtBlock.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtBlock:umami_branding:0')
+    expect(
+      DruxtBlock.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe('DruxtBlock:umami_branding:0')
 
     // Props
     expect(wrapper.vm.id).toBe('umami_branding')
@@ -135,8 +162,16 @@ describe('Component - DruxtBlock', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtBlock.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe(`DruxtBlock:${mockBlock.data.id}:0`)
-    expect(wrapper.vm.block).toMatchObject({ id: mockBlock.data.id, type: 'block--block' })
+    expect(
+      DruxtBlock.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe(`DruxtBlock:${mockBlock.data.id}:0`)
+    expect(wrapper.vm.block).toMatchObject({
+      id: mockBlock.data.id,
+      type: 'block--block',
+    })
 
     // Default slot.
     const slot = wrapper.vm.getScopedSlots().default()
@@ -150,9 +185,17 @@ describe('Component - DruxtBlock', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtBlock.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe(`DruxtBlock:${mockBlock.data.id}:0`)
+    expect(
+      DruxtBlock.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe(`DruxtBlock:${mockBlock.data.id}:0`)
 
-    expect(wrapper.vm.block).toMatchObject({ id: mockBlock.data.id, type: 'block--block' })
+    expect(wrapper.vm.block).toMatchObject({
+      id: mockBlock.data.id,
+      type: 'block--block',
+    })
     wrapper.vm.getScopedSlots().default.call()
     expect(scopedSlots.default).toHaveBeenCalledWith({
       block: wrapper.vm.block,
@@ -180,13 +223,22 @@ describe('Component - DruxtBlock', () => {
     // Each request waits for the test, so the language can change while it runs.
     const pending = []
     const hold = () => new Promise((resolve) => pending.push(resolve))
-    const wrapper = mountComponent({ uuid: 'block-uuid', langcode: 'es' }, {}, { $fetch: jest.fn() })
+    const wrapper = mountComponent(
+      { uuid: 'block-uuid', langcode: 'es' },
+      {},
+      { $fetch: jest.fn() },
+    )
     wrapper.vm.getResource = hold
     const before = wrapper.vm.resource
 
     const config = wrapper.vm.$options.druxt.fetchConfig.call(wrapper.vm)
     await wrapper.setProps({ langcode: 'en' })
-    pending.shift()({ data: { id: 'block-uuid', attributes: { settings: { label: 'Spanish label' } } } })
+    pending.shift()({
+      data: {
+        id: 'block-uuid',
+        attributes: { settings: { label: 'Spanish label' } },
+      },
+    })
     await config
     expect(wrapper.vm.resource).toBe(before)
   })

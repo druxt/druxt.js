@@ -12,13 +12,19 @@ import { DruxtViewsStore } from '../../src'
 import DruxtView from '../../src/components/DruxtView.vue'
 
 const { baseUrl, drupal } = require('../../../../test/drupal')
-const { NuxtFetch, setFetchDelay, setHydration, settle } = require('../../../../test/nuxt-fetch')
+const {
+  NuxtFetch,
+  setFetchDelay,
+  setHydration,
+  settle,
+} = require('../../../../test/nuxt-fetch')
 
 // A mounted DruxtView and its rows follow the store (#1019), against the
 // mock's recipes view, with real DruxtEntity rows.
 
 const resultsPath = /\/jsonapi\/views\/recipes\/page_1$/
-const resultsRequests = () => drupal.requests().filter(({ path }) => resultsPath.test(path)).length
+const resultsRequests = () =>
+  drupal.requests().filter(({ path }) => resultsPath.test(path)).length
 
 // The store mountView() made last, for a test that flushes it mid-request.
 let lastStore
@@ -29,7 +35,13 @@ let lastStore
 // fetch, as a server-rendered view does.
 // With `query`, the page opens at that URL query, and with `isStatic` the
 // page was built by `nuxt generate`.
-const mountView = async ({ settings = {}, pair = false, hydrate, query = {}, isStatic = false } = {}) => {
+const mountView = async ({
+  settings = {},
+  pair = false,
+  hydrate,
+  query = {},
+  isStatic = false,
+} = {}) => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
   localVue.mixin(NuxtFetch)
@@ -44,13 +56,22 @@ const mountView = async ({ settings = {}, pair = false, hydrate, query = {}, isS
     DruxtViewsStore({ store })
     DruxtSchemaStore({ store })
     // The rows' displays aren't among the fixtures; a row renders without one.
-    store.$druxtSchema = { import: () => { throw new Error('No schema fixture') } }
+    store.$druxtSchema = {
+      import: () => {
+        throw new Error('No schema fixture')
+      },
+    }
     store.app = { context: { error: () => {}, isStatic: false }, store }
   }
   store.app.context.isStatic = isStatic
   lastStore = store
   // The payload holds copies, never the store's own objects.
-  if (hydrate) setHydration((vm) => (vm.$options.name === 'DruxtView' ? JSON.parse(JSON.stringify(hydrate.data)) : undefined))
+  if (hydrate)
+    setHydration((vm) =>
+      vm.$options.name === 'DruxtView'
+        ? JSON.parse(JSON.stringify(hydrate.data))
+        : undefined,
+    )
 
   const $route = Vue.observable({ meta: {}, query })
   const $router = {
@@ -60,29 +81,50 @@ const mountView = async ({ settings = {}, pair = false, hydrate, query = {}, isS
     }),
   }
 
-  const root = mount({
-    data: () => ({ langcode: 'en', settings }),
-    template: `<div>
+  const root = mount(
+    {
+      data: () => ({ langcode: 'en', settings }),
+      template: `<div>
       <DruxtView ref="view" view-id="recipes" display-id="page_1" :langcode="langcode" :settings="settings" />
       ${pair ? '<DruxtView ref="other" view-id="recipes" display-id="page_1" :langcode="langcode" :settings="settings" />' : ''}
     </div>`,
-  }, {
-    localVue,
-    mocks: {
-      $druxt: { settings: {} },
-      $nuxt: { context: { isDev: false } },
-      $route,
-      $router,
     },
-    store,
-    stubs: ['DruxtDebug', 'DruxtViewsPager', 'DruxtViewsFilters', 'DruxtViewsSorts'],
-  })
+    {
+      localVue,
+      mocks: {
+        $druxt: { settings: {} },
+        $nuxt: { context: { isDev: false } },
+        $route,
+        $router,
+      },
+      store,
+      stubs: [
+        'DruxtDebug',
+        'DruxtViewsPager',
+        'DruxtViewsFilters',
+        'DruxtViewsSorts',
+      ],
+    },
+  )
   await settle(localVue)
   setHydration(null)
 
   const view = root.vm.$refs.view
-  const rows = () => root.findComponent({ ref: 'view' }).findAllComponents({ name: 'DruxtEntity' }).wrappers.map((w) => w.vm)
-  return { localVue, store, root, view, other: root.vm.$refs.other, rows, route: $route, router: $router }
+  const rows = () =>
+    root
+      .findComponent({ ref: 'view' })
+      .findAllComponents({ name: 'DruxtEntity' })
+      .wrappers.map((w) => w.vm)
+  return {
+    localVue,
+    store,
+    root,
+    view,
+    other: root.vm.$refs.other,
+    rows,
+    route: $route,
+    router: $router,
+  }
 }
 
 describe('DruxtView follows the store', () => {
@@ -105,7 +147,12 @@ describe('DruxtView follows the store', () => {
     const { component, model, resource, view: config } = server.view.$data
     // The browser gets the store and the data from the server, and mounts a new view.
     server.root.destroy()
-    const { localVue, store, view, rows } = await mountView({ hydrate: { store: server.store, data: { component, model, resource, view: config } } })
+    const { localVue, store, view, rows } = await mountView({
+      hydrate: {
+        store: server.store,
+        data: { component, model, resource, view: config },
+      },
+    })
     const ids = rows().map((row) => row.uuid)
     expect(ids.length).toBeGreaterThan(0)
     const before = resultsRequests()
@@ -125,9 +172,14 @@ describe('DruxtView follows the store', () => {
     // After a sign-out, Drupal refuses the results.
     const get = mockAxios.get.getMockImplementation()
     mockAxios.get.mockImplementation((url, config) => {
-      if (!decodeURIComponent(url).includes('/jsonapi/views/recipes/page_1')) return get(url, config)
+      if (!decodeURIComponent(url).includes('/jsonapi/views/recipes/page_1'))
+        return get(url, config)
       const err = new Error('Request failed with status code 403')
-      err.response = { status: 403, statusText: 'Forbidden', data: { errors: [{ status: '403', title: 'Forbidden' }] } }
+      err.response = {
+        status: 403,
+        statusText: 'Forbidden',
+        data: { errors: [{ status: '403', title: 'Forbidden' }] },
+      }
       return Promise.reject(err)
     })
     try {
@@ -151,7 +203,12 @@ describe('DruxtView follows the store', () => {
     server.root.destroy()
     // The server's request was refused. The view mounts without results.
     server.store.commit('druxt/views/flushResults', {})
-    const { localVue, store, view, rows } = await mountView({ hydrate: { store: server.store, data: { component, model, resource: null, view: config } } })
+    const { localVue, store, view, rows } = await mountView({
+      hydrate: {
+        store: server.store,
+        data: { component, model, resource: null, view: config },
+      },
+    })
     expect(rows()).toHaveLength(0)
     const before = resultsRequests()
 
@@ -166,7 +223,11 @@ describe('DruxtView follows the store', () => {
     const { localVue, store } = await mountView()
     const before = resultsRequests()
 
-    store.commit('druxt/views/flushResults', { viewId: 'recipes', displayId: 'page_1', prefix: 'en' })
+    store.commit('druxt/views/flushResults', {
+      viewId: 'recipes',
+      displayId: 'page_1',
+      prefix: 'en',
+    })
     await settle(localVue)
     expect(resultsRequests()).toBe(before + 1)
   })
@@ -175,9 +236,16 @@ describe('DruxtView follows the store', () => {
     const { localVue, store, view, rows } = await mountView()
     const ids = rows().map((row) => row.uuid)
     const before = resultsRequests()
-    const [hash] = Object.keys(store.state['druxt/views'].results.recipes.page_1.en)
+    const [hash] = Object.keys(
+      store.state['druxt/views'].results.recipes.page_1.en,
+    )
 
-    store.commit('druxt/views/flushResults', { viewId: 'recipes', displayId: 'page_1', prefix: 'en', hash })
+    store.commit('druxt/views/flushResults', {
+      viewId: 'recipes',
+      displayId: 'page_1',
+      prefix: 'en',
+      hash,
+    })
     await settle(localVue)
     expect(resultsRequests()).toBe(before + 1)
     expect(view.hasStoredResults).toBe(true)
@@ -189,7 +257,10 @@ describe('DruxtView follows the store', () => {
     let flushed = false
     mockAxios.get.mockImplementation(async (url, config) => {
       const response = await get(url, config)
-      if (!flushed && decodeURIComponent(url).includes('/jsonapi/views/recipes/page_1')) {
+      if (
+        !flushed &&
+        decodeURIComponent(url).includes('/jsonapi/views/recipes/page_1')
+      ) {
         flushed = true
         lastStore.commit('druxt/views/flushResults', {})
       }
@@ -197,7 +268,7 @@ describe('DruxtView follows the store', () => {
     })
     let view
     try {
-      ({ view } = await mountView())
+      ;({ view } = await mountView())
     } finally {
       mockAxios.get.mockImplementation(get)
     }
@@ -209,7 +280,9 @@ describe('DruxtView follows the store', () => {
   test('a second clearCache while the results load again fetches them once more', async () => {
     const { localVue, store, view } = await mountView()
     const before = resultsRequests()
-    const { entered, release } = mockAxios.__hold(/\/jsonapi\/views\/recipes\/page_1/)
+    const { entered, release } = mockAxios.__hold(
+      /\/jsonapi\/views\/recipes\/page_1/,
+    )
     try {
       store.dispatch('druxt/clearCache')
       await entered
@@ -233,7 +306,10 @@ describe('DruxtView follows the store', () => {
     // This flush comes once the results are stored, before the delay ends.
     mockAxios.get.mockImplementation(async (url, config) => {
       const response = await get(url, config)
-      if (!flushed && decodeURIComponent(url).includes('/jsonapi/views/recipes/page_1')) {
+      if (
+        !flushed &&
+        decodeURIComponent(url).includes('/jsonapi/views/recipes/page_1')
+      ) {
         flushed = true
         setTimeout(() => lastStore.commit('druxt/views/flushResults', {}), 10)
       }
@@ -254,7 +330,9 @@ describe('DruxtView follows the store', () => {
   })
 
   test('a view that bypasses the cache fetches once per fetch', async () => {
-    const { localVue, view } = await mountView({ settings: { query: { bypassCache: true } } })
+    const { localVue, view } = await mountView({
+      settings: { query: { bypassCache: true } },
+    })
     const before = resultsRequests()
 
     view.$fetch()
@@ -264,7 +342,10 @@ describe('DruxtView follows the store', () => {
   })
 
   test('two views that bypass the cache fetch once each', async () => {
-    const { localVue, view, other } = await mountView({ settings: { query: { bypassCache: true } }, pair: true })
+    const { localVue, view, other } = await mountView({
+      settings: { query: { bypassCache: true } },
+      pair: true,
+    })
     const before = resultsRequests()
 
     view.$fetch()
@@ -290,7 +371,11 @@ describe('DruxtView follows the store', () => {
   test('a row follows a stored change', async () => {
     const { localVue, store, rows } = await mountView()
     const row = rows()[0]
-    const data = JSON.parse(JSON.stringify(store.state.druxt.resources['node--recipe'][row.uuid].en.data))
+    const data = JSON.parse(
+      JSON.stringify(
+        store.state.druxt.resources['node--recipe'][row.uuid].en.data,
+      ),
+    )
     data.attributes.title = 'Saved'
 
     store.commit('druxt/addResource', { resource: { data }, prefix: 'en' })
@@ -322,12 +407,19 @@ describe('DruxtView follows the store', () => {
     const { view, route } = await mountView({
       isStatic: true,
       query: { page: '1' },
-      hydrate: { store: server.store, data: { component, model, resource, view: config } },
+      hydrate: {
+        store: server.store,
+        data: { component, model, resource, view: config },
+      },
     })
 
     expect(route.query).toStrictEqual({ page: '1' })
     expect(view.model.page).toBe(1)
-    const searches = drupal.requests().slice(before).filter(({ path }) => resultsPath.test(path)).map(({ search }) => search)
+    const searches = drupal
+      .requests()
+      .slice(before)
+      .filter(({ path }) => resultsPath.test(path))
+      .map(({ search }) => search)
     expect(searches.pop()).toContain('page=1')
   })
 })

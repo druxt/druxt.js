@@ -19,7 +19,7 @@ describe('DruxtModule component', () => {
           isDev: false,
         },
       },
-      $route: { meta: {} }
+      $route: { meta: {} },
     }
   })
 
@@ -51,9 +51,13 @@ describe('DruxtModule component', () => {
 
     const mock = {
       _init: jest.fn(),
-      $options: { components: { test: jest.fn(() => ({ druxt: {}, props: {} })) }
-    }}
-    expect(await DruxtModule.methods.getWrapperData.call(mock, 'test')).toStrictEqual({ druxt: {}, props: {} })
+      $options: {
+        components: { test: jest.fn(() => ({ druxt: {}, props: {} })) },
+      },
+    }
+    expect(
+      await DruxtModule.methods.getWrapperData.call(mock, 'test'),
+    ).toStrictEqual({ druxt: {}, props: {} })
 
     // HTML snapshot.
     expect(wrapper.html()).toMatchSnapshot()
@@ -63,21 +67,25 @@ describe('DruxtModule component', () => {
     const Component = {
       template: "<DruxtModule v-model='model' ref='module' />",
       components: { DruxtModule },
-      data: () => ({ model: null })
+      data: () => ({ model: null }),
     }
     const wrapper = mount(Component, { localVue, mocks, stubs: ['DruxtDebug'] })
 
     // Default state.
     expect(wrapper.vm.model).toStrictEqual(null)
-    expect(wrapper.vm.$refs.module.component.props.value).toStrictEqual(undefined)
+    expect(wrapper.vm.$refs.module.component.props.value).toStrictEqual(
+      undefined,
+    )
     expect(wrapper.vm.$refs.module.model).toStrictEqual(null)
     expect(wrapper.vm.$refs.module.value).toStrictEqual(null)
 
     // Change model value.
-    await wrapper.setData({ model: { test: true }})
+    await wrapper.setData({ model: { test: true } })
 
     expect(wrapper.vm.model).toStrictEqual({ test: true })
-    expect(wrapper.vm.$refs.module.component.props.value).toStrictEqual({ test: true })
+    expect(wrapper.vm.$refs.module.component.props.value).toStrictEqual({
+      test: true,
+    })
     expect(wrapper.vm.$refs.module.model).toStrictEqual({ test: true })
     expect(wrapper.vm.$refs.module.value).toStrictEqual({ test: true })
   })
@@ -86,7 +94,7 @@ describe('DruxtModule component', () => {
     const Component = {
       template: "<DruxtModule v-model='model' ref='module' />",
       components: { DruxtModule },
-      data: () => ({ model: null })
+      data: () => ({ model: null }),
     }
     const wrapper = mount(Component, { localVue, mocks, stubs: ['DruxtDebug'] })
     const module = wrapper.findComponent(DruxtModule)
@@ -113,9 +121,10 @@ describe('DruxtModule component', () => {
 
   test('v-model - a parent that normalizes the value hears the input once', async () => {
     const Component = {
-      template: "<DruxtModule :value='model' @input='model = $event.trim()' ref='module' />",
+      template:
+        "<DruxtModule :value='model' @input='model = $event.trim()' ref='module' />",
       components: { DruxtModule },
-      data: () => ({ model: null })
+      data: () => ({ model: null }),
     }
     const wrapper = mount(Component, { localVue, mocks, stubs: ['DruxtDebug'] })
     const module = wrapper.findComponent(DruxtModule)
@@ -133,7 +142,7 @@ describe('DruxtModule component', () => {
     const Component = {
       template: "<DruxtModule v-model='model' ref='module' />",
       components: { DruxtModule },
-      data: () => ({ model: null })
+      data: () => ({ model: null }),
     }
     const wrapper = mount(Component, { localVue, mocks, stubs: ['DruxtDebug'] })
     const module = wrapper.findComponent(DruxtModule)
@@ -157,7 +166,12 @@ describe('DruxtModule component', () => {
   })
 
   test('value - an empty string stays an empty string', () => {
-    const wrapper = mount(DruxtModule, { localVue, mocks, propsData: { value: '' }, stubs: ['DruxtDebug'] })
+    const wrapper = mount(DruxtModule, {
+      localVue,
+      mocks,
+      propsData: { value: '' },
+      stubs: ['DruxtDebug'],
+    })
     expect(wrapper.vm.value).toBe('')
   })
 
@@ -189,8 +203,11 @@ describe('DruxtModule component', () => {
     wrapper.vm.$fetch = jest.fn(function () {
       if (!this._fetchPromise) {
         started.push(this.lang)
-        this._fetchPromise = new Promise((resolve) => finish.push(resolve))
-          .then(() => { delete this._fetchPromise })
+        this._fetchPromise = new Promise((resolve) =>
+          finish.push(resolve),
+        ).then(() => {
+          delete this._fetchPromise
+        })
       }
       return this._fetchPromise
     })
@@ -216,9 +233,15 @@ describe('DruxtModule component', () => {
     const CustomModule = {
       name: 'CustomModule',
       extends: DruxtModule,
-      druxt: { fetchData: () => new Promise((resolve) => release.push(resolve)) },
+      druxt: {
+        fetchData: () => new Promise((resolve) => release.push(resolve)),
+      },
     }
-    const wrapper = mount(CustomModule, { localVue, mocks: { ...mocks, $fetch: jest.fn() }, propsData: { langcode: 'es' } })
+    const wrapper = mount(CustomModule, {
+      localVue,
+      mocks: { ...mocks, $fetch: jest.fn() },
+      propsData: { langcode: 'es' },
+    })
     const settle = () => new Promise((resolve) => setTimeout(resolve))
 
     // The language changes while the Spanish fetch runs, so its result is dropped for the English one.
@@ -245,10 +268,16 @@ describe('DruxtModule component', () => {
     const CustomModule = {
       name: 'CustomModule',
       extends: DruxtModule,
-      druxt: { fetchData: () => new Promise((resolve) => release.push(resolve)) },
+      druxt: {
+        fetchData: () => new Promise((resolve) => release.push(resolve)),
+      },
       methods: { getWrapperData: async () => loaded },
     }
-    const wrapper = mount(CustomModule, { localVue, mocks: { ...mocks, $fetch: jest.fn() }, propsData: { langcode: 'es' } })
+    const wrapper = mount(CustomModule, {
+      localVue,
+      mocks: { ...mocks, $fetch: jest.fn() },
+      propsData: { langcode: 'es' },
+    })
     const settle = () => new Promise((resolve) => setTimeout(resolve))
 
     // The wrapper has loaded and the data hasn't when the language changes.
@@ -275,10 +304,16 @@ describe('DruxtModule component', () => {
     const CustomModule = {
       name: 'CustomModule',
       extends: DruxtModule,
-      druxt: { fetchConfig: () => new Promise((resolve) => release.push(resolve)) },
+      druxt: {
+        fetchConfig: () => new Promise((resolve) => release.push(resolve)),
+      },
       methods: { getWrapperData },
     }
-    const wrapper = mount(CustomModule, { localVue, mocks: { ...mocks, $fetch: jest.fn() }, propsData: { langcode: 'es' } })
+    const wrapper = mount(CustomModule, {
+      localVue,
+      mocks: { ...mocks, $fetch: jest.fn() },
+      propsData: { langcode: 'es' },
+    })
     const settle = () => new Promise((resolve) => setTimeout(resolve))
 
     const before = wrapper.vm.component
@@ -305,9 +340,15 @@ describe('DruxtModule component', () => {
       name: 'CustomModule',
       extends: DruxtModule,
       druxt: {},
-      methods: { getWrapperData: () => new Promise((resolve) => release.push(resolve)) },
+      methods: {
+        getWrapperData: () => new Promise((resolve) => release.push(resolve)),
+      },
     }
-    const wrapper = mount(CustomModule, { localVue, mocks: { ...mocks, $fetch: jest.fn() }, propsData: { langcode: 'es' } })
+    const wrapper = mount(CustomModule, {
+      localVue,
+      mocks: { ...mocks, $fetch: jest.fn() },
+      propsData: { langcode: 'es' },
+    })
     const settle = () => new Promise((resolve) => setTimeout(resolve))
     const loaded = { props: { marker: { type: String } }, druxt: {} }
 
@@ -329,33 +370,42 @@ describe('DruxtModule component', () => {
     expect(wrapper.vm.wrapperProps).toBe(loaded.props)
   })
 
-  test.each(['fetchConfig', 'fetchData'])('fetch - a %s that fails after the language changed leaves the component alone', async (hook) => {
-    const fail = []
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: { [hook]: () => new Promise((resolve, reject) => fail.push(reject)) },
-    }
-    const wrapper = mount(CustomModule, { localVue, mocks: { ...mocks, $fetch: jest.fn() }, propsData: { langcode: 'es' } })
-    const settle = () => new Promise((resolve) => setTimeout(resolve))
+  test.each(['fetchConfig', 'fetchData'])(
+    'fetch - a %s that fails after the language changed leaves the component alone',
+    async (hook) => {
+      const fail = []
+      const CustomModule = {
+        name: 'CustomModule',
+        extends: DruxtModule,
+        druxt: {
+          [hook]: () => new Promise((resolve, reject) => fail.push(reject)),
+        },
+      }
+      const wrapper = mount(CustomModule, {
+        localVue,
+        mocks: { ...mocks, $fetch: jest.fn() },
+        propsData: { langcode: 'es' },
+      })
+      const settle = () => new Promise((resolve) => setTimeout(resolve))
 
-    // The Spanish request fails once the language is English, so its error is not shown.
-    const before = wrapper.vm.component
-    const stale = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    await wrapper.setProps({ langcode: 'en' })
-    fail.shift()(new Error('Spanish'))
-    await stale
-    expect(wrapper.vm.component).toBe(before)
+      // The Spanish request fails once the language is English, so its error is not shown.
+      const before = wrapper.vm.component
+      const stale = wrapper.vm.$options.fetch.call(wrapper.vm)
+      await settle()
+      await wrapper.setProps({ langcode: 'en' })
+      fail.shift()(new Error('Spanish'))
+      await stale
+      expect(wrapper.vm.component).toBe(before)
 
-    // A request that fails in the language it started in shows its error.
-    const current = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    fail.shift()(new Error('English'))
-    await current
-    expect(wrapper.vm.component.is).toBe('DruxtDebug')
-    expect(wrapper.vm.component.props.summary).toBe('English')
-  })
+      // A request that fails in the language it started in shows its error.
+      const current = wrapper.vm.$options.fetch.call(wrapper.vm)
+      await settle()
+      fail.shift()(new Error('English'))
+      await current
+      expect(wrapper.vm.component.is).toBe('DruxtDebug')
+      expect(wrapper.vm.component.props.summary).toBe('English')
+    },
+  )
 
   test('error', async () => {
     const CustomModule = {
@@ -363,7 +413,11 @@ describe('DruxtModule component', () => {
       extends: DruxtModule,
     }
 
-    let wrapper = mount(CustomModule, {localVue, mocks, stubs: ['DruxtDebug'] })
+    let wrapper = mount(CustomModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtDebug'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
@@ -374,11 +428,13 @@ describe('DruxtModule component', () => {
         status: '500',
         statusText: 'Test error',
         data: {
-          errors: [{
-            details: 'Test error'
-          }]
-        }
-      }
+          errors: [
+            {
+              details: 'Test error',
+            },
+          ],
+        },
+      },
     }
     wrapper.vm.error(err)
 
@@ -389,9 +445,11 @@ describe('DruxtModule component', () => {
 
     // Fetch config error.
     CustomModule.druxt = {
-      fetchConfig: async () => { throw new Error('Fetch config error') }
+      fetchConfig: async () => {
+        throw new Error('Fetch config error')
+      },
     }
-    wrapper = mount(CustomModule, {localVue, mocks, stubs: ['DruxtDebug'] })
+    wrapper = mount(CustomModule, { localVue, mocks, stubs: ['DruxtDebug'] })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     // Expect the component to be DruxtDebug.
     expect(wrapper.vm.component.is).toBe('DruxtDebug')
@@ -400,9 +458,11 @@ describe('DruxtModule component', () => {
 
     // Fetch data error.
     CustomModule.druxt = {
-      fetchData: async () => { throw new Error('Fetch data error') }
+      fetchData: async () => {
+        throw new Error('Fetch data error')
+      },
     }
-    wrapper = mount(CustomModule, {localVue, mocks, stubs: ['DruxtDebug'] })
+    wrapper = mount(CustomModule, { localVue, mocks, stubs: ['DruxtDebug'] })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     // Expect the component to be DruxtDebug.
     expect(wrapper.vm.component.is).toBe('DruxtDebug')
@@ -417,20 +477,19 @@ describe('DruxtModule component', () => {
         props: {
           test: {
             type: Boolean,
-            required: true
-          }
-        }
+            required: true,
+          },
+        },
       },
       $nuxt: {
-        context: {}
+        context: {},
       },
       $scopedSlots: {},
     }
     DruxtModule.methods.getScopedSlots.call(mock).default()
-    expect(mock.$createElement).toHaveBeenCalledWith(
-      'DruxtDebug',
-      { props: { summary: 'Missing required props: test.' } }
-    )
+    expect(mock.$createElement).toHaveBeenCalledWith('DruxtDebug', {
+      props: { summary: 'Missing required props: test.' },
+    })
   })
 
   test('custom module - no wrapper', async () => {
@@ -440,11 +499,15 @@ describe('DruxtModule component', () => {
       druxt: {
         componentOptions: () => {},
         propsData: () => ({ foo: 'bar' }),
-        slots: (h) => ({ default: () => h('div', ['test'] )}),
-      }
+        slots: (h) => ({ default: () => h('div', ['test']) }),
+      },
     }
 
-    const wrapper = mount(CustomModule, { localVue, mocks, stubs: ['DruxtWrapper'] })
+    const wrapper = mount(CustomModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtWrapper'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Data.
@@ -481,8 +544,8 @@ describe('DruxtModule component', () => {
       druxt: {
         componentOptions: () => {},
         propsData: () => ({ foo: 'bar' }),
-        slots: (h) => ({ default: () => h('div', ['test'] )}),
-      }
+        slots: (h) => ({ default: () => h('div', ['test']) }),
+      },
     }
 
     mocks.$fetchState.pending = true
@@ -497,8 +560,8 @@ describe('DruxtModule component', () => {
       druxt: {
         componentOptions: () => {},
         propsData: () => ({ foo: 'bar' }),
-        slots: (h) => ({ default: () => h('div', ['test'] )}),
-      }
+        slots: (h) => ({ default: () => h('div', ['test']) }),
+      },
     }
 
     const wrapper = mount(CustomModule, { localVue, mocks })
@@ -515,8 +578,14 @@ describe('DruxtModule component', () => {
   })
 
   test('pending - refetch does not keep an error', async () => {
-    const wrapper = mount(DruxtModule, { localVue, mocks, stubs: ['DruxtDebug'] })
-    wrapper.vm.error(new Error('test'), { component: { is: 'DruxtWrapper', options: [], settings: {} } })
+    const wrapper = mount(DruxtModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtDebug'],
+    })
+    wrapper.vm.error(new Error('test'), {
+      component: { is: 'DruxtWrapper', options: [], settings: {} },
+    })
     await localVue.nextTick()
     expect(wrapper.html()).toContain('druxtdebug')
 
@@ -527,7 +596,11 @@ describe('DruxtModule component', () => {
   })
 
   test('pending - an error with no component context renders the wrapper', async () => {
-    const wrapper = mount(DruxtModule, { localVue, mocks, stubs: ['DruxtDebug'] })
+    const wrapper = mount(DruxtModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtDebug'],
+    })
     // A `fetchConfig` failure calls `error()` without the wrapper component data.
     wrapper.vm.error(new Error('test'))
     await localVue.nextTick()
@@ -542,23 +615,27 @@ describe('DruxtModule component', () => {
     localVue.component('CustomModuleWrapper', {
       druxt: { foo: 'bar' },
       props: { foo: null },
-      render: () => null
+      render: () => null,
     })
 
     const CustomModule = {
       name: 'CustomModule',
       extends: DruxtModule,
       druxt: {
-        componentOptions: () => ([['wrapper']]),
+        componentOptions: () => [['wrapper']],
         async fetchConfig() {},
         async fetchData() {},
         propsData: () => ({ foo: 'bar' }),
         settings: (context, settings) => ({ ...settings, custom: true }),
-        slots: (h) => ({ default: () => h('div', ['test'] )}),
-      }
+        slots: (h) => ({ default: () => h('div', ['test']) }),
+      },
     }
 
-    const wrapper = mount(CustomModule, { localVue, mocks, stubs: ['DruxtWrapper'] })
+    const wrapper = mount(CustomModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtWrapper'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Data.
@@ -577,11 +654,13 @@ describe('DruxtModule component', () => {
     expect(wrapperData.druxt).toStrictEqual({ foo: 'bar' })
     expect(Object.keys(wrapperData.props)).toStrictEqual(['foo'])
 
-    expect(wrapper.vm.getModuleComponents()).toStrictEqual([{
-      global: true,
-      name: 'CustomModuleWrapper',
-      parts: ['Wrapper']
-    }])
+    expect(wrapper.vm.getModuleComponents()).toStrictEqual([
+      {
+        global: true,
+        name: 'CustomModuleWrapper',
+        parts: ['Wrapper'],
+      },
+    ])
     expect(wrapper.vm.getModulePropsData(wrapperData.props)).toStrictEqual({
       $attrs: { langcode: undefined },
       props: { foo: 'bar' },
@@ -606,20 +685,23 @@ describe('DruxtModule component', () => {
       name: 'CustomModule',
       extends: DruxtModule,
       druxt: {
-        componentOptions: () => ([['foo', 'bar'], ['foo', 'bar', 'baz']]),
+        componentOptions: () => [
+          ['foo', 'bar'],
+          ['foo', 'bar', 'baz'],
+        ],
         async fetchConfig() {},
         async fetchData() {},
         propsData: () => ({ foo: 'bar' }),
         settings: (context, settings) => ({ ...settings, custom: true }),
-        slots: (h) => ({ default: () => h('div', ['test'] )}),
-      }
+        slots: (h) => ({ default: () => h('div', ['test']) }),
+      },
     }
 
     const wrapper = mount(CustomModule, {
       localVue,
       mocks,
       // propsData: { langcode: 'en' },
-      stubs: ['DruxtWrapper']
+      stubs: ['DruxtWrapper'],
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
@@ -644,14 +726,20 @@ describe('DruxtModule component', () => {
 
   test('dev mode slot', async () => {
     mocks.$nuxt.context.isDev = true
-    const wrapper = mount(DruxtModule, { localVue, mocks, stubs: ['DruxtDebug'] })
+    const wrapper = mount(DruxtModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtDebug'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Default slot.
-    await wrapper.setData({ component: {
-      ...wrapper.vm.component,
-      options: ['Test'],
-    } })
+    await wrapper.setData({
+      component: {
+        ...wrapper.vm.component,
+        options: ['Test'],
+      },
+    })
     const slot = wrapper.vm.getScopedSlots().default.call(wrapper.vm)
     expect(slot.tag.endsWith('DruxtDebug')).toBe(true)
   })
@@ -659,7 +747,7 @@ describe('DruxtModule component', () => {
   test('custom default slot', async () => {
     const customModule = {
       extends: DruxtModule,
-      druxt: {}
+      druxt: {},
     }
 
     const scopedSlots = { default: jest.fn() }
@@ -687,7 +775,11 @@ describe('DruxtModule component', () => {
       },
     }
 
-    const wrapper = mount(SchemaModule, { localVue, mocks, stubs: ['DruxtWrapper'] })
+    const wrapper = mount(SchemaModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtWrapper'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     expect(wrapper.vm.component.propsData.schema).toStrictEqual({ id: 'view' })
 
@@ -715,7 +807,11 @@ describe('DruxtModule component', () => {
       },
     }
 
-    const wrapper = mount(CallbackModule, { localVue, mocks, stubs: ['DruxtWrapper'] })
+    const wrapper = mount(CallbackModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtWrapper'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     const first = wrapper.vm.component.propsData
 
@@ -733,11 +829,17 @@ describe('DruxtModule component', () => {
       druxt: {
         componentOptions: () => {},
         // Reads step, so the watcher runs, but never reports a different value.
-        propsData: ({ step }) => ({ label: step > 0 ? 'positive' : 'negative' }),
+        propsData: ({ step }) => ({
+          label: step > 0 ? 'positive' : 'negative',
+        }),
       },
     }
 
-    const wrapper = mount(PlainModule, { localVue, mocks, stubs: ['DruxtWrapper'] })
+    const wrapper = mount(PlainModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtWrapper'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     const first = wrapper.vm.component.propsData
 
@@ -756,11 +858,17 @@ describe('DruxtModule component', () => {
       props: { step: { type: Number, default: 1 } },
       druxt: {
         componentOptions: () => {},
-        propsData: ({ step }) => ({ entity: { title: 'same', included: undefined, step: step > 0 } }),
+        propsData: ({ step }) => ({
+          entity: { title: 'same', included: undefined, step: step > 0 },
+        }),
       },
     }
 
-    const wrapper = mount(EntityModule, { localVue, mocks, stubs: ['DruxtWrapper'] })
+    const wrapper = mount(EntityModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtWrapper'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     const first = wrapper.vm.component.propsData
 
@@ -779,7 +887,11 @@ describe('DruxtModule component', () => {
       },
     }
 
-    const wrapper = mount(ListModule, { localVue, mocks, stubs: ['DruxtWrapper'] })
+    const wrapper = mount(ListModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtWrapper'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     const first = wrapper.vm.component.propsData
 
@@ -792,7 +904,7 @@ describe('DruxtModule component', () => {
     localVue.component('SchemaModuleWrapper', {
       druxt: {},
       props: { schema: { type: Object, default: null } },
-      render: () => null
+      render: () => null,
     })
 
     const SchemaModule = {
@@ -800,7 +912,7 @@ describe('DruxtModule component', () => {
       extends: DruxtModule,
       props: { schema: { type: Object, default: () => ({ id: 'view' }) } },
       druxt: {
-        componentOptions: () => ([['wrapper']]),
+        componentOptions: () => [['wrapper']],
         propsData: ({ schema }) => ({ schema, label: schema.id }),
       },
     }
@@ -823,12 +935,18 @@ describe('DruxtModule component', () => {
       props: { schema: { type: Object, default: () => ({ id: 'view' }) } },
       druxt: {
         componentOptions: () => {},
-        fetchData: () => { throw new Error('Backend down') },
+        fetchData: () => {
+          throw new Error('Backend down')
+        },
         propsData: ({ schema }) => ({ schema }),
       },
     }
 
-    const wrapper = mount(BrokenModule, { localVue, mocks, stubs: ['DruxtDebug'] })
+    const wrapper = mount(BrokenModule, {
+      localVue,
+      mocks,
+      stubs: ['DruxtDebug'],
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     expect(wrapper.vm.component.is).toBe('DruxtDebug')
     const errorProps = wrapper.vm.component.props

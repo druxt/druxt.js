@@ -45,7 +45,7 @@ what shows where. Your Nuxt components decide how it looks.
      druxt: {
        baseUrl: 'https://api.umami.demo.druxtjs.org',
      },
-   };
+   }
    ```
 
    Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
@@ -123,7 +123,7 @@ export default {
       schema: true,
     },
   },
-};
+}
 </script>
 ```
 

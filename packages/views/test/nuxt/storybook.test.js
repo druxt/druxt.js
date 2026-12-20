@@ -7,9 +7,9 @@ const mock = {
   options: {
     buildDir: '',
     druxt: {
-      baseUrl: 'https://api.umami.demo.druxtjs.org'
-    }
-  }
+      baseUrl: 'https://api.umami.demo.druxtjs.org',
+    },
+  },
 }
 
 test('Nuxt Storybook', async () => {

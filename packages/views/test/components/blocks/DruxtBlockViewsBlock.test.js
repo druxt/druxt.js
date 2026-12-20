@@ -19,14 +19,21 @@ const stubs = ['druxt-view']
 const mountComponent = (entity, options = {}) => {
   const mocks = {
     $fetchState: {
-      pending: true
+      pending: true,
     },
-    $route: { meta: {} }
+    $route: { meta: {} },
   }
 
   const propsData = { block: entity }
 
-  return mount(DruxtBlockViewsBlock, { localVue, mocks, propsData, store, stubs, ...options })
+  return mount(DruxtBlockViewsBlock, {
+    localVue,
+    mocks,
+    propsData,
+    store,
+    stubs,
+    ...options,
+  })
 }
 
 describe('Component - DruxtBlockViewsBlock', () => {
@@ -41,9 +48,15 @@ describe('Component - DruxtBlockViewsBlock', () => {
 
   test('default', async () => {
     // The block's own id carries the theme name, so it is found by its plugin.
-    const blockQuery = new DrupalJsonApiParams().addFilter('plugin', 'views_block:promoted_items-block_1')
+    const blockQuery = new DrupalJsonApiParams().addFilter(
+      'plugin',
+      'views_block:promoted_items-block_1',
+    )
     const mockBlock = await getMockResource('block--block', blockQuery)
-    const viewQuery = new DrupalJsonApiParams().addFilter('drupal_internal__id', 'promoted_items')
+    const viewQuery = new DrupalJsonApiParams().addFilter(
+      'drupal_internal__id',
+      'promoted_items',
+    )
     const mockView = await getMockResource('view--view', viewQuery)
 
     const wrapper = mountComponent(mockBlock.data)
@@ -55,7 +68,7 @@ describe('Component - DruxtBlockViewsBlock', () => {
       displayId: 'block_1',
       langcode: undefined,
       uuid: mockView.data.id,
-      viewId: 'promoted_items'
+      viewId: 'promoted_items',
     })
   })
 })

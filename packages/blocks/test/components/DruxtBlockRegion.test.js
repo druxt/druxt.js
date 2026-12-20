@@ -24,10 +24,16 @@ const mountComponent = (name = null, options = {}) => {
 
   const mocks = {
     $fetchState: { pending: true },
-    $route: { meta: {} }
+    $route: { meta: {} },
   }
 
-  return shallowMount(DruxtBlockRegion, { localVue, mocks, propsData, store, ...options })
+  return shallowMount(DruxtBlockRegion, {
+    localVue,
+    mocks,
+    propsData,
+    store,
+    ...options,
+  })
 }
 
 describe('Component - DruxtBlockRegion', () => {
@@ -41,7 +47,8 @@ describe('Component - DruxtBlockRegion', () => {
     store.$druxt = new DruxtClient('https://api.umami.demo.druxtjs.org')
 
     DruxtRouterStore({ store })
-    store.$druxtRouter = () => new DruxtRouter('https://api.umami.demo.druxtjs.org')
+    store.$druxtRouter = () =>
+      new DruxtRouter('https://api.umami.demo.druxtjs.org')
     store.state.druxtRouter.route = {
       isHomePath: true,
       resolvedPath: '/en/node',
@@ -55,7 +62,12 @@ describe('Component - DruxtBlockRegion', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtBlockRegion.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtBlockRegion:content:0')
+    expect(
+      DruxtBlockRegion.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe('DruxtBlockRegion:content:0')
 
     // Props.
     expect(wrapper.vm.name).toBe('content')
@@ -92,7 +104,12 @@ describe('Component - DruxtBlockRegion', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtBlockRegion.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtBlockRegion:banner_top:0')
+    expect(
+      DruxtBlockRegion.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe('DruxtBlockRegion:banner_top:0')
 
     // Props.
     expect(wrapper.vm.name).toBe('banner_top')
@@ -129,24 +146,50 @@ describe('Component - DruxtBlockRegion', () => {
     ])
 
     // Assert that the results are correctly sorted.
-    expect(wrapper.vm.blocks[0].attributes.weight < wrapper.vm.blocks[1].attributes.weight).toBeTruthy()
+    expect(
+      wrapper.vm.blocks[0].attributes.weight <
+        wrapper.vm.blocks[1].attributes.weight,
+    ).toBeTruthy()
   })
 
   test('a block limited to a path shows under a language prefix that is not the langcode', () => {
     store.$druxt.options.prefixes = { en: '', es: 'spanish' }
-    const mocks = { $druxt: store.$druxt, $fetchState: { pending: true }, $route: { meta: {} } }
-    const wrapper = mountComponent('banner_top', { mocks, propsData: { langcode: 'es', name: 'banner_top', theme: 'umami' } })
-    const block = { attributes: { visibility: { request_path: { negate: false, pages: '/recipes' } } } }
+    const mocks = {
+      $druxt: store.$druxt,
+      $fetchState: { pending: true },
+      $route: { meta: {} },
+    }
+    const wrapper = mountComponent('banner_top', {
+      mocks,
+      propsData: { langcode: 'es', name: 'banner_top', theme: 'umami' },
+    })
+    const block = {
+      attributes: {
+        visibility: { request_path: { negate: false, pages: '/recipes' } },
+      },
+    }
 
-    store.state.druxtRouter.route = { isHomePath: false, resolvedPath: '/spanish/recipes' }
+    store.state.druxtRouter.route = {
+      isHomePath: false,
+      resolvedPath: '/spanish/recipes',
+    }
     expect(wrapper.vm.isVisible(block)).toBe(true)
 
     // The prefix is a whole path segment, percent-encoded or not.
-    store.state.druxtRouter.route = { isHomePath: false, resolvedPath: '/spanish-food/recipes' }
+    store.state.druxtRouter.route = {
+      isHomePath: false,
+      resolvedPath: '/spanish-food/recipes',
+    }
     expect(wrapper.vm.isVisible(block)).toBe(false)
     store.$druxt.options.prefixes = { en: '', fr: 'français' }
-    const french = mountComponent('banner_top', { mocks, propsData: { langcode: 'fr', name: 'banner_top', theme: 'umami' } })
-    store.state.druxtRouter.route = { isHomePath: false, resolvedPath: '/fran%C3%A7ais/recipes' }
+    const french = mountComponent('banner_top', {
+      mocks,
+      propsData: { langcode: 'fr', name: 'banner_top', theme: 'umami' },
+    })
+    store.state.druxtRouter.route = {
+      isHomePath: false,
+      resolvedPath: '/fran%C3%A7ais/recipes',
+    }
     expect(french.vm.isVisible(block)).toBe(true)
   })
 
@@ -156,7 +199,12 @@ describe('Component - DruxtBlockRegion', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtBlockRegion.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtBlockRegion:content:0')
+    expect(
+      DruxtBlockRegion.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe('DruxtBlockRegion:content:0')
 
     wrapper.vm.getScopedSlots().default()
     expect(scopedSlots.default).toHaveBeenCalledWith({
@@ -182,7 +230,11 @@ describe('Component - DruxtBlockRegion', () => {
     const pending = []
     const hold = () => new Promise((resolve) => pending.push(resolve))
     const wrapper = mountComponent('content', {
-      mocks: { $fetch: jest.fn(), $fetchState: { pending: true }, $route: { meta: {} } },
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $route: { meta: {} },
+      },
       propsData: { name: 'content', theme: 'umami', langcode: 'es' },
     })
     wrapper.vm.getCollection = hold

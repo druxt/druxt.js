@@ -24,13 +24,15 @@ describe('schema command', () => {
   })
 
   test('reports available modes when the requested one has no schema', async () => {
-    const data = await schema(clients, 'node--recipe', { mode: 'does_not_exist' })
+    const data = await schema(clients, 'node--recipe', {
+      mode: 'does_not_exist',
+    })
     expect(data.view).toBeNull()
     expect(data.form).toBeNull()
     expect(data.available).toContain('node--recipe--default--view')
 
     const out = renderSchema(data)
-    expect(out).toContain("No does_not_exist schema for node--recipe")
+    expect(out).toContain('No does_not_exist schema for node--recipe')
     expect(out).toContain('Available modes:')
   })
 
@@ -43,6 +45,8 @@ describe('schema command', () => {
   })
 
   test('rejects malformed resource types', async () => {
-    await expect(schema(clients, 'recipe')).rejects.toThrow('Invalid resource type')
+    await expect(schema(clients, 'recipe')).rejects.toThrow(
+      'Invalid resource type',
+    )
   })
 })

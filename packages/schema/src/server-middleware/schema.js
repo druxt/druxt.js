@@ -25,7 +25,11 @@ export const schemaHandler = (getSchema, getLabels) => async (req, res) => {
 
   let id
   try {
-    id = decodeURIComponent(String(req.url || '').split('?')[0].replace(/^\/+/, ''))
+    id = decodeURIComponent(
+      String(req.url || '')
+        .split('?')[0]
+        .replace(/^\/+/, ''),
+    )
   } catch (err) {
     id = ''
   }

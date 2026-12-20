@@ -10,7 +10,8 @@ const warned = new Set()
  *
  * @private
  */
-export const deprecationUrl = (registry, id) => `https://druxtjs.org/modules/${registry.module}/deprecations#${id}`
+export const deprecationUrl = (registry, id) =>
+  `https://druxtjs.org/modules/${registry.module}/deprecations#${id}`
 
 /**
  * Warns, once, that something deprecated is in use.
@@ -35,7 +36,9 @@ export const deprecate = (registry, id) => {
   warned.add(key)
 
   const { message } = (registry.deprecations || {})[id] || {}
-  console.warn(`[${registry.package}] ${message || `Deprecated: ${id}.`} See ${deprecationUrl(registry, id)}`)
+  console.warn(
+    `[${registry.package}] ${message || `Deprecated: ${id}.`} See ${deprecationUrl(registry, id)}`,
+  )
 }
 
 // Forgets which deprecations have been printed, for the tests.

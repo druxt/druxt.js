@@ -68,8 +68,12 @@ export default {
      */
     dayMinutes: (state, getters) => (day) =>
       state.plan[day].reduce((sum, id) => {
-        const attributes = ((getters.recipe(id) || {}).attributes) || {}
-        return sum + (attributes.field_preparation_time || 0) + (attributes.field_cooking_time || 0)
+        const attributes = (getters.recipe(id) || {}).attributes || {}
+        return (
+          sum +
+          (attributes.field_preparation_time || 0) +
+          (attributes.field_cooking_time || 0)
+        )
       }, 0),
 
     /**
@@ -110,7 +114,9 @@ export default {
      * @returns {string} Day label with the most minutes ('-' when empty).
      */
     busiestDay: (state, getters) =>
-      DAYS.slice().sort((a, b) => getters.dayMinutes(b) - getters.dayMinutes(a))[0],
+      DAYS.slice().sort(
+        (a, b) => getters.dayMinutes(b) - getters.dayMinutes(a),
+      )[0],
 
     /**
      * @param {object} state - The module state.
@@ -124,7 +130,7 @@ export default {
         state.plan[day].forEach((id) => {
           const category = getters.dayCategory(id)
           if (category) counts[category] = (counts[category] || 0) + 1
-        })
+        }),
       )
       const entries = Object.keys(counts).map((k) => `${k} ${counts[k]}`)
       return entries.join(' · ') || 'nothing planned yet'
@@ -150,7 +156,7 @@ export default {
           ;(ingredients || []).forEach((line) => {
             if (!list.includes(line)) list.push(line)
           })
-        })
+        }),
       )
       return list
     },
@@ -172,7 +178,10 @@ export default {
     REMOVE(state, { day, id }) {
       const plan = {}
       DAYS.forEach((d) => {
-        plan[d] = d === day ? state.plan[d].filter((x) => x !== id) : state.plan[d].slice()
+        plan[d] =
+          d === day
+            ? state.plan[d].filter((x) => x !== id)
+            : state.plan[d].slice()
       })
       state.plan = plan
     },

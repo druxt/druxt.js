@@ -11,15 +11,15 @@ From an example app's Cypress support file:
 
 ```js
 // <app>/test/cypress/support/e2e.js
-import '../../../../shared/cypress/commands';
-import './commands'; // app-local commands, if any
+import '../../../../shared/cypress/commands'
+import './commands' // app-local commands, if any
 ```
 
 Fixtures and selector helpers can be imported directly where needed:
 
 ```js
-import umami from '../../../../shared/cypress/fixtures/umami.json';
-import { byFetchKey, byTestId } from '../../../../shared/cypress/utils/selectors';
+import umami from '../../../../shared/cypress/fixtures/umami.json'
+import { byFetchKey, byTestId } from '../../../../shared/cypress/utils/selectors'
 ```
 
 (Path depth assumes the app follows `druxt-site`'s convention of

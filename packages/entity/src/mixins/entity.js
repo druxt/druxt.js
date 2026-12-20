@@ -61,7 +61,7 @@ const DruxtEntityMixin = {
      * The Entity value.
      * @type {object}
      */
-     value: {
+    value: {
       type: Object,
       default: undefined,
     },
@@ -84,14 +84,16 @@ const DruxtEntityMixin = {
      * Array of CSS classes.
      * @type {string[]}
      */
-    classes: ({ schema }) => schema && [
-      schema.id,
-      schema.resourceType,
-      schema.config.entityType,
-      schema.config.bundle,
-      schema.config.mode,
-      schema.config.schemaType,
-    ].join(' '),
+    classes: ({ schema }) =>
+      schema &&
+      [
+        schema.id,
+        schema.resourceType,
+        schema.config.entityType,
+        schema.config.bundle,
+        schema.config.mode,
+        schema.config.schemaType,
+      ].join(' '),
   },
 
   watch: {
@@ -101,8 +103,8 @@ const DruxtEntityMixin = {
       if (this.model !== this.value) {
         this.model = this.value
       }
-    }
-  }
+    },
+  },
 }
 
 export { DruxtEntityMixin }

@@ -59,7 +59,7 @@
  * }
  */
 
- /**
+/**
  * Druxt Schema configuration object.
  *
  * @typedef {object} SchemaConfiguration

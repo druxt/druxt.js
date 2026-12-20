@@ -15,7 +15,7 @@ module.exports = {
       },
     },
   },
-};
+}
 ```
 
 ### What replaces them
@@ -58,7 +58,7 @@ resolved per field via the
        // A field with several values arrives as an array, one value as an object.
        items: ({ value }) => (Array.isArray(value) ? value : [value]).filter((item) => item),
      },
-   };
+   }
    </script>
    ```
 

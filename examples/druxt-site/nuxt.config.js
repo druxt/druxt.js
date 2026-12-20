@@ -12,7 +12,9 @@ export default {
   // browsers rendered the page at a desktop-width layout viewport, then
   // scaled the whole thing down to fit.
   head: {
-    meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
+    meta: [
+      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+    ],
   },
   css: ['~/assets/css/main.css'],
   // The Druxt logo, pulsing, while the app boots.
@@ -35,10 +37,7 @@ export default {
   // Explicitly registers two wrapper components Nuxt's directory auto-scan
   // wasn't picking up - see plugins/druxt-wrappers.js.
   plugins: ['~/plugins/druxt-wrappers.js'],
-  modules: [
-    'druxt-auth',
-    'druxt-site'
-  ],
+  modules: ['druxt-auth', 'druxt-site'],
   druxt: {
     // The baseUrl of the Druxt enabled Drupal JSON:API server.
     baseUrl,
@@ -85,7 +84,7 @@ export default {
     // Druxt proxy settings.
     proxy: {
       // Proxy the JSON:API request via the Nuxt proxy to prevent CORS issues.
-      api: true
+      api: true,
 
       // Proxy the Drupal files system, using `sites/default/files` by default.
       // Disable the proxy, or set a specific site to proxy.
@@ -99,7 +98,6 @@ export default {
       // builds without the need of a live Drupal backend. The Route is still
       // is retrieved by the fetch hook instead.
       // middleware: false
-
       // Disable the wildcard router, which is enabled by default in the
       // DruxtSite module. With it off, your own code controls the routing.
       // wildcard: false
@@ -111,7 +109,7 @@ export default {
       // layout: false,
 
       // Set the backend theme for DruxtBlock layouts.
-      theme: 'umami'
+      theme: 'umami',
     },
 
     // DruxtViews module settings; https://druxtjs.org/modules/views
@@ -121,7 +119,7 @@ export default {
         // This reduces requests to just ID and type, and can be done manually
         // if the bundle filter has not been set in Drupal.
         bundleFilter: true,
-      }
-    }
-  }
+      },
+    },
+  },
 }
