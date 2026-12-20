@@ -81,7 +81,7 @@ export default {
     /**
      * Fetches the block in the new language. The component is reused when
      * the page changes language, and the store keeps each language's copy
-     * apart, so the copy already fetched does not stand in for it.
+     * apart, so the copy already fetched is for the old language only.
      *
      * Nuxt 2's `$fetch()` returns a fetch that is still running, and that
      * fetch has the old language. The watcher waits for it to end first.

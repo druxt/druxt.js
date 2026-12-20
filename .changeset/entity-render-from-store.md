@@ -4,6 +4,8 @@
 
 feat(#1019)!: a rendered entity follows its resource in the store, and a save shows everywhere the entity renders, a view's rows included.
 
-Unsaved edits stay on the component they were made in until a save or a Reset. The component's `dirty` property says whether there are any. It stays `false` for a form bound with `v-model` and for a new entity before its first save.
+Unsaved edits stay on their component until a save or Reset. `dirty` says whether there are any, and stays `false` for a new entity before its first save. Its own `entity` is the stored entity without those edits, or a copy of the model when the store's copy is missing or has fewer fields.
 
-A site that fetched again or called `$forceUpdate()` after a save can remove that. A wrapper component gets a new `entity` and `value` object when the stored entity changes. Read the prop each time. A change made to it in place counts as an unsaved edit.
+After `druxt/clearCache` the entity keeps its content and fetches again.
+
+A wrapper's `entity` and `value` props include the edits. Without unsaved edits, both are new objects when the stored entity changes. A change in place counts as an unsaved edit.
