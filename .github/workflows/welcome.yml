@@ -22,17 +22,52 @@ jobs:
     if: github.repository == 'druxt/druxt.js'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/first-interaction@1c4688942c71f71d4f5502a26ea67c331730fa4d # v3.1.0
-        with:
-          issue_message: |
+      # The contributor's own history, of the same kind as this event: a first
+      # issue gets the issue greeting, a first pull request the pull request
+      # one. Maintainers and bots get neither. The script reads the event
+      # payload and passes values to the API only, never into the script text.
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE_MESSAGE: |
             Thanks for opening your first issue on Druxt. A maintainer reads every new issue.
 
             - For a bug, the Druxt package and version, the steps to reproduce and what you expected make it quick to confirm.
             - To fix it yourself, say so here, then follow the [contributing guide](https://github.com/druxt/druxt.js/blob/0.x/CONTRIBUTING.md). Issues labelled [good first issue](https://github.com/druxt/druxt.js/labels/good%20first%20issue) and [help wanted](https://github.com/druxt/druxt.js/labels/help%20wanted) are ready to pick up.
-          pr_message: |
+          PR_MESSAGE: |
             Thanks for your first pull request to Druxt. A maintainer will review it.
 
             - CI waits for a maintainer to approve each run from a fork, so a check marked as waiting isn't a problem with your change.
             - The title becomes the commit on the release line, so write it as a [Conventional Commit](https://www.conventionalcommits.org), such as `fix(#123): keep the menu open`.
             - A change to a published package needs a changeset. The [add-changeset skill](https://github.com/druxt/druxt.js/blob/0.x/.agents/skills/add-changeset/SKILL.md) says when and how.
             - The [contributing guide](https://github.com/druxt/druxt.js/blob/0.x/CONTRIBUTING.md) lists the checks to run. Changes written with an AI coding agent are welcome, and the skills in `.agents/skills/` walk an agent through them.
+        with:
+          script: |
+            const item = context.payload.pull_request || context.payload.issue
+            const isPull = Boolean(context.payload.pull_request)
+            const author = item.user
+            const maintainer = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(item.author_association)
+            if (author.type === 'Bot' || maintainer) {
+              core.info(`Skipping: ${author.login} is a bot or a maintainer.`)
+              return
+            }
+
+            // Issues and pull requests the author opened before this one. The
+            // issues endpoint lists both, so keep the kind that matches.
+            const earlier = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo,
+              creator: author.login,
+              state: 'all',
+              per_page: 100,
+            })
+            const before = earlier.filter((other) =>
+              other.number < item.number && Boolean(other.pull_request) === isPull)
+            if (before.length) {
+              core.info(`Skipping: ${author.login} opened #${before[0].number} before.`)
+              return
+            }
+
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: item.number,
+              body: isPull ? process.env.PR_MESSAGE : process.env.ISSUE_MESSAGE,
+            })
