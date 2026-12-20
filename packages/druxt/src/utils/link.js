@@ -102,6 +102,22 @@ const isBelowBasePathFile = (pathname, basePath) => {
 }
 
 /**
+ * Checks whether the Druxt files proxy serves a path from the frontend.
+ *
+ * @private
+ *
+ * @param {string} pathname - The path.
+ * @param {(boolean|string)} [files] - The `druxt.proxy.files` setting.
+ *
+ * @returns {boolean} Whether the frontend serves the path.
+ */
+const isProxiedFile = (pathname, files) => {
+  if (!files) return false
+  const site = typeof files === 'string' ? files : 'default'
+  return pathname.startsWith(`/sites/${site}/files/`)
+}
+
+/**
  * Builds a Vue Router location from a parsed URL.
  *
  * @private
@@ -156,9 +172,9 @@ const getLinkUrl = (link) => {
  *   frontend router, with its path, query and hash, and `http:` and `https:`
  *   links to one host both match because the scheme is ignored.
  * - Drupal files, under `/sites/{site}/files/` or `/system/files/`, are plain
- *   links.
- * - Drupal files below the Drupal base path, such as
- *   `/drupal/sites/default/files/`, are plain links too.
+ *   links to Drupal, and so are files below the Drupal base path, such as
+ *   `/drupal/sites/default/files/`. A file the Druxt files proxy serves, set
+ *   with `druxt.proxy.files`, stays on the frontend.
  * - Any other absolute URL is a plain link.
  * - A fragment or query alone, such as `#details` or `?tab=2`, is `to` as
  *   given, so the router resolves it against the current route.
@@ -181,14 +197,16 @@ const resolveLink = (url, context = {}) => {
   if (/^[?#]/.test(url)) return { to: url }
 
   const target = parse(url)
-  if (!target || filePath.test(target.pathname)) return { href: url }
+  if (!target) return { href: url }
 
   // Drupal writes its paths with its base path, such as
   // `/drupal/sites/default/files/` for a site installed under `/drupal`.
   const drupal = context.baseUrl ? parse(context.baseUrl) : undefined
   const isAbsolute = absoluteUrl.test(url)
-  if (drupal && (!isAbsolute || drupal.host === target.host) && isBelowBasePathFile(target.pathname, drupal.pathname)) {
-    return { href: url }
+  const isFile = filePath.test(target.pathname) ||
+    (!!drupal && (!isAbsolute || drupal.host === target.host) && isBelowBasePathFile(target.pathname, drupal.pathname))
+  if (isFile) {
+    return { href: isAbsolute || !drupal || isProxiedFile(target.pathname, context.filesProxy) ? url : `${drupal.origin}${url}` }
   }
 
   if (isAbsolute) {
@@ -235,6 +253,7 @@ export { getFrontendUrl, getLinkUrl, resolveLink }
  *
  * @property {string} [baseUrl] - The Drupal base URL.
  * @property {string} [frontendUrl] - The frontend URL, such as `https://www.example.com` or `//www.example.com`.
+ * @property {(boolean|string)} [filesProxy] - The `druxt.proxy.files` setting, for files the frontend serves.
  */
 
 /**

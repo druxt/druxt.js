@@ -102,6 +102,7 @@ export default {
     resolveLink(entity) {
       return resolveLink(getMenuLinkUrl((entity || {}).attributes), {
         baseUrl: ((this.$druxt || {}).settings || {}).baseUrl,
+        filesProxy: (((this.$druxt || {}).settings || {}).proxy || {}).files,
         frontendUrl: this.frontendUrl,
       })
     },

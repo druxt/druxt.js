@@ -377,6 +377,7 @@ export default {
             if (!(item || {}).uri) return
             const { to, href } = resolveLink(getLinkUrl(item), {
               baseUrl: ((this.$druxt || {}).settings || {}).baseUrl,
+              filesProxy: (((this.$druxt || {}).settings || {}).proxy || {}).files,
               frontendUrl: getFrontendUrl(this.$ssrContext),
             })
             if (to) return h('NuxtLink', { attrs, props: { to } }, [item.title])

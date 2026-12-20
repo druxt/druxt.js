@@ -99,13 +99,14 @@ Each menu item links by its URL, not by its Drupal route name:
 | ----------------------------------------------------------- | --------------------------------------------------- |
 | A path, such as `/api`                                      | A `<nuxt-link>`, even if Drupal has no route for it |
 | An absolute URL on the Drupal host or the frontend host     | A `<nuxt-link>` to its path, query and hash         |
-| A Drupal file, under `/sites/*/files/` or `/system/files/`  | A plain `<a>`                                       |
+| A Drupal file, under `/sites/*/files/` or `/system/files/`  | A plain `<a>` to the file on Drupal                 |
 | Any other absolute URL                                      | A plain `<a>`                                       |
 | No URL, from a `<nolink>`, `<none>` or `<button>` menu link | A `<span>` with the menu item title                 |
 
 A path that only the Nuxt frontend serves, such as `/api`, opens without a
 full page reload. The scheme of an absolute URL does not matter, so `http:`
-and `https:` links to the same host both use the frontend router.
+and `https:` links to the same host both use the frontend router. A file
+that `druxt.proxy.files` serves from the frontend keeps its frontend path.
 
 With `menu.jsonApiMenuItems: false`, menus come from core JSON:API
 `menu_link_content` resources. Drupal 11.4 and later include the aliased path

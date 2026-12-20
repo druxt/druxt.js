@@ -210,6 +210,14 @@ describe('DruxtMenuItem link resolution', () => {
     expect(rendered(wrapper)).toStrictEqual({ href: url, text: 'Guide' })
   })
 
+  test('links a root-relative file to Drupal, unless the files proxy serves it', () => {
+    const entity = { attributes: { title: 'Guide', url: '/sites/default/files/guide.pdf', route: { name: '' } } }
+    expect(rendered(renderItem(entity, { $druxt: { settings: { baseUrl } } })))
+      .toStrictEqual({ href: `${baseUrl}/sites/default/files/guide.pdf`, text: 'Guide' })
+    expect(rendered(renderItem(entity, { $druxt: { settings: { baseUrl, proxy: { files: true } } } })))
+      .toStrictEqual({ href: '/sites/default/files/guide.pdf', text: 'Guide' })
+  })
+
   test('reads the frontend host from the request during server rendering', () => {
     const { frontendUrl } = DruxtMenuItemComponent.computed
     const request = (headers) => ({ $ssrContext: { req: { headers } } })

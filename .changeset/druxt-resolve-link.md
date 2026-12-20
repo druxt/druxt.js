@@ -9,6 +9,7 @@ import { getFrontendUrl, getLinkUrl, resolveLink } from 'druxt';
 
 const { to, href } = resolveLink(getLinkUrl(link), {
   baseUrl: this.$druxt.settings.baseUrl,
+  filesProxy: (this.$druxt.settings.proxy || {}).files,
   frontendUrl: getFrontendUrl(this.$ssrContext),
 });
 ```

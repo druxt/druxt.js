@@ -43,7 +43,8 @@ describe('resolveLink', () => {
     ['a protocol-relative Drupal host URL', '//cms.example.com/about', { to: { path: '/about' } }],
     ['a Drupal public file', 'https://cms.example.com/sites/default/files/guide.pdf', { href: 'https://cms.example.com/sites/default/files/guide.pdf' }],
     ['a Drupal private file', 'https://cms.example.com/system/files/report.pdf', { href: 'https://cms.example.com/system/files/report.pdf' }],
-    ['a relative file path', '/sites/default/files/guide.pdf', { href: '/sites/default/files/guide.pdf' }],
+    ['a root-relative public file', '/sites/default/files/guide.pdf', { href: 'https://cms.example.com/sites/default/files/guide.pdf' }],
+    ['a root-relative private file', '/system/files/report.pdf', { href: 'https://cms.example.com/system/files/report.pdf' }],
     ['an external URL', 'https://github.com/druxt/druxt.js', { href: 'https://github.com/druxt/druxt.js' }],
     ['a host that only starts with the Drupal host', 'https://cms.example.com.test/about', { href: 'https://cms.example.com.test/about' }],
     ['the Drupal hostname on another port', 'https://cms.example.com:8443/about', { href: 'https://cms.example.com:8443/about' }],
@@ -62,12 +63,30 @@ describe('resolveLink', () => {
   })
 
   test.each([
-    ['a public file', 'https://cms.example.com/drupal/sites/default/files/guide.pdf'],
-    ['a private file', 'https://cms.example.com/drupal/system/files/report.pdf'],
-    ['a root-relative public file', '/drupal/sites/default/files/guide.pdf'],
-    ['a root-relative private file', '/drupal/system/files/report.pdf'],
-  ])('keeps %s below the Drupal base path as a plain link', (_, url) => {
-    expect(resolveLink(url, { baseUrl: 'https://cms.example.com/drupal' })).toStrictEqual({ href: url })
+    ['a public file', 'https://cms.example.com/drupal/sites/default/files/guide.pdf', 'https://cms.example.com/drupal/sites/default/files/guide.pdf'],
+    ['a private file', 'https://cms.example.com/drupal/system/files/report.pdf', 'https://cms.example.com/drupal/system/files/report.pdf'],
+    ['a root-relative public file', '/drupal/sites/default/files/guide.pdf', 'https://cms.example.com/drupal/sites/default/files/guide.pdf'],
+    ['a root-relative private file', '/drupal/system/files/report.pdf', 'https://cms.example.com/drupal/system/files/report.pdf'],
+  ])('links %s below the Drupal base path to Drupal', (_, url, href) => {
+    expect(resolveLink(url, { baseUrl: 'https://cms.example.com/drupal' })).toStrictEqual({ href })
+  })
+
+  test.each([
+    ['the default files', true, '/sites/default/files/guide.pdf'],
+    ['a named site\'s files', 'example.com', '/sites/example.com/files/guide.pdf'],
+  ])('keeps a root-relative file on the frontend when the files proxy serves %s', (_, files, url) => {
+    expect(resolveLink(url, { ...context, filesProxy: files })).toStrictEqual({ href: url })
+  })
+
+  test.each([
+    ['another site\'s files', '/sites/other/files/guide.pdf'],
+    ['a private file', '/system/files/report.pdf'],
+  ])('links %s to Drupal when the files proxy does not serve it', (_, url) => {
+    expect(resolveLink(url, { ...context, filesProxy: true })).toStrictEqual({ href: `https://cms.example.com${url}` })
+  })
+
+  test('keeps a root-relative file as given when the Drupal host is not known', () => {
+    expect(resolveLink('/sites/default/files/guide.pdf')).toStrictEqual({ href: '/sites/default/files/guide.pdf' })
   })
 
   test('keeps a __proto__ query parameter', () => {

@@ -479,7 +479,10 @@ describe('DruxtField', () => {
       return element
     }
 
-    afterEach(() => { delete mocks.$druxt.settings.baseUrl })
+    afterEach(() => {
+      delete mocks.$druxt.settings.baseUrl
+      delete mocks.$druxt.settings.proxy
+    })
 
     test('links to the resolvable_uri, with its language prefix', async () => {
       const element = await renderLink({
@@ -501,6 +504,18 @@ describe('DruxtField', () => {
       const element = await renderLink({ title: 'Details', uri })
       expect(JSON.parse(element.dataset.to)).toBe(uri.replace('internal:', ''))
       expect(element.getAttribute('target')).toBeNull()
+    })
+
+    test('links a file to Drupal, unless the files proxy serves it', async () => {
+      mocks.$druxt.settings.baseUrl = 'https://api.umami.demo.druxtjs.org'
+      const link = { title: 'Guide', uri: 'base:sites/default/files/guide.pdf', resolvable_uri: '/sites/default/files/guide.pdf' }
+
+      let element = await renderLink(link)
+      expect(element.getAttribute('href')).toBe('https://api.umami.demo.druxtjs.org/sites/default/files/guide.pdf')
+
+      mocks.$druxt.settings.proxy = { files: true }
+      element = await renderLink(link)
+      expect(element.getAttribute('href')).toBe('/sites/default/files/guide.pdf')
     })
 
     test('routes an absolute URL on the Drupal host through the frontend router', async () => {
