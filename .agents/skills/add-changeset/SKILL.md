@@ -40,6 +40,7 @@ Sites that added a redirect to strip the slash can remove it.
 - Say what is true for the site now. Don't open with "fix": it renders as "Fixed …". Later paragraphs are indented beneath the bullet, and a code block needs a language. A Markdown heading would cut the release's section short.
 - A changeset that names several packages is copied into each of their changelogs. Write it about what they share. Naming a component from one of them, such as `DruxtMenu`, needs that package's name beside it, or a changeset of its own.
 - Write for someone upgrading Druxt. Say what changed for them and what they can do now, with a code sample when there is a new option. Leave out internal function names and how the fix works.
+- The changelog thanks the author of a pull request from outside the maintainers. When someone else finished their change, or the changeset arrives in a later commit, add a `Thanks: @their-login` line, and the entry credits that person instead.
 
 `yarn changeset` prompts for the same details and writes a file with a random name. Either way works.
 

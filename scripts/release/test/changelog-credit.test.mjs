@@ -1,0 +1,82 @@
+import { afterEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+
+const changelog = createRequire(import.meta.url)('../../../.changeset/changelog.cjs')
+const { getReleaseLine, github } = changelog
+
+const COMMIT = '96b3a089c5d2a3f1b8e7d6c5b4a3928170615243'
+const OTHER = '237a5ce9a1b2c3d4e5f60718293a4b5c6d7e8f90'
+const pullFor = github.pullFor
+const token = process.env.GITHUB_TOKEN
+
+afterEach(() => {
+  github.pullFor = pullFor
+  if (token === undefined) delete process.env.GITHUB_TOKEN
+  else process.env.GITHUB_TOKEN = token
+})
+
+const stub = (author) => {
+  const asked = []
+  github.pullFor = async (commit) => {
+    asked.push(commit)
+    return author
+  }
+  return asked
+}
+
+for (const association of ['CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'NONE']) {
+  test(`an outside contributor (${association}) is thanked at the end of the entry`, async () => {
+    stub({ login: 'BalderSKY', association, type: 'User' })
+    const line = await getReleaseLine({ summary: 'fix(#1157): drop input typed while another entity loads.', commit: COMMIT })
+    assert.match(line, /\/commit\/96b3a089[^)]*\)\) Thanks \[@BalderSKY\]\(https:\/\/github\.com\/BalderSKY\)\.$/)
+  })
+}
+
+for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+  test(`a maintainer (${association}) is not thanked`, async () => {
+    stub({ login: 'Decipher', association, type: 'User' })
+    const line = await getReleaseLine({ summary: 'fix(#1165): link a link field to its resolvable_uri.', commit: COMMIT })
+    assert.doesNotMatch(line, /Thanks/)
+  })
+}
+
+test('a bot is not thanked', async () => {
+  stub({ login: 'renovate[bot]', association: 'NONE', type: 'Bot' })
+  const line = await getReleaseLine({ summary: 'fix: update axios.', commit: COMMIT })
+  assert.doesNotMatch(line, /Thanks/)
+})
+
+test('the pull request is looked up by the commit that names the change', async () => {
+  const asked = stub(null)
+  await getReleaseLine({ summary: `fix: keep the slot.\n\nCommit: ${OTHER}`, commit: COMMIT })
+  assert.deepEqual(asked, [OTHER])
+})
+
+test('a Thanks line credits the people it names, and is left out of the body', async () => {
+  const asked = stub({ login: 'someone-else', association: 'CONTRIBUTOR', type: 'User' })
+  const line = await getReleaseLine({ summary: 'fix: keep the slot.\n\nThe store too.\nThanks: @BalderSKY, @second-person', commit: COMMIT })
+  assert.match(line, / Thanks \[@BalderSKY\]\(https:\/\/github\.com\/BalderSKY\) and \[@second-person\]\(https:\/\/github\.com\/second-person\)\.\n/)
+  assert.match(line, /\n {2}The store too\.$/)
+  assert.doesNotMatch(line, /Thanks:|someone-else/)
+  assert.deepEqual(asked, [])
+})
+
+test('a Thanks line in a code block stays an example', async () => {
+  stub(null)
+  const line = await getReleaseLine({ summary: 'docs: show the footer.\n\n```\nThanks: @someone\n```', commit: COMMIT })
+  assert.ok(line.includes('Thanks: @someone'), line)
+  assert.doesNotMatch(line, /Thanks \[@/)
+})
+
+test('an entry is written as before when the lookup fails', async () => {
+  stub(null)
+  const before = await getReleaseLine({ summary: 'fix: keep the slot.', commit: COMMIT })
+  github.pullFor = async () => { throw new Error('GitHub is down') }
+  assert.equal(await getReleaseLine({ summary: 'fix: keep the slot.', commit: COMMIT }), before)
+})
+
+test('without a token, nothing is looked up', async () => {
+  delete process.env.GITHUB_TOKEN
+  assert.equal(await pullFor(COMMIT), null)
+})
