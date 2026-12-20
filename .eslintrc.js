@@ -29,6 +29,28 @@ module.exports = {
   },
   overrides: [
     {
+      // Package source wraps comments at 80 columns, which Prettier leaves
+      // alone. Prettier wraps code at 80, so the code limit only catches a line
+      // it can't break. A JSDoc tag line may run on, as its description is one
+      // entry in the API reference, and so may a URL or a long string. Tests,
+      // scripts and examples are not held to it.
+      files: ['packages/*/src/**/*.js', 'packages/*/src/**/*.vue'],
+      rules: {
+        'max-len': [
+          'warn',
+          {
+            code: 120,
+            comments: 80,
+            ignoreUrls: true,
+            ignoreStrings: true,
+            ignoreTemplateLiterals: true,
+            ignoreRegExpLiterals: true,
+            ignorePattern: '^\\s*\\*\\s*@',
+          },
+        ],
+      },
+    },
+    {
       // A package's test helpers call jest's globals too.
       files: [
         '*.test.js',
