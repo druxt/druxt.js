@@ -26,16 +26,25 @@ export default {
     meta() {
       const a = this.entity.attributes
       const parts = []
-      if (a.field_difficulty) parts.push(a.field_difficulty[0].toUpperCase() + a.field_difficulty.slice(1))
-      if (a.field_preparation_time) parts.push(`${a.field_preparation_time} min`)
-      if (a.field_number_of_servings) parts.push(`serves ${a.field_number_of_servings}`)
+      if (a.field_difficulty)
+        parts.push(
+          a.field_difficulty[0].toUpperCase() + a.field_difficulty.slice(1),
+        )
+      if (a.field_preparation_time)
+        parts.push(`${a.field_preparation_time} min`)
+      if (a.field_number_of_servings)
+        parts.push(`serves ${a.field_number_of_servings}`)
       return parts.join(' · ')
     },
   },
 
   druxt: {
     query: {
-      include: ['field_media_image', 'field_media_image.field_media_image', 'field_recipe_category'],
+      include: [
+        'field_media_image',
+        'field_media_image.field_media_image',
+        'field_recipe_category',
+      ],
       fields: [
         'path',
         'title',

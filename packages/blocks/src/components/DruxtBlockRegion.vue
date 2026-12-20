@@ -76,7 +76,7 @@ export default {
      */
     name: {
       type: String,
-      default: 'content'
+      default: 'content',
     },
 
     /**
@@ -90,7 +90,7 @@ export default {
      */
     theme: {
       type: String,
-      required: true
+      required: true,
     },
   },
 
@@ -100,7 +100,7 @@ export default {
    * @property {object[]} blocks - The Block JSON:API resources.
    */
   data: () => ({
-    blocks: []
+    blocks: [],
   }),
 
   fetchKey(getCounter) {
@@ -113,8 +113,8 @@ export default {
    */
   computed: {
     ...mapState('druxtRouter', {
-      route: state => state.route
-    })
+      route: (state) => state.route,
+    }),
   },
 
   watch: {
@@ -124,7 +124,7 @@ export default {
 
     theme() {
       this.$fetch()
-    }
+    },
   },
 
   methods: {
@@ -142,9 +142,14 @@ export default {
       if ((block.attributes.visibility || {}).request_path) {
         let visible = false
         const { negate } = block.attributes.visibility.request_path
-        const pages = block.attributes.visibility.request_path.pages.split(/\r?\n/).filter(i => i)
+        const pages = block.attributes.visibility.request_path.pages
+          .split(/\r?\n/)
+          .filter((i) => i)
 
-        if (pages.includes('<front>') && (this.route.isHomePath || (!this.route.isHomePath && negate))) {
+        if (
+          pages.includes('<front>') &&
+          (this.route.isHomePath || (!this.route.isHomePath && negate))
+        ) {
           visible = true
         }
 
@@ -153,9 +158,18 @@ export default {
         // it percent-encoded.
         const path = this.route.resolvedPath || ''
         const segment = path.split('/')[1] || ''
-        const prefix = typeof (this.$druxt || {}).urlPrefix === 'function' ? this.$druxt.urlPrefix(this.lang) : this.lang
-        const resolvedPath = prefix && decodePrefix(segment) === decodePrefix(prefix) ? path.slice(segment.length + 1) : path
-        if (pages.includes(resolvedPath) || (!pages.includes(resolvedPath) && negate)) {
+        const prefix =
+          typeof (this.$druxt || {}).urlPrefix === 'function'
+            ? this.$druxt.urlPrefix(this.lang)
+            : this.lang
+        const resolvedPath =
+          prefix && decodePrefix(segment) === decodePrefix(prefix)
+            ? path.slice(segment.length + 1)
+            : path
+        if (
+          pages.includes(resolvedPath) ||
+          (!pages.includes(resolvedPath) && negate)
+        ) {
           visible = true
         }
 
@@ -171,8 +185,8 @@ export default {
      * Maps `druxt/getCollection` Vuex action to `this.getCollection`.
      */
     ...mapActions({
-      getCollection: 'druxt/getCollection'
-    })
+      getCollection: 'druxt/getCollection',
+    }),
   },
 
   /**
@@ -195,7 +209,10 @@ export default {
     async fetchConfig() {
       // A language switch while a request runs leaves its result for the fetch the switch starts.
       const lang = this.lang
-      const collection = await this.getCollection({ ...regionCollection(this), prefix: lang })
+      const collection = await this.getCollection({
+        ...regionCollection(this),
+        prefix: lang,
+      })
       if (this.isFetchCurrent(lang)) this.blocks = collection.data
     },
 
@@ -209,7 +226,10 @@ export default {
      */
     stored: (vm) => ({
       key: JSON.stringify([vm.name, vm.theme, vm.lang]),
-      held: vm.$store.getters['druxt/hasCollection']({ ...regionCollection(vm), prefix: vm.lang }),
+      held: vm.$store.getters['druxt/hasCollection']({
+        ...regionCollection(vm),
+        prefix: vm.lang,
+      }),
     }),
 
     /**
@@ -264,11 +284,15 @@ export default {
       })
 
       // Build default slot.
-      scopedSlots.default = (attrs) => h('div', this.blocks.map((block) =>
-        this.isVisible(block)
-          ? scopedSlots[block.attributes.drupal_internal__id](attrs)
-          : false
-      ))
+      scopedSlots.default = (attrs) =>
+        h(
+          'div',
+          this.blocks.map((block) =>
+            this.isVisible(block)
+              ? scopedSlots[block.attributes.drupal_internal__id](attrs)
+              : false,
+          ),
+        )
 
       return scopedSlots
     },
@@ -279,10 +303,10 @@ export default {
     template: {
       debug: '{ blocks, name, theme }',
       mixins: {
-        'DruxtBlocksRegionMixin': 'druxt-blocks'
-      }
-    }
-  }
+        DruxtBlocksRegionMixin: 'druxt-blocks',
+      },
+    },
+  },
 }
 
 /**

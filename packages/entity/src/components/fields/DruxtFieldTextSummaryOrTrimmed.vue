@@ -23,7 +23,9 @@ export default {
      * @default 600
      */
     trimLength() {
-      return (((this.schema || {}).settings || {}).display || {}).trim_length || 600
+      return (
+        (((this.schema || {}).settings || {}).display || {}).trim_length || 600
+      )
     },
   },
 
@@ -40,10 +42,8 @@ export default {
      * @return {string} The item's summary, or the value trimmed to the trim length.
      */
     format(item) {
-      return item.summary
-        ? item.summary
-        : item.value.slice(0, this.trimLength)
-    }
-  }
+      return item.summary ? item.summary : item.value.slice(0, this.trimLength)
+    },
+  },
 }
 </script>

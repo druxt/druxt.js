@@ -10,7 +10,10 @@
         @click="view = 'box'"
       >
         Box
-        <span class="bg-primary text-primary-content rounded-full min-w-[22px] px-1.5 text-center text-xs font-semibold">{{ ready ? count : 0 }}</span>
+        <span
+          class="bg-primary text-primary-content rounded-full min-w-[22px] px-1.5 text-center text-xs font-semibold"
+          >{{ ready ? count : 0 }}</span
+        >
       </button>
       <button
         v-else
@@ -30,15 +33,19 @@
           :key="label"
           type="button"
           class="flex-none rounded-full px-3.5 py-2 text-[13px] font-semibold cursor-pointer transition-colors"
-          :class="cat === label
-            ? 'bg-primary text-primary-content'
-            : 'border border-base-300 bg-base-100 text-base-content/70 hover:border-primary hover:text-primary'"
+          :class="
+            cat === label
+              ? 'bg-primary text-primary-content'
+              : 'border border-base-300 bg-base-100 text-base-content/70 hover:border-primary hover:text-primary'
+          "
           @click="pick(label)"
           v-text="label"
         />
       </div>
 
-      <div class="relative h-[46dvh] max-h-[560px] md:h-[560px] my-2 overflow-hidden">
+      <div
+        class="relative h-[46dvh] max-h-[560px] md:h-[560px] my-2 overflow-hidden"
+      >
         <transition name="rb-card" mode="out-in">
           <div
             v-if="card"
@@ -51,20 +58,50 @@
             @pointerup="onUp"
             @pointercancel="onUp"
           >
-            <img :src="card.img" :alt="card.title" class="w-full flex-none aspect-[4/3] object-cover pointer-events-none" />
+            <img
+              :src="card.img"
+              :alt="card.title"
+              class="w-full flex-none aspect-[4/3] object-cover pointer-events-none"
+            />
             <div class="flex-1 min-h-0 p-5 flex flex-col gap-2.5">
-              <span v-if="card.category" class="self-start badge bg-accent text-accent-content border-0 font-semibold">{{ card.category }}</span>
-              <h2 class="m-0 font-heading text-[28px] leading-[1.1] font-semibold">{{ card.title }}</h2>
-              <p class="m-0 text-sm leading-relaxed text-base-content/70 flex-1 min-h-0 overflow-hidden line-clamp-3">{{ summaryText }}</p>
+              <span
+                v-if="card.category"
+                class="self-start badge bg-accent text-accent-content border-0 font-semibold"
+                >{{ card.category }}</span
+              >
+              <h2
+                class="m-0 font-heading text-[28px] leading-[1.1] font-semibold"
+                >{{ card.title }}</h2
+              >
+              <p
+                class="m-0 text-sm leading-relaxed text-base-content/70 flex-1 min-h-0 overflow-hidden line-clamp-3"
+                >{{ summaryText }}</p
+              >
               <div class="flex gap-2 flex-wrap flex-none">
-                <span v-if="card.difficulty" class="badge bg-secondary text-secondary-content border-0 font-semibold capitalize">{{ card.difficulty }}</span>
-                <span v-if="card.prep" class="badge badge-outline">Prep {{ card.prep }} min</span>
-                <span v-if="card.cook" class="badge badge-outline">Cook {{ card.cook }} min</span>
+                <span
+                  v-if="card.difficulty"
+                  class="badge bg-secondary text-secondary-content border-0 font-semibold capitalize"
+                  >{{ card.difficulty }}</span
+                >
+                <span v-if="card.prep" class="badge badge-outline"
+                  >Prep {{ card.prep }} min</span
+                >
+                <span v-if="card.cook" class="badge badge-outline"
+                  >Cook {{ card.cook }} min</span
+                >
               </div>
             </div>
 
-            <span v-if="dx > 60" class="absolute top-6 left-6 border-[3px] border-secondary text-secondary bg-base-100/90 rounded-xl px-3.5 py-1.5 text-lg font-bold -rotate-[8deg]">SAVE</span>
-            <span v-if="dx < -60" class="absolute top-6 right-6 border-[3px] border-[#b3300f] text-[#b3300f] bg-base-100/90 rounded-xl px-3.5 py-1.5 text-lg font-bold rotate-[8deg]">SKIP</span>
+            <span
+              v-if="dx > 60"
+              class="absolute top-6 left-6 border-[3px] border-secondary text-secondary bg-base-100/90 rounded-xl px-3.5 py-1.5 text-lg font-bold -rotate-[8deg]"
+              >SAVE</span
+            >
+            <span
+              v-if="dx < -60"
+              class="absolute top-6 right-6 border-[3px] border-[#b3300f] text-[#b3300f] bg-base-100/90 rounded-xl px-3.5 py-1.5 text-lg font-bold rotate-[8deg]"
+              >SKIP</span
+            >
           </div>
         </transition>
 
@@ -72,23 +109,59 @@
           v-if="!$fetchState.pending && !card"
           class="absolute inset-0 border-2 border-dashed border-base-300 rounded-3xl flex flex-col items-center justify-center gap-4 text-center p-8"
         >
-          <h2 class="m-0 font-heading text-[26px] font-semibold">That's the whole deck</h2>
-          <p class="m-0 text-sm leading-relaxed text-base-content/70 max-w-[28ch]">{{ emptyLine }}</p>
-          <button type="button" class="btn btn-primary font-semibold" @click="reset">Start over</button>
+          <h2 class="m-0 font-heading text-[26px] font-semibold"
+            >That's the whole deck</h2
+          >
+          <p
+            class="m-0 text-sm leading-relaxed text-base-content/70 max-w-[28ch]"
+            >{{ emptyLine }}</p
+          >
+          <button
+            type="button"
+            class="btn btn-primary font-semibold"
+            @click="reset"
+            >Start over</button
+          >
         </div>
 
         <transition name="rb-toast">
-          <span v-if="toast" data-testid="rb-toast" class="absolute bottom-4 left-1/2 -translate-x-1/2 bg-secondary text-secondary-content rounded-full px-4 py-2 text-sm font-semibold shadow-lg">Saved to your box</span>
+          <span
+            v-if="toast"
+            data-testid="rb-toast"
+            class="absolute bottom-4 left-1/2 -translate-x-1/2 bg-secondary text-secondary-content rounded-full px-4 py-2 text-sm font-semibold shadow-lg"
+            >Saved to your box</span
+          >
         </transition>
       </div>
 
       <div v-if="card" class="flex gap-3">
-        <button type="button" data-testid="rb-skip" class="btn flex-1 btn-outline border-base-300 bg-base-100 text-base-content/70 hover:border-[#b3300f] hover:bg-base-100 hover:text-[#b3300f] font-semibold" @click="commit(-1)">Skip</button>
-        <button type="button" data-testid="rb-open" class="btn btn-outline border-base-300 bg-base-100 text-base-content/70 hover:border-primary hover:bg-base-100 hover:text-primary font-semibold" @click="openDetail">Open</button>
-        <button type="button" data-testid="rb-save" class="btn flex-1 btn-primary border-0 font-semibold" @click="commit(1)">Save</button>
+        <button
+          type="button"
+          data-testid="rb-skip"
+          class="btn flex-1 btn-outline border-base-300 bg-base-100 text-base-content/70 hover:border-[#b3300f] hover:bg-base-100 hover:text-[#b3300f] font-semibold"
+          @click="commit(-1)"
+          >Skip</button
+        >
+        <button
+          type="button"
+          data-testid="rb-open"
+          class="btn btn-outline border-base-300 bg-base-100 text-base-content/70 hover:border-primary hover:bg-base-100 hover:text-primary font-semibold"
+          @click="openDetail"
+          >Open</button
+        >
+        <button
+          type="button"
+          data-testid="rb-save"
+          class="btn flex-1 btn-primary border-0 font-semibold"
+          @click="commit(1)"
+          >Save</button
+        >
       </div>
 
-      <p class="m-0 pt-2 pb-2 md:pt-4 md:pb-6 text-xs leading-relaxed text-base-content/50 text-center">{{ hintLine }}</p>
+      <p
+        class="m-0 pt-2 pb-2 md:pt-4 md:pb-6 text-xs leading-relaxed text-base-content/50 text-center"
+        >{{ hintLine }}</p
+      >
     </template>
 
     <template v-else>
@@ -97,23 +170,52 @@
           v-if="!count"
           class="border-2 border-dashed border-base-300 rounded-3xl p-10 text-center flex flex-col gap-3 items-center"
         >
-          <h2 class="m-0 font-heading text-2xl font-semibold">Nothing saved yet</h2>
-          <p class="m-0 text-sm leading-relaxed text-base-content/70 max-w-[26ch]">Swipe right on a recipe and it ends up here. Your box stays on this device.</p>
-          <button type="button" class="btn btn-primary border-0 font-semibold" @click="view = 'deck'">Back to the deck</button>
+          <h2 class="m-0 font-heading text-2xl font-semibold"
+            >Nothing saved yet</h2
+          >
+          <p
+            class="m-0 text-sm leading-relaxed text-base-content/70 max-w-[26ch]"
+            >Swipe right on a recipe and it ends up here. Your box stays on this
+            device.</p
+          >
+          <button
+            type="button"
+            class="btn btn-primary border-0 font-semibold"
+            @click="view = 'deck'"
+            >Back to the deck</button
+          >
         </div>
 
-        <transition-group v-else name="rb-pop" tag="div" class="grid grid-cols-2 gap-3.5">
+        <transition-group
+          v-else
+          name="rb-pop"
+          tag="div"
+          class="grid grid-cols-2 gap-3.5"
+        >
           <div
             v-for="recipe of savedRecipes"
             :key="recipe.id"
             data-testid="rb-tile"
             class="bg-base-200 rounded-2xl overflow-hidden relative"
           >
-            <button type="button" class="block w-full text-left" @click="detailId = recipe.id">
-              <img :src="recipe.thumb" :alt="recipe.title" class="w-full h-[104px] object-cover" />
+            <button
+              type="button"
+              class="block w-full text-left"
+              @click="detailId = recipe.id"
+            >
+              <img
+                :src="recipe.thumb"
+                :alt="recipe.title"
+                class="w-full h-[104px] object-cover"
+              />
               <div class="p-2.5 pb-3.5 flex flex-col gap-1.5">
-                <h2 class="m-0 font-heading text-base leading-tight font-semibold">{{ recipe.title }}</h2>
-                <span class="text-xs text-base-content/50">{{ meta(recipe) }}</span>
+                <h2
+                  class="m-0 font-heading text-base leading-tight font-semibold"
+                  >{{ recipe.title }}</h2
+                >
+                <span class="text-xs text-base-content/50">{{
+                  meta(recipe)
+                }}</span>
               </div>
             </button>
             <button
@@ -131,7 +233,10 @@
 
       <div class="flex items-center gap-2.5 py-4 border-t border-base-300">
         <span class="w-2 h-2 rounded-full bg-secondary flex-none" />
-        <p class="m-0 text-xs leading-relaxed text-base-content/50">Saved on this device without an account or server: Vuex state written to localStorage, restored on load.</p>
+        <p class="m-0 text-xs leading-relaxed text-base-content/50"
+          >Saved on this device without an account or server: Vuex state written
+          to localStorage, restored on load.</p
+        >
       </div>
     </template>
 
@@ -211,7 +316,9 @@ export default {
     },
 
     hintLine: ({ card }) =>
-      card ? 'Drag the card, use the buttons, or press ← / →.' : 'Deck finished.',
+      card
+        ? 'Drag the card, use the buttons, or press ← / →.'
+        : 'Deck finished.',
 
     savedIds() {
       return this.$store.state.recipeBox.ids
@@ -311,7 +418,10 @@ export default {
     },
 
     meta: (recipe) =>
-      [recipe.difficulty, recipe.prep + recipe.cook ? `${recipe.prep + recipe.cook} min` : '']
+      [
+        recipe.difficulty,
+        recipe.prep + recipe.cook ? `${recipe.prep + recipe.cook} min` : '',
+      ]
         .filter(Boolean)
         .join(' · '),
 
@@ -328,7 +438,9 @@ export default {
 }
 
 .rb-card-enter-active {
-  transition: transform 0.22s ease-out, opacity 0.22s ease-out;
+  transition:
+    transform 0.22s ease-out,
+    opacity 0.22s ease-out;
 }
 
 .rb-card-enter {
@@ -338,7 +450,9 @@ export default {
 
 .rb-toast-enter-active,
 .rb-toast-leave-active {
-  transition: transform 0.22s ease-out, opacity 0.22s ease-out;
+  transition:
+    transform 0.22s ease-out,
+    opacity 0.22s ease-out;
 }
 
 .rb-toast-enter,
@@ -348,7 +462,9 @@ export default {
 }
 
 .rb-pop-enter-active {
-  transition: transform 0.22s ease-out, opacity 0.22s ease-out;
+  transition:
+    transform 0.22s ease-out,
+    opacity 0.22s ease-out;
 }
 
 .rb-pop-enter {
@@ -357,7 +473,9 @@ export default {
 }
 
 .rb-pop-leave-active {
-  transition: transform 0.22s ease-out, opacity 0.22s ease-out;
+  transition:
+    transform 0.22s ease-out,
+    opacity 0.22s ease-out;
   position: absolute;
 }
 

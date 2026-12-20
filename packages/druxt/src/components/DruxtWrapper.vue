@@ -33,7 +33,7 @@ export default {
       const attrs = { ...(this.$parent || {}).$attrs }
       delete attrs.id
       return attrs
-    }
-  }
+    },
+  },
 }
 </script>

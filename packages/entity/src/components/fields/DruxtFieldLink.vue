@@ -1,18 +1,12 @@
 <template>
-  <component
-    :is="wrapper.component"
-    v-bind="wrapper.props"
-  >
+  <component :is="wrapper.component" v-bind="wrapper.props">
     <!-- Label: Above -->
     <div v-if="$scopedSlots['label-above']">
       <slot name="label-above" />
     </div>
 
     <!-- Label: Inline -->
-    <slot
-      v-if="$scopedSlots['label-inline']"
-      name="label-inline"
-    />
+    <slot v-if="$scopedSlots['label-inline']" name="label-inline" />
 
     <!-- Items -->
     <component
@@ -75,7 +69,7 @@ export default {
         links[key] = {
           component: false,
           title: this.items[key].title,
-          props: {}
+          props: {},
         }
 
         // The URL comes from resolvable_uri when Drupal gives it, so a link
@@ -101,7 +95,7 @@ export default {
       }
 
       return links
-    }
+    },
   },
 
   mounted() {
