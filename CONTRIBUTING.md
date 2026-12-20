@@ -58,7 +58,7 @@ To resolve an issue or propose an improvement, use the following process to crea
 
 Maintainers don't assign issues. To work on one, open a pull request without asking first. When two pull requests fix the same issue, the first one ready for review gets the review.
 
-Keep a pull request, issue or comment about the change itself. Maintainers decline links to a contributor's own products or projects, and requests to list them in the documentation.
+Keep a pull request, issue or comment about the change itself. Maintainers decline links that promote a contributor's own products or projects, and requests to list them in the documentation. A link to your own repository that reproduces a bug is welcome.
 
 ## AI-assisted contributions
 
