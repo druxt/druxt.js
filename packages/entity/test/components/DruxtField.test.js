@@ -452,6 +452,82 @@ describe('DruxtField', () => {
     expect(wrapper.html()).toMatchSnapshot()
   })
 
+  describe('link - view', () => {
+    // Renders the route it was given, so tests can read it back.
+    const NuxtLink = {
+      name: 'NuxtLink',
+      props: ['to'],
+      render(h) {
+        return h('a', { attrs: { 'data-to': JSON.stringify(this.to) } }, this.$slots.default)
+      }
+    }
+
+    const renderLink = async (link) => {
+      const mockPage = await getMockResource('node--page')
+      const wrapper = await mountComponent({
+        entity: mockPage.data,
+        field: 'field_link',
+        schema: {
+          config: { schemaType: 'view' },
+          fields: [{ id: 'field_link', settings: { display: {} }, type: 'link' }],
+        },
+        data: { field_link: link },
+        options: { stubs: { NuxtLink } },
+      })
+      await wrapper.vm.$options.fetch.call(wrapper.vm)
+      const [element] = wrapper.element.firstElementChild.children
+      return element
+    }
+
+    afterEach(() => {
+      delete mocks.$druxt.settings.baseUrl
+      delete mocks.$druxt.settings.proxy
+    })
+
+    test('links to the resolvable_uri, with its language prefix', async () => {
+      const element = await renderLink({
+        title: 'Acerca de Umami',
+        uri: 'internal:/acerca-de-umami',
+        resolvable_uri: '/spanish/acerca-de-umami',
+      })
+      expect(JSON.parse(element.dataset.to)).toStrictEqual({ path: '/spanish/acerca-de-umami' })
+      expect(element.textContent).toBe('Acerca de Umami')
+    })
+
+    test('renders a <nolink> item as text', async () => {
+      const element = await renderLink({ title: 'Heading', uri: 'route:<nolink>', resolvable_uri: '' })
+      expect(element.tagName).toBe('SPAN')
+      expect(element.textContent).toBe('Heading')
+    })
+
+    test.each(['internal:#details', 'internal:?tab=2'])('keeps %s on the current page, in the current tab', async (uri) => {
+      const element = await renderLink({ title: 'Details', uri })
+      expect(JSON.parse(element.dataset.to)).toBe(uri.replace('internal:', ''))
+      expect(element.getAttribute('target')).toBeNull()
+    })
+
+    test('links a file to Drupal, unless the files proxy serves it', async () => {
+      mocks.$druxt.settings.baseUrl = 'https://api.umami.demo.druxtjs.org'
+      const link = { title: 'Guide', uri: 'base:sites/default/files/guide.pdf', resolvable_uri: '/sites/default/files/guide.pdf' }
+
+      let element = await renderLink(link)
+      expect(element.getAttribute('href')).toBe('https://api.umami.demo.druxtjs.org/sites/default/files/guide.pdf')
+
+      mocks.$druxt.settings.proxy = { files: true }
+      element = await renderLink(link)
+      expect(element.getAttribute('href')).toBe('/sites/default/files/guide.pdf')
+    })
+
+    test('routes an absolute URL on the Drupal host through the frontend router', async () => {
+      mocks.$druxt.settings.baseUrl = 'https://api.umami.demo.druxtjs.org'
+      const element = await renderLink({
+        title: 'Recipes',
+        uri: 'https://api.umami.demo.druxtjs.org/recipes?tag=12',
+      })
+      expect(JSON.parse(element.dataset.to)).toStrictEqual({ path: '/recipes', query: { tag: '12' } })
+    })
+  })
+
   test('text - form', async () => {
     const mockPage = await getMockResource('node--page')
     const wrapper = await mountComponent({

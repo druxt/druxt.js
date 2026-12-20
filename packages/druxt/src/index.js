@@ -78,6 +78,51 @@ export { deprecate } from './utils/deprecate'
 export { getLanguages } from './utils/languages'
 
 /**
+ * Gets the URL of a Drupal link field item, from `resolvable_uri` when Drupal
+ * gives it, so the URL keeps its language prefix and alias.
+ *
+ * @example @lang js
+ * import { getLinkUrl } from 'druxt'
+ * getLinkUrl({ uri: 'internal:/acerca-de-umami', resolvable_uri: '/spanish/acerca-de-umami' })
+ * // '/spanish/acerca-de-umami'
+ *
+ * @type {Function}
+ * @exports getLinkUrl
+ * @name getLinkUrl
+ * @see {@link /api/packages/druxt/utils/link|Links}
+ */
+export { getLinkUrl } from './utils/link'
+
+/**
+ * Resolves how a link goes to its URL: `to` for the frontend router, `href`
+ * for a plain link, or neither for text.
+ *
+ * @example @lang js
+ * import { getFrontendUrl, resolveLink } from 'druxt'
+ * const { to, href } = resolveLink(url, {
+ *   baseUrl: this.$druxt.settings.baseUrl,
+ *   frontendUrl: getFrontendUrl(this.$ssrContext),
+ * })
+ *
+ * @type {Function}
+ * @exports resolveLink
+ * @name resolveLink
+ * @see {@link /api/packages/druxt/utils/link|Links}
+ */
+export { resolveLink } from './utils/link'
+
+/**
+ * Gets the frontend URL, from the request during server rendering and the
+ * window location in the browser.
+ *
+ * @type {Function}
+ * @exports getFrontendUrl
+ * @name getFrontendUrl
+ * @see {@link /api/packages/druxt/utils/link|Links}
+ */
+export { getFrontendUrl } from './utils/link'
+
+/**
  * @deprecated in druxt:0.17.0 and is removed from druxt:2.0.0.
  *   Use DruxtModule instead.
  * @see https://druxtjs.org/modules/druxt/deprecations#druxtclass

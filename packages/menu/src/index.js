@@ -13,6 +13,16 @@ import { DruxtMenuNuxtModule } from './nuxtModule'
 export { DruxtMenu } from './menu.js'
 
 /**
+ * Gets the URL of a menu item.
+ *
+ * @type {Function}
+ * @exports getMenuLinkUrl
+ * @name getMenuLinkUrl
+ * @see {@link ./utils/link|Menu links}
+ */
+export { getMenuLinkUrl } from './utils/link.js'
+
+/**
  * The DruxtMenu vuex store.
  *
  * @type {object}
