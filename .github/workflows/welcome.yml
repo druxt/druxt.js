@@ -1,0 +1,38 @@
+name: Welcome
+
+# Greets someone on their first issue and their first pull request, with what
+# helps their contribution land.
+#
+# A workflow of its own, as it reacts to issue and pull request events that CI
+# must not run on. It checks out nothing and runs no code from the pull
+# request, so `pull_request_target` is safe here: it lets the greeting reach a
+# pull request from a fork, where a `pull_request` token can't comment.
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  welcome:
+    if: github.repository == 'druxt/druxt.js'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/first-interaction@1c4688942c71f71d4f5502a26ea67c331730fa4d # v3.1.0
+        with:
+          issue_message: |
+            Thanks for opening your first issue on Druxt. A maintainer reads every new issue.
+
+            - For a bug, the Druxt package and version, the steps to reproduce and what you expected make it quick to confirm.
+            - To fix it yourself, say so here, then follow the [contributing guide](https://github.com/druxt/druxt.js/blob/0.x/CONTRIBUTING.md). Issues labelled [good first issue](https://github.com/druxt/druxt.js/labels/good%20first%20issue) and [help wanted](https://github.com/druxt/druxt.js/labels/help%20wanted) are ready to pick up.
+          pr_message: |
+            Thanks for your first pull request to Druxt. A maintainer will review it.
+
+            - CI waits for a maintainer to approve each run from a fork, so a check marked as waiting isn't a problem with your change.
+            - The title becomes the commit on the release line, so write it as a [Conventional Commit](https://www.conventionalcommits.org), such as `fix(#123): keep the menu open`.
+            - A change to a published package needs a changeset. The [add-changeset skill](https://github.com/druxt/druxt.js/blob/0.x/.agents/skills/add-changeset/SKILL.md) says when and how.
+            - The [contributing guide](https://github.com/druxt/druxt.js/blob/0.x/CONTRIBUTING.md) lists the checks to run. Changes written with an AI coding agent are welcome, and the skills in `.agents/skills/` walk an agent through them.
