@@ -1111,7 +1111,7 @@ export default {
 
         return this.results.map((result) => h('DruxtEntity', {
           attrs: { ...attrs },
-          key: result.id,
+          key: `${result.type}:${result.id}:${this.mode}`,
           props: {
             langcode: this.lang,
             mode: this.mode,
