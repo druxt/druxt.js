@@ -15,7 +15,7 @@ export default function ({ store }) {
       try {
         window.localStorage.setItem(
           KEY,
-          JSON.stringify(store.state.recipeBox.ids)
+          JSON.stringify(store.state.recipeBox.ids),
         )
       } catch (e) {
         // Private browsing mode - the box lives for this session only.

@@ -11,7 +11,7 @@
     <hr />
 
     <button
-      style="margin-bottom: 1rem; padding: 0.5rem 1rem; cursor: pointer;"
+      style="margin-bottom: 1rem; padding: 0.5rem 1rem; cursor: pointer"
       @click="edit = !edit"
     >
       {{ edit ? '🔒 Lock editing' : '🔓 Enable editing' }}
@@ -24,11 +24,29 @@
             v-for="(item, index) in model"
             :key="item.entity.id"
             :class="{ edit }"
-            style="list-style: none; padding: 0.5rem; margin: 0.25rem 0; border: 1px solid #ddd; display: flex; align-items: center; gap: 0.5rem;"
+            style="
+              list-style: none;
+              padding: 0.5rem;
+              margin: 0.25rem 0;
+              border: 1px solid #ddd;
+              display: flex;
+              align-items: center;
+              gap: 0.5rem;
+            "
           >
-            <span v-if="edit" style="display: flex; gap: 0.25rem;">
-              <button @click="moveUp(index)" :disabled="index === 0" style="cursor: pointer;">↑</button>
-              <button @click="moveDown(index)" :disabled="index === model.length - 1" style="cursor: pointer;">↓</button>
+            <span v-if="edit" style="display: flex; gap: 0.25rem">
+              <button
+                :disabled="index === 0"
+                style="cursor: pointer"
+                @click="moveUp(index)"
+                >↑</button
+              >
+              <button
+                :disabled="index === model.length - 1"
+                style="cursor: pointer"
+                @click="moveDown(index)"
+                >↓</button
+              >
             </span>
             <NuxtLink :to="item.entity.attributes.url || '#'">
               {{ item.entity.attributes.title }}
@@ -38,9 +56,12 @@
       </template>
     </DruxtMenu>
 
-    <div v-if="edit && model.length" style="margin-top: 2rem;">
+    <div v-if="edit && model.length" style="margin-top: 2rem">
       <h2>JSON:API payload preview</h2>
-      <p>After reordering, this is the payload that would be sent to update the menu via JSON:API:</p>
+      <p
+        >After reordering, this is the payload that would be sent to update the
+        menu via JSON:API:</p
+      >
       <pre><code>{{ JSON.stringify(model.map((item, index) => ({
         id: item.entity.id,
         type: item.entity.type,
@@ -71,8 +92,10 @@ export default {
   mounted() {
     this.$watch(
       () => this.$refs.menu?.items,
-      (items) => { if (items) this.model = [...items] },
-      { immediate: true }
+      (items) => {
+        if (items) this.model = [...items]
+      },
+      { immediate: true },
     )
   },
 

@@ -14,13 +14,15 @@ describe('DruxtSchemaStore', () => {
     // Setup vuex store.
     store = new Vuex.Store()
     store.$druxtSchema = {
-      import: jest.fn(() => ({}))
+      import: jest.fn(() => ({})),
     }
     DruxtSchemaStore({ store })
   })
 
   test('init', () => {
-    expect(() => { DruxtSchemaStore({})({}) }).toThrow('Vuex store not found.')
+    expect(() => {
+      DruxtSchemaStore({})({})
+    }).toThrow('Vuex store not found.')
   })
 
   test('addSchema', () => {
@@ -60,7 +62,9 @@ describe('DruxtSchemaStore', () => {
 
   test('get - a flush during the load loads the schema again', async () => {
     const pending = []
-    store.$druxtSchema.import = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    store.$druxtSchema.import = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
 
     const request = store.dispatch('druxtSchema/get', { id: 'test' })
     await Promise.resolve()
@@ -71,7 +75,9 @@ describe('DruxtSchemaStore', () => {
 
     pending[1]({ version: 'fresh' })
     expect(await request).toStrictEqual({ version: 'fresh' })
-    expect(store.state.druxtSchema.schemas.test).toStrictEqual({ version: 'fresh' })
+    expect(store.state.druxtSchema.schemas.test).toStrictEqual({
+      version: 'fresh',
+    })
   })
 
   test('get - a flush during every load returns the last schema without storing it', async () => {
@@ -80,7 +86,9 @@ describe('DruxtSchemaStore', () => {
       return { version: 'last' }
     })
 
-    expect(await store.dispatch('druxtSchema/get', { id: 'test' })).toStrictEqual({ version: 'last' })
+    expect(
+      await store.dispatch('druxtSchema/get', { id: 'test' }),
+    ).toStrictEqual({ version: 'last' })
     expect(store.$druxtSchema.import).toHaveBeenCalledTimes(3)
     expect(store.state.druxtSchema.schemas).toStrictEqual({})
   })
@@ -89,18 +97,35 @@ describe('DruxtSchemaStore', () => {
       id: 'node--recipe--default--view',
       resourceType: 'node--recipe',
       fields: [
-        { id: 'field_preparation_time', description: 'Minutes', label: { text: 'Preparation time', position: 'above' } },
-        { id: 'field_difficulty', description: null, label: { text: 'Difficulty', position: 'inline' } },
+        {
+          id: 'field_preparation_time',
+          description: 'Minutes',
+          label: { text: 'Preparation time', position: 'above' },
+        },
+        {
+          id: 'field_difficulty',
+          description: null,
+          label: { text: 'Difficulty', position: 'inline' },
+        },
       ],
     }
     const spanish = {
-      'node--recipe': { field_preparation_time: { label: 'Tiempo de preparación', description: 'Minutos' } },
+      'node--recipe': {
+        field_preparation_time: {
+          label: 'Tiempo de preparación',
+          description: 'Minutos',
+        },
+      },
     }
     const resource = { resourceType: 'node--recipe', langcode: 'es' }
 
     beforeEach(() => {
-      store.$druxtSchema.import = jest.fn(async () => JSON.parse(JSON.stringify(built)))
-      store.$druxtSchema.labels = jest.fn(async (langcode) => (langcode === 'es' ? spanish : {}))
+      store.$druxtSchema.import = jest.fn(async () =>
+        JSON.parse(JSON.stringify(built)),
+      )
+      store.$druxtSchema.labels = jest.fn(async (langcode) =>
+        langcode === 'es' ? spanish : {},
+      )
     })
 
     test('gives the schema with the labels the language translates', async () => {
@@ -117,10 +142,14 @@ describe('DruxtSchemaStore', () => {
     test('leaves the built schema in the default language', async () => {
       await store.dispatch('druxtSchema/get', resource)
 
-      expect(await store.dispatch('druxtSchema/get', { resourceType: 'node--recipe' })).toStrictEqual(built)
+      expect(
+        await store.dispatch('druxtSchema/get', {
+          resourceType: 'node--recipe',
+        }),
+      ).toStrictEqual(built)
     })
 
-    test('loads a language\'s labels once, for every schema', async () => {
+    test("loads a language's labels once, for every schema", async () => {
       const first = await store.dispatch('druxtSchema/get', resource)
       await store.dispatch('druxtSchema/get', { ...resource, mode: 'teaser' })
 
@@ -135,15 +164,24 @@ describe('DruxtSchemaStore', () => {
     })
 
     test('the built schema for a language without translated labels', async () => {
-      const schema = await store.dispatch('druxtSchema/get', { ...resource, langcode: 'en' })
+      const schema = await store.dispatch('druxtSchema/get', {
+        ...resource,
+        langcode: 'en',
+      })
 
-      expect(schema).toBe(store.state.druxtSchema.schemas['node--recipe--default--view'])
+      expect(schema).toBe(
+        store.state.druxtSchema.schemas['node--recipe--default--view'],
+      )
     })
 
-    test('the built schema when the labels can\'t be loaded', async () => {
-      store.$druxtSchema.labels = jest.fn(async () => { throw new Error('No labels') })
+    test("the built schema when the labels can't be loaded", async () => {
+      store.$druxtSchema.labels = jest.fn(async () => {
+        throw new Error('No labels')
+      })
 
-      expect(await store.dispatch('druxtSchema/get', resource)).toStrictEqual(built)
+      expect(await store.dispatch('druxtSchema/get', resource)).toStrictEqual(
+        built,
+      )
     })
 
     test('a flush loads the labels again', async () => {
@@ -159,7 +197,12 @@ describe('DruxtSchemaStore', () => {
       const same = JSON.parse(JSON.stringify(built))
       store.$druxtSchema.import = jest.fn(async () => same)
       let release
-      store.$druxtSchema.labels = jest.fn(() => new Promise((resolve) => { release = () => resolve(spanish) }))
+      store.$druxtSchema.labels = jest.fn(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(spanish)
+          }),
+      )
 
       const pending = store.dispatch('druxtSchema/get', resource)
       await new Promise((resolve) => setTimeout(resolve))
@@ -168,7 +211,9 @@ describe('DruxtSchemaStore', () => {
       release()
       await pending
 
-      expect(store.state.druxtSchema.schemas['node--recipe--default--view@es']).toBe(undefined)
+      expect(
+        store.state.druxtSchema.schemas['node--recipe--default--view@es'],
+      ).toBe(undefined)
     })
   })
 })

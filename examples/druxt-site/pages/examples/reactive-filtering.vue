@@ -5,8 +5,8 @@
       Live re-ranking over a multi-value <code>field_ingredients</code> list:
       toggle ingredient chips or type into the free-text input and the recipes
       re-rank by ingredient coverage, with a 250ms debounced watcher on the
-      input. No backend filtering — everything is computed client-side from
-      one JSON:API collection request.
+      input. No backend filtering — everything is computed client-side from one
+      JSON:API collection request.
     </p>
 
     <div class="rf-panel">
@@ -43,7 +43,9 @@
         </div>
 
         <div class="rf-status">
-          <span v-text="typing ? 'watcher: debouncing (250ms)…' : 'watcher: idle'" />
+          <span
+            v-text="typing ? 'watcher: debouncing (250ms)…' : 'watcher: idle'"
+          />
           <span v-text="termsLabel" />
         </div>
       </div>
@@ -123,7 +125,7 @@ export default {
     })
 
     const included = Object.fromEntries(
-      (resources.included || []).map((resource) => [resource.id, resource])
+      (resources.included || []).map((resource) => [resource.id, resource]),
     )
     // Relationship data is an array for multi-value fields (category) and
     // a plain object for single-value fields (image refs) - normalize to
@@ -147,7 +149,8 @@ export default {
       )
     }
     const category = (entity) => {
-      const term = included[first(entity.relationships.field_recipe_category).id]
+      const term =
+        included[first(entity.relationships.field_recipe_category).id]
       return term && term.attributes.name
     }
 
@@ -192,15 +195,12 @@ export default {
         .map((recipe) => {
           const matched = terms.length
             ? recipe.ingredients.filter((ingredient) =>
-                terms.some((term) =>
-                  ingredient.toLowerCase().includes(term)
-                )
+                terms.some((term) => ingredient.toLowerCase().includes(term)),
               ).length
             : 0
           const total = recipe.ingredients.length
-          const pct = terms.length && total
-            ? Math.round((matched / total) * 100)
-            : 0
+          const pct =
+            terms.length && total ? Math.round((matched / total) * 100) : 0
           return {
             ...recipe,
             pct,
@@ -210,9 +210,7 @@ export default {
               : `${total} ingredients`,
           }
         })
-        .sort(
-          (a, b) => b.pct - a.pct || a.title.localeCompare(b.title)
-        )
+        .sort((a, b) => b.pct - a.pct || a.title.localeCompare(b.title))
         .slice(0, 6),
   },
 

@@ -11,7 +11,7 @@ describe('Component - DruxtFieldTextDefault', () => {
   test('default', async () => {
     const propsData = {
       value: [{ processed: 'DruxtFieldTextDefault' }],
-      schema: {}
+      schema: {},
     }
     const wrapper = shallowMount(DruxtFieldTextDefault, { localVue, propsData })
 

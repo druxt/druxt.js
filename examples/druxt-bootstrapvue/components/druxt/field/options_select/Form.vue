@@ -5,7 +5,11 @@
     <div>
       <select v-model="model">
         <option value="">&mdash; not set &mdash;</option>
-        <option v-for="(label, value) in allowedValues" :key="value" :value="value">
+        <option
+          v-for="(label, value) in allowedValues"
+          :key="value"
+          :value="value"
+        >
           {{ label }}
         </option>
       </select>

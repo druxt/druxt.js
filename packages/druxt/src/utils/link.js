@@ -54,7 +54,7 @@ const parse = (url) => {
  *
  * @returns {string|undefined} The host, with the port if the URL has one.
  */
-const getHost = (url) => url ? (parse(url) || {}).host : undefined
+const getHost = (url) => (url ? (parse(url) || {}).host : undefined)
 
 /**
  * Converts a Drupal link field URI to a URL.
@@ -79,7 +79,9 @@ const uriToUrl = (uri) => {
       return `/${value}`
     case 'route':
       // The frontend cannot resolve other routes.
-      return Object.prototype.hasOwnProperty.call(specialRoutes, value) ? specialRoutes[value] : ''
+      return Object.prototype.hasOwnProperty.call(specialRoutes, value)
+        ? specialRoutes[value]
+        : ''
     default:
       return uri
   }
@@ -98,7 +100,11 @@ const uriToUrl = (uri) => {
  */
 const isBelowBasePathFile = (pathname, basePath) => {
   const base = basePath.replace(/\/+$/, '')
-  return !!base && pathname.startsWith(`${base}/`) && filePath.test(pathname.slice(base.length))
+  return (
+    !!base &&
+    pathname.startsWith(`${base}/`) &&
+    filePath.test(pathname.slice(base.length))
+  )
 }
 
 /**
@@ -131,9 +137,16 @@ const toLocation = ({ pathname, searchParams, hash }) => {
 
   const query = {}
   for (const [key, value] of searchParams) {
-    const next = Object.prototype.hasOwnProperty.call(query, key) ? [].concat(query[key], value) : value
+    const next = Object.prototype.hasOwnProperty.call(query, key)
+      ? [].concat(query[key], value)
+      : value
     // Defined, not assigned, so a key such as `__proto__` is kept as a key.
-    Object.defineProperty(query, key, { value: next, enumerable: true, writable: true, configurable: true })
+    Object.defineProperty(query, key, {
+      value: next,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
   }
   if (Object.keys(query).length) location.query = query
   if (hash) location.hash = hash
@@ -203,15 +216,28 @@ const resolveLink = (url, context = {}) => {
   // `/drupal/sites/default/files/` for a site installed under `/drupal`.
   const drupal = context.baseUrl ? parse(context.baseUrl) : undefined
   const isAbsolute = absoluteUrl.test(url)
-  const isFile = filePath.test(target.pathname) ||
-    (!!drupal && (!isAbsolute || drupal.host === target.host) && isBelowBasePathFile(target.pathname, drupal.pathname))
+  const isFile =
+    filePath.test(target.pathname) ||
+    (!!drupal &&
+      (!isAbsolute || drupal.host === target.host) &&
+      isBelowBasePathFile(target.pathname, drupal.pathname))
   if (isFile) {
-    return { href: isAbsolute || !drupal || isProxiedFile(target.pathname, context.filesProxy) ? url : `${drupal.origin}${url}` }
+    return {
+      href:
+        isAbsolute ||
+        !drupal ||
+        isProxiedFile(target.pathname, context.filesProxy)
+          ? url
+          : `${drupal.origin}${url}`,
+    }
   }
 
   if (isAbsolute) {
-    const hosts = [context.baseUrl, context.frontendUrl].map(getHost).filter(Boolean)
-    const isSite = /^https?:$/.test(target.protocol) && hosts.includes(target.host)
+    const hosts = [context.baseUrl, context.frontendUrl]
+      .map(getHost)
+      .filter(Boolean)
+    const isSite =
+      /^https?:$/.test(target.protocol) && hosts.includes(target.host)
     return isSite ? { to: toLocation(target) } : { href: url }
   }
 
@@ -237,7 +263,9 @@ const resolveLink = (url, context = {}) => {
 const getFrontendUrl = (ssrContext) => {
   const { headers } = (ssrContext || {}).req || {}
   if (headers) {
-    const host = String(headers['x-forwarded-host'] || headers.host || '').split(',')[0].trim()
+    const host = String(headers['x-forwarded-host'] || headers.host || '')
+      .split(',')[0]
+      .trim()
     return host ? `//${host}` : undefined
   }
 

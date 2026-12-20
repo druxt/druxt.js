@@ -42,7 +42,7 @@ request.
      druxt: {
        baseUrl: 'https://api.umami.demo.druxtjs.org',
      },
-   };
+   }
    ```
 
    Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
@@ -77,7 +77,7 @@ export default {
       ],
     },
   },
-};
+}
 ```
 
 ### Refresh schemas without a rebuild
@@ -91,7 +91,7 @@ export default {
     cache: { secret: process.env.DRUXT_CACHE_SECRET },
     schema: { refresh: true },
   },
-};
+}
 ```
 
 - The server regenerates a schema the first time a page needs it, and holds it until the next cache clear, `POST /_druxt/cache/clear` or `druxt/clearCache`. Have Drupal call the clear when configuration changes, as for content.
@@ -107,18 +107,18 @@ export default {
 A static site served by its own Node server can offer the same refresh. Serve the route the browser asks, and clear the held schemas where the server handles Drupal's purge:
 
 ```js
-const { createSchemaRefresh } = require('druxt-schema');
+const { createSchemaRefresh } = require('druxt-schema')
 
-const schemas = createSchemaRefresh('https://example.com');
+const schemas = createSchemaRefresh('https://example.com')
 
 // In the request handler.
 if (pathname.startsWith('/_druxt/schema/')) {
-  req.url = pathname.slice('/_druxt/schema'.length);
-  return schemas.handler(req, res);
+  req.url = pathname.slice('/_druxt/schema'.length)
+  return schemas.handler(req, res)
 }
 
 // Where the server handles Drupal's purge.
-schemas.clear();
+schemas.clear()
 ```
 
 Create the refresh once and keep it. A `DruxtSchema` instance keeps the configuration it has read for as long as it lives, so one held by your own code never shows a renamed field. The refresh starts a new instance on each clear.

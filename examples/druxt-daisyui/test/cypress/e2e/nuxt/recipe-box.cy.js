@@ -40,10 +40,22 @@ it('druxt-daisyui: Recipe Box deck - save, skip, and persistence', () => {
     const { x, y, width } = $card[0].getBoundingClientRect()
     const startX = x + width / 2
     cy.get('[data-testid="rb-card"]')
-      .trigger('pointerdown', { pointerId: 1, clientX: startX, clientY: y + 200 })
-      .trigger('pointermove', { pointerId: 1, clientX: startX + 110, clientY: y + 200 })
+      .trigger('pointerdown', {
+        pointerId: 1,
+        clientX: startX,
+        clientY: y + 200,
+      })
+      .trigger('pointermove', {
+        pointerId: 1,
+        clientX: startX + 110,
+        clientY: y + 200,
+      })
       .contains('SAVE')
-      .trigger('pointerup', { pointerId: 1, clientX: startX + 110, clientY: y + 200 })
+      .trigger('pointerup', {
+        pointerId: 1,
+        clientX: startX + 110,
+        clientY: y + 200,
+      })
   })
   cy.wait(400)
   cy.get('[data-testid="rb-view-box"] span').should('have.text', '3')
@@ -76,12 +88,12 @@ it('druxt-daisyui: In-page detail panel saves to the same box', () => {
   cy.get('[data-testid="rdp-panel"]').should('be.visible')
   cy.get('[data-testid="rdp-panel"] [data-testid="rb-detail-save"]').should(
     'have.text',
-    'Save to box'
+    'Save to box',
   )
   cy.get('[data-testid="rdp-panel"] [data-testid="rb-detail-save"]').click()
   cy.get('[data-testid="rdp-panel"] [data-testid="rb-detail-save"]').should(
     'have.text',
-    'Saved to box'
+    'Saved to box',
   )
 
   cy.get('[data-testid="rdp-close"]').click()

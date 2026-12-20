@@ -9,4 +9,4 @@
  * @see https://druxtjs.org/modules/druxt/deprecations#druxtcomponentmixin
  * @private
  */
- export { DruxtComponentMixin } from './component'
+export { DruxtComponentMixin } from './component'

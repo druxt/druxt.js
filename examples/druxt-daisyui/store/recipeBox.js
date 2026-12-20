@@ -18,5 +18,8 @@ export const mutations = {
 
 export const getters = {
   count: ({ ids }) => ids.length,
-  has: ({ ids }) => (id) => ids.includes(id),
+  has:
+    ({ ids }) =>
+    (id) =>
+      ids.includes(id),
 }

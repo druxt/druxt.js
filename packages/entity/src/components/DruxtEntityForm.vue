@@ -20,8 +20,12 @@ const withLaterEdits = (saved, sent, model) => {
       if (!(key in (model[part] || {})) && data[part]) delete data[part][key]
     }
     for (const [key, value] of Object.entries(model[part] || {})) {
-      if (JSON.stringify(value) === JSON.stringify((sent[part] || {})[key])) continue
-      data[part] = { ...(data[part] || {}), [key]: JSON.parse(JSON.stringify(value)) }
+      if (JSON.stringify(value) === JSON.stringify((sent[part] || {})[key]))
+        continue
+      data[part] = {
+        ...(data[part] || {}),
+        [key]: JSON.parse(JSON.stringify(value)),
+      }
     }
   }
   return data
@@ -130,7 +134,10 @@ export default {
       if (this.storedEntity && this.hasModelFields(this.storedEntity)) {
         this.setModelFromStore(this.entity)
       } else {
-        const copy = typeof this._druxtPristine === 'string' ? JSON.parse(this._druxtPristine) : {}
+        const copy =
+          typeof this._druxtPristine === 'string'
+            ? JSON.parse(this._druxtPristine)
+            : {}
         if (copy.id !== this.uuid) return
         // The copy keeps the language it loaded in, which a language change
         // made meanwhile hasn't loaded yet. A save waits for that language.
@@ -157,16 +164,25 @@ export default {
       // A parent's value is the model whatever the store has, so `entity` is
       // that value.
       const fromParent = this.value !== undefined && this.value !== null
-      if (this.storedEntity && (fromParent || this.hasModelFields(this.storedEntity))) {
+      if (
+        this.storedEntity &&
+        (fromParent || this.hasModelFields(this.storedEntity))
+      ) {
         this.setModelFromStore(this.entity)
       } else if (!fromParent && (this.uuid || this.storedEntity)) {
         // The store doesn't have the whole entity, as happens while it loads
         // again after a flush. Reset to the pristine copy instead. While another
         // entity loads, that copy is still the previous entity's, so it is
         // used only when its ID matches.
-        const copy = typeof this._druxtPristine === 'string' ? JSON.parse(this._druxtPristine) : {}
+        const copy =
+          typeof this._druxtPristine === 'string'
+            ? JSON.parse(this._druxtPristine)
+            : {}
         if (copy.id !== (this.uuid || (this.model || {}).id)) return false
-        this.setModelFromStore({ ...copy, included: (this.model || {}).included })
+        this.setModelFromStore({
+          ...copy,
+          included: (this.model || {}).included,
+        })
       }
       this.response = undefined
       /**
@@ -191,7 +207,13 @@ export default {
       // While another entity loads, the model is still the previous entity's.
       // A save now would write to that entity.
       const fromParent = this.value !== undefined && this.value !== null
-      if (!fromParent && this.uuid && (this.model || {}).id && this.model.id !== this.uuid) return false
+      if (
+        !fromParent &&
+        this.uuid &&
+        (this.model || {}).id &&
+        this.model.id !== this.uuid
+      )
+        return false
       this.submitting = true
 
       let method = 'createResource'
@@ -213,12 +235,22 @@ export default {
         // Send the request in the form's language, which is also where its
         // answer is stored. Send a copy of `sent` and not the model: the client
         // builds the request after a wait, and the model can change by then.
-        this.response = await this.$druxt[method](JSON.parse(JSON.stringify(sent)), lang)
+        this.response = await this.$druxt[method](
+          JSON.parse(JSON.stringify(sent)),
+          lang,
+        )
         const resource = this.response.data.data
         // Store Drupal's answer, so every component that shows the entity shows
         // what was saved. No request from before the save can replace it.
-        this.$store.dispatch('druxt/storeResource', { resource: { ...this.response.data }, prefix: lang })
-        const stored = (((this.$store.state.druxt.resources[resource.type] || {})[resource.id] || {})[lang] || {}).data
+        this.$store.dispatch('druxt/storeResource', {
+          resource: { ...this.response.data },
+          prefix: lang,
+        })
+        const stored = (
+          ((this.$store.state.druxt.resources[resource.type] || {})[
+            resource.id
+          ] || {})[lang] || {}
+        ).data
         const saved = stored || resource
         if ((this.model || {}).id !== sent.id) {
           // The form shows another entity now, so leave its model alone. The
@@ -241,7 +273,10 @@ export default {
           delete drafts[lang]
           this.setModelFromStore({ ...saved, included: model.included })
           if (later && this.pristineOf(later) !== this.pristineOf(sent)) {
-            this.model = { ...withLaterEdits(saved, sent, later), included: later.included }
+            this.model = {
+              ...withLaterEdits(saved, sent, later),
+              included: later.included,
+            }
           }
         } else if ((this._druxtDrafts || {})[lang]) {
           // The form shows another language now, and the saved language's
@@ -252,11 +287,18 @@ export default {
             delete this._druxtDrafts[lang]
           } else {
             this._druxtDrafts[lang] = {
-              model: { ...withLaterEdits(saved, sent, draft.model), included: draft.model.included },
+              model: {
+                ...withLaterEdits(saved, sent, draft.model),
+                included: draft.model.included,
+              },
               pristine: this.pristineOf(saved),
             }
           }
-        } else if (this._druxtLoaded && this._druxtModelLang === lang && this._druxtPristineLang === lang) {
+        } else if (
+          this._druxtLoaded &&
+          this._druxtModelLang === lang &&
+          this._druxtPristineLang === lang
+        ) {
           // Another language is chosen but has not started loading, as happens
           // while a fetch waits out its delay. The form's model is still in the
           // saved language. Make what was saved the pristine copy, or the
@@ -264,7 +306,12 @@ export default {
           const model = this.model
           const edited = this.pristineOf(model) !== this.pristineOf(sent)
           this.setPristine(saved, lang)
-          this.model = { ...(edited ? withLaterEdits(saved, sent, model) : JSON.parse(JSON.stringify(saved))), included: model.included }
+          this.model = {
+            ...(edited
+              ? withLaterEdits(saved, sent, model)
+              : JSON.parse(JSON.stringify(saved))),
+            included: model.included,
+          }
         }
         /**
          * Emitted with the saved JSON:API resource once Drupal accepts the submission.
@@ -301,9 +348,8 @@ export default {
       // Use DruxtEntity to build the Field based slots.
       const scopedSlots = DruxtEntity.druxt.slots.call(this, h)
 
-      scopedSlots.buttons = (attrs) => h(
-        'DruxtEntityFormButtons',
-        {
+      scopedSlots.buttons = (attrs) =>
+        h('DruxtEntityFormButtons', {
           attrs,
           on: {
             reset: this.onReset,
@@ -313,13 +359,12 @@ export default {
             schema: this.schema || {},
           },
           ref: 'buttons',
-        },
-      )
+        })
 
       // Build default slot.
       scopedSlots.default = (attrs) => [
         ...Object.entries(this.fields).map(([id]) => scopedSlots[id](attrs)),
-        scopedSlots.buttons(attrs)
+        scopedSlots.buttons(attrs),
       ]
 
       return scopedSlots

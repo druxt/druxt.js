@@ -11,15 +11,21 @@ const baseUrl = 'https://api.umami.demo.druxtjs.org'
 
 // Renders the plugin template as Nuxt does and returns its default export.
 const plugin = (options, client) => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../templates/plugin.js'), 'utf8')
-  const rendered = template(source, { interpolate: /<%=([\s\S]+?)%>/g })({ options })
+  const source = fs.readFileSync(
+    path.resolve(__dirname, '../../templates/plugin.js'),
+    'utf8',
+  )
+  const rendered = template(source, { interpolate: /<%=([\s\S]+?)%>/g })({
+    options,
+  })
     .replace(/^import .*$/m, '')
     .replace('export default', 'return')
   return new Function('DruxtMenu', 'process', rendered)(DruxtMenu, { client })
 }
 
 // The base URL the plugin's own client was built with.
-const builtWith = () => mockAxios.create.mock.calls[mockAxios.create.mock.calls.length - 1][0].baseURL
+const builtWith = () =>
+  mockAxios.create.mock.calls[mockAxios.create.mock.calls.length - 1][0].baseURL
 
 describe('druxt-menu plugin', () => {
   beforeEach(() => {

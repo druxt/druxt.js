@@ -16,18 +16,22 @@ const { baseUrl, drupal } = require('./drupal')
 // its answers list what they leave out and this engine answers as it does.
 const recipesDifficulty = loadPreset('umami', {
   jsonapi: { debug: true },
-  overlays: [resolve(__dirname, '.mock-overlays/views-recipes-difficulty.json.gz')],
+  overlays: [
+    resolve(__dirname, '.mock-overlays/views-recipes-difficulty.json.gz'),
+  ],
 })
 
 // The queried recipes requests are answered from this same oracle, by the
 // extension in test/drupal.js, so replaying them would compare the oracle with
 // itself. The last test holds the suite's engine, extension and all, to one.
-const isServedFromOracle = ({ request }) => /^(\/en)?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request)
+const isServedFromOracle = ({ request }) =>
+  /^(\/en)?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request)
 
 // The mock answers a route with no language prefix from the default language's
 // recording, links and all, so its links name /en where Drupal's do not. That
 // is the mock's, not the overlay's, and its views tests read the data alone.
-const isUnprefixedView = ({ request }) => request === '/jsonapi/views/recipes/page_1'
+const isUnprefixedView = ({ request }) =>
+  request === '/jsonapi/views/recipes/page_1'
 
 // The overlay was recorded on a new install of Drupal 11.5.1, and the preset's
 // site was upgraded to it. A new install has the Default Admin theme's blocks
@@ -42,25 +46,44 @@ const newInstalls = new Set([
   '/en/jsonapi/entity_view_display/entity_view_display?filter[drupal_internal__id]=user.user.default',
   '/en/jsonapi/entity_view_display/entity_view_display?sort=drupal_internal__id',
 ])
-const isNewInstalls = ({ request }) => newInstalls.has(decodeURIComponent(request))
+const isNewInstalls = ({ request }) =>
+  newInstalls.has(decodeURIComponent(request))
 
-const oracle = (name) => JSON.parse(gunzipSync(readFileSync(resolve(__dirname, '.mock-overlays/oracle', `${name}.json.gz`))))
+const oracle = (name) =>
+  JSON.parse(
+    gunzipSync(
+      readFileSync(
+        resolve(__dirname, '.mock-overlays/oracle', `${name}.json.gz`),
+      ),
+    ),
+  )
 
 describe('views-recipes-difficulty overlay', () => {
-  const answers = oracle('views-recipes-difficulty').filter((entry) => !isServedFromOracle(entry) && !isUnprefixedView(entry) && !isNewInstalls(entry))
+  const answers = oracle('views-recipes-difficulty').filter(
+    (entry) =>
+      !isServedFromOracle(entry) &&
+      !isUnprefixedView(entry) &&
+      !isNewInstalls(entry),
+  )
 
-  test.each(answers.map((entry) => [entry.request, entry]))('%s', (_request, entry) => {
-    const answer = recipesDifficulty.handle('GET', entry.request)
-    expect(answer.status).toBe(entry.status)
-    // `comparable` sets aside what Drupal salts afresh on every answer.
-    if (typeof entry.body !== 'string') expect(comparable(answer.body)).toEqual(comparable(entry.body))
-  })
+  test.each(answers.map((entry) => [entry.request, entry]))(
+    '%s',
+    (_request, entry) => {
+      const answer = recipesDifficulty.handle('GET', entry.request)
+      expect(answer.status).toBe(entry.status)
+      // `comparable` sets aside what Drupal salts afresh on every answer.
+      if (typeof entry.body !== 'string')
+        expect(comparable(answer.body)).toEqual(comparable(entry.body))
+    },
+  )
 
   test('answers a filtered recipes query', () => {
     const request = `/en/jsonapi/views/recipes/page_1?views-filter${encodeURIComponent('[difficulty]')}=easy`
     const answer = drupal.handle('GET', request)
     expect(answer.status).toBe(200)
-    expect(answer.body.data.map(({ attributes }) => attributes.field_difficulty)).toStrictEqual(['easy', 'easy', 'easy', 'easy'])
+    expect(
+      answer.body.data.map(({ attributes }) => attributes.field_difficulty),
+    ).toStrictEqual(['easy', 'easy', 'easy', 'easy'])
     expect(answer.body.links.self.href).toBe(`${baseUrl}${request}`)
   })
 })

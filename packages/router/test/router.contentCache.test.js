@@ -11,10 +11,17 @@ const server = drupalServer()
 
 // Each server request gets its own Axios instance, and so its own client and router.
 const requestRouter = ({ cache = { content: true } } = {}) => {
-  const druxtClient = new DruxtClient(server.baseUrl, { axios: server.instance(), cache })
+  const druxtClient = new DruxtClient(server.baseUrl, {
+    axios: server.instance(),
+    cache,
+  })
   return new DruxtRouter(server.baseUrl, { druxtClient })
 }
-const lookups = () => server.requests().filter(({ path }) => path === '/router/translate-path').map(({ path, search }) => `${path}${search}`)
+const lookups = () =>
+  server
+    .requests()
+    .filter(({ path }) => path === '/router/translate-path')
+    .map(({ path, search }) => `${path}${search}`)
 
 describe('DruxtRouter content cache', () => {
   // Empties the built client's server cache.

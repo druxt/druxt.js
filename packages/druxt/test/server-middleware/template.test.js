@@ -17,22 +17,31 @@ describe('devel template server middleware', () => {
   let launch
   let server
 
-  const post = (url, body) => new Promise((resolve, reject) => {
-    const data = JSON.stringify(body)
-    const req = http.request({
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) },
-      host: '127.0.0.1',
-      method: 'POST',
-      path: url,
-      port: server.address().port,
-    }, (res) => {
-      let text = ''
-      res.on('data', (chunk) => { text += chunk })
-      res.on('end', () => resolve({ status: res.statusCode, text }))
+  const post = (url, body) =>
+    new Promise((resolve, reject) => {
+      const data = JSON.stringify(body)
+      const req = http.request(
+        {
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(data),
+          },
+          host: '127.0.0.1',
+          method: 'POST',
+          path: url,
+          port: server.address().port,
+        },
+        (res) => {
+          let text = ''
+          res.on('data', (chunk) => {
+            text += chunk
+          })
+          res.on('end', () => resolve({ status: res.statusCode, text }))
+        },
+      )
+      req.on('error', reject)
+      req.end(data)
     })
-    req.on('error', reject)
-    req.end(data)
-  })
 
   const written = (file) => fs.readFileSync(path.join(dir, file), 'utf8')
 
@@ -69,7 +78,9 @@ describe('devel template server middleware', () => {
     expect(launch).toHaveBeenCalledWith(file)
 
     const template = written(file)
-    expect(template).toContain(`import { DruxtEntityMixin } from 'druxt-entity'`)
+    expect(template).toContain(
+      `import { DruxtEntityMixin } from 'druxt-entity'`,
+    )
     expect(template).toContain('mixins: [DruxtEntityMixin],')
     expect(template).toContain('<DruxtDebug :json="model" />')
     expect(template).toContain('<slot name="title" />')
@@ -91,7 +102,10 @@ describe('devel template server middleware', () => {
           '//query.include': ['uid'],
           wrapper: false,
         },
-        props: [{ key: 'block', type: 'object' }, { key: 'value', type: 'object' }],
+        props: [
+          { key: 'block', type: 'object' },
+          { key: 'value', type: 'object' },
+        ],
         slots: ['default'],
       },
     })
@@ -117,15 +131,20 @@ describe('devel template server middleware', () => {
       path: 'DruxtEntityNodePage',
       settings: {
         component: 'DruxtEntity',
-        mixins: { DruxtEntityMixin: 'druxt-entity', DruxtRouterEntityMixin: 'druxt-router' },
+        mixins: {
+          DruxtEntityMixin: 'druxt-entity',
+          DruxtRouterEntityMixin: 'druxt-router',
+        },
       },
     })
 
     const template = written('components/druxt/entity/NodePage.vue')
     expect(template).toContain(
-      `import { DruxtEntityMixin } from 'druxt-entity'\r\nimport { DruxtRouterEntityMixin } from 'druxt-router'\r\n\r\nexport default {`
+      `import { DruxtEntityMixin } from 'druxt-entity'\r\nimport { DruxtRouterEntityMixin } from 'druxt-router'\r\n\r\nexport default {`,
     )
-    expect(template).toContain('mixins: [DruxtEntityMixin, DruxtRouterEntityMixin],')
+    expect(template).toContain(
+      'mixins: [DruxtEntityMixin, DruxtRouterEntityMixin],',
+    )
   })
 
   test('writes a slot named by a string', async () => {
@@ -134,7 +153,9 @@ describe('devel template server middleware', () => {
       settings: { component: 'DruxtMenu', slots: 'items' },
     })
 
-    expect(written('components/druxt/menu/Main.vue')).toContain('<slot name="items" />')
+    expect(written('components/druxt/menu/Main.vue')).toContain(
+      '<slot name="items" />',
+    )
   })
 
   test('takes a component named in kebab case', async () => {
@@ -144,8 +165,12 @@ describe('devel template server middleware', () => {
     })
 
     expect(res.status).toBe(200)
-    expect(JSON.parse(res.text)).toStrictEqual({ file: 'components/DruxtViewRecipes.vue' })
-    expect(fs.existsSync(path.join(dir, 'components/DruxtViewRecipes.vue'))).toBe(true)
+    expect(JSON.parse(res.text)).toStrictEqual({
+      file: 'components/DruxtViewRecipes.vue',
+    })
+    expect(
+      fs.existsSync(path.join(dir, 'components/DruxtViewRecipes.vue')),
+    ).toBe(true)
   })
 
   test('writes a wrapper with no slots, props or settings', async () => {
@@ -162,10 +187,22 @@ describe('devel template server middleware', () => {
 
   test.each([
     ['no path', { settings: { component: 'DruxtEntity' } }],
-    ['a path that is not a string', { path: ['DruxtEntity'], settings: { component: 'DruxtEntity' } }],
-    ['a path that leaves the components directory', { path: '../../DruxtEntity', settings: { component: 'DruxtEntity' } }],
+    [
+      'a path that is not a string',
+      { path: ['DruxtEntity'], settings: { component: 'DruxtEntity' } },
+    ],
+    [
+      'a path that leaves the components directory',
+      { path: '../../DruxtEntity', settings: { component: 'DruxtEntity' } },
+    ],
     ['no settings', { path: 'DruxtEntityNodeArticle' }],
-    ['a component that leaves the components directory', { path: 'DruxtEntityNodeArticle', settings: { component: '../../Druxt' } }],
+    [
+      'a component that leaves the components directory',
+      {
+        path: 'DruxtEntityNodeArticle',
+        settings: { component: '../../Druxt' },
+      },
+    ],
   ])('refuses %s and writes nothing', async (name, body) => {
     const res = await post('/add', body)
 
@@ -178,7 +215,9 @@ describe('devel template server middleware', () => {
   test('answers an error when the file cannot be written', async () => {
     const error = jest.spyOn(console, 'error').mockImplementation(() => {})
     // A directory where the file would go.
-    fs.mkdirSync(path.join(dir, 'components/druxt/view/Recipes.vue'), { recursive: true })
+    fs.mkdirSync(path.join(dir, 'components/druxt/view/Recipes.vue'), {
+      recursive: true,
+    })
 
     const res = await post('/add', {
       path: 'DruxtViewRecipes',

@@ -8,8 +8,8 @@ const localVue = createLocalVue()
 localVue.use(Vuex)
 
 const testComponent = {
-  render () {},
-  mixins: [DruxtSchemaMixin]
+  render() {},
+  mixins: [DruxtSchemaMixin],
 }
 
 let store
@@ -20,7 +20,7 @@ describe('DruxtSchemaRouterEntityMixin', () => {
     store = new Vuex.Store()
     DruxtSchemaStore({ store })
     store.$druxtSchema = {
-      import: jest.fn(() => ({}))
+      import: jest.fn(() => ({})),
     }
   })
 
@@ -30,7 +30,7 @@ describe('DruxtSchemaRouterEntityMixin', () => {
         type: 'node--page',
       },
       store,
-      localVue
+      localVue,
     })
 
     // Bind and execute fetch() method.
@@ -39,14 +39,22 @@ describe('DruxtSchemaRouterEntityMixin', () => {
 
     expect(wrapper.vm.schema).toStrictEqual({})
   })
-  test('in the component\'s language', async () => {
-    store.$druxtSchema.import = jest.fn(async () => ({ resourceType: 'node--page', fields: [{ id: 'body', label: { text: 'Body' } }] }))
-    store.$druxtSchema.labels = jest.fn(async () => ({ 'node--page': { body: { label: 'Cuerpo', description: null } } }))
-    const wrapper = shallowMount({ ...testComponent, computed: { lang: () => 'es' } }, {
-      propsData: { type: 'node--page' },
-      store,
-      localVue
-    })
+  test("in the component's language", async () => {
+    store.$druxtSchema.import = jest.fn(async () => ({
+      resourceType: 'node--page',
+      fields: [{ id: 'body', label: { text: 'Body' } }],
+    }))
+    store.$druxtSchema.labels = jest.fn(async () => ({
+      'node--page': { body: { label: 'Cuerpo', description: null } },
+    }))
+    const wrapper = shallowMount(
+      { ...testComponent, computed: { lang: () => 'es' } },
+      {
+        propsData: { type: 'node--page' },
+        store,
+        localVue,
+      },
+    )
 
     wrapper.vm.$fetch = DruxtSchemaMixin.fetch
     await wrapper.vm.$fetch()

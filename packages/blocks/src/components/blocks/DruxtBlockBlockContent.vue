@@ -1,9 +1,6 @@
 <template>
   <div>
-    <DruxtEntity
-      v-if="!$fetchState.pending && propsData"
-      v-bind="propsData"
-    />
+    <DruxtEntity v-if="!$fetchState.pending && propsData" v-bind="propsData" />
   </div>
 </template>
 
@@ -40,7 +37,9 @@ export default {
       prefix: this.langcode,
       type: this.block.type,
       id: this.block.id,
-      query: new DrupalJsonApiParams().addFields(this.block.type, ['dependencies']),
+      query: new DrupalJsonApiParams().addFields(this.block.type, [
+        'dependencies',
+      ]),
     })
   },
 
@@ -59,7 +58,9 @@ export default {
       if ($fetchState.pending) return false
 
       // The store may not hold the resource yet, or hold it no longer.
-      const stored = ((($store.state.druxt.resources || {})[block.type] || {})[block.id] || {})[langcode]
+      const stored = ((($store.state.druxt.resources || {})[block.type] || {})[
+        block.id
+      ] || {})[langcode]
       const data = (stored || {}).data
       if (!((data || {}).attributes || {}).dependencies) return false
 
@@ -69,7 +70,7 @@ export default {
         key: data.attributes.dependencies.content[0],
         langcode,
         type: `${parts[0]}--${parts[1]}`,
-        uuid: parts[2]
+        uuid: parts[2],
       }
     },
   },

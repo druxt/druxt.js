@@ -22,7 +22,7 @@ describe('deprecate', () => {
     deprecate(registry, 'example-old-method')
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn).toHaveBeenCalledWith(
-      '[druxt-example] `oldMethod()` is deprecated. See https://druxtjs.org/modules/example/deprecations#example-old-method'
+      '[druxt-example] `oldMethod()` is deprecated. See https://druxtjs.org/modules/example/deprecations#example-old-method',
     )
   })
 
@@ -36,11 +36,19 @@ describe('deprecate', () => {
   test('still warns for an id the package has no message for, and never throws', () => {
     deprecate(registry, 'example-missing')
     deprecate(registry, 'example-silent')
-    expect(warn).toHaveBeenNthCalledWith(1, '[druxt-example] Deprecated: example-missing. See https://druxtjs.org/modules/example/deprecations#example-missing')
-    expect(warn).toHaveBeenNthCalledWith(2, '[druxt-example] Deprecated: example-silent. See https://druxtjs.org/modules/example/deprecations#example-silent')
+    expect(warn).toHaveBeenNthCalledWith(
+      1,
+      '[druxt-example] Deprecated: example-missing. See https://druxtjs.org/modules/example/deprecations#example-missing',
+    )
+    expect(warn).toHaveBeenNthCalledWith(
+      2,
+      '[druxt-example] Deprecated: example-silent. See https://druxtjs.org/modules/example/deprecations#example-silent',
+    )
   })
 
-  test('deprecationUrl is the address of an entry on the module\'s deprecations page', () => {
-    expect(deprecationUrl(registry, 'example-other')).toBe('https://druxtjs.org/modules/example/deprecations#example-other')
+  test("deprecationUrl is the address of an entry on the module's deprecations page", () => {
+    expect(deprecationUrl(registry, 'example-other')).toBe(
+      'https://druxtjs.org/modules/example/deprecations#example-other',
+    )
   })
 })

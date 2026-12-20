@@ -15,7 +15,9 @@ const { NuxtFetch, settle } = require('../../../../test/nuxt-fetch')
 // mock recipe page.
 
 const path = '/en/recipes/deep-mediterranean-quiche'
-const lookups = () => drupal.requests().filter(({ path }) => /\/router\/translate-path$/.test(path)).length
+const lookups = () =>
+  drupal.requests().filter(({ path }) => /\/router\/translate-path$/.test(path))
+    .length
 
 const mountBreadcrumb = async ({ value } = {}) => {
   const localVue = createLocalVue()
@@ -35,20 +37,23 @@ const mountBreadcrumb = async ({ value } = {}) => {
   // The page's own route, as the router middleware leaves it.
   await store.dispatch('druxtRouter/get', path)
 
-  const root = mount({
-    data: () => ({ value }),
-    // v-model only for a test that gives the module its data.
-    template: `<div><DruxtBreadcrumb ref="crumbs" ${value ? 'v-model="value"' : ''} /></div>`,
-  }, {
-    localVue,
-    mocks: {
-      $druxt: { settings: {} },
-      $nuxt: { context: { isDev: false } },
-      $route: { fullPath: path, meta: {}, path, query: {} },
+  const root = mount(
+    {
+      data: () => ({ value }),
+      // v-model only for a test that gives the module its data.
+      template: `<div><DruxtBreadcrumb ref="crumbs" ${value ? 'v-model="value"' : ''} /></div>`,
     },
-    store,
-    stubs: ['DruxtDebug', 'NuxtLink'],
-  })
+    {
+      localVue,
+      mocks: {
+        $druxt: { settings: {} },
+        $nuxt: { context: { isDev: false } },
+        $route: { fullPath: path, meta: {}, path, query: {} },
+      },
+      store,
+      stubs: ['DruxtDebug', 'NuxtLink'],
+    },
+  )
   await settle(localVue)
 
   return { localVue, store, crumbs: root.vm.$refs.crumbs }
@@ -87,7 +92,9 @@ describe('DruxtBreadcrumb follows the store', () => {
   })
 
   test('crumbs given by v-model fetch nothing after a flush', async () => {
-    const { localVue, store } = await mountBreadcrumb({ value: [{ text: 'Given' }] })
+    const { localVue, store } = await mountBreadcrumb({
+      value: [{ text: 'Given' }],
+    })
     const before = lookups()
 
     store.dispatch('druxt/clearCache')

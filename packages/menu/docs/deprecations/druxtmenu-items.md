@@ -13,10 +13,10 @@ directly, through a template ref or in a component that extends `DruxtMenu`:
 
 ```js
 // Deprecated.
-const items = this.$refs.menu.items;
+const items = this.$refs.menu.items
 
 // Use the model.
-const items = this.$refs.menu.model;
+const items = this.$refs.menu.model
 ```
 
 ### What is not affected

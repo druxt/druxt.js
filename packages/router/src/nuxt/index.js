@@ -43,20 +43,22 @@ const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
   // Set default options.
   const options = {
     baseUrl: moduleOptions.baseUrl,
-    ...(this.options || {}).druxt || {},
+    ...((this.options || {}).druxt || {}),
     router: {
-      pages: (await existsSync(resolve(this.options.srcDir, this.options.dir.pages))),
+      pages: await existsSync(
+        resolve(this.options.srcDir, this.options.dir.pages),
+      ),
       wildcard: true,
       ...((this.options || {}).druxt || {}).router,
       ...moduleOptions,
-    }
+    },
   }
 
   // Add dependant modules.
   await this.addModule(['druxt', options])
 
   // Register components directories.
-  this.nuxt.hook('components:dirs', dirs => {
+  this.nuxt.hook('components:dirs', (dirs) => {
     dirs.push({ path: join(__dirname, '../dist/components'), extendComponent })
   })
 
@@ -64,8 +66,9 @@ const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
   if (options.router.wildcard) {
     // Ignore page routes.
     if (!options.router.pages) {
-      this.nuxt.hook('build:before', () =>
-        this.nuxt.options.build.createRoutes = () => []
+      this.nuxt.hook(
+        'build:before',
+        () => (this.nuxt.options.build.createRoutes = () => []),
       )
     }
 
@@ -73,66 +76,95 @@ const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
     this.addTemplate({
       src: resolve(__dirname, '../templates/component.js'),
       fileName: 'components/druxt-router.js',
-      options
+      options,
     })
 
     // Each language's URL prefix, read from Drupal, with the ones in the options over them.
     const druxt = new DruxtClient(options.baseUrl, {
       ...options,
       // Disable API Proxy, as Proxies aren't available at build.
-      proxy: { ...options.proxy || {}, api: false },
+      proxy: { ...(options.proxy || {}), api: false },
     })
-    const languages = await getLanguages(druxt, { build: this.nuxt, endpoint: druxt.options.endpoint, prefixes: options.prefixes })
+    const languages = await getLanguages(druxt, {
+      build: this.nuxt,
+      endpoint: druxt.options.endpoint,
+      prefixes: options.prefixes,
+    })
 
     // Extend routes once every module is in. A module that rewrites the routes there are when it runs, such as
     // @nuxtjs/i18n, which adds a language prefix to each, then can't rewrite Druxt's, whatever order the modules are in.
-    this.nuxt.hook('modules:done', () => this.extendRoutes((routes) => {
-      // Routes for each language under its prefix: its front page, and every path below it. A language without a
-      // prefix, usually the default, is served by the wildcard route. The prefix is a whole path segment, so `/es-food`
-      // is not Spanish. Only a `*` keeps the slashes of a path when Vue Router builds it again from the route's params,
-      // so the paths below the prefix have their own route rather than an optional group.
-      // A browser percent-encodes a prefix outside ASCII, and Vue Router matches a path as it is written. Such a prefix
-      // gets its other spellings as aliases, so `/français` and `/fran%C3%A7ais` are the same route.
-      // A prefix is matched as the text it is, so a character Vue Router reads as syntax, such as `:`, is escaped.
-      const literal = (text) => text.replace(/[\\:*?+()]/g, '\\$&')
-      languages.filter(({ prefix }) => prefix).forEach(({ langcode, prefix }) => {
-        let decoded = prefix
-        try { decoded = decodeURIComponent(prefix) } catch { /* Not percent-encoded text, so it is used as written. */ }
-        const others = [...new Set([decoded, encodeURI(decoded)])].filter((spelling) => spelling !== prefix)
-        for (const [name, suffix] of [[`druxt-router__${langcode}__home`, ''], [`druxt-router__${langcode}`, '/*']]) {
-          routes.push({
-            name,
-            path: `/${literal(prefix)}${suffix}`,
-            ...(others.length ? { alias: others.map((other) => `/${literal(other)}${suffix}`) } : {}),
-            component: resolve(this.options.buildDir, 'components/druxt-router.js'),
-            chunkName: 'druxt-router',
-            meta: { langcode }
+    this.nuxt.hook('modules:done', () =>
+      this.extendRoutes((routes) => {
+        // Routes for each language under its prefix: its front page, and every path below it. A language without a
+        // prefix, usually the default, is served by the wildcard route. The prefix is a whole path segment, so `/es-food`
+        // is not Spanish. Only a `*` keeps the slashes of a path when Vue Router builds it again from the route's params,
+        // so the paths below the prefix have their own route rather than an optional group.
+        // A browser percent-encodes a prefix outside ASCII, and Vue Router matches a path as it is written. Such a prefix
+        // gets its other spellings as aliases, so `/français` and `/fran%C3%A7ais` are the same route.
+        // A prefix is matched as the text it is, so a character Vue Router reads as syntax, such as `:`, is escaped.
+        const literal = (text) => text.replace(/[\\:*?+()]/g, '\\$&')
+        languages
+          .filter(({ prefix }) => prefix)
+          .forEach(({ langcode, prefix }) => {
+            let decoded = prefix
+            try {
+              decoded = decodeURIComponent(prefix)
+            } catch {
+              /* Not percent-encoded text, so it is used as written. */
+            }
+            const others = [...new Set([decoded, encodeURI(decoded)])].filter(
+              (spelling) => spelling !== prefix,
+            )
+            for (const [name, suffix] of [
+              [`druxt-router__${langcode}__home`, ''],
+              [`druxt-router__${langcode}`, '/*'],
+            ]) {
+              routes.push({
+                name,
+                path: `/${literal(prefix)}${suffix}`,
+                ...(others.length
+                  ? {
+                      alias: others.map(
+                        (other) => `/${literal(other)}${suffix}`,
+                      ),
+                    }
+                  : {}),
+                component: resolve(
+                  this.options.buildDir,
+                  'components/druxt-router.js',
+                ),
+                chunkName: 'druxt-router',
+                meta: { langcode },
+              })
+            }
           })
-        }
-      })
 
-      // Add wildcard route.
-      routes.push({
-        name: 'druxt-router',
-        path: '*',
-        component: resolve(this.options.buildDir, 'components/druxt-router.js'),
-        chunkName: 'druxt-router'
-      })
-    }))
+        // Add wildcard route.
+        routes.push({
+          name: 'druxt-router',
+          path: '*',
+          component: resolve(
+            this.options.buildDir,
+            'components/druxt-router.js',
+          ),
+          chunkName: 'druxt-router',
+        })
+      }),
+    )
   }
 
   // Add plugin.
   this.addPlugin({
     src: resolve(__dirname, '../templates/plugin.js'),
     fileName: 'druxt-router.js',
-    options
+    options,
   })
 
   // Add Vuex plugin.
   this.addPlugin({
     src: resolve(__dirname, '../templates/store.js'),
     fileName: 'store/druxt-router.js',
-    options
+    options,
   })
 
   // Nuxt Storybook.
@@ -140,9 +172,11 @@ const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
     this.addTemplate({
       src: resolve(__dirname, '../templates/druxt-router.stories.js'),
       fileName: 'stories/druxt-router.stories.js',
-      options: {}
+      options: {},
     })
-    stories.push(resolve(this.options.buildDir, './stories/druxt-router.stories.js'))
+    stories.push(
+      resolve(this.options.buildDir, './stories/druxt-router.stories.js'),
+    )
   })
 }
 

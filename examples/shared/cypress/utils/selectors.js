@@ -17,7 +17,7 @@
  *   `DruxtEntity:node--recipe` or `DruxtMenu:main`.
  * @returns {string} A CSS attribute-selector string.
  */
-export function byFetchKey (prefix) {
+export function byFetchKey(prefix) {
   return `[data-fetch-key^="${prefix}"]`
 }
 
@@ -27,6 +27,6 @@ export function byFetchKey (prefix) {
  * @param {string} id - The expected `data-testid` value.
  * @returns {string} A CSS attribute-selector string.
  */
-export function byTestId (id) {
+export function byTestId(id) {
   return `[data-testid="${id}"]`
 }

@@ -8,7 +8,7 @@ const { kebabCase } = require('scule')
 const app = express()
 const limiter = rateLimit({
   windowMs: 1 * 60 * 1000, // 1 minute
-  max: 60
+  max: 60,
 })
 
 app.use(express.json())
@@ -19,12 +19,21 @@ app.post('/add', async (req, res) => {
   // not catch an error thrown in an async handler, so the request would get no
   // answer and Node would end the development server.
   const { path, settings } = req.body
-  if (!path) return res.status(400).json({ error: 'Missing required path attribute.' })
+  if (!path)
+    return res.status(400).json({ error: 'Missing required path attribute.' })
   if (typeof path !== 'string' || !/^[a-zA-Z0-9]+$/.test(path)) {
-    return res.status(400).json({ error: 'Unsupported value provided for the path attribute.' })
+    return res
+      .status(400)
+      .json({ error: 'Unsupported value provided for the path attribute.' })
   }
-  if (!settings || typeof settings.component !== 'string' || !/^[a-zA-Z0-9-]+$/.test(settings.component)) {
-    return res.status(400).json({ error: 'Unsupported value provided for the settings.component attribute.' })
+  if (
+    !settings ||
+    typeof settings.component !== 'string' ||
+    !/^[a-zA-Z0-9-]+$/.test(settings.component)
+  ) {
+    return res.status(400).json({
+      error: 'Unsupported value provided for the settings.component attribute.',
+    })
   }
 
   const prefix = kebabCase(settings.component).replace('-', '/') + '/'
@@ -35,7 +44,9 @@ app.post('/add', async (req, res) => {
   const root = resolve('components')
   const file = resolve(dest)
   if (!file.startsWith(root + sep)) {
-    return res.status(400).json({ error: 'Unsupported value provided for the path attribute.' })
+    return res
+      .status(400)
+      .json({ error: 'Unsupported value provided for the path attribute.' })
   }
 
   let imports = ''
@@ -44,18 +55,22 @@ app.post('/add', async (req, res) => {
 
   // Add slots.
   if (Array.isArray(settings.slots)) {
-    const items = (settings.slots.length > 1
-      ? settings.slots.filter((name) => name !== 'default')
-      : settings.slots).filter((name) => name !== 'debug')
+    const items = (
+      settings.slots.length > 1
+        ? settings.slots.filter((name) => name !== 'default')
+        : settings.slots
+    ).filter((name) => name !== 'debug')
     slots = items.map((name) => `\r\n    <slot name="${name}" />`).join('')
-  }
-  else if (typeof settings.slots === 'string') {
+  } else if (typeof settings.slots === 'string') {
     slots = `\r\n    <slot name="${settings.slots}" />`
   }
 
   // Use mixin if provided by the module.
   if (settings.mixins) {
-    imports = Object.entries(settings.mixins).map(([mixin, module]) => `import { ${mixin} } from '${module}'\r\n`).join('') + '\r\n'
+    imports =
+      Object.entries(settings.mixins)
+        .map(([mixin, module]) => `import { ${mixin} } from '${module}'\r\n`)
+        .join('') + '\r\n'
     const mixins = Object.keys(settings.mixins).map((mixin) => mixin)
     exports.push(`  mixins: [${mixins.join(', ')}],`)
   }
@@ -66,7 +81,7 @@ app.post('/add', async (req, res) => {
       '  data: ({ value }) => ({ model: value }),',
       '  props: [',
       ...settings.props.map((o) => `    '${o.key}',`),
-      '  ],'
+      '  ],',
     ]
   }
 
@@ -86,21 +101,20 @@ app.post('/add', async (req, res) => {
         if (parts.length) {
           pointer[part] = pointer[part] || {}
           pointer = pointer[part]
-        }
-        else {
-          pointer[part] = (comment ? '// ' : '') + `${part}: ${JSON.stringify(value)}`
+        } else {
+          pointer[part] =
+            (comment ? '// ' : '') + `${part}: ${JSON.stringify(value)}`
         }
       }
     }
     const formatRecursive = (item, depth = 2) => {
       for (const [key, value] of Object.entries(item)) {
         if (typeof value === 'object') {
-          exports.push(`${" ".repeat(depth * 2)}${key}: {`)
+          exports.push(`${' '.repeat(depth * 2)}${key}: {`)
           formatRecursive(value, depth + 1)
-          exports.push(`${" ".repeat(depth * 2)}},`)
-        }
-        else if (typeof value === 'string') {
-          exports.push(`${" ".repeat(depth * 2)}${value},`)
+          exports.push(`${' '.repeat(depth * 2)}},`)
+        } else if (typeof value === 'string') {
+          exports.push(`${' '.repeat(depth * 2)}${value},`)
         }
       }
     }

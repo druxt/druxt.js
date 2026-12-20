@@ -33,7 +33,8 @@ const isComparable = (value, seen = new WeakSet()) => {
   if (seen.has(value)) return false
   seen.add(value)
 
-  if (Array.isArray(value)) return value.every((item) => item !== undefined && isComparable(item, seen))
+  if (Array.isArray(value))
+    return value.every((item) => item !== undefined && isComparable(item, seen))
 
   // A Map, a Set, a Date or any class instance writes as something other than itself.
   const prototype = Object.getPrototypeOf(value)
@@ -120,7 +121,7 @@ export default {
      */
     langcode: {
       type: String,
-      default: undefined
+      default: undefined,
     },
 
     /**
@@ -166,7 +167,7 @@ export default {
      */
     wrapper: {
       type: [Boolean, Object],
-      default: () => undefined
+      default: () => undefined,
     },
   },
 
@@ -218,7 +219,8 @@ export default {
     // fetch settles, the module fetches again if the key changed, if the fetch
     // refused its answer for a new key or language, or if a flush happened.
     const { stored } = this.$options.druxt
-    if (typeof stored === 'function') this._druxtFetchKey = (stored.call(this, this) || {}).key
+    if (typeof stored === 'function')
+      this._druxtFetchKey = (stored.call(this, this) || {}).key
     this._druxtStaleAnswer = false
     if (this._druxtTrackFetch) this._druxtTrackFetch()
 
@@ -230,7 +232,7 @@ export default {
     if ((this.$options.druxt || {}).fetchConfig) {
       try {
         await this.$options.druxt.fetchConfig.call(this)
-      } catch(err) {
+      } catch (err) {
         // A request for a language the module has left has no error to show.
         if (!this.isFetchCurrent(lang)) return
         return this.error(err)
@@ -240,7 +242,9 @@ export default {
 
     // Build wrapper component object.
     let options = []
-    const hasDefaultTemplate = !!(((this.$vnode || {}).data || {}).scopedSlots || {}).default
+    const hasDefaultTemplate = !!(
+      ((this.$vnode || {}).data || {}).scopedSlots || {}
+    ).default
     // Load wrapper components if:
     if (
       // No default template and wrapper isn't false OR
@@ -251,8 +255,10 @@ export default {
       options = this.getModuleComponents()
     }
     let component = {
-      is: (((options.filter(o => o.global) || [])[0] || {}).name || 'DruxtWrapper'),
-      options: options.map(o => o.name) || [],
+      is:
+        ((options.filter((o) => o.global) || [])[0] || {}).name ||
+        'DruxtWrapper',
+      options: options.map((o) => o.name) || [],
     }
 
     // Get wrapper data.
@@ -262,14 +268,17 @@ export default {
     // Build module settings.
     component.settings = wrapperData.druxt || {}
     if ((this.$options.druxt || {}).settings) {
-      component.settings = this.$options.druxt.settings(this, component.settings)
+      component.settings = this.$options.druxt.settings(
+        this,
+        component.settings,
+      )
     }
 
     // Fetch resource.
     if ((this.$options.druxt || {}).fetchData) {
       try {
         await this.$options.druxt.fetchData.call(this, component.settings)
-      } catch(err) {
+      } catch (err) {
         if (!this.isFetchCurrent(lang)) return
         return this.error(err, { component })
       }
@@ -289,7 +298,8 @@ export default {
     this.component = component
     // Read again, as a key can include what this fetch just set, such as the
     // menu's query from its settings. Nothing else has run since the check above.
-    if (typeof stored === 'function') this._druxtFetchKey = (stored.call(this, this) || {}).key
+    if (typeof stored === 'function')
+      this._druxtFetchKey = (stored.call(this, this) || {}).key
   },
 
   computed: {
@@ -316,8 +326,11 @@ export default {
      */
     modulePropsData() {
       if (!(this.$options.druxt || {}).propsData) return null
-      return { langcode: this.lang, ...this.$options.druxt.propsData.call(this, this) }
-    }
+      return {
+        langcode: this.lang,
+        ...this.$options.druxt.propsData.call(this, this),
+      }
+    },
   },
 
   watch: {
@@ -337,7 +350,11 @@ export default {
       deep: true,
       handler(to) {
         // An errored module renders DruxtDebug with its own props; leave them.
-        if (!to || this.component.is === 'DruxtDebug' || !Object.keys(this.component.propsData || {}).length) {
+        if (
+          !to ||
+          this.component.is === 'DruxtDebug' ||
+          !Object.keys(this.component.propsData || {}).length
+        ) {
           return
         }
         if (!hasChanged(this.component.propsData, to)) {
@@ -346,9 +363,14 @@ export default {
 
         // After hydration this instance never ran fetch(), so read the resolved
         // wrapper's props instead of the ones that fetch() put on the instance.
-        const resolved = ((this.$options.components || {})[this.component.is] || {}).options || {}
-        this.component = { ...this.component, ...this.getModulePropsData(this.wrapperProps || resolved.props || {}) }
-      }
+        const resolved =
+          ((this.$options.components || {})[this.component.is] || {}).options ||
+          {}
+        this.component = {
+          ...this.component,
+          ...this.getModulePropsData(this.wrapperProps || resolved.props || {}),
+        }
+      },
     },
 
     model() {
@@ -387,7 +409,7 @@ export default {
       if (this.value !== this.model) {
         this.model = this.value
       }
-    }
+    },
   },
 
   created() {
@@ -408,14 +430,22 @@ export default {
     this._druxtTrackFetch = () => {
       let flushed = false
       // The flush mutations of the Druxt stores start with `flush`.
-      const stop = typeof (this.$store || {}).subscribe === 'function'
-        ? this.$store.subscribe(({ type }) => { if (/(^|\/)flush[A-Z]/.test(type)) flushed = true })
-        : () => {}
+      const stop =
+        typeof (this.$store || {}).subscribe === 'function'
+          ? this.$store.subscribe(({ type }) => {
+              if (/(^|\/)flush[A-Z]/.test(type)) flushed = true
+            })
+          : () => {}
       const settled = () => {
         stop()
         // Without Nuxt's `$fetch` there is no way to fetch again.
         if (this._isDestroyed || typeof this.$fetch !== 'function') return
-        if (flushed || this._druxtStaleAnswer || read().key !== this._druxtFetchKey) this.$fetch()
+        if (
+          flushed ||
+          this._druxtStaleAnswer ||
+          read().key !== this._druxtFetchKey
+        )
+          this.$fetch()
       }
       // Nuxt sets `_fetchPromise` once the fetch hook has started.
       Promise.resolve().then(() => {
@@ -425,11 +455,17 @@ export default {
     }
 
     // A flush with no fetch running. A running fetch sees the flush itself.
-    this.$watch(() => { const { key, held } = read(); return [key, !!held] }, ([key, held], [from, was]) => {
-      if (key !== from || !was || held || this._fetchPromise) return
-      // Without Nuxt's `$fetch` there is no way to fetch again.
-      if (typeof this.$fetch === 'function') this.$fetch()
-    })
+    this.$watch(
+      () => {
+        const { key, held } = read()
+        return [key, !!held]
+      },
+      ([key, held], [from, was]) => {
+        if (key !== from || !was || held || this._fetchPromise) return
+        // Without Nuxt's `$fetch` there is no way to fetch again.
+        if (typeof this.$fetch === 'function') this.$fetch()
+      },
+    )
   },
 
   /** */
@@ -452,8 +488,11 @@ export default {
     isFetchCurrent(lang) {
       const { stored } = this.$options.druxt || {}
       // Called outside a fetch, such as a module's own method called directly, there is no key to compare.
-      const current = this.lang === lang && (typeof stored !== 'function' || this._druxtFetchKey === undefined
-        || (stored.call(this, this) || {}).key === this._druxtFetchKey)
+      const current =
+        this.lang === lang &&
+        (typeof stored !== 'function' ||
+          this._druxtFetchKey === undefined ||
+          (stored.call(this, this) || {}).key === this._druxtFetchKey)
       // A refused answer is fetched again for the module's current key once the fetch settles.
       if (!current) this._druxtStaleAnswer = true
       return current
@@ -468,22 +507,24 @@ export default {
     error(err, context = {}) {
       // Build error details.
       const { url } = err.druxt || {}
-      const title = (err.response || {}).statusText || ((((err.response || {}).data || {}).errors || [])[0] || {}).title
+      const title =
+        (err.response || {}).statusText ||
+        ((((err.response || {}).data || {}).errors || [])[0] || {}).title
       const summary = (err.response || {}).status
         ? [(err.response || {}).status, title].filter((s) => s).join(': ')
         : err.message
 
       // Set the component to a Debug component with error details.
       this.component = {
-        ...context.component || {},
+        ...(context.component || {}),
         is: 'DruxtDebug',
         props: {
           json: {
             url,
-            errors: ((err.response || {}).data || {}).errors
+            errors: ((err.response || {}).data || {}).errors,
           },
-          summary
-        }
+          summary,
+        },
       }
     },
 
@@ -506,7 +547,7 @@ export default {
 
       // Build list of available components.
       let components = []
-      for (const set of options.filter(set => Array.isArray(set))) {
+      for (const set of options.filter((set) => Array.isArray(set))) {
         const variants = []
 
         // Add langcode suffix to all sets.
@@ -526,11 +567,15 @@ export default {
 
           // Add langcode suffixed component option.
           if (this.lang) {
-            const langcodeName = pascalCase([this.$options.name, ...parts, this.lang])
+            const langcodeName = pascalCase([
+              this.$options.name,
+              ...parts,
+              this.lang,
+            ])
             components.push({
               global: !!this.$options.components[langcodeName],
               name: langcodeName,
-              parts: [...parts, this.lang]
+              parts: [...parts, this.lang],
             })
           }
 
@@ -538,13 +583,18 @@ export default {
           components.push({
             global: !!this.$options.components[name],
             name,
-            parts
+            parts,
           })
         }
       }
 
       // Filter unique components.
-      const unique = components.filter(((s) => (o) => !s.has(o.name) && s.add(o.name))(new Set))
+      const unique = components.filter(
+        (
+          (s) => (o) =>
+            !s.has(o.name) && s.add(o.name)
+        )(new Set()),
+      )
 
       // Sort items by parts length.
       const sorted = unique.sort((a, b) => b.parts.length - a.parts.length)
@@ -572,12 +622,14 @@ export default {
 
       const propsData = {
         langcode: this.lang,
-        ...this.$options.druxt.propsData.call(this, this)
+        ...this.$options.druxt.propsData.call(this, this),
       }
 
       // Props.
       const props = {}
-      const propsKeys = Object.keys(wrapperProps).filter(i => Object.keys(propsData).includes(i))
+      const propsKeys = Object.keys(wrapperProps).filter((i) =>
+        Object.keys(propsData).includes(i),
+      )
       for (const key of propsKeys) {
         props[key] = propsData[key]
       }
@@ -585,7 +637,9 @@ export default {
       // $attrs.
       const $attrs = { ...this.$attrs }
       delete $attrs['data-fetch-key']
-      const $attrsKeys = Object.keys(propsData).filter(i => !Object.keys(wrapperProps).includes(i))
+      const $attrsKeys = Object.keys(propsData).filter(
+        (i) => !Object.keys(wrapperProps).includes(i),
+      )
       for (const key of $attrsKeys) {
         $attrs[key] = propsData[key]
       }
@@ -610,36 +664,60 @@ export default {
       // Return debug error if any missing props are found.
       if (required.length) {
         return {
-          default: () => h('DruxtDebug', { props: { summary: `Missing required props: ${required.join(', ')}.` } })
+          default: () =>
+            h('DruxtDebug', {
+              props: {
+                summary: `Missing required props: ${required.join(', ')}.`,
+              },
+            }),
         }
       }
 
-      const scopedSlots = typeof (this.$options.druxt || {}).slots === 'function'
-        ? this.$options.druxt.slots.call(this, h)
-        : {}
+      const scopedSlots =
+        typeof (this.$options.druxt || {}).slots === 'function'
+          ? this.$options.druxt.slots.call(this, h)
+          : {}
 
       // Pass through default scoped slot if provided.
       if (typeof this.$scopedSlots.default === 'function') {
-        scopedSlots.default = (attrs) => this.$scopedSlots.default({
-          ...((this.$options.druxt || {}).propsData || (() => {}))(this),
-          ...attrs
-        })
+        scopedSlots.default = (attrs) =>
+          this.$scopedSlots.default({
+            ...((this.$options.druxt || {}).propsData || (() => {}))(this),
+            ...attrs,
+          })
       }
 
       // Provide debug data if Nuxt is running in dev mode.
-      if (!scopedSlots.default && this.$nuxt.context.isDev)  {
+      if (!scopedSlots.default && this.$nuxt.context.isDev) {
         if (!scopedSlots.debug) {
           const summary = 'Missing default slot'
-          const description = [h('p', `The "${this.$options._componentTag}" component does not provide a default slot.`), h('p', 'Create a Druxt theme component to render the data as required.')]
-          scopedSlots.debug = () => h(
-            'DruxtDebug',
-            { props: { summary } },
-            [
+          const description = [
+            h(
+              'p',
+              `The "${this.$options._componentTag}" component does not provide a default slot.`,
+            ),
+            h(
+              'p',
+              'Create a Druxt theme component to render the data as required.',
+            ),
+          ]
+          scopedSlots.debug = () =>
+            h('DruxtDebug', { props: { summary } }, [
               h('div', description),
-              this.component.is === 'DruxtWrapper' && !!this.component.options.length && h('DruxtDevelTemplate', { props: { options: this.component.options }}),
-              h('details', [h('summary', 'Data'), h('pre', [h('code', [JSON.stringify(this.component.propsData, null, '  ')])])])
-            ]
-          )
+              this.component.is === 'DruxtWrapper' &&
+                !!this.component.options.length &&
+                h('DruxtDevelTemplate', {
+                  props: { options: this.component.options },
+                }),
+              h('details', [
+                h('summary', 'Data'),
+                h('pre', [
+                  h('code', [
+                    JSON.stringify(this.component.propsData, null, '  '),
+                  ]),
+                ]),
+              ]),
+            ])
         }
         scopedSlots.default = scopedSlots.debug
       }
@@ -666,8 +744,12 @@ export default {
       }
 
       // Get data from unresolved component.
-      else if (typeof this.$options.components[component] === 'function' && this._init) {
-        wrapperData = (await this.$options.components[component].call(this)) || {}
+      else if (
+        typeof this.$options.components[component] === 'function' &&
+        this._init
+      ) {
+        wrapperData =
+          (await this.$options.components[component].call(this)) || {}
       }
 
       const options = Vue.util.mergeOptions({}, wrapperData)
@@ -675,7 +757,7 @@ export default {
         druxt: options.druxt || {},
         props: options.props || {},
       }
-    }
+    },
   },
 
   render(h) {
@@ -689,7 +771,11 @@ export default {
 
     // Return only wrapper if fetch state is still pending and no earlier fetch
     // has resolved component options or slots.
-    if (this.$fetchState.pending && !(this.component.options || []).length && !(this.component.slots || []).length) {
+    if (
+      this.$fetchState.pending &&
+      !(this.component.options || []).length &&
+      !(this.component.slots || []).length
+    ) {
       return h((this.wrapper || {}).component || 'div', wrapperData)
     }
 
@@ -698,7 +784,10 @@ export default {
     delete attrs['data-fetch-key']
 
     // Unwrap default template based component if required.
-    if ((this.$scopedSlots.default && !this.wrapper) || this.wrapper === false) {
+    if (
+      (this.$scopedSlots.default && !this.wrapper) ||
+      this.wrapper === false
+    ) {
       this.component.is = 'DruxtWrapper'
     }
 
@@ -712,14 +801,14 @@ export default {
             self.emittedInput = value
             self.model = value
             self.$emit('input', value)
-          }
+          },
         },
         props: this.component.props,
         ref: 'component',
         scopedSlots: this.getScopedSlots(),
-      })
+      }),
     ])
-  }
+  },
 }
 
 /**

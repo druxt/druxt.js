@@ -32,7 +32,7 @@ describe('Druxt component', () => {
     const Component = {
       template: "<Druxt v-model='model' ref='druxt' module='test-module' />",
       components: { Druxt },
-      data: () => ({ model: null })
+      data: () => ({ model: null }),
     }
     const wrapper = mount(Component, { localVue, stubs: ['DruxtTestModule'] })
 
@@ -42,7 +42,7 @@ describe('Druxt component', () => {
     expect(wrapper.vm.$refs.druxt.value).toStrictEqual(null)
 
     // Change model value.
-    await wrapper.setData({ model: { test: true }})
+    await wrapper.setData({ model: { test: true } })
 
     expect(wrapper.vm.model).toStrictEqual({ test: true })
     expect(wrapper.vm.$refs.druxt.model).toStrictEqual({ test: true })
@@ -60,13 +60,15 @@ describe('Druxt component', () => {
     const DruxtTestModule = {
       props: ['value'],
       render(h) {
-        return h('button', { on: { click: () => this.$emit('input', { test: 'module' }) } })
+        return h('button', {
+          on: { click: () => this.$emit('input', { test: 'module' }) },
+        })
       },
     }
     const Component = {
       template: "<Druxt v-model='model' ref='druxt' module='test-module' />",
       components: { Druxt },
-      data: () => ({ model: null })
+      data: () => ({ model: null }),
     }
     const wrapper = mount(Component, { localVue, stubs: { DruxtTestModule } })
 
@@ -82,10 +84,21 @@ describe('Druxt component', () => {
       props: ['value'],
       render(h) {
         // As DruxtEntity does: edit the model in place and emit it again.
-        return h('button', { on: { click: () => { value.count += 1; this.$emit('input', value) } } })
+        return h('button', {
+          on: {
+            click: () => {
+              value.count += 1
+              this.$emit('input', value)
+            },
+          },
+        })
       },
     }
-    const wrapper = mount(Druxt, { localVue, propsData: { module: 'test-module' }, stubs: { DruxtTestModule } })
+    const wrapper = mount(Druxt, {
+      localVue,
+      propsData: { module: 'test-module' },
+      stubs: { DruxtTestModule },
+    })
 
     await wrapper.find('button').trigger('click')
     await localVue.nextTick()
@@ -95,7 +108,9 @@ describe('Druxt component', () => {
     await localVue.nextTick()
 
     expect(wrapper.emitted().input).toHaveLength(3)
-    expect(wrapper.emitted().input.every(([emitted]) => emitted === value)).toBe(true)
+    expect(
+      wrapper.emitted().input.every(([emitted]) => emitted === value),
+    ).toBe(true)
   })
 
   test('a module input does not come back to the module as its value', async () => {
@@ -103,10 +118,16 @@ describe('Druxt component', () => {
       name: 'DruxtTestModule',
       props: ['value'],
       render(h) {
-        return h('button', { on: { click: () => this.$emit('input', { fetched: true }) } })
+        return h('button', {
+          on: { click: () => this.$emit('input', { fetched: true }) },
+        })
       },
     }
-    const wrapper = mount(Druxt, { localVue, propsData: { module: 'test-module' }, stubs: { DruxtTestModule } })
+    const wrapper = mount(Druxt, {
+      localVue,
+      propsData: { module: 'test-module' },
+      stubs: { DruxtTestModule },
+    })
 
     await wrapper.find('button').trigger('click')
     await localVue.nextTick()
@@ -121,10 +142,21 @@ describe('Druxt component', () => {
     const DruxtTestModule = {
       props: ['value'],
       render(h) {
-        return h('button', { on: { click: () => { this.$emit('input', 'B'); this.$emit('input', 'C') } } })
+        return h('button', {
+          on: {
+            click: () => {
+              this.$emit('input', 'B')
+              this.$emit('input', 'C')
+            },
+          },
+        })
       },
     }
-    const wrapper = mount(Druxt, { localVue, propsData: { module: 'test-module' }, stubs: { DruxtTestModule } })
+    const wrapper = mount(Druxt, {
+      localVue,
+      propsData: { module: 'test-module' },
+      stubs: { DruxtTestModule },
+    })
 
     await wrapper.find('button').trigger('click')
     await localVue.nextTick()
@@ -137,24 +169,32 @@ describe('Druxt component', () => {
     const Component = {
       template: "<Druxt v-model='model' ref='druxt' module='test-module' />",
       components: { Druxt },
-      data: () => ({ model: null })
+      data: () => ({ model: null }),
     }
     const mocks = {
       $fetchState: { pending: false },
       $nuxt: { context: { isDev: false } },
       $route: { meta: {} },
     }
-    const wrapper = mount(Component, { localVue, mocks, stubs: { DruxtTestModule, DruxtDebug: true } })
+    const wrapper = mount(Component, {
+      localVue,
+      mocks,
+      stubs: { DruxtTestModule, DruxtDebug: true },
+    })
     const druxt = wrapper.findComponent(Druxt)
 
     // A value the parent set goes down to the module and is not emitted back.
     await wrapper.setData({ model: { test: true } })
     await localVue.nextTick()
-    expect(wrapper.vm.$refs.druxt.$refs.module.model).toStrictEqual({ test: true })
+    expect(wrapper.vm.$refs.druxt.$refs.module.model).toStrictEqual({
+      test: true,
+    })
     expect(druxt.emitted().input).toBeUndefined()
 
     // One input from the module's inner component is one input from Druxt.
-    wrapper.vm.$refs.druxt.$refs.module.$refs.component.$emit('input', { test: false })
+    wrapper.vm.$refs.druxt.$refs.module.$refs.component.$emit('input', {
+      test: false,
+    })
     await localVue.nextTick()
     await localVue.nextTick()
     expect(wrapper.vm.model).toStrictEqual({ test: false })
@@ -175,8 +215,8 @@ describe('Druxt component', () => {
     const wrapper = mountWrapper({
       module: 'test-module',
       wrapper: {
-        component: 'span'
-      }
+        component: 'span',
+      },
     })
 
     // Props.
@@ -190,7 +230,7 @@ describe('Druxt component', () => {
   test('unwrapped', () => {
     const wrapper = mountWrapper({
       module: 'test-module',
-      wrapper: false
+      wrapper: false,
     })
 
     // Props.

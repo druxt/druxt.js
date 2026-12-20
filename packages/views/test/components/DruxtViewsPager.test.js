@@ -18,7 +18,7 @@ const mountComponent = (propsData) => {
   const mocks = {
     $fetch: jest.fn(),
     $fetchState: {
-      pending: true
+      pending: true,
     },
     $nuxt: {
       context: {
@@ -26,8 +26,8 @@ const mountComponent = (propsData) => {
       },
     },
     $route: {
-      query: {}
-    }
+      query: {},
+    },
   }
 
   return mount(DruxtViewsPager, { localVue, mocks, propsData, store })
@@ -61,19 +61,23 @@ describe('DruxtViewsPager', () => {
     expect(wrapper.vm.getQuery(link)).toStrictEqual({ page: 1 })
     expect(wrapper.vm.getRoute(link)).toStrictEqual({
       query: {
-        page: 1
-      }
+        page: 1,
+      },
     })
 
     // Slots.
     await wrapper.setProps({
       options: { tags: { next: 'Next', previous: 'Previous' } },
-      resource: { links: { next: link, prev: { href: '?page=-1' } } }
+      resource: { links: { next: link, prev: { href: '?page=-1' } } },
     })
     const defaultSlot = wrapper.vm.getScopedSlots().default.call(wrapper.vm)
     expect(defaultSlot.tag).toBe('ul')
-    expect(defaultSlot.children[0].children[0].data.props.to).toStrictEqual({ query: { page: -1 } })
-    expect(defaultSlot.children[1].children[0].data.props.to).toStrictEqual({ query: { page: 1 } })
+    expect(defaultSlot.children[0].children[0].data.props.to).toStrictEqual({
+      query: { page: -1 },
+    })
+    expect(defaultSlot.children[1].children[0].data.props.to).toStrictEqual({
+      query: { page: 1 },
+    })
 
     // Ensure model change to emit input.
     wrapper.vm.setPage(link)
@@ -84,7 +88,7 @@ describe('DruxtViewsPager', () => {
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
     expect(wrapper.vm.component.options).toStrictEqual([
       'DruxtViewsPagerTest',
-      'DruxtViewsPagerDefault'
+      'DruxtViewsPagerDefault',
     ])
   })
 
@@ -95,10 +99,17 @@ describe('DruxtViewsPager', () => {
     const wrapper = mountComponent({ type: 'test', value: 1 })
     await wrapper.setProps({
       options: { tags: { next: 'Next', previous: 'Previous' } },
-      resource: { links: { next: { href: '?page=2' }, prev: { href: '?page=0' } } },
+      resource: {
+        links: { next: { href: '?page=2' }, prev: { href: '?page=0' } },
+      },
     })
-    const links = wrapper.vm.getScopedSlots().default.call(wrapper.vm).children.map((li) => li.children[0])
-    expect(links.map((link) => link.tag)).toStrictEqual(['NuxtLink', 'NuxtLink'].map((tag) => expect.stringContaining(tag)))
+    const links = wrapper.vm
+      .getScopedSlots()
+      .default.call(wrapper.vm)
+      .children.map((li) => li.children[0])
+    expect(links.map((link) => link.tag)).toStrictEqual(
+      ['NuxtLink', 'NuxtLink'].map((tag) => expect.stringContaining(tag)),
+    )
     for (const link of links) {
       expect((link.data.nativeOn || {}).click).toBeUndefined()
       expect((link.data.on || {}).click).toBeUndefined()
@@ -115,12 +126,18 @@ describe('DruxtViewsPager', () => {
 
   test('a pager used alone takes its page from the URL its link opens', async () => {
     const $route = Vue.observable({ query: {} })
-    const mounted = (propsData) => shallowMount(DruxtViewsPager, {
-      localVue,
-      mocks: { $fetch: jest.fn(), $fetchState: { pending: true }, $nuxt: { context: { isDev: false } }, $route },
-      propsData,
-      store,
-    })
+    const mounted = (propsData) =>
+      shallowMount(DruxtViewsPager, {
+        localVue,
+        mocks: {
+          $fetch: jest.fn(),
+          $fetchState: { pending: true },
+          $nuxt: { context: { isDev: false } },
+          $route,
+        },
+        propsData,
+        store,
+      })
     const wrapper = mounted({ options: { id: 1 }, type: 'full' })
     const kept = mounted({ route: false, type: 'full' })
 
@@ -146,7 +163,8 @@ describe('DruxtViewsPager', () => {
       options: { tags: { next: 'Next', previous: 'Previous' } },
       resource: { links: { next: link } },
     })
-    const next = wrapper.vm.getScopedSlots().default.call(wrapper.vm).children[0].children[0]
+    const next = wrapper.vm.getScopedSlots().default.call(wrapper.vm)
+      .children[0].children[0]
     expect(next.tag).toBe('button')
     expect(next.data.attrs.type).toBe('button')
     next.data.on.click()
@@ -154,27 +172,44 @@ describe('DruxtViewsPager', () => {
   })
 
   test('a pager whose ID is not 0 reads and writes its own place in the page', () => {
-    const mount = (query) => shallowMount(DruxtViewsPager, {
-      localVue,
-      mocks: { $fetch: jest.fn(), $fetchState: { pending: true }, $nuxt: { context: { isDev: false } }, $route: { query } },
-      propsData: { options: { id: 1 }, type: 'full' },
-      store,
-    })
+    const mount = (query) =>
+      shallowMount(DruxtViewsPager, {
+        localVue,
+        mocks: {
+          $fetch: jest.fn(),
+          $fetchState: { pending: true },
+          $nuxt: { context: { isDev: false } },
+          $route: { query },
+        },
+        propsData: { options: { id: 1 }, type: 'full' },
+        store,
+      })
 
     // Drupal writes every pager on the page into one page, by ID.
     const link = { href: '?page=0,2' }
     let wrapper = mount({ page: '3', utm: 'a' })
     expect(wrapper.vm.getQuery(link)).toStrictEqual({ page: 2 })
-    expect(wrapper.vm.getRoute(link)).toStrictEqual({ query: { page: '3,2', utm: 'a' } })
-    expect(wrapper.vm.getRoute({ href: '?page=0,0' })).toStrictEqual({ query: { page: '3', utm: 'a' } })
+    expect(wrapper.vm.getRoute(link)).toStrictEqual({
+      query: { page: '3,2', utm: 'a' },
+    })
+    expect(wrapper.vm.getRoute({ href: '?page=0,0' })).toStrictEqual({
+      query: { page: '3', utm: 'a' },
+    })
 
     // Pager 0 keeps another pager's place.
     wrapper = shallowMount(DruxtViewsPager, {
       localVue,
-      mocks: { $fetch: jest.fn(), $fetchState: { pending: true }, $nuxt: { context: { isDev: false } }, $route: { query: { page: '0,2' } } },
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { page: '0,2' } },
+      },
       propsData: { type: 'full' },
       store,
     })
-    expect(wrapper.vm.getRoute({ href: '?page=1' })).toStrictEqual({ query: { page: '1,2' } })
+    expect(wrapper.vm.getRoute({ href: '?page=1' })).toStrictEqual({
+      query: { page: '1,2' },
+    })
   })
 })

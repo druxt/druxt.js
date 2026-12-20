@@ -24,7 +24,11 @@ export default {
 
   druxt: {
     query: {
-      include: ['field_media_image', 'field_media_image.field_media_image', 'uid'],
+      include: [
+        'field_media_image',
+        'field_media_image.field_media_image',
+        'uid',
+      ],
       fields: ['path', 'title', 'field_media_image', 'uid'],
     },
   },

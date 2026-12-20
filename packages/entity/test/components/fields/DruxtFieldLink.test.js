@@ -17,10 +17,15 @@ const stubs = ['nuxt-link']
 const mountComponent = (link = {}, options) => {
   const propsData = {
     value: [link],
-    schema: {}
+    schema: {},
   }
 
-  return shallowMount(DruxtFieldLink, { ...options, localVue, propsData, stubs })
+  return shallowMount(DruxtFieldLink, {
+    ...options,
+    localVue,
+    propsData,
+    stubs,
+  })
 }
 
 describe('Component - DruxtFieldLink', () => {
@@ -31,7 +36,7 @@ describe('Component - DruxtFieldLink', () => {
   test('absolute', async () => {
     const wrapper = mountComponent({
       title: 'absolute',
-      uri: baseURL
+      uri: baseURL,
     })
 
     expect(wrapper.vm.links.length).toBe(1)
@@ -42,7 +47,7 @@ describe('Component - DruxtFieldLink', () => {
   test('relative', () => {
     const wrapper = mountComponent({
       title: 'relative',
-      uri: '/path'
+      uri: '/path',
     })
 
     expect(wrapper.vm.links.length).toBe(1)
@@ -53,7 +58,7 @@ describe('Component - DruxtFieldLink', () => {
   test('internal:', () => {
     const wrapper = mountComponent({
       title: 'internal',
-      uri: 'internal:/path'
+      uri: 'internal:/path',
     })
 
     expect(wrapper.vm.links.length).toBe(1)

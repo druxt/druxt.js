@@ -12,22 +12,34 @@
 export function stringifyQuery(query) {
   var encode = function (str) {
     return encodeURIComponent(str)
-      .replace(/[!'()*]/g, function (c) { return '%' + c.charCodeAt(0).toString(16) })
+      .replace(/[!'()*]/g, function (c) {
+        return '%' + c.charCodeAt(0).toString(16)
+      })
       .replace(/%2C/g, ',')
       .replace(/%5B/g, '[')
       .replace(/%5D/g, ']')
   }
-  var pairs = Object.keys(query || {}).map(function (key) {
-    var value = query[key]
-    if (value === undefined) return ''
-    if (value === null) return encode(key)
-    if (Array.isArray(value)) {
-      return value
-        .filter(function (item) { return item !== undefined })
-        .map(function (item) { return item === null ? encode(key) : encode(key) + '=' + encode(item) })
-        .join('&')
-    }
-    return encode(key) + '=' + encode(value)
-  }).filter(function (pair) { return pair.length > 0 })
+  var pairs = Object.keys(query || {})
+    .map(function (key) {
+      var value = query[key]
+      if (value === undefined) return ''
+      if (value === null) return encode(key)
+      if (Array.isArray(value)) {
+        return value
+          .filter(function (item) {
+            return item !== undefined
+          })
+          .map(function (item) {
+            return item === null
+              ? encode(key)
+              : encode(key) + '=' + encode(item)
+          })
+          .join('&')
+      }
+      return encode(key) + '=' + encode(value)
+    })
+    .filter(function (pair) {
+      return pair.length > 0
+    })
   return pairs.length ? '?' + pairs.join('&') : ''
 }

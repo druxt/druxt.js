@@ -12,7 +12,7 @@ export default {
   druxt: {
     cache: { content: true, vary: ['Accept-Language'] },
   },
-};
+}
 ```
 
 `DruxtClient.processCache()` is deprecated and returns `null`. Fetch with `DruxtClient.get()` and its `cacheArea` option instead, which keeps the responses without `cache.content`.

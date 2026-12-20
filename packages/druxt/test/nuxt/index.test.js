@@ -19,7 +19,7 @@ describe('DruxtJS Nuxt module', () => {
         hook: jest.fn((hook, fn) => {
           const arg = {
             'components:dirs': [],
-            'storybook:config': { stories: [] }
+            'storybook:config': { stories: [] },
           }
           return fn(arg[hook])
         }),
@@ -29,9 +29,9 @@ describe('DruxtJS Nuxt module', () => {
         druxt: options,
         cli: {
           badgeMessages: [],
-        }
+        },
       },
-      DruxtNuxtModule
+      DruxtNuxtModule,
     }
   })
 
@@ -40,12 +40,18 @@ describe('DruxtJS Nuxt module', () => {
     await DruxtNuxtModule.call(mock, options)
 
     // Expect addPlugin to have been called with options.
-    expect(mock.addPlugin).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining(options) }))
+    expect(mock.addPlugin).toHaveBeenCalledWith(
+      expect.objectContaining({ options: expect.objectContaining(options) }),
+    )
   })
 
   test('Process cache defaults', async () => {
     // The client plugin is the addPlugin call that carries the module options.
-    const pluginOptions = () => mock.addPlugin.mock.calls.map(([plugin]) => plugin.options).filter((o) => o && o.baseUrl).pop()
+    const pluginOptions = () =>
+      mock.addPlugin.mock.calls
+        .map(([plugin]) => plugin.options)
+        .filter((o) => o && o.baseUrl)
+        .pop()
 
     // On in production, for as long as Drupal's Cache-Control allows.
     mock.options.dev = false
@@ -59,15 +65,27 @@ describe('DruxtJS Nuxt module', () => {
     mock.options.dev = false
 
     // A site can cap the lifetime and name its session cookie.
-    await DruxtNuxtModule.call(mock, { ...options, cache: { ttl: 60, sessionCookie: 'sid' } })
-    expect(pluginOptions().cache).toStrictEqual({ ttl: 60, sessionCookie: 'sid' })
+    await DruxtNuxtModule.call(mock, {
+      ...options,
+      cache: { ttl: 60, sessionCookie: 'sid' },
+    })
+    expect(pluginOptions().cache).toStrictEqual({
+      ttl: 60,
+      sessionCookie: 'sid',
+    })
     await DruxtNuxtModule.call(mock, { ...options, cache: false })
     expect(pluginOptions().cache).toBe(false)
   })
 
   test('Cache clear endpoint', async () => {
-    const pluginOptions = () => mock.addPlugin.mock.calls.map(([plugin]) => plugin.options).filter((o) => o && o.baseUrl)
-    const endpoint = () => mock.addServerMiddleware.mock.calls.map(([m]) => m).find((m) => m.path === '/_druxt/cache/clear')
+    const pluginOptions = () =>
+      mock.addPlugin.mock.calls
+        .map(([plugin]) => plugin.options)
+        .filter((o) => o && o.baseUrl)
+    const endpoint = () =>
+      mock.addServerMiddleware.mock.calls
+        .map(([m]) => m)
+        .find((m) => m.path === '/_druxt/cache/clear')
 
     // Off without a secret.
     await DruxtNuxtModule.call(mock, options)
@@ -75,11 +93,16 @@ describe('DruxtJS Nuxt module', () => {
 
     // On with one, and the secret never reaches a plugin, which would send it to the browser.
     mock.addPlugin.mockClear()
-    await DruxtNuxtModule.call(mock, { ...options, cache: { secret: 'correct-horse-battery', ttl: 60 } })
+    await DruxtNuxtModule.call(mock, {
+      ...options,
+      cache: { secret: 'correct-horse-battery', ttl: 60 },
+    })
     expect(typeof endpoint().handler).toBe('function')
     expect(pluginOptions().length).toBeGreaterThan(0)
     for (const pluginOption of pluginOptions()) {
-      expect(JSON.stringify(pluginOption)).not.toContain('correct-horse-battery')
+      expect(JSON.stringify(pluginOption)).not.toContain(
+        'correct-horse-battery',
+      )
       expect(pluginOption.cache).toStrictEqual({ ttl: 60 })
     }
   })
@@ -92,7 +115,9 @@ describe('DruxtJS Nuxt module', () => {
     await DruxtNuxtModule.call(mock)
 
     // Expect addPlugin to have been called with options.
-    expect(mock.addPlugin).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining(options) }))
+    expect(mock.addPlugin).toHaveBeenCalledWith(
+      expect.objectContaining({ options: expect.objectContaining(options) }),
+    )
   })
 
   test('Default options', async () => {
@@ -117,7 +142,9 @@ describe('DruxtJS Nuxt module', () => {
     expect(mock.options.build.transpile).toContain('axios')
 
     await DruxtNuxtModule.call(mock)
-    expect(mock.options.build.transpile.filter((o) => o === 'axios')).toHaveLength(1)
+    expect(
+      mock.options.build.transpile.filter((o) => o === 'axios'),
+    ).toHaveLength(1)
   })
 
   test('Plugin order', async () => {
@@ -131,7 +158,7 @@ describe('DruxtJS Nuxt module', () => {
     const plugins = [
       { src: `${mock.options.buildDir}/foobar.js` },
       { src: `${mock.options.buildDir}/druxt.js` },
-      { src: `${mock.options.buildDir}/axios.js` }
+      { src: `${mock.options.buildDir}/axios.js` },
     ]
     let sorted = mock.options.extendPlugins(plugins)
     expect(sorted[0].src).toBe(`${mock.options.buildDir}/axios.js`)
@@ -153,7 +180,7 @@ describe('DruxtJS Nuxt module', () => {
       ...options,
       proxy: {
         api: true,
-      }
+      },
     }
     await DruxtNuxtModule.call(mock)
 
@@ -166,7 +193,7 @@ describe('DruxtJS Nuxt module', () => {
       [options.endpoint]: options.baseUrl,
       '/router/translate-path': options.baseUrl,
       '/en/router/translate-path': options.baseUrl,
-      '/es/router/translate-path': options.baseUrl
+      '/es/router/translate-path': options.baseUrl,
     })
   })
 
@@ -178,8 +205,12 @@ describe('DruxtJS Nuxt module', () => {
     // Clients on one Axios instance share the index. Clearing it starts each test without the last one's site.
     beforeEach(() => new DruxtClient(site.baseUrl).clearCache())
 
-    test('the proxies and the client follow each language\'s prefix', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', es: 'spanish' }, decoupled: true })
+    test("the proxies and the client follow each language's prefix", async () => {
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: '', es: 'spanish' },
+        decoupled: true,
+      })
       mock.options.druxt = { ...site, proxy: { api: true } }
       await DruxtNuxtModule.call(mock)
 
@@ -189,12 +220,18 @@ describe('DruxtJS Nuxt module', () => {
         '/router/translate-path': site.baseUrl,
         '/spanish/router/translate-path': site.baseUrl,
       })
-      const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
+      const plugin = mock.addPlugin.mock.calls.find(
+        ([o]) => o.fileName === 'druxt.js',
+      )[0]
       expect(plugin.options.prefixes).toStrictEqual({ en: '', es: 'spanish' })
     })
 
     test('a prefix a URL percent-encodes is proxied as the request writes it', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', fr: 'français' }, decoupled: true })
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: '', fr: 'français' },
+        decoupled: true,
+      })
       mock.options.druxt = { ...site, proxy: { api: true } }
       await DruxtNuxtModule.call(mock)
 
@@ -209,7 +246,11 @@ describe('DruxtJS Nuxt module', () => {
     })
 
     test('a prefix written partly percent-encoded is proxied as written and as a request writes it', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', fr: 'français-%C3%A9', de: '50%' }, decoupled: true })
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: '', fr: 'français-%C3%A9', de: '50%' },
+        decoupled: true,
+      })
       mock.options.druxt = { ...site, proxy: { api: true } }
       await DruxtNuxtModule.call(mock)
 
@@ -229,7 +270,11 @@ describe('DruxtJS Nuxt module', () => {
     })
 
     test('a prefix with a character a URL reserves is proxied as one path segment', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', fr: 'a%23b' }, decoupled: true })
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: '', fr: 'a%23b' },
+        decoupled: true,
+      })
       mock.options.druxt = { ...site, proxy: { api: true } }
       await DruxtNuxtModule.call(mock)
 
@@ -243,30 +288,58 @@ describe('DruxtJS Nuxt module', () => {
     })
 
     test('the client gets the prefixes without the API proxy too', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', es: 'es' } })
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: '', es: 'es' },
+      })
       mock.options.druxt = { ...site }
       await DruxtNuxtModule.call(mock)
 
-      const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
+      const plugin = mock.addPlugin.mock.calls.find(
+        ([o]) => o.fileName === 'druxt.js',
+      )[0]
       expect(plugin.options.prefixes).toStrictEqual({ en: '', es: 'es' })
     })
 
     test('prefixes in the options override the ones read, language by language', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '', es: 'es', fr: 'fr' } })
-      mock.options.druxt = { ...site, prefixes: { es: 'espanol' }, proxy: { api: true } }
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: '', es: 'es', fr: 'fr' },
+      })
+      mock.options.druxt = {
+        ...site,
+        prefixes: { es: 'espanol' },
+        proxy: { api: true },
+      }
       await DruxtNuxtModule.call(mock)
 
       expect(mock.options.proxy['/espanol/jsonapi']).toBe(site.baseUrl)
       expect(mock.options.proxy['/fr/jsonapi']).toBe(site.baseUrl)
-      const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
-      expect(plugin.options.prefixes).toStrictEqual({ en: '', es: 'espanol', fr: 'fr' })
+      const plugin = mock.addPlugin.mock.calls.find(
+        ([o]) => o.fileName === 'druxt.js',
+      )[0]
+      expect(plugin.options.prefixes).toStrictEqual({
+        en: '',
+        es: 'espanol',
+        fr: 'fr',
+      })
       expect(plugin.options.defaultLangcode).toBe('en')
     })
 
     test('prefixes in the options are used alone when Drupal does not answer', async () => {
-      const warn = jest.spyOn(require('consola'), 'warn').mockImplementation(() => {})
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: '' }, down: true })
-      mock.options.druxt = { ...site, prefixes: { en: '', es: 'espanol' }, proxy: { api: true } }
+      const warn = jest
+        .spyOn(require('consola'), 'warn')
+        .mockImplementation(() => {})
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: '' },
+        down: true,
+      })
+      mock.options.druxt = {
+        ...site,
+        prefixes: { en: '', es: 'espanol' },
+        proxy: { api: true },
+      }
       try {
         await DruxtNuxtModule.call(mock)
       } finally {
@@ -274,38 +347,59 @@ describe('DruxtJS Nuxt module', () => {
       }
 
       expect(mock.options.proxy['/espanol/jsonapi']).toBe(site.baseUrl)
-      const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
+      const plugin = mock.addPlugin.mock.calls.find(
+        ([o]) => o.fileName === 'druxt.js',
+      )[0]
       expect(plugin.options.prefixes).toStrictEqual({ en: '', es: 'espanol' })
       // Only the default language can have no prefix in Drupal.
       expect(plugin.options.defaultLangcode).toBe('en')
     })
 
     test('the client gets the default language read from Drupal', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: 'en', es: 'es' } })
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: 'en', es: 'es' },
+      })
       mock.options.druxt = { ...site }
       await DruxtNuxtModule.call(mock)
 
-      const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
+      const plugin = mock.addPlugin.mock.calls.find(
+        ([o]) => o.fileName === 'druxt.js',
+      )[0]
       expect(plugin.options.prefixes).toStrictEqual({ en: 'en', es: 'es' })
       expect(plugin.options.defaultLangcode).toBe('en')
     })
 
-    test('the default language is read when the prefixes in the options don\'t show it', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: 'en', es: 'es' } })
+    test("the default language is read when the prefixes in the options don't show it", async () => {
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: 'en', es: 'es' },
+      })
       mock.options.druxt = { ...site, prefixes: { en: 'english', es: 'es' } }
       await DruxtNuxtModule.call(mock)
 
-      const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
+      const plugin = mock.addPlugin.mock.calls.find(
+        ([o]) => o.fileName === 'druxt.js',
+      )[0]
       expect(plugin.options.prefixes).toStrictEqual({ en: 'english', es: 'es' })
       expect(plugin.options.defaultLangcode).toBe('en')
     })
 
     test('a default language in the options is used as it is', async () => {
-      stub = stubLanguages({ baseUrl: site.baseUrl, prefixes: { en: 'en', es: 'es' } })
-      mock.options.druxt = { ...site, prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'es' }
+      stub = stubLanguages({
+        baseUrl: site.baseUrl,
+        prefixes: { en: 'en', es: 'es' },
+      })
+      mock.options.druxt = {
+        ...site,
+        prefixes: { en: 'en', es: 'es' },
+        defaultLangcode: 'es',
+      }
       await DruxtNuxtModule.call(mock)
 
-      const plugin = mock.addPlugin.mock.calls.find(([o]) => o.fileName === 'druxt.js')[0]
+      const plugin = mock.addPlugin.mock.calls.find(
+        ([o]) => o.fileName === 'druxt.js',
+      )[0]
       expect(plugin.options.defaultLangcode).toBe('es')
     })
   })
@@ -316,12 +410,12 @@ describe('DruxtJS Nuxt module', () => {
       ...options,
       proxy: {
         files: true,
-      }
+      },
     }
     await DruxtNuxtModule.call(mock)
 
     expect(mock.options.proxy).toStrictEqual({
-      '/sites/default/files': options.baseUrl
+      '/sites/default/files': options.baseUrl,
     })
 
     // Use custom files directory.
@@ -330,7 +424,7 @@ describe('DruxtJS Nuxt module', () => {
     await DruxtNuxtModule.call(mock)
 
     expect(mock.options.proxy).toStrictEqual({
-      '/sites/druxtjs.org/files': options.baseUrl
+      '/sites/druxtjs.org/files': options.baseUrl,
     })
   })
 
@@ -353,7 +447,7 @@ describe('DruxtJS Nuxt module', () => {
       ...options,
       proxy: {
         api: true,
-      }
+      },
     }
 
     // Set array proxy settings.
@@ -389,7 +483,7 @@ describe('DruxtJS Nuxt module', () => {
       [options.endpoint]: options.baseUrl,
       '/router/translate-path': options.baseUrl,
       '/en/router/translate-path': options.baseUrl,
-      '/es/router/translate-path': options.baseUrl
+      '/es/router/translate-path': options.baseUrl,
     })
   })
 
@@ -399,7 +493,7 @@ describe('DruxtJS Nuxt module', () => {
     await DruxtNuxtModule.call(mock)
     expect(mock.addServerMiddleware).toHaveBeenCalledWith({
       handler: 'druxt/dist/server-middleware/template.mjs',
-      path: '/_druxt/template'
+      path: '/_druxt/template',
     })
   })
 
@@ -416,7 +510,9 @@ describe('DruxtJS Nuxt module', () => {
     // Expect every directory to mark its components as not async.
     expect(dirs.length).toBeGreaterThan(0)
     for (const dir of dirs) {
-      expect(dir.extendComponent({ isAsync: null })).toStrictEqual({ isAsync: false })
+      expect(dir.extendComponent({ isAsync: null })).toStrictEqual({
+        isAsync: false,
+      })
     }
   })
 })

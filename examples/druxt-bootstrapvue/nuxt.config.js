@@ -10,7 +10,9 @@ export default {
   // tag - mobile browsers rendered the page at a desktop-width layout
   // viewport, then scaled the whole thing down to fit.
   head: {
-    meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
+    meta: [
+      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+    ],
   },
   // The Druxt logo, pulsing, while the app boots.
   loadingIndicator: {
@@ -72,12 +74,7 @@ export default {
   // DruxtEntityForm (needs druxt-schema) and druxt/getCollection. No menu,
   // breadcrumb, views, or router module - also drops the wildcard route.
   // druxt-auth registers the OAuth2 (Authorization Code + PKCE) strategy.
-  modules: [
-    'druxt-auth',
-    'druxt',
-    'druxt-entity',
-    'druxt-schema',
-  ],
+  modules: ['druxt-auth', 'druxt', 'druxt-entity', 'druxt-schema'],
   // The oauth2 token exchange happens in the browser, so it rides the proxy
   // paths above rather than the backend origin directly (same reason as
   // druxt.proxy below). Everything else matches the druxt-auth defaults.
@@ -126,5 +123,5 @@ export default {
       api: true,
       files: true,
     },
-  }
+  },
 }

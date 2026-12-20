@@ -170,6 +170,11 @@ jobs:
         env:
           ESLINT_JUNIT_OUTPUT: ./reports/junit/eslint.xml
 
+      # The pre-commit hook formats staged files, but a commit made without
+      # the hooks installed skips it. This catches those.
+      - name: Prettier
+        run: yarn lint:format
+
       - name: markdownlint
         run: yarn lint:md
 

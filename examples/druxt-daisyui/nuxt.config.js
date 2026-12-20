@@ -16,7 +16,9 @@ export default {
   // viewport, then scaled the whole thing down to fit, so a design that's
   // mobile-first by intent looked small and cramped on an actual phone.
   head: {
-    meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
+    meta: [
+      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+    ],
   },
   // The Druxt logo, pulsing, while the app boots.
   loadingIndicator: {
@@ -53,9 +55,7 @@ export default {
       },
     },
   },
-  modules: [
-    'druxt-site'
-  ],
+  modules: ['druxt-site'],
   // Recipe Box saved-collection persistence (see store/recipeBox.js).
   plugins: ['~/plugins/recipeBox.client'],
   druxt: {
@@ -72,13 +72,13 @@ export default {
 
     // Druxt proxy settings.
     proxy: {
-      api: true
+      api: true,
     },
 
     // DruxtSite module settings; https://druxtjs.org/modules/site
     site: {
       // Set the backend theme for DruxtBlock layouts.
-      theme: 'umami'
+      theme: 'umami',
     },
 
     // DruxtRouter module settings; https://druxtjs.org/modules/router
@@ -90,7 +90,7 @@ export default {
       // router (enabled by default in the DruxtSite module) means this app
       // has no reachable surface beyond its own explicit pages, unlike a
       // real Druxt "Site" - see examples/druxt-site for that model.
-      wildcard: false
-    }
-  }
+      wildcard: false,
+    },
+  },
 }

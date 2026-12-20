@@ -20,7 +20,9 @@ describe('DruxtClient', () => {
 
   test('constructor', () => {
     // Instantiate client without baseUrl.
-    expect(() => { return new DruxtClient() }).toThrow('The \'baseUrl\' parameter is required.')
+    expect(() => {
+      return new DruxtClient()
+    }).toThrow("The 'baseUrl' parameter is required.")
 
     // Instantiate client with required parameters.
     expect(new DruxtClient(baseUrl)).toBeInstanceOf(DruxtClient)
@@ -28,7 +30,9 @@ describe('DruxtClient', () => {
 
     // Instantiate client with axios headers.
     const headers = { 'X-Druxt': true }
-    expect(new DruxtClient(baseUrl, { axios: { headers } })).toBeInstanceOf(DruxtClient)
+    expect(new DruxtClient(baseUrl, { axios: { headers } })).toBeInstanceOf(
+      DruxtClient,
+    )
     expect(mockAxios.create).toHaveBeenCalledWith({ baseURL: baseUrl, headers })
 
     // Instantiate client with custom axios instance.
@@ -49,8 +53,8 @@ describe('DruxtClient', () => {
           if (typeof err === 'function') {
             err(new Error('test'))
           }
-        })
-      }
+        }),
+      },
     }
 
     const druxt = new DruxtClient(baseUrl, { debug: true, axios })
@@ -67,32 +71,63 @@ describe('DruxtClient', () => {
   test('buildQueryUrl', () => {
     expect(druxt.buildQueryUrl('url', 'query')).toBe('url?query')
     expect(druxt.buildQueryUrl('url', '?query')).toBe('url?query')
-    expect(druxt.buildQueryUrl('url', { getQueryString: () => 'query' })).toBe('url?query')
-    expect(druxt.buildQueryUrl('url', { query: 'string' })).toBe('url?query=string')
+    expect(druxt.buildQueryUrl('url', { getQueryString: () => 'query' })).toBe(
+      'url?query',
+    )
+    expect(druxt.buildQueryUrl('url', { query: 'string' })).toBe(
+      'url?query=string',
+    )
 
     // A nested object uses bracket notation, as Drupal's JSON:API expects.
-    expect(druxt.buildQueryUrl('url', { filter: { drupal_internal__format: 'basic_html' } }))
-      .toBe('url?filter[drupal_internal__format]=basic_html')
-    expect(druxt.buildQueryUrl('url', {
-      filter: { status: { condition: { path: 'nid', operator: 'IN', value: [1, 2] } } },
-      include: 'uid,field_tags',
-    })).toBe([
-      'url?filter[status][condition][path]=nid',
-      'filter[status][condition][operator]=IN',
-      'filter[status][condition][value][0]=1',
-      'filter[status][condition][value][1]=2',
-      'include=uid%2Cfield_tags',
-    ].join('&'))
-    expect(druxt.buildQueryUrl('url', { 'fields[node--page]': 'title', page: { limit: 5 } }))
-      .toBe('url?fields%5Bnode--page%5D=title&page[limit]=5')
-    expect(druxt.buildQueryUrl('url', { filter: { title: 'A & B' } })).toBe('url?filter[title]=A%20%26%20B')
-    expect(druxt.buildQueryUrl('url', { page: {}, include: 'uid' })).toBe('url?include=uid')
+    expect(
+      druxt.buildQueryUrl('url', {
+        filter: { drupal_internal__format: 'basic_html' },
+      }),
+    ).toBe('url?filter[drupal_internal__format]=basic_html')
+    expect(
+      druxt.buildQueryUrl('url', {
+        filter: {
+          status: { condition: { path: 'nid', operator: 'IN', value: [1, 2] } },
+        },
+        include: 'uid,field_tags',
+      }),
+    ).toBe(
+      [
+        'url?filter[status][condition][path]=nid',
+        'filter[status][condition][operator]=IN',
+        'filter[status][condition][value][0]=1',
+        'filter[status][condition][value][1]=2',
+        'include=uid%2Cfield_tags',
+      ].join('&'),
+    )
+    expect(
+      druxt.buildQueryUrl('url', {
+        'fields[node--page]': 'title',
+        page: { limit: 5 },
+      }),
+    ).toBe('url?fields%5Bnode--page%5D=title&page[limit]=5')
+    expect(druxt.buildQueryUrl('url', { filter: { title: 'A & B' } })).toBe(
+      'url?filter[title]=A%20%26%20B',
+    )
+    expect(druxt.buildQueryUrl('url', { page: {}, include: 'uid' })).toBe(
+      'url?include=uid',
+    )
     // A top-level array serializes as before.
-    expect(druxt.buildQueryUrl('url', { include: ['uid', 'field_tags'] })).toBe('url?include=uid&include=field_tags')
+    expect(druxt.buildQueryUrl('url', { include: ['uid', 'field_tags'] })).toBe(
+      'url?include=uid&include=field_tags',
+    )
     // A nested null is left out, so an `IS NULL` condition has no value.
-    expect(druxt.buildQueryUrl('url', {
-      filter: { empty: { condition: { path: 'field_tags', operator: 'IS NULL', value: null } } },
-    })).toBe('url?filter[empty][condition][path]=field_tags&filter[empty][condition][operator]=IS%20NULL')
+    expect(
+      druxt.buildQueryUrl('url', {
+        filter: {
+          empty: {
+            condition: { path: 'field_tags', operator: 'IS NULL', value: null },
+          },
+        },
+      }),
+    ).toBe(
+      'url?filter[empty][condition][path]=field_tags&filter[empty][condition][operator]=IS%20NULL',
+    )
     expect(druxt.buildQueryUrl('url', { filter: { title: null } })).toBe('url')
 
     expect(druxt.buildQueryUrl('url', {})).toBe('url')
@@ -106,34 +141,36 @@ describe('DruxtClient', () => {
       data: {
         meta: {
           omitted: {
-            detail: 'Some resources have been omitted because of insufficient authorization.',
+            detail:
+              'Some resources have been omitted because of insufficient authorization.',
             links: {
               help: null,
               item: {
                 meta: {
-                  detail: 'The current user is not allowed to GET the selected resource. The \'administer node fields\' permission is required.'
-                }
-              }
-            }
-          }
-        }
-      }
+                  detail:
+                    "The current user is not allowed to GET the selected resource. The 'administer node fields' permission is required.",
+                },
+              },
+            },
+          },
+        },
+      },
     }
 
     try {
       druxt.checkPermissions(res)
-    } catch(err) {
+    } catch (err) {
       expect(err.response.data.errors[0]).toMatchSnapshot()
     }
   })
 
   test('createResource', async () => {
     const headers = {
-      'Content-Type': 'application/vnd.api+json'
+      'Content-Type': 'application/vnd.api+json',
     }
 
     // Expect invalid resource to return false.
-    expect((await druxt.createResource({}))).toBe(false)
+    expect(await druxt.createResource({})).toBe(false)
 
     // Creating a node takes an account with the permission. Signed out, the
     // write is refused with a 403 before validation runs.
@@ -144,7 +181,7 @@ describe('DruxtClient', () => {
     let error
     try {
       await druxt.createResource(data)
-    } catch(err) {
+    } catch (err) {
       error = err
     }
     // Asserted outside the catch, so a create that unexpectedly succeeded
@@ -160,7 +197,7 @@ describe('DruxtClient', () => {
     expect(mockAxios.post).toHaveBeenCalledWith(
       `/en/jsonapi/node/page`,
       { data },
-      { headers }
+      { headers },
     )
     mockAxios.reset()
 
@@ -170,11 +207,13 @@ describe('DruxtClient', () => {
     let violations
     try {
       await druxt.createResource({ type: 'node--recipe' })
-    } catch(err) {
+    } catch (err) {
       violations = err.response.data.errors
     }
     expect(violations.length).toBeGreaterThan(1)
-    expect(violations.filter((item) => !(item.source || {}).pointer)).toStrictEqual([])
+    expect(
+      violations.filter((item) => !(item.source || {}).pointer),
+    ).toStrictEqual([])
     mockAxios.reset()
 
     // Create resource with required data.
@@ -183,7 +222,7 @@ describe('DruxtClient', () => {
     expect(mockAxios.post).toHaveBeenCalledWith(
       `/en/jsonapi/node/page`,
       { data },
-      { headers }
+      { headers },
     )
     expect(response.errors).toBe(undefined)
     expect(response.status).toBe(201)
@@ -195,7 +234,7 @@ describe('DruxtClient', () => {
     expect(mockAxios.patch).toHaveBeenCalledWith(
       `/en/jsonapi/node/page/${response.data.data.id}`,
       { data: response.data.data },
-      { headers }
+      { headers },
     )
   })
 
@@ -207,7 +246,7 @@ describe('DruxtClient', () => {
     mockErr = new Error('Test error')
     try {
       druxt.error(mockErr)
-    } catch(err) {
+    } catch (err) {
       expect(err.message).toMatchSnapshot()
     }
 
@@ -216,12 +255,12 @@ describe('DruxtClient', () => {
       response: {
         config: { url },
         status: '500',
-        statusText: 'Test error'
-      }
+        statusText: 'Test error',
+      },
     }
     try {
       druxt.error(mockErr)
-    } catch(err) {
+    } catch (err) {
       expect(err.message).toMatchSnapshot()
     }
 
@@ -231,15 +270,17 @@ describe('DruxtClient', () => {
         status: '500',
         statusText: 'Test error',
         data: {
-          errors: [{
-            detail: 'Test error details.'
-          }]
-        }
-      }
+          errors: [
+            {
+              detail: 'Test error details.',
+            },
+          ],
+        },
+      },
     }
     try {
       druxt.error(mockErr, { url })
-    } catch(err) {
+    } catch (err) {
       expect(err.message).toMatchSnapshot()
     }
   })
@@ -247,12 +288,18 @@ describe('DruxtClient', () => {
   test('getCollection', async () => {
     // Get a collection of 'node--page' resources.
     const collection = await druxt.getCollection('node--page')
-    expect(mockAxios.get).toHaveBeenLastCalledWith(`/en/jsonapi/node/page`, undefined)
+    expect(mockAxios.get).toHaveBeenLastCalledWith(
+      `/en/jsonapi/node/page`,
+      undefined,
+    )
     expect(collection.data.length).toBe(1)
 
     // Get a filtered collection of 'node--page' resources.
     await druxt.getCollection('node--page', { 'filter[status]': 1 })
-    expect(mockAxios.get).toHaveBeenLastCalledWith(`/en/jsonapi/node/page?filter%5Bstatus%5D=1`, undefined)
+    expect(mockAxios.get).toHaveBeenLastCalledWith(
+      `/en/jsonapi/node/page?filter%5Bstatus%5D=1`,
+      undefined,
+    )
 
     // Get a collection with headers set.
     // await druxt.getCollection('node--page', {}, { headers: { 'X-Druxt': true }})
@@ -265,9 +312,14 @@ describe('DruxtClient', () => {
 
   test('getCollectionAll', async () => {
     // Get all of the 'test--all' resources.
-    const query = new DrupalJsonApiParams().addFields('node--recipe', []).addPageLimit(5)
+    const query = new DrupalJsonApiParams()
+      .addFields('node--recipe', [])
+      .addPageLimit(5)
     await druxt.getCollectionAll('node--recipe', query)
-    expect(mockAxios.get).toHaveBeenLastCalledWith(`/en/jsonapi/node/recipe?page%5Boffset%5D=5&page%5Blimit%5D=5&fields%5Bnode--recipe%5D=`, undefined)
+    expect(mockAxios.get).toHaveBeenLastCalledWith(
+      `/en/jsonapi/node/recipe?page%5Boffset%5D=5&page%5Blimit%5D=5&fields%5Bnode--recipe%5D=`,
+      undefined,
+    )
   })
 
   test('getIndex', async () => {
@@ -282,7 +334,9 @@ describe('DruxtClient', () => {
     // above true. A shape check alone would pass a truncated index.
     const { data } = await mockAxios.get.mock.results[0].value
     expect(Object.keys(index)).toStrictEqual(Object.keys(data.links))
-    expect(Object.values(index).filter((entry) => typeof entry.href !== 'string')).toStrictEqual([])
+    expect(
+      Object.values(index).filter((entry) => typeof entry.href !== 'string'),
+    ).toStrictEqual([])
 
     // The cached call hands back the stored object itself, so the keys have to
     // be taken now. Comparing the two returned values after the second call
@@ -300,7 +354,7 @@ describe('DruxtClient', () => {
     druxt.get = () => ({ data: {} })
     try {
       await druxt.getIndex()
-    } catch(err) {
+    } catch (err) {
       expect(err.response).toMatchSnapshot()
     }
   })
@@ -313,7 +367,10 @@ describe('DruxtClient', () => {
     expect(resourceIndex.href).toBe('/en/jsonapi/node/page')
 
     // An explicit `baseUrl` option still wins.
-    expect(new DruxtClient(baseUrl, { baseUrl: 'https://example.com' }).options.baseUrl).toBe('https://example.com')
+    expect(
+      new DruxtClient(baseUrl, { baseUrl: 'https://example.com' }).options
+        .baseUrl,
+    ).toBe('https://example.com')
   })
 
   test('getIndex - strips the backend from links on another scheme or host', async () => {
@@ -321,23 +378,37 @@ describe('DruxtClient', () => {
     // or a proxy is not the `baseUrl` the client was given.
     const href = (path) => ({ href: path })
     const links = {
-      'node--page': href('https://api.umami.demo.druxtjs.org:8443/jsonapi/node/page'),
-      'node--article': href('http://backend.internal/jsonapi/node/article?resourceVersion=id%3A1'),
+      'node--page': href(
+        'https://api.umami.demo.druxtjs.org:8443/jsonapi/node/page',
+      ),
+      'node--article': href(
+        'http://backend.internal/jsonapi/node/article?resourceVersion=id%3A1',
+      ),
       'node--recipe': href('/jsonapi/node/recipe'),
     }
     const ownAxios = jest.fn()
-    ownAxios.get = jest.fn(async () => ({ data: { links: JSON.parse(JSON.stringify(links)) } }))
+    ownAxios.get = jest.fn(async () => ({
+      data: { links: JSON.parse(JSON.stringify(links)) },
+    }))
     const index = await new DruxtClient(baseUrl, { axios: ownAxios }).getIndex()
 
     expect(index['node--page'].href).toBe('/jsonapi/node/page')
-    expect(index['node--article'].href).toBe('/jsonapi/node/article?resourceVersion=id%3A1')
+    expect(index['node--article'].href).toBe(
+      '/jsonapi/node/article?resourceVersion=id%3A1',
+    )
     expect(index['node--recipe'].href).toBe('/jsonapi/node/recipe')
   })
 
   test('getIndex - a path with a doubled slash stays a path', async () => {
     // `//jsonapi/...` would be a URL on the host `jsonapi`, bypassing `baseUrl`.
     const ownAxios = jest.fn()
-    ownAxios.get = jest.fn(async () => ({ data: { links: { 'node--page': { href: 'http://backend.internal//jsonapi/node/page' } } } }))
+    ownAxios.get = jest.fn(async () => ({
+      data: {
+        links: {
+          'node--page': { href: 'http://backend.internal//jsonapi/node/page' },
+        },
+      },
+    }))
     const index = await new DruxtClient(baseUrl, { axios: ownAxios }).getIndex()
 
     expect(index['node--page'].href).toBe('/jsonapi/node/page')
@@ -345,8 +416,18 @@ describe('DruxtClient', () => {
 
   test('getIndex - strips a base URL with a path', async () => {
     const ownAxios = jest.fn()
-    ownAxios.get = jest.fn(async () => ({ data: { links: { 'node--page': { href: 'https://example.com/drupal/jsonapi/node/page' } } } }))
-    const index = await new DruxtClient('http://example.com/drupal', { axios: ownAxios }).getIndex()
+    ownAxios.get = jest.fn(async () => ({
+      data: {
+        links: {
+          'node--page': {
+            href: 'https://example.com/drupal/jsonapi/node/page',
+          },
+        },
+      },
+    }))
+    const index = await new DruxtClient('http://example.com/drupal', {
+      axios: ownAxios,
+    }).getIndex()
 
     expect(index['node--page'].href).toBe('/jsonapi/node/page')
   })
@@ -385,7 +466,9 @@ describe('DruxtClient', () => {
     expect(mockAxios.get).toHaveBeenCalledTimes(2)
 
     // A client with a different resource config decorates its own index.
-    const clientD = new DruxtClient(baseUrl, { jsonapiResourceConfig: 'other--config' })
+    const clientD = new DruxtClient(baseUrl, {
+      jsonapiResourceConfig: 'other--config',
+    })
     await clientD.getIndex()
     expect(mockAxios.get).toHaveBeenCalledTimes(3)
   })
@@ -399,7 +482,11 @@ describe('DruxtClient', () => {
     const sharedBefore = { ...druxt.index[''] }
 
     const ownAxios = jest.fn()
-    ownAxios.get = jest.fn(async () => ({ data: { links: { 'node--page': { href: `${baseUrl}/jsonapi/node/page` } } } }))
+    ownAxios.get = jest.fn(async () => ({
+      data: {
+        links: { 'node--page': { href: `${baseUrl}/jsonapi/node/page` } },
+      },
+    }))
     const clientE = new DruxtClient(baseUrl, { axios: ownAxios })
     const index = await clientE.getIndex()
     expect(ownAxios.get).toHaveBeenCalledTimes(1)
@@ -419,23 +506,31 @@ describe('DruxtClient', () => {
     // The clients share the one object, so the other client's index is not an
     // independent source. The response the fetch returned is.
     const { data } = await mockAxios.get.mock.results[0].value
-    expect(Object.keys(clientB.index[''])).toStrictEqual(Object.keys(data.links))
+    expect(Object.keys(clientB.index[''])).toStrictEqual(
+      Object.keys(data.links),
+    )
   })
 
   test('getRelated', async () => {
-    expect((await druxt.getRelated())).toBe(false)
+    expect(await druxt.getRelated()).toBe(false)
 
     const mockArticle = await getMockResource('node--article')
 
     const { type, id } = mockArticle.data
     const related = await druxt.getRelated(type, id, 'field_media_image')
-    expect(mockAxios.get).toHaveBeenCalledWith(`/en/jsonapi/node/article/${id}/field_media_image`, undefined)
+    expect(mockAxios.get).toHaveBeenCalledWith(
+      `/en/jsonapi/node/article/${id}/field_media_image`,
+      undefined,
+    )
     expect(related.data).toHaveProperty('type')
 
     try {
       await druxt.getRelated('node--fake', id, 'field_media_image')
-    } catch(err) {
-      expect(mockAxios.get).toHaveBeenCalledWith(`/jsonapi/node/fake/${id}/field_media_image`, undefined)
+    } catch (err) {
+      expect(mockAxios.get).toHaveBeenCalledWith(
+        `/jsonapi/node/fake/${id}/field_media_image`,
+        undefined,
+      )
     }
   })
 
@@ -470,26 +565,34 @@ describe('DruxtClient', () => {
 
   test('getResource', async () => {
     const mockArticle = await getMockResource('node--article')
-    const entity = await druxt.getResource(mockArticle.data.type, mockArticle.data.id)
+    const entity = await druxt.getResource(
+      mockArticle.data.type,
+      mockArticle.data.id,
+    )
     expect(entity.data).toHaveProperty('type', mockArticle.data.type)
 
     try {
       await druxt.getResource('node--article', 'missing')
-    } catch(err) {
+    } catch (err) {
       const [error] = err.response.data.errors
       // Drupal's own wording for a parameter it could not convert, and a link
       // back to the request. A snapshot of the whole error also pinned the RFC
       // link in `links.info`, which moves with the Drupal version.
       expect(error.detail).toMatchSnapshot()
-      expect(error.links.via.href).toBe(`${baseUrl}/en/jsonapi/node/article/missing`)
+      expect(error.links.via.href).toBe(
+        `${baseUrl}/en/jsonapi/node/article/missing`,
+      )
     }
-    expect(mockAxios.get).toHaveBeenCalledWith(`/en/jsonapi/node/article/missing`, undefined)
+    expect(mockAxios.get).toHaveBeenCalledWith(
+      `/en/jsonapi/node/article/missing`,
+      undefined,
+    )
 
     const empty = await druxt.getResource()
     expect(empty).toBe(false)
   })
 
   test('updateResource', async () => {
-    expect((await druxt.updateResource({}))).toBe(false)
+    expect(await druxt.updateResource({})).toBe(false)
   })
 })

@@ -46,7 +46,7 @@ export default {
      */
     sorts: {
       type: Array,
-      default: () => ([]),
+      default: () => [],
     },
 
     /**
@@ -69,7 +69,8 @@ export default {
       // another view's, and leaves the value as it is.
       if (to === undefined || to === null || to === '') {
         if (this.model) this.model = null
-      } else if ((this.sorts || []).some((sort) => sort.id === to)) this.model = to
+      } else if ((this.sorts || []).some((sort) => sort.id === to))
+        this.model = to
     },
 
     model(to, from) {
@@ -81,7 +82,7 @@ export default {
          */
         this.$emit('input', this.model)
       }
-    }
+    },
   },
 
   methods: {
@@ -105,7 +106,7 @@ export default {
      * @param {string} context.type - The Exposed form type.
      * @returns {ComponentOptions}
      */
-    componentOptions: ({ type }) => ([[type], ['default']]),
+    componentOptions: ({ type }) => [[type], ['default']],
 
     /**
      * Provides propsData for the DruxtWrapper.
@@ -118,7 +119,13 @@ export default {
      * @param {string} context.type - The Exposed form type.
      * @returns {PropsData}
      */
-    propsData: ({ model, options, route, sorts, type }) => ({ options, route, sorts, type, value: model }),
+    propsData: ({ model, options, route, sorts, type }) => ({
+      options,
+      route,
+      sorts,
+      type,
+      value: model,
+    }),
 
     /**
      * Provides the scoped slots object for the Module render function.
@@ -131,26 +138,40 @@ export default {
     slots(h) {
       const self = this
       return {
-        default: () => h('div', [
-          h('strong', [this.options.exposed_sorts_label]),
-          h('ul', this.sorts.map((sort) => h('li', [
-            // A link to the sort, or a button for sorts kept out of the URL.
-            // The view follows the URL the link opens, and the link doesn't set
-            // the sort itself.
-            self.route
-              ? h('NuxtLink', {
-                props: { to: this.sortBy(sort) },
-              }, [sort.expose.label])
-              : h('button', {
-                attrs: { type: 'button' },
-                on: {
-                  click() {
-                    self.model = sort.id
-                  },
-                },
-              }, [sort.expose.label])
-          ])))
-        ]),
+        default: () =>
+          h('div', [
+            h('strong', [this.options.exposed_sorts_label]),
+            h(
+              'ul',
+              this.sorts.map((sort) =>
+                h('li', [
+                  // A link to the sort, or a button for sorts kept out of the URL.
+                  // The view follows the URL the link opens, and the link doesn't set
+                  // the sort itself.
+                  self.route
+                    ? h(
+                        'NuxtLink',
+                        {
+                          props: { to: this.sortBy(sort) },
+                        },
+                        [sort.expose.label],
+                      )
+                    : h(
+                        'button',
+                        {
+                          attrs: { type: 'button' },
+                          on: {
+                            click() {
+                              self.model = sort.id
+                            },
+                          },
+                        },
+                        [sort.expose.label],
+                      ),
+                ]),
+              ),
+            ),
+          ]),
       }
     },
 
@@ -158,12 +179,12 @@ export default {
      * Druxt development template tool configuration.
      */
     template: {
-      debug: "{ model, options, sorts, type }",
+      debug: '{ model, options, sorts, type }',
       mixins: {
-        'DruxtViewsSortsMixin': 'druxt-views'
-      }
-    }
-  }
+        DruxtViewsSortsMixin: 'druxt-views',
+      },
+    },
+  },
 }
 
 /**

@@ -13,12 +13,18 @@ const baseUrl = 'https://api.umami.demo.druxtjs.org'
 
 // The preset publishes the stock site, so the language-routing patch Druxt
 // needs comes from an overlay this repository carries itself, named by path. test/.mock-overlays/README.md says why it is here.
-const overlay = resolve(__dirname, '.mock-overlays/language-routing-patches.json.gz')
+const overlay = resolve(
+  __dirname,
+  '.mock-overlays/language-routing-patches.json.gz',
+)
 
 // The recipes view with its Difficulty field exposed as a filter, four to a
 // page, for the views filter tests. test/.mock-overlays/README.md says how it
 // was recorded.
-const recipesDifficulty = resolve(__dirname, '.mock-overlays/views-recipes-difficulty.json.gz')
+const recipesDifficulty = resolve(
+  __dirname,
+  '.mock-overlays/views-recipes-difficulty.json.gz',
+)
 
 // The mock's build records each View's routes without a query, so a filtered
 // or paged recipes request has no recording in the overlay itself. The build
@@ -26,9 +32,20 @@ const recipesDifficulty = resolve(__dirname, '.mock-overlays/views-recipes-diffi
 // so this extension answers them from there: Drupal's own answers, not ones
 // written here. Anything else falls through to the mock.
 const recipesQueries = new Map(
-  JSON.parse(gunzipSync(readFileSync(resolve(__dirname, '.mock-overlays/oracle/views-recipes-difficulty.json.gz'))))
-    .filter(({ request }) => /^(\/en)?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request))
-    .map((entry) => [entry.request, entry])
+  JSON.parse(
+    gunzipSync(
+      readFileSync(
+        resolve(
+          __dirname,
+          '.mock-overlays/oracle/views-recipes-difficulty.json.gz',
+        ),
+      ),
+    ),
+  )
+    .filter(({ request }) =>
+      /^(\/en)?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request),
+    )
+    .map((entry) => [entry.request, entry]),
 )
 const recordedViewsQueries = {
   name: 'recorded-views-queries',
@@ -38,9 +55,11 @@ const recordedViewsQueries = {
     if (!entry) return next()
     // The build writes a placeholder for the site's address, as the mock does
     // for its own recordings.
-    const body = JSON.parse(JSON.stringify(entry.body).split('https://drupal.invalid').join(baseUrl))
+    const body = JSON.parse(
+      JSON.stringify(entry.body).split('https://drupal.invalid').join(baseUrl),
+    )
     return { status: entry.status, headers: entry.headers, body }
-  }
+  },
 }
 
 // Read once per worker, not once per test file. Jest clears the module registry
@@ -72,14 +91,19 @@ const verbs = axiosVerbs(drupal, baseUrl)
 // with an HTML page rather than a JSON:API error document.
 let account = null
 
-const signIn = (name) => { account = name || null }
+const signIn = (name) => {
+  account = name || null
+}
 
 const withToken = (config = {}) => {
   if (!account || (config.headers || {}).Authorization) {
     return config
   }
   const { access } = drupal.tokenFor(account)
-  return { ...config, headers: { ...(config.headers || {}), Authorization: `Bearer ${access}` } }
+  return {
+    ...config,
+    headers: { ...(config.headers || {}), Authorization: `Bearer ${access}` },
+  }
 }
 
 module.exports = { baseUrl, drupal, signIn, verbs, withToken }

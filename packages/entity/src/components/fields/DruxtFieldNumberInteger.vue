@@ -1,33 +1,18 @@
 <template>
-  <component
-    :is="wrapper.component"
-    v-bind="wrapper.props"
-  >
+  <component :is="wrapper.component" v-bind="wrapper.props">
     <!-- Label: Above -->
     <div v-if="$scopedSlots['label-above']">
       <slot name="label-above" />
     </div>
 
     <!-- Label: Inline -->
-    <slot
-      v-if="$scopedSlots['label-inline']"
-      name="label-inline"
-    />
+    <slot v-if="$scopedSlots['label-inline']" name="label-inline" />
 
     <!-- Items -->
-    <span
-      v-for="(item, key) of items"
-      :key="key"
-    >
-      <span
-        v-if="prefix"
-        class="prefix"
-      >{{ prefix }}</span>
+    <span v-for="(item, key) of items" :key="key">
+      <span v-if="prefix" class="prefix">{{ prefix }}</span>
       {{ item }}
-      <span
-        v-if="suffix"
-        class="suffix"
-      >{{ suffix }}</span>
+      <span v-if="suffix" class="suffix">{{ suffix }}</span>
     </span>
   </component>
 </template>
@@ -55,7 +40,11 @@ export default {
      * @default false
      */
     prefix() {
-      if (!this.schema.settings.display.prefix_suffix || !this.schema.settings.config.prefix) return false
+      if (
+        !this.schema.settings.display.prefix_suffix ||
+        !this.schema.settings.config.prefix
+      )
+        return false
 
       return this.schema.settings.config.prefix
     },
@@ -67,10 +56,14 @@ export default {
      * @default false
      */
     suffix() {
-      if (!this.schema.settings.display.prefix_suffix || !this.schema.settings.config.suffix) return false
+      if (
+        !this.schema.settings.display.prefix_suffix ||
+        !this.schema.settings.config.suffix
+      )
+        return false
 
       return this.schema.settings.config.suffix
-    }
+    },
   },
 
   mounted() {

@@ -13,7 +13,10 @@ import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
  * @return {string|undefined} The new value, or `undefined` when every pager is on its first page.
  */
 const writePage = (value, id, page) => {
-  const pages = value === undefined || value === null || value === '' ? [] : String(value).split(',')
+  const pages =
+    value === undefined || value === null || value === ''
+      ? []
+      : String(value).split(',')
   while (pages.length <= id) pages.push('0')
   pages[id] = String(page || 0)
   while (pages.length && !parseInt(pages[pages.length - 1])) pages.pop()
@@ -88,8 +91,8 @@ export default {
      */
     value: {
       type: Number,
-      default: 0
-    }
+      default: 0,
+    },
   },
 
   computed: {
@@ -108,7 +111,12 @@ export default {
     // the view passes the URL's page down. A pager used alone reads it here.
     '$route.query.page'(to) {
       if (!this.route) return
-      const page = parseInt(String(to === undefined || to === null ? '' : to).split(',')[this.pagerId]) || 0
+      const page =
+        parseInt(
+          String(to === undefined || to === null ? '' : to).split(',')[
+            this.pagerId
+          ],
+        ) || 0
       if ((this.model || 0) !== page) this.model = page
     },
 
@@ -121,7 +129,7 @@ export default {
          */
         this.$emit('input', this.model)
       }
-    }
+    },
   },
 
   /** */
@@ -133,8 +141,11 @@ export default {
      * @returns {object}
      */
     getQuery(link) {
-      const query = Object.fromEntries(new URLSearchParams(link.href.split('?')[1]))
-      if (typeof query.page === 'string') query.page = parseInt(query.page.split(',')[this.pagerId]) || 0
+      const query = Object.fromEntries(
+        new URLSearchParams(link.href.split('?')[1]),
+      )
+      if (typeof query.page === 'string')
+        query.page = parseInt(query.page.split(',')[this.pagerId]) || 0
       return query
     },
 
@@ -149,7 +160,10 @@ export default {
       const query = { ...this.$route.query }
 
       // One pager, the page as a number.
-      if (!this.pagerId && !String(query.page === undefined ? '' : query.page).includes(',')) {
+      if (
+        !this.pagerId &&
+        !String(query.page === undefined ? '' : query.page).includes(',')
+      ) {
         return { query: { ...query, page } }
       }
 
@@ -168,7 +182,7 @@ export default {
     setPage(link) {
       const query = this.getQuery(link)
       this.model = query.page
-    }
+    },
   },
 
   /** DruxtModule settings */
@@ -180,7 +194,7 @@ export default {
      * @param {string} context.type - The Pager type.
      * @returns {ComponentOptions}
      */
-    componentOptions: ({ type }) => ([[type], ['default']]),
+    componentOptions: ({ type }) => [[type], ['default']],
 
     /**
      * Provides propsData for the DruxtWrapper.
@@ -200,7 +214,7 @@ export default {
       resource,
       route,
       type,
-      value: model
+      value: model,
     }),
 
     /**
@@ -215,26 +229,40 @@ export default {
       const self = this
       // A link to the page, or a button for a pager kept out of the URL. The
       // view follows the URL the link opens. The link doesn't set the page itself.
-      const link = (target, label) => (self.route
-        ? h('NuxtLink', {
-          props: { to: self.getRoute(target) },
-        }, [label])
-        : h('button', {
-          attrs: { type: 'button' },
-          on: { click() { self.setPage(target) } },
-        }, [label]))
+      const link = (target, label) =>
+        self.route
+          ? h(
+              'NuxtLink',
+              {
+                props: { to: self.getRoute(target) },
+              },
+              [label],
+            )
+          : h(
+              'button',
+              {
+                attrs: { type: 'button' },
+                on: {
+                  click() {
+                    self.setPage(target)
+                  },
+                },
+              },
+              [label],
+            )
       return {
-        default: () => h('ul', [
-          // Next.
-          ((self.resource || {}).links || {}).prev && h('li', [
-            link(self.resource.links.prev, self.options.tags.previous),
-          ]),
+        default: () =>
+          h('ul', [
+            // Next.
+            ((self.resource || {}).links || {}).prev &&
+              h('li', [
+                link(self.resource.links.prev, self.options.tags.previous),
+              ]),
 
-          // Previous.
-          ((self.resource || {}).links || {}).next && h('li', [
-            link(self.resource.links.next, self.options.tags.next),
+            // Previous.
+            ((self.resource || {}).links || {}).next &&
+              h('li', [link(self.resource.links.next, self.options.tags.next)]),
           ]),
-        ])
       }
     },
 
@@ -242,12 +270,12 @@ export default {
      * Druxt development template tool configuration.
      */
     template: {
-      debug: "{ count, options, resource, type, model }",
+      debug: '{ count, options, resource, type, model }',
       mixins: {
-        'DruxtViewsPagerMixin': 'druxt-views'
-      }
-    }
-  }
+        DruxtViewsPagerMixin: 'druxt-views',
+      },
+    },
+  },
 }
 
 /**

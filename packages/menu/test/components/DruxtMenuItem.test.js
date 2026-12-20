@@ -16,8 +16,8 @@ const propsData = {
       attributes: {
         title: 'Parent',
         link: { uri: 'internal:/parent' },
-        route: { name: 'test' }
-      }
+        route: { name: 'test' },
+      },
     },
     children: [
       {
@@ -25,23 +25,23 @@ const propsData = {
           attributes: {
             title: 'Child - Internal',
             link: { uri: 'entity:node/1' },
-            route: { name: 'test-child' }
-          }
+            route: { name: 'test-child' },
+          },
         },
-        children: []
+        children: [],
       },
       {
         entity: {
           attributes: {
             title: 'Child - External',
             link: { uri: 'entity:https://druxtjs.org' },
-            route: { name: '' }
-          }
+            route: { name: '' },
+          },
         },
-        children: []
+        children: [],
       },
-    ]
-  }
+    ],
+  },
 }
 
 const stubs = ['nuxt-link']
@@ -50,9 +50,9 @@ const stubs = ['nuxt-link']
 const localVue = createLocalVue()
 localVue.use(Vuex)
 
-const mountComponent = options => {
+const mountComponent = (options) => {
   config.mocks.$route = {
-    path: '/'
+    path: '/',
   }
 
   return shallowMount(DruxtMenuItemComponent, {
@@ -60,7 +60,7 @@ const mountComponent = options => {
     propsData,
     parentComponent: DruxtMenuComponent,
     stubs,
-    ...options
+    ...options,
   })
 }
 
@@ -96,11 +96,11 @@ describe('DruxtMenuItem', () => {
             attributes: {
               title: 'External',
               url: 'https://druxtjs.org',
-              route: { name: '' }
-            }
-          }
-        }
-      }
+              route: { name: '' },
+            },
+          },
+        },
+      },
     })
 
     // Ensure we get sane default HTML.
@@ -115,8 +115,12 @@ describe('DruxtMenuItem link resolution', () => {
     name: 'NuxtLink',
     props: ['to'],
     render(h) {
-      return h('a', { attrs: { 'data-to': JSON.stringify(this.to) } }, this.$slots.default)
-    }
+      return h(
+        'a',
+        { attrs: { 'data-to': JSON.stringify(this.to) } },
+        this.$slots.default,
+      )
+    },
   }
 
   const jsonApiMenuItems = { jsonApiMenuItems: true }
@@ -128,19 +132,22 @@ describe('DruxtMenuItem link resolution', () => {
     return entities.find((entity) => entity.attributes.title === title)
   }
 
-  const renderItem = (entity, mocks = {}) => shallowMount(DruxtMenuItemComponent, {
-    localVue,
-    mocks: { $route: { path: '/' }, ...mocks },
-    parentComponent: DruxtMenuComponent,
-    propsData: { item: { entity, children: [] } },
-    stubs: { 'nuxt-link': NuxtLink },
-  })
+  const renderItem = (entity, mocks = {}) =>
+    shallowMount(DruxtMenuItemComponent, {
+      localVue,
+      mocks: { $route: { path: '/' }, ...mocks },
+      parentComponent: DruxtMenuComponent,
+      propsData: { item: { entity, children: [] } },
+      stubs: { 'nuxt-link': NuxtLink },
+    })
 
   // Describes the rendered link element inside the menu item.
   const rendered = (wrapper) => {
     const [element] = wrapper.element.children
-    if (element.dataset.to) return { to: JSON.parse(element.dataset.to), text: element.textContent }
-    if (element.tagName === 'A') return { href: element.getAttribute('href'), text: element.textContent }
+    if (element.dataset.to)
+      return { to: JSON.parse(element.dataset.to), text: element.textContent }
+    if (element.tagName === 'A')
+      return { href: element.getAttribute('href'), text: element.textContent }
     return { tag: element.tagName.toLowerCase(), text: element.textContent }
   }
 
@@ -154,52 +161,107 @@ describe('DruxtMenuItem link resolution', () => {
   test('routes an unrouted internal path through the frontend router', async () => {
     // The cms.druxtjs.org footer links internal:/api, which only the Nuxt
     // frontend serves, so Drupal reports an empty route name.
-    const wrapper = renderItem(await getEntity(jsonApiMenuItems, 'footer', 'API reference'))
-    expect(rendered(wrapper)).toStrictEqual({ to: { path: '/api' }, text: 'API reference' })
+    const wrapper = renderItem(
+      await getEntity(jsonApiMenuItems, 'footer', 'API reference'),
+    )
+    expect(rendered(wrapper)).toStrictEqual({
+      to: { path: '/api' },
+      text: 'API reference',
+    })
     expect(wrapper.vm.to).toStrictEqual({ path: '/api' })
   })
 
   test('keeps routed and external links as they were', async () => {
-    expect(rendered(renderItem(await getEntity(jsonApiMenuItems, 'footer', 'Tutorials'))))
-      .toStrictEqual({ to: { path: '/tutorials' }, text: 'Tutorials' })
-    expect(rendered(renderItem(await getEntity(jsonApiMenuItems, 'footer', 'GitHub'))))
-      .toStrictEqual({ href: 'https://github.com/druxt/druxt.js', text: 'GitHub' })
+    expect(
+      rendered(
+        renderItem(await getEntity(jsonApiMenuItems, 'footer', 'Tutorials')),
+      ),
+    ).toStrictEqual({ to: { path: '/tutorials' }, text: 'Tutorials' })
+    expect(
+      rendered(
+        renderItem(await getEntity(jsonApiMenuItems, 'footer', 'GitHub')),
+      ),
+    ).toStrictEqual({
+      href: 'https://github.com/druxt/druxt.js',
+      text: 'GitHub',
+    })
   })
 
   test('renders <nolink> as text', async () => {
-    const wrapper = renderItem(await getEntity(jsonApiMenuItems, 'probe', 'Section heading'))
-    expect(rendered(wrapper)).toStrictEqual({ tag: 'span', text: 'Section heading' })
+    const wrapper = renderItem(
+      await getEntity(jsonApiMenuItems, 'probe', 'Section heading'),
+    )
+    expect(rendered(wrapper)).toStrictEqual({
+      tag: 'span',
+      text: 'Section heading',
+    })
     expect(wrapper.vm.to).toBe(false)
   })
 
   test.each(['<none>', '<button>'])('renders %s as text', (route) => {
-    const entity = { attributes: { title: 'Heading', url: '', route: { name: route, parameters: [] } } }
-    expect(rendered(renderItem(entity))).toStrictEqual({ tag: 'span', text: 'Heading' })
+    const entity = {
+      attributes: {
+        title: 'Heading',
+        url: '',
+        route: { name: route, parameters: [] },
+      },
+    }
+    expect(rendered(renderItem(entity))).toStrictEqual({
+      tag: 'span',
+      text: 'Heading',
+    })
   })
 
   test('routes core JSON:API links by resolvable_uri, not the entity URI', async () => {
-    expect(rendered(renderItem(await getEntity(coreJsonApi, 'footer', 'Tutorials'))))
-      .toStrictEqual({ to: { path: '/tutorials' }, text: 'Tutorials' })
-    expect(rendered(renderItem(await getEntity(coreJsonApi, 'footer', 'API reference'))))
-      .toStrictEqual({ to: { path: '/api' }, text: 'API reference' })
-    expect(rendered(renderItem(await getEntity(coreJsonApi, 'probe', 'GitHub'))))
-      .toStrictEqual({ href: 'https://github.com/druxt/druxt.js', text: 'GitHub' })
-    expect(rendered(renderItem(await getEntity(coreJsonApi, 'probe', 'Section heading'))))
-      .toStrictEqual({ tag: 'span', text: 'Section heading' })
+    expect(
+      rendered(renderItem(await getEntity(coreJsonApi, 'footer', 'Tutorials'))),
+    ).toStrictEqual({ to: { path: '/tutorials' }, text: 'Tutorials' })
+    expect(
+      rendered(
+        renderItem(await getEntity(coreJsonApi, 'footer', 'API reference')),
+      ),
+    ).toStrictEqual({ to: { path: '/api' }, text: 'API reference' })
+    expect(
+      rendered(renderItem(await getEntity(coreJsonApi, 'probe', 'GitHub'))),
+    ).toStrictEqual({
+      href: 'https://github.com/druxt/druxt.js',
+      text: 'GitHub',
+    })
+    expect(
+      rendered(
+        renderItem(await getEntity(coreJsonApi, 'probe', 'Section heading')),
+      ),
+    ).toStrictEqual({ tag: 'span', text: 'Section heading' })
   })
 
   test('routes an absolute URL on the Drupal host by path', () => {
-    const entity = { attributes: { title: 'Tutorials', url: `${baseUrl}/tutorials`, route: { name: '' }, options: { external: true } } }
+    const entity = {
+      attributes: {
+        title: 'Tutorials',
+        url: `${baseUrl}/tutorials`,
+        route: { name: '' },
+        options: { external: true },
+      },
+    }
     const wrapper = renderItem(entity, { $druxt: { settings: { baseUrl } } })
-    expect(rendered(wrapper)).toStrictEqual({ to: { path: '/tutorials' }, text: 'Tutorials' })
+    expect(rendered(wrapper)).toStrictEqual({
+      to: { path: '/tutorials' },
+      text: 'Tutorials',
+    })
   })
 
   test('routes an absolute URL on the frontend host by path, query and hash', () => {
     // jsdom serves the test page from http://localhost.
-    const entity = { attributes: { title: 'How-to guides', url: 'http://localhost/how-to?tab=all#top', route: { name: '' } } }
+    const entity = {
+      attributes: {
+        title: 'How-to guides',
+        url: 'http://localhost/how-to?tab=all#top',
+        route: { name: '' },
+      },
+    }
     expect(rendered(renderItem(entity))).toStrictEqual({
       to: { path: '/how-to', query: { tab: 'all' }, hash: '#top' },
-      text: 'How-to guides'
+      text: 'How-to guides',
     })
   })
 
@@ -211,20 +273,43 @@ describe('DruxtMenuItem link resolution', () => {
   })
 
   test('links a root-relative file to Drupal, unless the files proxy serves it', () => {
-    const entity = { attributes: { title: 'Guide', url: '/sites/default/files/guide.pdf', route: { name: '' } } }
-    expect(rendered(renderItem(entity, { $druxt: { settings: { baseUrl } } })))
-      .toStrictEqual({ href: `${baseUrl}/sites/default/files/guide.pdf`, text: 'Guide' })
-    expect(rendered(renderItem(entity, { $druxt: { settings: { baseUrl, proxy: { files: true } } } })))
-      .toStrictEqual({ href: '/sites/default/files/guide.pdf', text: 'Guide' })
+    const entity = {
+      attributes: {
+        title: 'Guide',
+        url: '/sites/default/files/guide.pdf',
+        route: { name: '' },
+      },
+    }
+    expect(
+      rendered(renderItem(entity, { $druxt: { settings: { baseUrl } } })),
+    ).toStrictEqual({
+      href: `${baseUrl}/sites/default/files/guide.pdf`,
+      text: 'Guide',
+    })
+    expect(
+      rendered(
+        renderItem(entity, {
+          $druxt: { settings: { baseUrl, proxy: { files: true } } },
+        }),
+      ),
+    ).toStrictEqual({ href: '/sites/default/files/guide.pdf', text: 'Guide' })
   })
 
   test('reads the frontend host from the request during server rendering', () => {
     const { frontendUrl } = DruxtMenuItemComponent.computed
     const request = (headers) => ({ $ssrContext: { req: { headers } } })
 
-    expect(frontendUrl(request({ 'x-forwarded-host': 'www.example.com, proxy.internal', host: 'localhost:3000' })))
-      .toBe('//www.example.com')
-    expect(frontendUrl(request({ host: 'localhost:3000' }))).toBe('//localhost:3000')
+    expect(
+      frontendUrl(
+        request({
+          'x-forwarded-host': 'www.example.com, proxy.internal',
+          host: 'localhost:3000',
+        }),
+      ),
+    ).toBe('//www.example.com')
+    expect(frontendUrl(request({ host: 'localhost:3000' }))).toBe(
+      '//localhost:3000',
+    )
     expect(frontendUrl(request({}))).toBe(undefined)
   })
 })

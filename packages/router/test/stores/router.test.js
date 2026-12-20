@@ -31,7 +31,9 @@ describe('DruxtRouterStore', () => {
   })
 
   test('init', () => {
-    expect(() => { DruxtRouterStore({}) }).toThrow('Vuex store not found.')
+    expect(() => {
+      DruxtRouterStore({})
+    }).toThrow('Vuex store not found.')
   })
 
   test('addEntity', async () => {
@@ -47,11 +49,15 @@ describe('DruxtRouterStore', () => {
 
     // Ensure that good data is committed to state.
     store.commit('druxtRouter/addEntity', mockPage.data)
-    expect(store.state.druxtRouter.entities[mockPage.data.id]).toBe(mockPage.data)
+    expect(store.state.druxtRouter.entities[mockPage.data.id]).toBe(
+      mockPage.data,
+    )
     expect(Object.keys(store.state.druxtRouter.entities)).toHaveLength(1)
 
     store.commit('druxtRouter/addEntity', mockRecipe.data)
-    expect(store.state.druxtRouter.entities[mockRecipe.data.id]).toBe(mockRecipe.data)
+    expect(store.state.druxtRouter.entities[mockRecipe.data.id]).toBe(
+      mockRecipe.data,
+    )
     expect(Object.keys(store.state.druxtRouter.entities)).toHaveLength(2)
   })
 
@@ -98,7 +104,10 @@ describe('DruxtRouterStore', () => {
     store.commit('druxtRouter/setRoute', '/')
     expect(store.state.druxtRouter.route).toStrictEqual(mockRoutes[0])
 
-    store.commit('druxtRouter/addRoute', { path: '/node/1', route: mockRoutes[1] })
+    store.commit('druxtRouter/addRoute', {
+      path: '/node/1',
+      route: mockRoutes[1],
+    })
     store.commit('druxtRouter/setRoute', '/node/1')
     expect(store.state.druxtRouter.route).toStrictEqual(mockRoutes[1])
   })
@@ -117,7 +126,10 @@ describe('DruxtRouterStore', () => {
 
     // Test failed request. The error is returned for the middleware to render.
     const failed = await store.dispatch('druxtRouter/get', '/error')
-    expect(failed.error).toStrictEqual({ message: 'Unable to resolve path /error.', statusCode: 404 })
+    expect(failed.error).toStrictEqual({
+      message: 'Unable to resolve path /error.',
+      statusCode: 404,
+    })
     expect(failed.route).toHaveProperty('error')
   })
 
@@ -132,7 +144,10 @@ describe('DruxtRouterStore', () => {
   })
 
   test('getResources', async () => {
-    const resources = await store.dispatch('druxtRouter/getResources', { resource: 'node--page', query: {} })
+    const resources = await store.dispatch('druxtRouter/getResources', {
+      resource: 'node--page',
+      query: {},
+    })
     expect(resources.length).toBe(1)
   })
 
@@ -157,30 +172,48 @@ describe('DruxtRouterStore', () => {
   })
 
   test('getRoute - a failure without a 4xx is not stored', async () => {
-    const getRoute = jest.fn()
+    const getRoute = jest
+      .fn()
       .mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
-      .mockRejectedValueOnce({ message: 'Bad gateway', response: { status: 502, data: {} } })
+      .mockRejectedValueOnce({
+        message: 'Bad gateway',
+        response: { status: 502, data: {} },
+      })
       .mockResolvedValue({ type: 'entity', props: {} })
     store.$druxtRouter = () => ({ getRoute })
 
-    expect((await store.dispatch('druxtRouter/getRoute', '/about')).error.statusCode).toBe(500)
-    expect((await store.dispatch('druxtRouter/getRoute', '/about')).error.statusCode).toBe(502)
-    expect(await store.dispatch('druxtRouter/getRoute', '/about')).toStrictEqual({ type: 'entity', props: {} })
+    expect(
+      (await store.dispatch('druxtRouter/getRoute', '/about')).error.statusCode,
+    ).toBe(500)
+    expect(
+      (await store.dispatch('druxtRouter/getRoute', '/about')).error.statusCode,
+    ).toBe(502)
+    expect(
+      await store.dispatch('druxtRouter/getRoute', '/about'),
+    ).toStrictEqual({ type: 'entity', props: {} })
     expect(getRoute).toHaveBeenCalledTimes(3)
   })
 
   test('getRoute - a 4xx is stored', async () => {
-    const getRoute = jest.fn().mockRejectedValue({ message: 'Not found', response: { status: 404, data: { message: 'Not found' } } })
+    const getRoute = jest.fn().mockRejectedValue({
+      message: 'Not found',
+      response: { status: 404, data: { message: 'Not found' } },
+    })
     store.$druxtRouter = () => ({ getRoute })
 
-    expect((await store.dispatch('druxtRouter/getRoute', '/missing')).error.statusCode).toBe(404)
+    expect(
+      (await store.dispatch('druxtRouter/getRoute', '/missing')).error
+        .statusCode,
+    ).toBe(404)
     await store.dispatch('druxtRouter/getRoute', '/missing')
     expect(getRoute).toHaveBeenCalledTimes(1)
   })
 
   test('getRoute - a flush during the request drops the route, and the next call fetches again', async () => {
     const pending = []
-    const getRoute = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    const getRoute = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
     store.$druxtRouter = () => ({ getRoute })
 
     const before = store.dispatch('druxtRouter/getRoute', '/about')
@@ -203,7 +236,9 @@ describe('DruxtRouterStore', () => {
 
   test('getRoute - identical concurrent calls share one request', async () => {
     const pending = []
-    const getRoute = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    const getRoute = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
     store.$druxtRouter = () => ({ getRoute })
 
     const calls = [
@@ -221,7 +256,9 @@ describe('DruxtRouterStore', () => {
 
   test('getRoute - a call after a flush does not share a request from before it', async () => {
     const pending = []
-    const getRoute = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    const getRoute = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
     store.$druxtRouter = () => ({ getRoute })
 
     const before = store.dispatch('druxtRouter/getRoute', '/about')
@@ -240,12 +277,17 @@ describe('DruxtRouterStore', () => {
 
   test('get - a flush during the request still sets the active route', async () => {
     const pending = []
-    const getRoute = jest.fn(() => new Promise((resolve) => pending.push(resolve)))
+    const getRoute = jest.fn(
+      () => new Promise((resolve) => pending.push(resolve)),
+    )
     store.$druxtRouter = () => ({ getRoute, getRedirect: () => false })
 
     // An earlier route is active, so a stale value is visible if the fresh one
     // is not set.
-    store.commit('druxtRouter/addRoute', { path: '/old', route: { type: 'entity', label: 'Old' } })
+    store.commit('druxtRouter/addRoute', {
+      path: '/old',
+      route: { type: 'entity', label: 'Old' },
+    })
     store.commit('druxtRouter/setRoute', '/old')
 
     const request = store.dispatch('druxtRouter/get', '/about')
@@ -280,8 +322,14 @@ describe('DruxtRouterStore', () => {
   })
 
   test('flushRoutes', async () => {
-    store.commit('druxtRouter/addRoute', { path: '/a', route: { type: 'entity' } })
-    store.commit('druxtRouter/addRoute', { path: '/b', route: { type: 'entity' } })
+    store.commit('druxtRouter/addRoute', {
+      path: '/a',
+      route: { type: 'entity' },
+    })
+    store.commit('druxtRouter/addRoute', {
+      path: '/b',
+      route: { type: 'entity' },
+    })
     store.commit('druxtRouter/flushRoutes', { path: '/a' })
     expect(Object.keys(store.state.druxtRouter.routes)).toStrictEqual(['/b'])
     store.commit('druxtRouter/flushRoutes', { path: '/never' })

@@ -33,12 +33,16 @@ export const recordedMenu = (menu = {}) => {
     },
     getCollectionAll: async (resource, query) => {
       const [type, bundle] = resource.split('--')
-      const menuName = type === 'menu_items'
-        ? bundle
-        : new URLSearchParams(query.getQueryString()).get('filter[menu_name]')
+      const menuName =
+        type === 'menu_items'
+          ? bundle
+          : new URLSearchParams(query.getQueryString()).get('filter[menu_name]')
       const recording = (recordings[type] || {})[menuName]
       return recording ? [recording] : []
     },
   }
-  return new DruxtMenu('https://api.umami.demo.druxtjs.org', { druxtClient, menu })
+  return new DruxtMenu('https://api.umami.demo.druxtjs.org', {
+    druxtClient,
+    menu,
+  })
 }

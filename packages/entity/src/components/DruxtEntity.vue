@@ -31,9 +31,12 @@ const pristineOf = (data) => {
  * @param {object} model - The model object.
  * @return {boolean} True when the stored copy has the model's fields.
  */
-const hasFieldsOf = (stored, model) => ['attributes', 'relationships'].every((key) =>
-  Object.keys((model || {})[key] || {}).every((field) => field in ((stored || {})[key] || {}))
-)
+const hasFieldsOf = (stored, model) =>
+  ['attributes', 'relationships'].every((key) =>
+    Object.keys((model || {})[key] || {}).every(
+      (field) => field in ((stored || {})[key] || {}),
+    ),
+  )
 
 /**
  * Returns, as JSON, the resources that the relationships of entity data link
@@ -45,10 +48,16 @@ const hasFieldsOf = (stored, model) => ['attributes', 'relationships'].every((ke
  */
 const linkageOf = (data) => {
   const relationships = (data || {}).relationships || {}
-  return JSON.stringify(Object.keys(relationships).sort().map((key) => [
-    key,
-    [].concat((relationships[key] || {}).data || []).map((o) => [o.type, o.id]),
-  ]))
+  return JSON.stringify(
+    Object.keys(relationships)
+      .sort()
+      .map((key) => [
+        key,
+        []
+          .concat((relationships[key] || {}).data || [])
+          .map((o) => [o.type, o.id]),
+      ]),
+  )
 }
 
 /**
@@ -115,7 +124,7 @@ export default {
      */
     mode: {
       type: String,
-      default: 'default'
+      default: 'default',
     },
 
     /**
@@ -146,7 +155,7 @@ export default {
      */
     type: {
       type: String,
-      required: true
+      required: true,
     },
 
     /**
@@ -157,7 +166,7 @@ export default {
      */
     uuid: {
       type: [Boolean, String],
-      default: false
+      default: false,
     },
   },
 
@@ -184,7 +193,13 @@ export default {
   }),
 
   fetchKey(getCounter) {
-    const parts = ['DruxtEntity', this.type, this.uuid, this.mode, this.schemaType].filter((o) => o)
+    const parts = [
+      'DruxtEntity',
+      this.type,
+      this.uuid,
+      this.mode,
+      this.schemaType,
+    ].filter((o) => o)
     return [...parts, getCounter(parts.join(':'))].join(':')
   },
 
@@ -214,7 +229,12 @@ export default {
      * @return {object} A copy of the stored entity, with the model's included resource data. A copy of the model when the parent passes `value`. Also a copy of the model when nothing is stored or the stored entity lacks fields the model has.
      */
     entity: ({ model, storedEntity, value }) => {
-      if ((value !== undefined && value !== null) || !storedEntity || !hasFieldsOf(storedEntity, model)) return { ...model }
+      if (
+        (value !== undefined && value !== null) ||
+        !storedEntity ||
+        !hasFieldsOf(storedEntity, model)
+      )
+        return { ...model }
       const entity = JSON.parse(JSON.stringify(storedEntity))
       if ((model || {}).included !== undefined) entity.included = model.included
       return entity
@@ -237,8 +257,12 @@ export default {
 
       const fields = {}
       for (const field of schema.fields || []) {
-        const relationship = !!((field.settings || {}).storage || {}).target_type || !!(model.relationships || {})[field.id]
-        const value = relationship ? ((model || {}).relationships || {})[field.id] : ((model || {}).attributes || {})[field.id]
+        const relationship =
+          !!((field.settings || {}).storage || {}).target_type ||
+          !!(model.relationships || {})[field.id]
+        const value = relationship
+          ? ((model || {}).relationships || {})[field.id]
+          : ((model || {}).attributes || {})[field.id]
 
         // Filter out empty fields if not using the Form schema type.
         // @todo - Make this configurable?
@@ -248,7 +272,11 @@ export default {
           id: field.id,
           // @todo - Remove deprecated 'data'.
           data: value,
-          errors: (errors || []).filter((o) => ((o.source || {}).pointer || '').startsWith(`/data/attributes/${field.id}`)),
+          errors: (errors || []).filter((o) =>
+            ((o.source || {}).pointer || '').startsWith(
+              `/data/attributes/${field.id}`,
+            ),
+          ),
           langcode: lang,
           relationship,
           schema: {
@@ -277,7 +305,11 @@ export default {
     storedEntity: ({ $store, lang, model, type, uuid }) => {
       const id = uuid || (model || {}).id
       if (!id) return undefined
-      return ((((($store.state.druxt || {}).resources || {})[type] || {})[id] || {})[lang] || {}).data
+      return (
+        (((($store.state.druxt || {}).resources || {})[type] || {})[id] || {})[
+          lang
+        ] || {}
+      ).data
     },
   },
 
@@ -368,9 +400,13 @@ export default {
 
     // An entity Drupal refused has nothing in the store to follow. When the
     // whole store is cleared, as it is after a sign-in, ask Drupal again.
-    this.$watch(() => (this.$store.state.druxt || {}).resources, (to, from) => {
-      if (to !== from && this._druxtRefused && !this.storedEntity) this.fetchAgain()
-    })
+    this.$watch(
+      () => (this.$store.state.druxt || {}).resources,
+      (to, from) => {
+        if (to !== from && this._druxtRefused && !this.storedEntity)
+          this.fetchAgain()
+      },
+    )
   },
 
   beforeMount() {
@@ -378,7 +414,8 @@ export default {
     // it was hydrated with as the pristine copy. This can't happen in
     // `created`: Nuxt restores that model in a created hook that runs after
     // this component's own.
-    if (this.$isServer || (this.value !== undefined && this.value !== null)) return
+    if (this.$isServer || (this.value !== undefined && this.value !== null))
+      return
     if (typeof this._druxtPristine !== 'string' && (this.model || {}).id) {
       this.setPristine(this.model)
     }
@@ -407,7 +444,11 @@ export default {
       if (!saving || saving.id !== (this.model || {}).id) return false
       // A language change ends this check. The model that was sent is put
       // away then, and the next language's model takes its place.
-      if (saving.lang !== this._druxtModelLang || saving.lang !== this._druxtPristineLang) return false
+      if (
+        saving.lang !== this._druxtModelLang ||
+        saving.lang !== this._druxtPristineLang
+      )
+        return false
       return pristineOf(this.model) !== saving.sent
     },
 
@@ -444,15 +485,26 @@ export default {
       let rootFields = []
       if (settings.query.fields && Array.isArray(settings.query.fields)) {
         // If the first item is a string, this is a root level filter array.
-        if (settings.query.fields.length === 0 || typeof settings.query.fields[0] === 'string' || typeof settings.query.fields[0] === 'undefined') {
+        if (
+          settings.query.fields.length === 0 ||
+          typeof settings.query.fields[0] === 'string' ||
+          typeof settings.query.fields[0] === 'undefined'
+        ) {
           rootFields = settings.query.fields
-        // Otherwise this is an array structure field map.
+          // Otherwise this is an array structure field map.
         } else if (Array.isArray(settings.query.fields[0])) {
-          rootFields = settings.query.fields.find((a) => a.length === 0 || typeof [...a].pop() === 'string' || typeof [...a].pop() === 'undefined') || []
+          rootFields =
+            settings.query.fields.find(
+              (a) =>
+                a.length === 0 ||
+                typeof [...a].pop() === 'string' ||
+                typeof [...a].pop() === 'undefined',
+            ) || []
 
           // Apply included field mapping.
           const fieldMaps = settings.query.fields.filter(
-            (a) => a.length == 2 && typeof a[0] === 'string' && Array.isArray(a[1])
+            (a) =>
+              a.length == 2 && typeof a[0] === 'string' && Array.isArray(a[1]),
           )
           for (const fieldMap of fieldMaps) {
             query.addFields(fieldMap[0], fieldMap[1])
@@ -463,7 +515,10 @@ export default {
       // If Schema mode, generate list including schema fields and explicitly
       // defined fields.
       if (settings.query.schema) {
-        rootFields = [...((this.schema || {}).fields || []).map((o) => o.id), ...rootFields]
+        rootFields = [
+          ...((this.schema || {}).fields || []).map((o) => o.id),
+          ...rootFields,
+        ]
       }
 
       // Apply root fields filter.
@@ -496,8 +551,14 @@ export default {
       // Read the count before any early return, so `dirty` is worked out again
       // when the pristine copy changes and not only when the model does.
       const version = (this._druxtPristineVersion || {}).value
-      if ((this.value !== undefined && this.value !== null) || typeof this._druxtPristine !== 'string') return false
-      return version !== undefined && pristineOf(this.model) !== this._druxtPristine
+      if (
+        (this.value !== undefined && this.value !== null) ||
+        typeof this._druxtPristine !== 'string'
+      )
+        return false
+      return (
+        version !== undefined && pristineOf(this.model) !== this._druxtPristine
+      )
     },
 
     /**
@@ -575,13 +636,22 @@ export default {
       const from = this._druxtPristineLang
       // The default language has no code, so an empty `from` can't mean
       // "nothing loaded yet". `_druxtLoaded` says that.
-      if (!this._druxtLoaded || from === this.lang || (this.model || {}).id !== this.uuid) return
+      if (
+        !this._druxtLoaded ||
+        from === this.lang ||
+        (this.model || {}).id !== this.uuid
+      )
+        return
 
       const drafts = this._druxtDrafts || (this._druxtDrafts = {})
       // Put away a copy of the model, so an edit made while the next language
       // loads stays out of it. An edit made while a form saves this language is
       // put away too, even one that puts back the value from before the save.
-      if (this.hasEdits() || this.editedSinceSent()) drafts[from] = { model: JSON.parse(JSON.stringify(this.model)), pristine: this._druxtPristine }
+      if (this.hasEdits() || this.editedSinceSent())
+        drafts[from] = {
+          model: JSON.parse(JSON.stringify(this.model)),
+          pristine: this._druxtPristine,
+        }
 
       const draft = drafts[this.lang]
       delete drafts[this.lang]
@@ -602,8 +672,8 @@ export default {
      */
     ...mapActions({
       getResource: 'druxt/getResource',
-      getSchema: 'druxtSchema/get'
-    })
+      getSchema: 'druxtSchema/get',
+    }),
   },
 
   /** DruxtModule settings */
@@ -618,26 +688,24 @@ export default {
      * @param {string} context.type - The JSON:API resource type.
      * @returns {ComponentOptions}
      */
-    componentOptions: ({ mode, schema, schemaType, type }) => ([
+    componentOptions: ({ mode, schema, schemaType, type }) => [
       // DruxtEntity[ResourceType][ViewMode][SchemaType]
       [
         (schema || {}).resourceType || type,
         ((schema || {}).config || {}).mode || mode,
-        ((schema || {}).config || {}).schemaType || schemaType || 'view'
+        ((schema || {}).config || {}).schemaType || schemaType || 'view',
       ],
 
       // DruxtEntity[EntityType][ViewMode][SchemaType]
       [
-        (((schema || {}).resourceType || type) || '').split('--').shift(),
+        ((schema || {}).resourceType || type || '').split('--').shift(),
         ((schema || {}).config || {}).mode || mode,
-        ((schema || {}).config || {}).schemaType || schemaType || 'view'
+        ((schema || {}).config || {}).schemaType || schemaType || 'view',
       ],
 
       // DruxtEntity[ViewMode]
-      [
-        ((schema || {}).config || {}).mode || mode,
-      ],
-    ]),
+      [((schema || {}).config || {}).mode || mode],
+    ],
 
     /**
      * Fetches the Druxt schema object, with its field labels in the entity's language.
@@ -651,13 +719,15 @@ export default {
           schemaType: this.schemaType || 'view',
           langcode: this.lang,
         })
-      } catch(err) {
+      } catch (err) {
         // The entity renders without a schema either way, as one an earlier
         // fetch loaded can be for another display. A display Drupal doesn't
         // have is expected for some bundles, while any other failure is shown
         // in development.
         this.schema = null
-        const missing = ['DRUXT_SCHEMA_MISSING', 'MODULE_NOT_FOUND'].includes((err || {}).code)
+        const missing = ['DRUXT_SCHEMA_MISSING', 'MODULE_NOT_FOUND'].includes(
+          (err || {}).code,
+        )
         if (!missing) this.schemaError = (err || {}).message || String(err)
       }
     },
@@ -677,7 +747,8 @@ export default {
       if (this.uuid && !this.value) {
         // Put-away edits belong to one entity. Drop them when the model holds
         // another entity.
-        if ((this.model || {}).id && this.model.id !== this.uuid) this._druxtDrafts = {}
+        if ((this.model || {}).id && this.model.id !== this.uuid)
+          this._druxtDrafts = {}
         this.switchLanguage()
 
         // A value the parent sets while the request is pending wins over the
@@ -702,9 +773,10 @@ export default {
           prefix: lang,
           type: this.type,
           query,
-          bypassCache
+          bypassCache,
         })
-        if (this.value !== value || this.lang !== lang || this.uuid !== uuid) return
+        if (this.value !== value || this.lang !== lang || this.uuid !== uuid)
+          return
 
         // Drupal refused an entity this component already shows, as it does
         // after a sign-out. Throw to show the component's error state in place
@@ -724,7 +796,10 @@ export default {
         // resources don't belong to that copy.
         const stored = this.storedEntity
         const answered = (resource.data || {}).id && !resource.error
-        const relinked = !!stored && !!answered && linkageOf(stored) !== linkageOf(resource.data)
+        const relinked =
+          !!stored &&
+          !!answered &&
+          linkageOf(stored) !== linkageOf(resource.data)
         if ((!stored && answered) || relinked) {
           if (!this._druxtFetchedAgain) {
             this._druxtFetchedAgain = true
@@ -736,7 +811,11 @@ export default {
 
         // Keep unsaved edits to this entity. A fetch that follows a change of
         // schema type or a flush must not replace them.
-        if ((this.hasEdits() || this.editedSinceSent()) && (this.model || {}).id === this.uuid) return
+        if (
+          (this.hasEdits() || this.editedSinceSent()) &&
+          (this.model || {}).id === this.uuid
+        )
+          return
 
         // Use the store's copy when it has one. The answer can be older, as
         // when a flush overtook this request and the entity was stored again
@@ -746,12 +825,20 @@ export default {
         // copy with other links keeps the model's included resources until the
         // fetch that follows brings its own.
         entity.included = relinked
-          ? ((this.model || {}).id === this.uuid ? this.model.included : undefined)
+          ? (this.model || {}).id === this.uuid
+            ? this.model.included
+            : undefined
           : resource.included
         // The model is already this copy, because the store watcher took it
         // when the store stored it. Only the included resources need updating.
-        if (pristineOf(entity) === this._druxtPristine && (this.model || {}).id === this.uuid) {
-          if (JSON.stringify(this.model.included) !== JSON.stringify(entity.included)) {
+        if (
+          pristineOf(entity) === this._druxtPristine &&
+          (this.model || {}).id === this.uuid
+        ) {
+          if (
+            JSON.stringify(this.model.included) !==
+            JSON.stringify(entity.included)
+          ) {
             this.$set(this.model, 'included', entity.included)
           }
           return
@@ -769,7 +856,12 @@ export default {
      * @param {object} context.schema - The DruxtSchema object.
      * @returns {PropsData}
      */
-    propsData: ({ fields, model, schema }) => ({ entity: model, fields, schema, value: model }),
+    propsData: ({ fields, model, schema }) => ({
+      entity: model,
+      fields,
+      schema,
+      value: model,
+    }),
 
     /**
      * Component settings.
@@ -783,13 +875,20 @@ export default {
 
       // Start with the `nuxt.config.js` `druxt.settings.entity` settings and
       // merge the Wrapper component settings on top.
-      let mergedSettings = merge(($druxt.settings || {}).entity || {}, wrapperSettings || {}, { arrayMerge: (dest, src) => src })
+      let mergedSettings = merge(
+        ($druxt.settings || {}).entity || {},
+        wrapperSettings || {},
+        { arrayMerge: (dest, src) => src },
+      )
       // Merge the DruxtEntity component `settings` property on top.
-      mergedSettings = merge(mergedSettings || {}, settings || {}, { arrayMerge: (dest, src) => src })
+      mergedSettings = merge(mergedSettings || {}, settings || {}, {
+        arrayMerge: (dest, src) => src,
+      })
 
       // Evaluate the bypass cache function.
       if (typeof (mergedSettings.query || {}).bypassCache === 'function') {
-        mergedSettings.query.bypassCache = !!mergedSettings.query.bypassCache(context)
+        mergedSettings.query.bypassCache =
+          !!mergedSettings.query.bypassCache(context)
       }
 
       // Currently only returning the query settings.
@@ -830,49 +929,56 @@ export default {
           ? [h('p', this.schemaError)]
           : [h('p', 'Create a Druxt theme component to render the entity.')]
 
-        scopedSlots.debug = () => h('DruxtDebug',
-          { props: { summary } },
-          [
+        scopedSlots.debug = () =>
+          h('DruxtDebug', { props: { summary } }, [
             h('div', description),
-            !!this.component.options.length && h('DruxtDevelTemplate', { props: { options: this.component.options }}),
-            h('details', [h('summary', 'JSON:API resource'), h('pre', [h('code', [JSON.stringify(this.model, null, '  ')])])])
-          ]
-        )
+            !!this.component.options.length &&
+              h('DruxtDevelTemplate', {
+                props: { options: this.component.options },
+              }),
+            h('details', [
+              h('summary', 'JSON:API resource'),
+              h('pre', [h('code', [JSON.stringify(this.model, null, '  ')])]),
+            ]),
+          ])
         return scopedSlots
       }
 
       // Build scoped slots for each field.
       Object.entries(this.fields).map(([id, field]) => {
-        scopedSlots[id] = (attrs) => h('DruxtField', {
-          attrs,
-          key: id,
-          props: field,
-          on: {
-            input: (value) => {
-              const type = !field.relationship ? 'attributes' : 'relationships'
-              // Set and delete through Vue, so Vue sees a field added to the
-              // model or removed from it. A plain assignment or `delete`
-              // would not update `dirty`.
-              if (value) {
-                this.$set(this.model[type], id, value)
-              }
-              else if (this.model[type][id]) {
-                this.$delete(this.model[type], id)
-              }
-              /**
-               * Emitted with the updated entity when one of its fields changes, so `v-model` stays in step.
-               *
-               * @type {object}
-               */
-              this.$emit('input', this.model)
-            }
-          },
-          ref: id,
-        })
+        scopedSlots[id] = (attrs) =>
+          h('DruxtField', {
+            attrs,
+            key: id,
+            props: field,
+            on: {
+              input: (value) => {
+                const type = !field.relationship
+                  ? 'attributes'
+                  : 'relationships'
+                // Set and delete through Vue, so Vue sees a field added to the
+                // model or removed from it. A plain assignment or `delete`
+                // would not update `dirty`.
+                if (value) {
+                  this.$set(this.model[type], id, value)
+                } else if (this.model[type][id]) {
+                  this.$delete(this.model[type], id)
+                }
+                /**
+                 * Emitted with the updated entity when one of its fields changes, so `v-model` stays in step.
+                 *
+                 * @type {object}
+                 */
+                this.$emit('input', this.model)
+              },
+            },
+            ref: id,
+          })
       })
 
       // Build default slot.
-      scopedSlots.default = (attrs) => Object.entries(this.fields).map(([id]) => scopedSlots[id](attrs))
+      scopedSlots.default = (attrs) =>
+        Object.entries(this.fields).map(([id]) => scopedSlots[id](attrs))
 
       return scopedSlots
     },
@@ -883,15 +989,15 @@ export default {
     template: {
       debug: '{ entity, schema }',
       mixins: {
-        'DruxtEntityMixin': 'druxt-entity'
+        DruxtEntityMixin: 'druxt-entity',
       },
       druxt: {
         'query.//fields': ['name', 'path', 'title'],
         'query.//include': [],
-        'query.//schema': true
-      }
-    }
-  }
+        'query.//schema': true,
+      },
+    },
+  },
 }
 
 /**

@@ -22,17 +22,17 @@ need the module mock in place - as used throughout the monorepo's own
 suites (see `packages/druxt/test/client.test.js`):
 
 ```js
-import mockAxios from 'jest-mock-axios';
-import { getMockResource } from 'druxt-test-utils';
+import mockAxios from 'jest-mock-axios'
+import { getMockResource } from 'druxt-test-utils'
 
-jest.mock('axios');
+jest.mock('axios')
 
 test('getResource', async () => {
-  const mockArticle = await getMockResource('node--article');
+  const mockArticle = await getMockResource('node--article')
 
-  const resource = await druxt.getResource(mockArticle.data.type, mockArticle.data.id);
-  expect(resource.data).toHaveProperty('type', mockArticle.data.type);
-});
+  const resource = await druxt.getResource(mockArticle.data.type, mockArticle.data.id)
+  expect(resource.data).toHaveProperty('type', mockArticle.data.type)
+})
 ```
 
 Available helpers:

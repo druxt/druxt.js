@@ -30,7 +30,7 @@ export async function fetchRecipes(store) {
     query: query(),
   })
   const included = Object.fromEntries(
-    (resources.included || []).map((resource) => [resource.id, resource])
+    (resources.included || []).map((resource) => [resource.id, resource]),
   )
   return resources.data.map((resource) => toRecipe(resource, included))
 }

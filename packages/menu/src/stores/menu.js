@@ -33,7 +33,7 @@ const DruxtMenuStore = ({ store }) => {
      */
     state: () => ({
       entities: {},
-      loaded: {}
+      loaded: {},
     }),
 
     /**
@@ -49,21 +49,28 @@ const DruxtMenuStore = ({ store }) => {
        * @example @lang js
        * this.$store.commit('druxtMenu/addEntities', { entities, prefix })
        */
-      addEntities (state, { entities, prefix }) {
+      addEntities(state, { entities, prefix }) {
         if (!state.entities[prefix]) Vue.set(state.entities, prefix, {})
 
         for (const index in entities) {
           const entity = entities[index]
           // Menus asking for different fields share items, so each keeps the fields the others fetched.
           const stored = state.entities[prefix][entity.id]
-          Vue.set(state.entities[prefix], entity.id, stored
-            ? {
-                ...stored,
-                ...entity,
-                attributes: { ...stored.attributes, ...entity.attributes },
-                relationships: { ...stored.relationships, ...entity.relationships },
-              }
-            : entity)
+          Vue.set(
+            state.entities[prefix],
+            entity.id,
+            stored
+              ? {
+                  ...stored,
+                  ...entity,
+                  attributes: { ...stored.attributes, ...entity.attributes },
+                  relationships: {
+                    ...stored.relationships,
+                    ...entity.relationships,
+                  },
+                }
+              : entity,
+          )
         }
       },
 
@@ -78,7 +85,7 @@ const DruxtMenuStore = ({ store }) => {
        *
        * @private
        */
-      addLoaded (state, { key, ids, prefix }) {
+      addLoaded(state, { key, ids, prefix }) {
         if (!state.loaded) Vue.set(state, 'loaded', {})
         if (!state.loaded[prefix]) Vue.set(state.loaded, prefix, {})
         Vue.set(state.loaded[prefix], key, ids)
@@ -94,17 +101,19 @@ const DruxtMenuStore = ({ store }) => {
        * // Flush all menu entities.
        * this.$store.commit('druxtMenu/flushEntities', {})
        */
-      flushEntities (state, { prefix }) {
+      flushEntities(state, { prefix }) {
         // A menu being fetched for a flushed prefix is fetched again before it is stored.
         for (const request of inFlight.values()) {
           if (!prefix || request.prefix === String(prefix)) request.stale = true
         }
 
-        if (!prefix || typeof state.entities !== 'object') Vue.set(state, 'entities', {})
+        if (!prefix || typeof state.entities !== 'object')
+          Vue.set(state, 'entities', {})
         if (prefix) Vue.set(state.entities, prefix, {})
 
         // Flushed menus must be fetched again.
-        if (!prefix || typeof state.loaded !== 'object') Vue.set(state, 'loaded', {})
+        if (!prefix || typeof state.loaded !== 'object')
+          Vue.set(state, 'loaded', {})
         if (prefix) Vue.set(state.loaded, prefix, {})
       },
     },
@@ -132,15 +141,15 @@ const DruxtMenuStore = ({ store }) => {
        * @example @lang js
        * const entities = await this.$store.dispatch('druxtMenu/get', { name: 'main' })
        */
-      async get ({ commit, state }, context) {
-        const { name, settings, prefix } = typeof context === 'object'
-          ? context
-          : { name: context }
+      async get({ commit, state }, context) {
+        const { name, settings, prefix } =
+          typeof context === 'object' ? context : { name: context }
 
         // The menu is already in the store.
         const key = JSON.stringify([name, settings || {}])
         const loaded = ((state.loaded || {})[prefix] || {})[key]
-        if (loaded) return loaded.map((id) => ((state.entities || {})[prefix] || {})[id])
+        if (loaded)
+          return loaded.map((id) => ((state.entities || {})[prefix] || {})[id])
 
         // Identical concurrent calls share one request, which a flush of its prefix restarts.
         const requestKey = JSON.stringify([String(prefix), key])
@@ -152,21 +161,29 @@ const DruxtMenuStore = ({ store }) => {
             // A menu fetched across a flush may be stale, so it is fetched again.
             for (let attempt = 0; attempt < 3; attempt += 1) {
               request.stale = false
-              const { entities } = (await this.$druxtMenu.get(name, settings, prefix)) || {}
+              const { entities } =
+                (await this.$druxtMenu.get(name, settings, prefix)) || {}
               if (!request.stale) {
                 commit('addEntities', { entities, prefix })
-                commit('addLoaded', { key, prefix, ids: (entities || []).map((entity) => entity.id) })
+                commit('addLoaded', {
+                  key,
+                  prefix,
+                  ids: (entities || []).map((entity) => entity.id),
+                })
                 return entities
               }
             }
           })()
           // A failed request is dropped, so the next call tries again.
-          const clear = () => { if (inFlight.get(requestKey) === request) inFlight.delete(requestKey) }
+          const clear = () => {
+            if (inFlight.get(requestKey) === request)
+              inFlight.delete(requestKey)
+          }
           request.promise.then(clear, clear)
         }
 
         return inFlight.get(requestKey).promise
-      }
+      },
     },
 
     /**
@@ -186,30 +203,39 @@ const DruxtMenuStore = ({ store }) => {
        *   return this.entities[key].attributes.menu_name === 'main'
        * })
        */
-      getEntitiesByFilter: (state) => ({ filter, prefix }) => {
-        // A flush without a prefix replaces the whole object, so the prefix
-        // stops existing until the next fetch stores it again.
-        const keys = Object.keys((state.entities || {})[prefix] || {}).filter(key => filter(key))
-        if (!keys.length) return {}
+      getEntitiesByFilter:
+        (state) =>
+        ({ filter, prefix }) => {
+          // A flush without a prefix replaces the whole object, so the prefix
+          // stops existing until the next fetch stores it again.
+          const keys = Object.keys((state.entities || {})[prefix] || {}).filter(
+            (key) => filter(key),
+          )
+          if (!keys.length) return {}
 
-        return Object.assign(
-          ...keys.map(key => ({ [key]: state.entities[prefix][key] }))
-        )
-      }
-    }
+          return Object.assign(
+            ...keys.map((key) => ({ [key]: state.entities[prefix][key] })),
+          )
+        },
+    },
   }
 
   store.registerModule(namespace, module, {
-    preserveState: Boolean(store.state[namespace])
+    preserveState: Boolean(store.state[namespace]),
   })
 
   // A browser tab keeps its store across a login or logout, so loaded menus would show the previous user's links.
   // Synchronous, so a read straight after the login never sees the previous user's menu.
   if (!runtime.isServer()) {
-    store.watch((state) => (state.auth || {}).loggedIn, (loggedIn, before) => {
-      // The auth module registering is not a login.
-      if (typeof before === 'boolean') store.commit(`${namespace}/flushEntities`, {})
-    }, { sync: true })
+    store.watch(
+      (state) => (state.auth || {}).loggedIn,
+      (loggedIn, before) => {
+        // The auth module registering is not a login.
+        if (typeof before === 'boolean')
+          store.commit(`${namespace}/flushEntities`, {})
+      },
+      { sync: true },
+    )
   }
 }
 

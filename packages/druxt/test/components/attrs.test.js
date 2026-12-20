@@ -13,7 +13,12 @@ localVue.component('DruxtWrapper', DruxtWrapper)
 
 let mocks
 
-const mountModule = async ({ template, propsData, wrapper: wrapperOptions, components = {} }) => {
+const mountModule = async ({
+  template,
+  propsData,
+  wrapper: wrapperOptions,
+  components = {},
+}) => {
   const Module = {
     name: 'AttrsModule',
     extends: DruxtModule,
@@ -23,10 +28,17 @@ const mountModule = async ({ template, propsData, wrapper: wrapperOptions, compo
     },
   }
   if (wrapperOptions) {
-    localVue.component('AttrsModuleWrapper', { druxt: {}, render: (h) => h('div', 'wrapped'), ...wrapperOptions })
+    localVue.component('AttrsModuleWrapper', {
+      druxt: {},
+      render: (h) => h('div', 'wrapped'),
+      ...wrapperOptions,
+    })
   }
 
-  const Parent = { template, components: { AttrsModule: Module, ...components } }
+  const Parent = {
+    template,
+    components: { AttrsModule: Module, ...components },
+  }
   const parent = mount(Parent, { localVue, mocks })
   const vm = parent.findComponent(Module).vm
   await vm.$options.fetch.call(vm)
@@ -47,7 +59,8 @@ describe('DruxtModule attributes', () => {
 
   test('an attribute set on the module reaches the markup once, on the module', async () => {
     const { parent } = await mountModule({
-      template: '<AttrsModule id="region" data-test="passed" aria-label="Region" />',
+      template:
+        '<AttrsModule id="region" data-test="passed" aria-label="Region" />',
       propsData: {},
     })
 
@@ -68,7 +81,11 @@ describe('DruxtModule attributes', () => {
   test('propsData never reaches the markup, whatever its type', async () => {
     const { parent } = await mountModule({
       template: '<AttrsModule />',
-      propsData: { entity: { id: 'abc' }, fields: { body: {} }, label: 'plain' },
+      propsData: {
+        entity: { id: 'abc' },
+        fields: { body: {} },
+        label: 'plain',
+      },
     })
 
     // An object stringifies to [object Object] when Vue writes it as an attribute.
@@ -168,7 +185,10 @@ describe('DruxtModule attributes', () => {
     const Module = {
       name: 'AttrsModule',
       extends: DruxtModule,
-      druxt: { componentOptions: () => undefined, propsData: () => ({ label: 'plain' }) },
+      druxt: {
+        componentOptions: () => undefined,
+        propsData: () => ({ label: 'plain' }),
+      },
     }
     const Consumer = {
       template: `

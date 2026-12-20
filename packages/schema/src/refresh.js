@@ -23,17 +23,31 @@ import { createHold } from './utils/hold'
  *
  * @returns {{ getSchema: Function, getLabels: Function, handler: Function, clear: Function }}
  */
-export const createSchemaRefresh = (baseUrl, options = {}, { hold = true } = {}) => {
+export const createSchemaRefresh = (
+  baseUrl,
+  options = {},
+  { hold = true } = {},
+) => {
   // A new generator for each clear, as a generator keeps the configuration it has read.
-  const createDruxtSchema = () => new DruxtSchema(baseUrl, {
-    ...options,
-    proxy: { ...options.proxy || {}, api: false },
-  })
+  const createDruxtSchema = () =>
+    new DruxtSchema(baseUrl, {
+      ...options,
+      proxy: { ...(options.proxy || {}), api: false },
+    })
   // A hold per refresh, so refreshes for different sites never share schemas.
   const held = createHold(createDruxtSchema)
-  const getSchema = hold ? held.get : (id) => createDruxtSchema().getSchemaById(id)
+  const getSchema = hold
+    ? held.get
+    : (id) => createDruxtSchema().getSchemaById(id)
 
-  const getLabels = hold ? held.getLabels : (langcode) => createDruxtSchema().getLabels(langcode)
+  const getLabels = hold
+    ? held.getLabels
+    : (langcode) => createDruxtSchema().getLabels(langcode)
 
-  return { getSchema, getLabels, handler: schemaHandler(getSchema, getLabels), clear: held.clear }
+  return {
+    getSchema,
+    getLabels,
+    handler: schemaHandler(getSchema, getLabels),
+    clear: held.clear,
+  }
 }

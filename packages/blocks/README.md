@@ -44,7 +44,7 @@ component.
      druxt: {
        baseUrl: 'https://api.umami.demo.druxtjs.org',
      },
-   };
+   }
    ```
 
    Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
@@ -98,7 +98,7 @@ export default {
       },
     },
   },
-};
+}
 ```
 
 ## Storybook

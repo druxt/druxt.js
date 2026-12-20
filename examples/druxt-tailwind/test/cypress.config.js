@@ -1,4 +1,4 @@
-const { defineConfig } = require("cypress");
+const { defineConfig } = require('cypress')
 
 module.exports = defineConfig({
   retries: {
@@ -11,4 +11,4 @@ module.exports = defineConfig({
     defaultCommandTimeout: 30000,
     baseUrl: 'http://localhost:3002',
   },
-});
+})

@@ -9,16 +9,19 @@ jest.mock('axios')
 const localVue = createLocalVue()
 
 const mountComponent = (item, trimLength) => {
-  return shallowMount(DruxtFieldTextTrimmed, { localVue, propsData: {
-    value: [item],
-    schema: {
-      settings: {
-        display: {
-          trim_length: trimLength,
+  return shallowMount(DruxtFieldTextTrimmed, {
+    localVue,
+    propsData: {
+      value: [item],
+      schema: {
+        settings: {
+          display: {
+            trim_length: trimLength,
+          },
         },
       },
-    }
-  } })
+    },
+  })
 }
 
 describe('Component - DruxtFieldTextTrimmed', () => {

@@ -21,15 +21,18 @@ it('druxt-daisyui: no leftover Site-model routes', () => {
   // The wildcard router is disabled (druxt.router.wildcard: false) - this
   // app has no page that resolves an arbitrary Drupal path, unlike
   // examples/druxt-site. Visiting one directly should not render a recipe.
-  cy.request({ url: '/en/recipes/deep-mediterranean-quiche', failOnStatusCode: false }).then(
-    (response) => {
-      expect(response.status).not.to.equal(200)
-    }
-  )
+  cy.request({
+    url: '/en/recipes/deep-mediterranean-quiche',
+    failOnStatusCode: false,
+  }).then((response) => {
+    expect(response.status).not.to.equal(200)
+  })
 
   // The saved collection is a view toggle on `/`, not its own route or
   // langcode-prefixed page - it never existed as a separate URL.
-  cy.request({ url: '/en/recipe-box', failOnStatusCode: false }).then((response) => {
-    expect(response.status).not.to.equal(200)
-  })
+  cy.request({ url: '/en/recipe-box', failOnStatusCode: false }).then(
+    (response) => {
+      expect(response.status).not.to.equal(200)
+    },
+  )
 })

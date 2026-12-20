@@ -10,12 +10,18 @@ import DruxtRouterComponent from '../../src/components/DruxtRouter.vue'
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
 const { baseUrl, drupal } = require('../../../../test/drupal')
-const { NuxtFetch, holdFetchDelay, settle } = require('../../../../test/nuxt-fetch')
+const {
+  NuxtFetch,
+  holdFetchDelay,
+  settle,
+} = require('../../../../test/nuxt-fetch')
 
 // A mounted DruxtRouter follows a flush of its route (#1115), against the
 // mock's front page.
 
-const lookups = () => drupal.requests().filter(({ path }) => /\/router\/translate-path$/.test(path)).length
+const lookups = () =>
+  drupal.requests().filter(({ path }) => /\/router\/translate-path$/.test(path))
+    .length
 
 const mountRouter = async ({ value, path } = {}) => {
   const localVue = createLocalVue()
@@ -32,22 +38,25 @@ const mountRouter = async ({ value, path } = {}) => {
   store.$druxtRouter = () => new DruxtRouter(baseUrl, {})
   store.app = { context: { error: () => {}, isStatic: false }, store }
 
-  const root = mount({
-    data: () => ({ value, path }),
-    // v-model only for a test that gives the module its data, and the path
-    // prop only for a test that changes it.
-    template: `<div><DruxtRouter ref="router" ${value ? 'v-model="value"' : ''} ${path ? ':path="path"' : ''} /></div>`,
-  }, {
-    localVue,
-    mocks: {
-      $druxt: { settings: { router: {} } },
-      $nuxt: { context: { isDev: false } },
-      $redirect: () => {},
-      $route: { fullPath: '/', meta: {}, path: '/', query: {} },
+  const root = mount(
+    {
+      data: () => ({ value, path }),
+      // v-model only for a test that gives the module its data, and the path
+      // prop only for a test that changes it.
+      template: `<div><DruxtRouter ref="router" ${value ? 'v-model="value"' : ''} ${path ? ':path="path"' : ''} /></div>`,
     },
-    store,
-    stubs: ['DruxtDebug', 'DruxtEntity'],
-  })
+    {
+      localVue,
+      mocks: {
+        $druxt: { settings: { router: {} } },
+        $nuxt: { context: { isDev: false } },
+        $redirect: () => {},
+        $route: { fullPath: '/', meta: {}, path: '/', query: {} },
+      },
+      store,
+      stubs: ['DruxtDebug', 'DruxtEntity'],
+    },
+  )
   await settle(localVue)
 
   return { localVue, store, root, router: root.vm.$refs.router }
@@ -146,7 +155,9 @@ describe('DruxtRouter follows the store', () => {
   })
 
   test('a path that changes and changes back while its route loads shows that route', async () => {
-    const { localVue, root, router } = await mountRouter({ path: '/en/articles' })
+    const { localVue, root, router } = await mountRouter({
+      path: '/en/articles',
+    })
     expect(router.model.resolvedPath).not.toBe('/en/node')
     const request = mockAxios.__hold(/\/router\/translate-path/)
     const delay = holdFetchDelay()
@@ -188,7 +199,9 @@ describe('DruxtRouter follows the store', () => {
   })
 
   test('a fetch whose wrapper fails to load is not retried', async () => {
-    const wrapper = jest.spyOn(DruxtModule.methods, 'getWrapperData').mockRejectedValue(new Error('Wrapper failed to load'))
+    const wrapper = jest
+      .spyOn(DruxtModule.methods, 'getWrapperData')
+      .mockRejectedValue(new Error('Wrapper failed to load'))
     const fetches = jest.spyOn(DruxtRouterComponent.druxt, 'fetchConfig')
     try {
       await mountRouter()
@@ -200,7 +213,9 @@ describe('DruxtRouter follows the store', () => {
   })
 
   test('a route given by v-model resolves nothing after a flush', async () => {
-    const { localVue, store } = await mountRouter({ value: { resolvedPath: '/en/node', isHomePath: true } })
+    const { localVue, store } = await mountRouter({
+      value: { resolvedPath: '/en/node', isHomePath: true },
+    })
     const before = lookups()
 
     store.dispatch('druxt/clearCache')
