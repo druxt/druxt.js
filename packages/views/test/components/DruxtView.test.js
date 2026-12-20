@@ -101,7 +101,13 @@ describe('DruxtView', () => {
     expect(DruxtView.druxt.slots.call(slotsMock, h).results({}).length).toBe(8)
     expect(h).toHaveBeenCalledTimes(8)
     expect(h).toHaveBeenCalledWith('DruxtEntity', expect.any(Object))
-    const keyMock = { display: wrapper.vm.display, mode: 'card', results: [{ id: 'uuid-1', type: 'node--article' }] }
+    const keyMock = {
+      display: wrapper.vm.display,
+      filters: wrapper.vm.filters,
+      mode: 'card',
+      results: [{ id: 'uuid-1', type: 'node--article' }],
+      viewId: wrapper.vm.viewId,
+    }
     DruxtView.druxt.slots.call(keyMock, h).results({})
     expect(h).toHaveBeenLastCalledWith('DruxtEntity', expect.objectContaining({ key: 'node--article:uuid-1:card' }))
     keyMock.mode = 'teaser'
