@@ -18,7 +18,7 @@ const mountComponent = (propsData) => {
   const mocks = {
     $fetch: jest.fn(),
     $fetchState: {
-      pending: true
+      pending: true,
     },
     $nuxt: {
       context: {
@@ -26,8 +26,8 @@ const mountComponent = (propsData) => {
       },
     },
     $route: {
-      query: {}
-    }
+      query: {},
+    },
   }
 
   return mount(DruxtViewsSorts, { localVue, mocks, propsData, store })
@@ -47,7 +47,7 @@ describe('DruxtViewsSorts', () => {
 
   test('Component', async () => {
     const wrapper = mountComponent({
-      type: 'test'
+      type: 'test',
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
@@ -57,23 +57,27 @@ describe('DruxtViewsSorts', () => {
     expect(wrapper.vm.type).toBe('test')
 
     await wrapper.setProps({
-      sorts: [{
-        expose: {
-          label: 'Test',
+      sorts: [
+        {
+          expose: {
+            label: 'Test',
+          },
+          id: 'test',
         },
-        id: 'test',
-      }],
+      ],
     })
-    expect(wrapper.vm.sorts).toStrictEqual([{
-      expose: { label: 'Test' },
-      id: 'test',
-    }])
+    expect(wrapper.vm.sorts).toStrictEqual([
+      {
+        expose: { label: 'Test' },
+        id: 'test',
+      },
+    ])
 
     // Methods.
     expect(wrapper.vm.sortBy({ id: 'title' })).toStrictEqual({
       query: {
-        sort: 'title'
-      }
+        sort: 'title',
+      },
     })
 
     // Slots.
@@ -97,7 +101,7 @@ describe('DruxtViewsSorts', () => {
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
     expect(wrapper.vm.component.options).toStrictEqual([
       'DruxtViewsSortsTest',
-      'DruxtViewsSortsDefault'
+      'DruxtViewsSortsDefault',
     ])
   })
 
@@ -108,12 +112,22 @@ describe('DruxtViewsSorts', () => {
 
   test('sorts used alone take the sort from the URL a link opens', async () => {
     const $route = Vue.observable({ query: {} })
-    const mounted = (propsData) => mount(DruxtViewsSorts, {
-      localVue,
-      mocks: { $fetch: jest.fn(), $fetchState: { pending: true }, $nuxt: { context: { isDev: false } }, $route },
-      propsData: { type: 'test', sorts: [{ expose: { label: 'Test' }, id: 'test' }], ...propsData },
-      store,
-    })
+    const mounted = (propsData) =>
+      mount(DruxtViewsSorts, {
+        localVue,
+        mocks: {
+          $fetch: jest.fn(),
+          $fetchState: { pending: true },
+          $nuxt: { context: { isDev: false } },
+          $route,
+        },
+        propsData: {
+          type: 'test',
+          sorts: [{ expose: { label: 'Test' }, id: 'test' }],
+          ...propsData,
+        },
+        store,
+      })
     const wrapper = mounted()
     const kept = mounted({ route: false })
 
@@ -139,8 +153,13 @@ describe('DruxtViewsSorts', () => {
   })
 
   test('sorts with the route setting off change the sort without navigating', async () => {
-    const wrapper = mountComponent({ type: 'test', route: false, sorts: [{ expose: { label: 'Test' }, id: 'test' }] })
-    const sort = wrapper.vm.getScopedSlots().default.call(wrapper.vm).children[1].children[0].children[0]
+    const wrapper = mountComponent({
+      type: 'test',
+      route: false,
+      sorts: [{ expose: { label: 'Test' }, id: 'test' }],
+    })
+    const sort = wrapper.vm.getScopedSlots().default.call(wrapper.vm)
+      .children[1].children[0].children[0]
     expect(sort.tag).toBe('button')
     expect(sort.data.attrs.type).toBe('button')
     sort.data.on.click()

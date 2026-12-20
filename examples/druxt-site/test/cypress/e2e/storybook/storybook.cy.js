@@ -31,7 +31,10 @@ it('Storybook: Blocks', () => {
   cy.get('#druxt-blocks-druxtblock').should('contain.text', 'DruxtBlock')
   cy.get('#druxt-blocks-druxtblock').click()
   cy.url().should('contain', '?path=/story/druxt-blocks-druxtblock--default')
-  cy.get('#control-id').should('exist').find('option').should('have.length.gte', 20)
+  cy.get('#control-id')
+    .should('exist')
+    .find('option')
+    .should('have.length.gte', 20)
   cy.get('#control-id').find('option').should('contain.text', 'umami_main_menu')
   cy.get('#control-id').select('umami_main_menu')
   cy.url().should('contain', '&args=id:umami_main_menu')
@@ -40,12 +43,24 @@ it('Storybook: Blocks', () => {
   cy.get('#set-wrapper').should('exist')
 
   // Test the DruxtBlockRegion group.
-  cy.get('#druxt-blocks-druxtblockregion').should('contain.text', 'DruxtBlockRegion')
+  cy.get('#druxt-blocks-druxtblockregion').should(
+    'contain.text',
+    'DruxtBlockRegion',
+  )
   cy.get('#druxt-blocks-druxtblockregion').click()
-  cy.url().should('contain', '?path=/story/druxt-blocks-druxtblockregion--default')
-  cy.get('#control-name').should('exist').find('option').should('have.length.gte', 10)
+  cy.url().should(
+    'contain',
+    '?path=/story/druxt-blocks-druxtblockregion--default',
+  )
+  cy.get('#control-name')
+    .should('exist')
+    .find('option')
+    .should('have.length.gte', 10)
   cy.get('#control-name').find('option').should('contain.text', 'footer')
-  cy.get('#control-theme').should('exist').find('option').should('have.length.gte', 2)
+  cy.get('#control-theme')
+    .should('exist')
+    .find('option')
+    .should('have.length.gte', 2)
   cy.get('#control-theme').find('option').should('contain.text', 'umami')
 
   // Set the block region to the umami footer.
@@ -61,7 +76,10 @@ it('Storybook: Blocks', () => {
   // Test the DruxtBlocks Claro Header region story group.
   cy.get('#druxt-blocks-claro-header').should('contain.text', 'Header')
   cy.get('#druxt-blocks-claro-header').click()
-  cy.get('[data-parent-id="druxt-blocks-claro-header"]').should('have.length.gte', 1)
+  cy.get('[data-parent-id="druxt-blocks-claro-header"]').should(
+    'have.length.gte',
+    1,
+  )
   cy.get('button[data-parent-id="druxt-blocks-claro-header"]:first').click()
   cy.get('[data-selected="true"]').should('have.text', 'DruxtBlock')
   cy.get('[data-parent-id="druxt-blocks-claro-header"]:last').click()
@@ -95,9 +113,15 @@ it('Storybook: Breadcrumb', () => {
   cy.get('#druxt-breadcrumb').click()
 
   // Test the DruxtBreadcrumb group.
-  cy.get('#druxt-breadcrumb-druxtbreadcrumb').should('contain.text', 'DruxtBreadcrumb')
+  cy.get('#druxt-breadcrumb-druxtbreadcrumb').should(
+    'contain.text',
+    'DruxtBreadcrumb',
+  )
   cy.get('#druxt-breadcrumb-druxtbreadcrumb').click()
-  cy.url().should('contain', '?path=/story/druxt-breadcrumb-druxtbreadcrumb--default')
+  cy.url().should(
+    'contain',
+    '?path=/story/druxt-breadcrumb-druxtbreadcrumb--default',
+  )
   cy.get('#set-home').should('exist')
   cy.get('#set-langcode').should('exist')
   cy.get('#set-path').should('exist')
@@ -105,13 +129,18 @@ it('Storybook: Breadcrumb', () => {
 
   // Open the Docs tab.
   cy.get('button:contains("Docs")').click()
-  cy.url().should('contain', '?path=/docs/druxt-breadcrumb-druxtbreadcrumb--default')
+  cy.url().should(
+    'contain',
+    '?path=/docs/druxt-breadcrumb-druxtbreadcrumb--default',
+  )
 })
 
 it('Storybook: Entity', () => {
   // Test the root Entity group.
-  cy.get('#druxt-entity').should('contain.text', 'Entity')
-  .should('contain.text', 'Entity').click()
+  cy.get('#druxt-entity')
+    .should('contain.text', 'Entity')
+    .should('contain.text', 'Entity')
+    .click()
 
   // Test the DruxtEntity group.
   cy.get('#druxt-entity-druxtentity').should('contain.text', 'DruxtEntity')
@@ -136,10 +165,16 @@ it('Storybook: Entity', () => {
   cy.url().should('contain', '?path=/docs/druxt-entity-druxtentity--default')
 
   // Test the DruxtEntityForm group.
-  cy.get('#druxt-entity-druxtentityform').should('contain.text', 'DruxtEntityForm')
+  cy.get('#druxt-entity-druxtentityform').should(
+    'contain.text',
+    'DruxtEntityForm',
+  )
   cy.get('#druxt-entity-druxtentityform').click()
   cy.get('button:contains("Canvas")').click()
-  cy.url().should('contain', '?path=/story/druxt-entity-druxtentityform--default')
+  cy.url().should(
+    'contain',
+    '?path=/story/druxt-entity-druxtentityform--default',
+  )
   // cy.get('#set-langcode').should('exist')
   cy.get('#set-mode').should('exist')
   cy.get('#set-settings').should('exist')
@@ -160,7 +195,10 @@ it('Storybook: Entity', () => {
   cy.get('#druxt-entity-node').should('contain.text', 'Node')
   cy.get('#druxt-entity-node').click()
   cy.get('[data-parent-id="druxt-entity-node"]').should('have.length', 3)
-  cy.get('[data-parent-id="druxt-entity-node"]:last').should('have.text', 'Recipe')
+  cy.get('[data-parent-id="druxt-entity-node"]:last').should(
+    'have.text',
+    'Recipe',
+  )
   cy.get('[data-parent-id="druxt-entity-node"]:last').click()
 
   // Test view displays.
@@ -201,12 +239,18 @@ it('Storybook: Menu', () => {
   cy.get('#control-name').select('Footer')
 
   // Test the User account menu.
-  cy.get('#druxt-menu-user-account-menu--default').should('contain.text', 'User account menu')
+  cy.get('#druxt-menu-user-account-menu--default').should(
+    'contain.text',
+    'User account menu',
+  )
   cy.get('#druxt-menu-user-account-menu--default').click()
 
   // Open the Docs tab.
   cy.get('button:contains("Docs")').click()
-  cy.url().should('contain', '?path=/docs/druxt-menu-user-account-menu--default')
+  cy.url().should(
+    'contain',
+    '?path=/docs/druxt-menu-user-account-menu--default',
+  )
 })
 
 it('Storybook: Views', () => {

@@ -21,27 +21,36 @@ const mountComponent = (options) => {
     id: 'fe00c55d-0335-49d6-964e-a868c0c68f9c',
     attributes: {
       uri: {
-        value: 'public://sites/default/image.jpg'
-      }
-    }
+        value: 'public://sites/default/image.jpg',
+      },
+    },
   }
-  store.commit('druxt/addResource', { resource: { data: entity }})
+  store.commit('druxt/addResource', { resource: { data: entity } })
 
   const mocks = {
     $fetchState: {
-      pending: false
-    }
+      pending: false,
+    },
   }
 
   const propsData = {
-    value: [{
-      type: entity.type,
-      uuid: entity.id
-    }],
-    schema: {}
+    value: [
+      {
+        type: entity.type,
+        uuid: entity.id,
+      },
+    ],
+    schema: {},
   }
 
-  return shallowMount(DruxtFieldResponsiveImage, { ...options, localVue, mocks, propsData, store, stubs })
+  return shallowMount(DruxtFieldResponsiveImage, {
+    ...options,
+    localVue,
+    mocks,
+    propsData,
+    store,
+    stubs,
+  })
 }
 
 describe('Component - DruxtFieldResponsiveImage', () => {

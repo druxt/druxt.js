@@ -26,24 +26,33 @@ const mocks = {
     settings: {},
   },
   $fetchState: {
-    pending: false
+    pending: false,
   },
   $nuxt: {
     context: {
       isDev: false,
-    }
+    },
   },
-  $route: { meta: {} }
+  $route: { meta: {} },
 }
 
-const mountComponent = async ({ data, entity, field, mode = 'default', options = {}, schema }) => {
+const mountComponent = async ({
+  data,
+  entity,
+  field,
+  mode = 'default',
+  options = {},
+  schema,
+}) => {
   data = data || { ...entity.attributes, ...entity.relationships }
 
   if (!schema) {
-    schema = require(`../../../../test/__fixtures__/schemas/${entity.type}--${mode}--view.json`)
+    schema = require(
+      `../../../../test/__fixtures__/schemas/${entity.type}--${mode}--view.json`,
+    )
   }
 
-  const fieldSchema = schema.fields.find(element => element.id === field)
+  const fieldSchema = schema.fields.find((element) => element.id === field)
 
   const propsData = {
     data: data[field],
@@ -52,7 +61,7 @@ const mountComponent = async ({ data, entity, field, mode = 'default', options =
       ...fieldSchema,
     },
     value: data[field],
-    relationship: !!entity.relationships[field]
+    relationship: !!entity.relationships[field],
   }
 
   return mount(DruxtField, { ...options, localVue, mocks, propsData, store })
@@ -72,7 +81,7 @@ describe('DruxtField', () => {
     store.$druxtSchema = {
       import: (schema) => {
         return require(`../../../../test/__fixtures__/schemas/${schema}.json`)
-      }
+      },
     }
 
     store.app = { context: { error: jest.fn() }, store }
@@ -94,7 +103,12 @@ describe('DruxtField', () => {
     expect(wrapper.vm.value).toStrictEqual(expect.any(Object))
 
     // Fetch key.
-    expect(DruxtField.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtField:field_body:default:view:0')
+    expect(
+      DruxtField.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe('DruxtField:field_body:default:view:0')
 
     // Data.
     expect(wrapper.vm.model).toStrictEqual(wrapper.vm.value)
@@ -143,12 +157,9 @@ describe('DruxtField', () => {
         },
       },
     }
-    expect(Object.keys(DruxtField.druxt.slots.call(slotsMock, h))).toStrictEqual([
-      'label',
-      'label-above',
-      'field-0',
-      'default',
-    ])
+    expect(
+      Object.keys(DruxtField.druxt.slots.call(slotsMock, h)),
+    ).toStrictEqual(['label', 'label-above', 'field-0', 'default'])
 
     slotsMock.label.position = 'inline'
     slotsMock.$nuxt.context.isDev = true
@@ -157,7 +168,7 @@ describe('DruxtField', () => {
       'label',
       'label-inline',
       'field-0',
-      'default'
+      'default',
     ])
     slots.default({})
   })
@@ -165,36 +176,89 @@ describe('DruxtField', () => {
   test('fetch key - finds its entity through slots', () => {
     // A component that renders whatever it is given in its slot, as a theme or
     // component library's layout does.
-    const Slotted = { name: 'Slotted', render(h) { return h('div', this.$slots.default) } }
+    const Slotted = {
+      name: 'Slotted',
+      render(h) {
+        return h('div', this.$slots.default)
+      },
+    }
     // The field is in two nested slots, three levels below the component
     // that holds the entity.
     const Entity = {
       data: () => ({ entity: { id: 'abc', type: 'node--page' } }),
       render(h) {
-        return h(Slotted, [h(Slotted, [h(DruxtField, { props: { schema: { config: { schemaType: 'view' }, id: 'title', settings: { display: {} }, type: 'string' } } })])])
+        return h(Slotted, [
+          h(Slotted, [
+            h(DruxtField, {
+              props: {
+                schema: {
+                  config: { schemaType: 'view' },
+                  id: 'title',
+                  settings: { display: {} },
+                  type: 'string',
+                },
+              },
+            }),
+          ]),
+        ])
       },
     }
-    const wrapper = mount(Entity, { localVue, mocks, store, stubs: ['DruxtDebug'] })
+    const wrapper = mount(Entity, {
+      localVue,
+      mocks,
+      store,
+      stubs: ['DruxtDebug'],
+    })
     const field = wrapper.findComponent(DruxtField)
 
     expect(field.vm.$parent.$parent.$parent).toBe(wrapper.vm)
-    expect(DruxtField.fetchKey.call(field.vm, jest.fn(() => 0))).toBe('DruxtField:node--page:abc:title:view:0')
+    expect(
+      DruxtField.fetchKey.call(
+        field.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe('DruxtField:node--page:abc:title:view:0')
   })
 
-  test('fetch key - one entity\'s field in a form and in each view mode has its own key', () => {
+  test("fetch key - one entity's field in a form and in each view mode has its own key", () => {
     // A full static site gives a component created in the browser the page's stored data for its key, so a form's
     // field with the key of the field the page rendered would show that field's formatter and never fetch.
-    const schema = (mode, schemaType) => ({ config: { mode, schemaType }, id: 'field_ingredients', settings: { display: {} }, type: 'string' })
+    const schema = (mode, schemaType) => ({
+      config: { mode, schemaType },
+      id: 'field_ingredients',
+      settings: { display: {} },
+      type: 'string',
+    })
     const Entity = {
       data: () => ({ entity: { id: 'abc', type: 'node--recipe' } }),
       render(h) {
-        return h('div', [['default', 'view'], ['default', 'form'], ['card', 'view']].map(([mode, schemaType]) =>
-          h(DruxtField, { key: mode + schemaType, props: { schema: schema(mode, schemaType) } })
-        ))
+        return h(
+          'div',
+          [
+            ['default', 'view'],
+            ['default', 'form'],
+            ['card', 'view'],
+          ].map(([mode, schemaType]) =>
+            h(DruxtField, {
+              key: mode + schemaType,
+              props: { schema: schema(mode, schemaType) },
+            }),
+          ),
+        )
       },
     }
-    const wrapper = mount(Entity, { localVue, mocks, store, stubs: ['DruxtDebug'] })
-    const keys = wrapper.findAllComponents(DruxtField).wrappers.map((field) => DruxtField.fetchKey.call(field.vm, jest.fn(() => 0)))
+    const wrapper = mount(Entity, {
+      localVue,
+      mocks,
+      store,
+      stubs: ['DruxtDebug'],
+    })
+    const keys = wrapper.findAllComponents(DruxtField).wrappers.map((field) =>
+      DruxtField.fetchKey.call(
+        field.vm,
+        jest.fn(() => 0),
+      ),
+    )
 
     expect(keys).toStrictEqual([
       'DruxtField:node--recipe:abc:field_ingredients:default:view:0',
@@ -208,7 +272,7 @@ describe('DruxtField', () => {
     localVue.component('DruxtFieldTextDefault', {
       render(h) {
         return h('slot')
-      }
+      },
     })
 
     const mockPage = await getMockResource('node--page')
@@ -219,7 +283,12 @@ describe('DruxtField', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtField.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtField:field_body:default:view:0')
+    expect(
+      DruxtField.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe('DruxtField:field_body:default:view:0')
 
     // Computed props.
     expect(wrapper.vm.data).toStrictEqual(wrapper.vm.model)
@@ -241,7 +310,11 @@ describe('DruxtField', () => {
       'DruxtFieldTextDefault',
       'DruxtFieldDefault',
     ])
-    expect(Object.keys(wrapper.vm.value)).toStrictEqual(['value', 'format', 'processed'])
+    expect(Object.keys(wrapper.vm.value)).toStrictEqual([
+      'value',
+      'format',
+      'processed',
+    ])
   })
 
   test('schema change swaps the field to its form widget without a refetch', async () => {
@@ -256,8 +329,12 @@ describe('DruxtField', () => {
     expect(wrapper.vm.component.propsData.schema.type).toBe('text_default')
 
     const formSchema = require('../../../../test/__fixtures__/schemas/node--page--default--form.json')
-    const formField = formSchema.fields.find((field) => field.id === 'field_body')
-    await wrapper.setProps({ schema: { config: formSchema.config, ...formField } })
+    const formField = formSchema.fields.find(
+      (field) => field.id === 'field_body',
+    )
+    await wrapper.setProps({
+      schema: { config: formSchema.config, ...formField },
+    })
 
     expect(wrapper.vm.component.propsData.schema.type).toBe('text_textarea')
     expect(wrapper.vm.component.propsData.schema.config.schemaType).toBe('form')
@@ -271,10 +348,12 @@ describe('DruxtField', () => {
       field: 'status',
       schema: {
         config: { schemaType: 'form' },
-        fields: [{
-          id: 'status',
-          type: 'boolean_checkbox',
-        }],
+        fields: [
+          {
+            id: 'status',
+            type: 'boolean_checkbox',
+          },
+        ],
       },
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
@@ -298,11 +377,13 @@ describe('DruxtField', () => {
       field: 'created',
       schema: {
         config: { schemaType: 'form' },
-        fields: [{
-          id: 'created',
-          settings: { display: {} },
-          type: 'datetime_timestamp',
-        }],
+        fields: [
+          {
+            id: 'created',
+            settings: { display: {} },
+            type: 'datetime_timestamp',
+          },
+        ],
       },
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
@@ -312,7 +393,9 @@ describe('DruxtField', () => {
     // The instant is the entity's own, so it is taken out of the markup before
     // the snapshot and asserted against the entity below. A snapshot of the
     // whole thing would pin the test to one recording of the backend.
-    expect(wrapper.html().split(mockPage.data.attributes.created).join('{created}')).toMatchSnapshot()
+    expect(
+      wrapper.html().split(mockPage.data.attributes.created).join('{created}'),
+    ).toMatchSnapshot()
 
     // Input.
     const input = wrapper.find('input[type="datetime-local"]')
@@ -322,9 +405,12 @@ describe('DruxtField', () => {
     // entity's own value into the format a datetime-local input takes, so
     // compare the two: a widget rendering today's date would satisfy the
     // format on its own.
-    expect(input.element.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}$/)
-    expect(new Date(`${input.element.value}Z`).getTime())
-      .toBe(new Date(mockPage.data.attributes.created).getTime())
+    expect(input.element.value).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}$/,
+    )
+    expect(new Date(`${input.element.value}Z`).getTime()).toBe(
+      new Date(mockPage.data.attributes.created).getTime(),
+    )
     input.element.value = '2021-07-03T16:20'
     input.trigger('input')
     expect(wrapper.vm.model).toBe('2021-07-03T16:20+00:00')
@@ -338,11 +424,13 @@ describe('DruxtField', () => {
       field: 'field_media_image',
       schema: {
         config: { schemaType: 'view' },
-        fields: [{
-          id: 'field_media_image',
-          settings: { display: {} },
-          type: 'file_default',
-        }],
+        fields: [
+          {
+            id: 'field_media_image',
+            settings: { display: {} },
+            type: 'file_default',
+          },
+        ],
       },
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
@@ -363,11 +451,13 @@ describe('DruxtField', () => {
       field: 'field_media_image',
       schema: {
         config: { schemaType: 'view' },
-        fields: [{
-          id: 'field_media_image',
-          settings: { display: {} },
-          type: 'image',
-        }],
+        fields: [
+          {
+            id: 'field_media_image',
+            settings: { display: {} },
+            type: 'image',
+          },
+        ],
       },
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
@@ -392,11 +482,13 @@ describe('DruxtField', () => {
         field: 'field_media_image',
         schema: {
           config: { schemaType: 'view' },
-          fields: [{
-            id: 'field_media_image',
-            settings: { display: {} },
-            type: 'image',
-          }],
+          fields: [
+            {
+              id: 'field_media_image',
+              settings: { display: {} },
+              type: 'image',
+            },
+          ],
         },
       })
       await wrapper.vm.$options.fetch.call(wrapper.vm)
@@ -434,16 +526,20 @@ describe('DruxtField', () => {
       field: 'field_link',
       schema: {
         config: { schemaType: 'view' },
-        fields: [{
-          id: 'field_link',
-          settings: { display: {} },
-          type: 'link',
-        }],
+        fields: [
+          {
+            id: 'field_link',
+            settings: { display: {} },
+            type: 'link',
+          },
+        ],
       },
-      data: { field_link: {
-        title: 'DruxtJS',
-        uri: 'https://druxtjs.org',
-      }},
+      data: {
+        field_link: {
+          title: 'DruxtJS',
+          uri: 'https://druxtjs.org',
+        },
+      },
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
@@ -458,8 +554,12 @@ describe('DruxtField', () => {
       name: 'NuxtLink',
       props: ['to'],
       render(h) {
-        return h('a', { attrs: { 'data-to': JSON.stringify(this.to) } }, this.$slots.default)
-      }
+        return h(
+          'a',
+          { attrs: { 'data-to': JSON.stringify(this.to) } },
+          this.$slots.default,
+        )
+      },
     }
 
     const renderLink = async (link) => {
@@ -469,7 +569,9 @@ describe('DruxtField', () => {
         field: 'field_link',
         schema: {
           config: { schemaType: 'view' },
-          fields: [{ id: 'field_link', settings: { display: {} }, type: 'link' }],
+          fields: [
+            { id: 'field_link', settings: { display: {} }, type: 'link' },
+          ],
         },
         data: { field_link: link },
         options: { stubs: { NuxtLink } },
@@ -490,32 +592,51 @@ describe('DruxtField', () => {
         uri: 'internal:/acerca-de-umami',
         resolvable_uri: '/spanish/acerca-de-umami',
       })
-      expect(JSON.parse(element.dataset.to)).toStrictEqual({ path: '/spanish/acerca-de-umami' })
+      expect(JSON.parse(element.dataset.to)).toStrictEqual({
+        path: '/spanish/acerca-de-umami',
+      })
       expect(element.textContent).toBe('Acerca de Umami')
     })
 
     test('renders a <nolink> item as text', async () => {
-      const element = await renderLink({ title: 'Heading', uri: 'route:<nolink>', resolvable_uri: '' })
+      const element = await renderLink({
+        title: 'Heading',
+        uri: 'route:<nolink>',
+        resolvable_uri: '',
+      })
       expect(element.tagName).toBe('SPAN')
       expect(element.textContent).toBe('Heading')
     })
 
-    test.each(['internal:#details', 'internal:?tab=2'])('keeps %s on the current page, in the current tab', async (uri) => {
-      const element = await renderLink({ title: 'Details', uri })
-      expect(JSON.parse(element.dataset.to)).toBe(uri.replace('internal:', ''))
-      expect(element.getAttribute('target')).toBeNull()
-    })
+    test.each(['internal:#details', 'internal:?tab=2'])(
+      'keeps %s on the current page, in the current tab',
+      async (uri) => {
+        const element = await renderLink({ title: 'Details', uri })
+        expect(JSON.parse(element.dataset.to)).toBe(
+          uri.replace('internal:', ''),
+        )
+        expect(element.getAttribute('target')).toBeNull()
+      },
+    )
 
     test('links a file to Drupal, unless the files proxy serves it', async () => {
       mocks.$druxt.settings.baseUrl = 'https://api.umami.demo.druxtjs.org'
-      const link = { title: 'Guide', uri: 'base:sites/default/files/guide.pdf', resolvable_uri: '/sites/default/files/guide.pdf' }
+      const link = {
+        title: 'Guide',
+        uri: 'base:sites/default/files/guide.pdf',
+        resolvable_uri: '/sites/default/files/guide.pdf',
+      }
 
       let element = await renderLink(link)
-      expect(element.getAttribute('href')).toBe('https://api.umami.demo.druxtjs.org/sites/default/files/guide.pdf')
+      expect(element.getAttribute('href')).toBe(
+        'https://api.umami.demo.druxtjs.org/sites/default/files/guide.pdf',
+      )
 
       mocks.$druxt.settings.proxy = { files: true }
       element = await renderLink(link)
-      expect(element.getAttribute('href')).toBe('/sites/default/files/guide.pdf')
+      expect(element.getAttribute('href')).toBe(
+        '/sites/default/files/guide.pdf',
+      )
     })
 
     test('routes an absolute URL on the Drupal host through the frontend router', async () => {
@@ -524,7 +645,10 @@ describe('DruxtField', () => {
         title: 'Recipes',
         uri: 'https://api.umami.demo.druxtjs.org/recipes?tag=12',
       })
-      expect(JSON.parse(element.dataset.to)).toStrictEqual({ path: '/recipes', query: { tag: '12' } })
+      expect(JSON.parse(element.dataset.to)).toStrictEqual({
+        path: '/recipes',
+        query: { tag: '12' },
+      })
     })
   })
 
@@ -535,11 +659,13 @@ describe('DruxtField', () => {
       field: 'title',
       schema: {
         config: { schemaType: 'form' },
-        fields: [{
-          id: 'title',
-          settings: { display: {} },
-          type: 'string_textfield',
-        }],
+        fields: [
+          {
+            id: 'title',
+            settings: { display: {} },
+            type: 'string_textfield',
+          },
+        ],
       },
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
@@ -566,7 +692,8 @@ describe('DruxtField', () => {
       type: 'string_textfield',
     }
     const Parent = {
-      template: "<DruxtField v-model='model' :schema='schema' :data='model' ref='field' />",
+      template:
+        "<DruxtField v-model='model' :schema='schema' :data='model' ref='field' />",
       components: { DruxtField },
       data: () => ({ model: mockPage.data.attributes.title, schema }),
     }
@@ -597,7 +724,12 @@ describe('DruxtField', () => {
       components: { DruxtTestModule },
       data: () => ({ model: null }),
     }
-    const wrapper = mount(Parent, { localVue, mocks, store, stubs: ['DruxtDebug'] })
+    const wrapper = mount(Parent, {
+      localVue,
+      mocks,
+      store,
+      stubs: ['DruxtDebug'],
+    })
 
     wrapper.vm.$refs.module.model = { fetched: true }
     await localVue.nextTick()
@@ -615,7 +747,12 @@ describe('DruxtField', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtField.fetchKey.call(wrapper.vm, jest.fn(() => 0))).toBe('DruxtField:field_media_image:card:view:0')
+    expect(
+      DruxtField.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 0),
+      ),
+    ).toBe('DruxtField:field_media_image:card:view:0')
 
     // Computed props.
     expect(wrapper.vm.data).toStrictEqual(wrapper.vm.model)
@@ -647,10 +784,12 @@ describe('DruxtField', () => {
       field: 'path',
       schema: {
         config: { schemaType: 'form' },
-        fields: [{
-          id: 'path',
-          settings: { display: {} },
-        }],
+        fields: [
+          {
+            id: 'path',
+            settings: { display: {} },
+          },
+        ],
       },
     })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
@@ -673,14 +812,24 @@ describe('DruxtField', () => {
     deprecate.reset()
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
     const { data: entity } = await getMockResource('node--page')
-    const message = '[druxt-entity] The `options` prop of `DruxtField` is deprecated and has no effect. See https://druxtjs.org/modules/entity/deprecations#druxtfield-options-prop'
+    const message =
+      '[druxt-entity] The `options` prop of `DruxtField` is deprecated and has no effect. See https://druxtjs.org/modules/entity/deprecations#druxtfield-options-prop'
 
     await mountComponent({ entity, field: 'title' })
     expect(warn).not.toHaveBeenCalledWith(message)
 
     const schema = require('../../../../test/__fixtures__/schemas/node--page--default--view.json')
     const fieldSchema = schema.fields.find((o) => o.id === 'title')
-    mount(DruxtField, { localVue, mocks, store, propsData: { options: {}, schema: { config: schema.config, ...fieldSchema }, value: entity.attributes.title } })
+    mount(DruxtField, {
+      localVue,
+      mocks,
+      store,
+      propsData: {
+        options: {},
+        schema: { config: schema.config, ...fieldSchema },
+        value: entity.attributes.title,
+      },
+    })
     expect(warn).toHaveBeenCalledWith(message)
     warn.mockRestore()
   })

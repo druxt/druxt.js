@@ -1,13 +1,13 @@
 name: druxt-examples-backend
 type: drupal
 docroot: web
-php_version: "8.3"
+php_version: '8.3'
 webserver_type: nginx-fpm
 database:
   type: mariadb
-  version: "10.11"
+  version: '10.11'
 use_dns_when_possible: true
-composer_version: "2"
+composer_version: '2'
 web_environment:
   - COMPOSER_MEMORY_LIMIT=-1
 # DDEV is the local-dev happy path (see README.md); CI and the .devtools

@@ -27,7 +27,9 @@ const { DruxtSchema } = require('druxt-schema')
 const baseUrl = process.env.DRUXT_BASE_URL || 'http://127.0.0.1:8888'
 const FIXTURES_DIR = path.join(__dirname, 'fixtures')
 const manifestPath = path.join(FIXTURES_DIR, 'manifest.json')
-const manifest = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : {}
+const manifest = fs.existsSync(manifestPath)
+  ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+  : {}
 
 const { fixtureName, normalize } = require('./adapter')
 
@@ -37,10 +39,18 @@ const recordingAdapter = async (config) => {
   const key = `${method} ${url}`
 
   if (!manifest[key]) {
-    const response = await axios({ ...config, url: baseUrl + url, baseURL: undefined, adapter: undefined })
+    const response = await axios({
+      ...config,
+      url: baseUrl + url,
+      baseURL: undefined,
+      adapter: undefined,
+    })
     const file = fixtureName(method, url)
     fs.mkdirSync(FIXTURES_DIR, { recursive: true })
-    fs.writeFileSync(path.join(FIXTURES_DIR, file), JSON.stringify(response.data, null, 2))
+    fs.writeFileSync(
+      path.join(FIXTURES_DIR, file),
+      JSON.stringify(response.data, null, 2),
+    )
     manifest[key] = file
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2))
     console.log(`recorded ${key}`)
@@ -48,7 +58,9 @@ const recordingAdapter = async (config) => {
     console.log(`cached    ${key}`)
   }
 
-  const data = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, manifest[key]), 'utf8'))
+  const data = JSON.parse(
+    fs.readFileSync(path.join(FIXTURES_DIR, manifest[key]), 'utf8'),
+  )
   return { status: 200, statusText: 'OK', headers: {}, data, config }
 }
 
@@ -77,4 +89,7 @@ async function main() {
   console.log(`\n${Object.keys(manifest).length} fixtures in ${FIXTURES_DIR}`)
 }
 
-main().catch((err) => { console.error(err); process.exit(1) })
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

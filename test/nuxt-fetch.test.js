@@ -1,7 +1,13 @@
 // The stand-in for Nuxt's fetch that the integration tests mount with.
 import { createLocalVue, mount } from '@vue/test-utils'
 
-const { NuxtFetch, holdFetchDelay, inFlight, setFetchDelay, settle } = require('./nuxt-fetch')
+const {
+  NuxtFetch,
+  holdFetchDelay,
+  inFlight,
+  setFetchDelay,
+  settle,
+} = require('./nuxt-fetch')
 
 const mountFetching = () => {
   const localVue = createLocalVue()

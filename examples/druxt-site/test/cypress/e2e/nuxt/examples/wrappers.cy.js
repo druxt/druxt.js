@@ -8,10 +8,22 @@ it('Examples: DruxtWrapper theming', () => {
 
   cy.contains('h2', 'DruxtEntity default').should('exist')
   cy.contains('h2', 'DruxtEntity with wrapper disabled').should('exist')
-  cy.contains('h2', 'DruxtEntity using template injection, default wrapper').should('exist')
-  cy.contains('h2', 'DruxtEntity using template injection with wrapper enabled').should('exist')
+  cy.contains(
+    'h2',
+    'DruxtEntity using template injection, default wrapper',
+  ).should('exist')
+  cy.contains(
+    'h2',
+    'DruxtEntity using template injection with wrapper enabled',
+  ).should('exist')
 
   // The template-injection examples dump the entity as JSON.
-  cy.get('details').eq(2).find('pre code').should('contain.text', '"type": "node--page"')
-  cy.get('details').eq(3).find('pre code').should('contain.text', '"type": "node--page"')
+  cy.get('details')
+    .eq(2)
+    .find('pre code')
+    .should('contain.text', '"type": "node--page"')
+  cy.get('details')
+    .eq(3)
+    .find('pre code')
+    .should('contain.text', '"type": "node--page"')
 })

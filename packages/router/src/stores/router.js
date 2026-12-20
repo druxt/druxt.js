@@ -48,7 +48,7 @@ const DruxtRouterStore = ({ store }) => {
       entities: {},
       redirect: false,
       route: {},
-      routes: {}
+      routes: {},
     }),
 
     /**
@@ -69,7 +69,7 @@ const DruxtRouterStore = ({ store }) => {
        * @example @lang js
        * this.$store.commit('druxtRouter/addEntity', entity)
        */
-      addEntity (state, entity) {
+      addEntity(state, entity) {
         deprecated('druxtrouter-store-addentity')
         if (!entity || typeof entity.id === 'undefined') {
           // @TODO - Error?
@@ -87,7 +87,7 @@ const DruxtRouterStore = ({ store }) => {
        * @example @lang js
        * this.$store.commit('druxtRouter/setRedirect', redirect)
        */
-      setRedirect (state, redirect) {
+      setRedirect(state, redirect) {
         state.redirect = redirect
       },
 
@@ -100,7 +100,7 @@ const DruxtRouterStore = ({ store }) => {
        * @example @lang js
        * this.$store.commit('druxtRouter/addRoute', { path, route })
        */
-      addRoute (state, { path, route }) {
+      addRoute(state, { path, route }) {
         if (typeof path !== 'string' || typeof route === 'undefined') {
           // @TODO - Error?
           return
@@ -119,7 +119,7 @@ const DruxtRouterStore = ({ store }) => {
        * @example @lang js
        * this.$store.commit('druxtRouter/flushRoutes', { path: '/about' })
        */
-      flushRoutes (state, { path } = {}) {
+      flushRoutes(state, { path } = {}) {
         generation.value += 1
         inFlight.clear()
         if (path) Vue.delete(state.routes, path)
@@ -139,11 +139,12 @@ const DruxtRouterStore = ({ store }) => {
        * // A route the cache does not hold, such as one fetched before a flush.
        * this.$store.commit('druxtRouter/setRoute', { path, route })
        */
-      setRoute (state, payload) {
+      setRoute(state, payload) {
         // A path on its own names a route the cache must already hold.
-        const { path, route } = typeof payload === 'string'
-          ? { path: payload, route: state.routes[payload] }
-          : (payload || {})
+        const { path, route } =
+          typeof payload === 'string'
+            ? { path: payload, route: state.routes[payload] }
+            : payload || {}
 
         if (typeof path !== 'string' || typeof route === 'undefined') {
           // @TODO - Error?
@@ -151,7 +152,7 @@ const DruxtRouterStore = ({ store }) => {
         }
 
         state.route = route
-      }
+      },
     },
 
     /**
@@ -180,7 +181,7 @@ const DruxtRouterStore = ({ store }) => {
        * const { error } = await this.$store.dispatch('druxtRouter/get', '/missing')
        * if (error) this.$nuxt.error(error)
        */
-      async get ({ commit, dispatch }, path) {
+      async get({ commit, dispatch }, path) {
         // Get route by path from 'getRoute'.
         const route = await dispatch('getRoute', path)
 
@@ -226,7 +227,7 @@ const DruxtRouterStore = ({ store }) => {
        *
        * @todo Rename getEntity to getResource.
        */
-      async getEntity ({ commit, state }, query) {
+      async getEntity({ commit, state }, query) {
         deprecated('druxtrouter-store-getentity')
         if (typeof state.entities[query.id] !== 'undefined') {
           return state.entities[query.id]
@@ -262,9 +263,12 @@ const DruxtRouterStore = ({ store }) => {
        *   query
        * })
        */
-      async getResources (app, { resource, query }) {
+      async getResources(app, { resource, query }) {
         deprecated('druxtrouter-store-getresources')
-        const collection = await this.app.store.dispatch('druxt/getCollection', { type: resource, query })
+        const collection = await this.app.store.dispatch(
+          'druxt/getCollection',
+          { type: resource, query },
+        )
         return collection.data || false
       },
 
@@ -283,7 +287,7 @@ const DruxtRouterStore = ({ store }) => {
        * @example @lang js
        * const route = await this.$store.dispatch('druxtRouter/getRoute', '/')
        */
-      async getRoute ({ commit, state }, path) {
+      async getRoute({ commit, state }, path) {
         if (typeof state.routes[path] !== 'undefined') {
           return state.routes[path]
         }
@@ -302,11 +306,13 @@ const DruxtRouterStore = ({ store }) => {
             // connection reset) leaves it undefined, so fall back to `err`
             // itself rather than crashing on the access.
             const statusCode = (err.response || {}).status || 500
-            const message = ((err.response || {}).data || {}).message || err.message
+            const message =
+              ((err.response || {}).data || {}).message || err.message
             route = { error: { statusCode, message } }
 
             // Store only a 4xx from the backend, so a transient failure is retried.
-            if (statusCode < 400 || statusCode >= 500 || !err.response) return route
+            if (statusCode < 400 || statusCode >= 500 || !err.response)
+              return route
           }
 
           // The route predates a flush that happened while it was fetched.
@@ -322,12 +328,12 @@ const DruxtRouterStore = ({ store }) => {
         } finally {
           if (inFlight.get(path) === request) inFlight.delete(path)
         }
-      }
-    }
+      },
+    },
   }
 
   store.registerModule(namespace, module, {
-    preserveState: Boolean(store.state[namespace])
+    preserveState: Boolean(store.state[namespace]),
   })
 }
 

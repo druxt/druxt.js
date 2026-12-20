@@ -8,8 +8,8 @@ Resources belong in the [DruxtStore](/explanation/druxt-store), which caches and
 
 ```js
 // Deprecated.
-await this.$store.dispatch('druxtRouter/getEntity', query);
+await this.$store.dispatch('druxtRouter/getEntity', query)
 
 // Use the DruxtStore.
-await this.$store.dispatch('druxt/getResource', { type, id });
+await this.$store.dispatch('druxt/getResource', { type, id })
 ```

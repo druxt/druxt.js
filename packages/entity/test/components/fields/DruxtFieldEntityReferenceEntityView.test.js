@@ -8,8 +8,6 @@ import DruxtFieldEntityReferenceEntityView from '../../../src/components/fields/
 
 jest.mock('axios')
 
-const baseURL = 'https://example.com'
-
 // Setup local vue instance.
 const localVue = createLocalVue()
 localVue.use(Vuex)
@@ -24,21 +22,29 @@ const mountComponent = (options) => {
     attributes: {
       title: 'Welcome to Contenta CMS!',
       path: {
-        alias: '/welcome'
-      }
-    }
+        alias: '/welcome',
+      },
+    },
   }
-  store.commit('druxt/addResource', { resource: { data: entity }})
+  store.commit('druxt/addResource', { resource: { data: entity } })
 
   const propsData = {
-    value: [{
-      type: entity.type,
-      uuid: entity.id
-    }],
-    schema: {}
+    value: [
+      {
+        type: entity.type,
+        uuid: entity.id,
+      },
+    ],
+    schema: {},
   }
 
-  return shallowMount(DruxtFieldEntityReferenceEntityView, { ...options, localVue, propsData, store, stubs })
+  return shallowMount(DruxtFieldEntityReferenceEntityView, {
+    ...options,
+    localVue,
+    propsData,
+    store,
+    stubs,
+  })
 }
 
 describe('Component - DruxtFieldEntityReferenceEntityView', () => {

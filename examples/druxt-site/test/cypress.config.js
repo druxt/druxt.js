@@ -1,4 +1,4 @@
-const { defineConfig } = require("cypress");
+const { defineConfig } = require('cypress')
 
 module.exports = defineConfig({
   projectId: 'w4vd6v',
@@ -12,4 +12,4 @@ module.exports = defineConfig({
     defaultCommandTimeout: 30000,
     baseUrl: 'http://localhost:3000',
   },
-});
+})

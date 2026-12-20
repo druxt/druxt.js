@@ -18,7 +18,9 @@ describe('DruxtMenu class', () => {
 
   test('constructor', () => {
     // Throw error if 'baseUrl' not provided.
-    expect(() => { new DruxtMenu() }).toThrow('The \'baseUrl\' parameter is required.')
+    expect(() => {
+      new DruxtMenu()
+    }).toThrow("The 'baseUrl' parameter is required.")
 
     // Ensure class type.
     expect(new DruxtMenu(baseUrl)).toBeInstanceOf(DruxtMenu)
@@ -33,14 +35,25 @@ describe('DruxtMenu class', () => {
     const menu = new DruxtMenu(baseUrl)
     const resource = 'menu_link_content--menu_link_content'
 
-    expect(menu.buildQuery(resource, 'main', []).getQueryString())
-      .toBe('filter%5Benabled%5D=1&filter%5Bmenu_name%5D=main')
+    expect(menu.buildQuery(resource, 'main', []).getQueryString()).toBe(
+      'filter%5Benabled%5D=1&filter%5Bmenu_name%5D=main',
+    )
 
-    expect(menu.buildQuery(resource, 'main', ['id'], { requiredOnly: true }).getQueryString())
-      .toBe('filter%5Benabled%5D=1&filter%5Bmenu_name%5D=main&fields%5Bmenu_link_content--menu_link_content%5D=id')
+    expect(
+      menu
+        .buildQuery(resource, 'main', ['id'], { requiredOnly: true })
+        .getQueryString(),
+    ).toBe(
+      'filter%5Benabled%5D=1&filter%5Bmenu_name%5D=main&fields%5Bmenu_link_content--menu_link_content%5D=id',
+    )
 
-    expect(menu.buildQuery(resource, 'main', ['id'], { fields: ['title'] }).getQueryString())
-      .toBe('filter%5Benabled%5D=1&filter%5Bmenu_name%5D=main&fields%5Bmenu_link_content--menu_link_content%5D=title%2Cid')
+    expect(
+      menu
+        .buildQuery(resource, 'main', ['id'], { fields: ['title'] })
+        .getQueryString(),
+    ).toBe(
+      'filter%5Benabled%5D=1&filter%5Bmenu_name%5D=main&fields%5Bmenu_link_content--menu_link_content%5D=title%2Cid',
+    )
   })
 
   test('get - getMenuLinkContent', async () => {
@@ -53,7 +66,9 @@ describe('DruxtMenu class', () => {
   test('get - getMenuLinkContent sets url from link.resolvable_uri', async () => {
     const menu = recordedMenu()
     const { entities } = await menu.get('footer')
-    expect(entities.map(({ attributes }) => [attributes.title, attributes.url])).toStrictEqual([
+    expect(
+      entities.map(({ attributes }) => [attributes.title, attributes.url]),
+    ).toStrictEqual([
       ['Tutorials', '/tutorials'],
       ['How-to guides', '/how-to'],
       ['Modules', '/modules'],
@@ -67,7 +82,9 @@ describe('DruxtMenu class', () => {
   test('get - getMenuLinkContent keeps <nolink> empty', async () => {
     const menu = recordedMenu()
     const { entities } = await menu.get('probe')
-    expect(entities.map(({ attributes }) => [attributes.title, attributes.url])).toStrictEqual([
+    expect(
+      entities.map(({ attributes }) => [attributes.title, attributes.url]),
+    ).toStrictEqual([
       ['Concepts', '/explanation'],
       ['Architecture', '/explanation/architecture'],
       ['Draft child', '/node/39'],
@@ -81,7 +98,9 @@ describe('DruxtMenu class', () => {
   test('get - getJsonApiMenuItems keeps the url Drupal generated', async () => {
     const jsonApiMenu = recordedMenu({ jsonApiMenuItems: true })
     const { entities } = await jsonApiMenu.get('probe')
-    expect(entities.map(({ attributes }) => [attributes.title, attributes.url])).toStrictEqual([
+    expect(
+      entities.map(({ attributes }) => [attributes.title, attributes.url]),
+    ).toStrictEqual([
       ['Concepts', '/explanation'],
       ['Architecture', '/explanation/architecture'],
       ['Component resolution', '/explanation/component-resolution'],
@@ -92,7 +111,9 @@ describe('DruxtMenu class', () => {
   })
 
   test('get - getJsonApiMenuItems', async () => {
-    const jsonApiMenu = new DruxtMenu(baseUrl, { menu: { jsonApiMenuItems: true } })
+    const jsonApiMenu = new DruxtMenu(baseUrl, {
+      menu: { jsonApiMenuItems: true },
+    })
 
     // Ensure main menu returns three items.
     expect((await jsonApiMenu.get('main')).entities.length).toBe(3)
@@ -117,36 +138,63 @@ describe('DruxtMenu class', () => {
     expect((await menu.get('main')).entities).toStrictEqual([])
   })
 
-  test.each([false, true])('get - keeps valid items from incomplete collections (jsonApiMenuItems: %s)', async (jsonApiMenuItems) => {
-    const prefix = '/es'
-    const resource = jsonApiMenuItems ? 'menu_items--main' : 'menu_link_content--menu_link_content'
-    const indexed = { href: '/es/jsonapi/custom-menu' }
-    const first = { id: 'home', attributes: { url: '/es' } }
-    const last = { id: 'about', attributes: { url: '/es/about', parent: 'home' } }
-    const index = { [prefix]: { [resource]: indexed } }
-    const druxtClient = {
-      options: { endpoint: '/jsonapi' },
-      index,
-      getIndex: jest.fn(async () => index[prefix]),
-      getCollectionAll: jest.fn(async () => [{ data: [first] }, false, {}, { data: [last] }]),
-    }
-    const menu = new DruxtMenu(baseUrl, { druxtClient, menu: { jsonApiMenuItems } })
+  test.each([false, true])(
+    'get - keeps valid items from incomplete collections (jsonApiMenuItems: %s)',
+    async (jsonApiMenuItems) => {
+      const prefix = '/es'
+      const resource = jsonApiMenuItems
+        ? 'menu_items--main'
+        : 'menu_link_content--menu_link_content'
+      const indexed = { href: '/es/jsonapi/custom-menu' }
+      const first = { id: 'home', attributes: { url: '/es' } }
+      const last = {
+        id: 'about',
+        attributes: { url: '/es/about', parent: 'home' },
+      }
+      const index = { [prefix]: { [resource]: indexed } }
+      const druxtClient = {
+        options: { endpoint: '/jsonapi' },
+        index,
+        getIndex: jest.fn(async () => index[prefix]),
+        getCollectionAll: jest.fn(async () => [
+          { data: [first] },
+          false,
+          {},
+          { data: [last] },
+        ]),
+      }
+      const menu = new DruxtMenu(baseUrl, {
+        druxtClient,
+        menu: { jsonApiMenuItems },
+      })
 
-    const { entities } = await menu.get('main', undefined, prefix)
-    expect(entities.map(({ id }) => id)).toEqual(['home', 'about'])
-    expect(druxtClient.getCollectionAll).toHaveBeenCalledWith(resource, expect.anything(), prefix, { cacheArea: 'menu' })
-    if (jsonApiMenuItems) {
-      expect(index[prefix][resource].href).toBe('/es/jsonapi/custom-menu')
-      expect(entities.map(({ attributes: { link, parent } }) => [link.uri, parent])).toEqual([
-        ['internal:/es', null],
-        ['internal:/es/about', 'home'],
-      ])
-    }
-  })
+      const { entities } = await menu.get('main', undefined, prefix)
+      expect(entities.map(({ id }) => id)).toEqual(['home', 'about'])
+      expect(druxtClient.getCollectionAll).toHaveBeenCalledWith(
+        resource,
+        expect.anything(),
+        prefix,
+        { cacheArea: 'menu' },
+      )
+      if (jsonApiMenuItems) {
+        expect(index[prefix][resource].href).toBe('/es/jsonapi/custom-menu')
+        expect(
+          entities.map(({ attributes: { link, parent } }) => [
+            link.uri,
+            parent,
+          ]),
+        ).toEqual([
+          ['internal:/es', null],
+          ['internal:/es/about', 'home'],
+        ])
+      }
+    },
+  )
 
   test('get - concurrent requests share one fetch', async () => {
     const menu = new DruxtMenu(baseUrl, { menu: { jsonApiMenuItems: true } })
-    menu.getJsonApiMenuItems = jest.fn()
+    menu.getJsonApiMenuItems = jest
+      .fn()
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValue({ entities: [] })
 
@@ -162,7 +210,12 @@ describe('DruxtMenu class', () => {
 
     // Depth and parent settings don't filter a menu_link_content query.
     await menu.get('docs', { requiredOnly: true })
-    await menu.get('docs', { requiredOnly: true, max_depth: 0, min_depth: 0, parent: null })
+    await menu.get('docs', {
+      requiredOnly: true,
+      max_depth: 0,
+      min_depth: 0,
+      parent: null,
+    })
     await menu.get('docs', { requiredOnly: true, max_depth: 2 })
     expect(menu.getMenuLinkContent).toHaveBeenCalledTimes(1)
 
@@ -173,14 +226,21 @@ describe('DruxtMenu class', () => {
   test('get - the fetch sends the query the key was built from, whatever the settings become meanwhile', async () => {
     const menu = new DruxtMenu(baseUrl, { menu: { jsonApiMenuItems: true } })
     const settings = { requiredOnly: true }
-    const keyed = menu.buildJsonApiMenuItemsQuery('main', settings).getQueryString()
+    const keyed = menu
+      .buildJsonApiMenuItemsQuery('main', settings)
+      .getQueryString()
     // The settings change while the fetch waits on the index.
-    menu.druxt.getIndex = jest.fn(async () => { menu.druxt.index[undefined] = {}; settings.max_depth = 5 })
+    menu.druxt.getIndex = jest.fn(async () => {
+      menu.druxt.index[undefined] = {}
+      settings.max_depth = 5
+    })
     menu.druxt.getCollectionAll = jest.fn(async () => [])
 
     await menu.get('main', settings)
     expect(menu.druxt.getCollectionAll).toHaveBeenCalledTimes(1)
-    expect(menu.druxt.getCollectionAll.mock.calls[0][1].getQueryString()).toBe(keyed)
+    expect(menu.druxt.getCollectionAll.mock.calls[0][1].getQueryString()).toBe(
+      keyed,
+    )
   })
 
   test('get - JSON:API Menu Items settings key on the filters they add', async () => {
@@ -188,7 +248,12 @@ describe('DruxtMenu class', () => {
     menu.getJsonApiMenuItems = jest.fn(async () => ({ entities: [] }))
 
     await menu.get('main', { requiredOnly: true })
-    await menu.get('main', { requiredOnly: true, max_depth: 0, min_depth: 0, parent: null })
+    await menu.get('main', {
+      requiredOnly: true,
+      max_depth: 0,
+      min_depth: 0,
+      parent: null,
+    })
     expect(menu.getJsonApiMenuItems).toHaveBeenCalledTimes(1)
 
     await menu.get('main', { requiredOnly: true, max_depth: 2 })
@@ -198,9 +263,14 @@ describe('DruxtMenu class', () => {
 
   test('get - cached per client and method', async () => {
     const druxtClient = new (require('druxt').DruxtClient)(baseUrl)
-    const menuA = new DruxtMenu(baseUrl, { druxtClient, menu: { jsonApiMenuItems: true } })
+    const menuA = new DruxtMenu(baseUrl, {
+      druxtClient,
+      menu: { jsonApiMenuItems: true },
+    })
     const menuB = new DruxtMenu(baseUrl, { druxtClient })
-    const menuC = new DruxtMenu('https://other.example.com', { menu: { jsonApiMenuItems: true } })
+    const menuC = new DruxtMenu('https://other.example.com', {
+      menu: { jsonApiMenuItems: true },
+    })
     for (const menu of [menuA, menuB, menuC]) {
       menu.getJsonApiMenuItems = jest.fn(async () => ({ entities: [] }))
       menu.getMenuLinkContent = jest.fn(async () => ({ entities: [] }))
@@ -218,7 +288,9 @@ describe('DruxtMenu class', () => {
   })
 
   test('get - cached per process', async () => {
-    const jsonApiMenu = new DruxtMenu(baseUrl, { menu: { jsonApiMenuItems: true } })
+    const jsonApiMenu = new DruxtMenu(baseUrl, {
+      menu: { jsonApiMenuItems: true },
+    })
 
     await jsonApiMenu.get('main')
     const calls = mockAxios.get.mock.calls.length
@@ -247,7 +319,8 @@ describe('DruxtMenu class', () => {
   test('get - in a browser, a failed request is dropped without an unhandled rejection', async () => {
     require('../src/menu').runtime.isServer = () => false
     const menu = new DruxtMenu(baseUrl, { menu: { jsonApiMenuItems: true } })
-    menu.getJsonApiMenuItems = jest.fn()
+    menu.getJsonApiMenuItems = jest
+      .fn()
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValue({ entities: [] })
     await expect(menu.get('main')).rejects.toThrow('offline')

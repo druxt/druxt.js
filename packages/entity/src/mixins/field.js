@@ -16,9 +16,7 @@ import { DruxtEntityContextMixin } from './context'
  * </script>
  */
 const DruxtFieldMixin = {
-  mixins: [
-    DruxtEntityContextMixin
-  ],
+  mixins: [DruxtEntityContextMixin],
 
   /** */
   props: {
@@ -53,8 +51,8 @@ const DruxtFieldMixin = {
       type: Object,
       default: () => ({
         component: 'div',
-        props: {}
-      })
+        props: {},
+      }),
     },
 
     /**
@@ -62,9 +60,9 @@ const DruxtFieldMixin = {
      *
      * @type {boolean}
      */
-     relationship: {
+    relationship: {
       type: Boolean,
-      default: false
+      default: false,
     },
 
     /**
@@ -73,14 +71,14 @@ const DruxtFieldMixin = {
      */
     schema: {
       type: Object,
-      required: true
+      required: true,
     },
 
     /**
      * The Field value.
      * @type {(array|boolean|number|object|string)}
      */
-     value: {
+    value: {
       // String before Boolean, or Vue reads an empty string as `true`.
       type: [Array, String, Boolean, Number, Object],
       default: undefined,
@@ -96,8 +94,8 @@ const DruxtFieldMixin = {
       type: Object,
       default: () => ({
         component: 'div',
-        props: {}
-      })
+        props: {},
+      }),
     },
   },
 
@@ -127,7 +125,9 @@ const DruxtFieldMixin = {
       if (typeof model === 'undefined' || model === null) return []
 
       if (relationship) {
-        const items = Array.isArray(model.data) ? [...model.data] : [{ ...model.data }]
+        const items = Array.isArray(model.data)
+          ? [...model.data]
+          : [{ ...model.data }]
         return items.map((item) => ({
           type: item.type || (item.data || {}).type,
           uuid: item.id || (item.data || {}).id,
@@ -136,7 +136,7 @@ const DruxtFieldMixin = {
       }
 
       return Array.isArray(model) ? [...model] : [model]
-    }
+    },
   },
 
   watch: {
@@ -150,8 +150,8 @@ const DruxtFieldMixin = {
       if (this.model !== this.value) {
         this.model = this.value
       }
-    }
-  }
+    },
+  },
 }
 
 export { DruxtFieldMixin }

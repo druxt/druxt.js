@@ -10,7 +10,11 @@ it('Examples: DruxtRouter modes', () => {
   cy.contains('h2', 'Page: Extend').should('exist')
   cy.contains('h2', 'Page: Disable middleware').should('exist')
 
-  cy.get('a[href="/en/recipes/fiery-chili-sauce"]').first().should('contain.text', 'Example: /en/recipes/fiery-chili-sauce')
-  cy.get('a[href="/en/recipes/deep-mediterranean-quiche"]')
-    .should('contain.text', 'Example: /en/recipes/deep-mediterranean-quiche')
+  cy.get('a[href="/en/recipes/fiery-chili-sauce"]')
+    .first()
+    .should('contain.text', 'Example: /en/recipes/fiery-chili-sauce')
+  cy.get('a[href="/en/recipes/deep-mediterranean-quiche"]').should(
+    'contain.text',
+    'Example: /en/recipes/deep-mediterranean-quiche',
+  )
 })

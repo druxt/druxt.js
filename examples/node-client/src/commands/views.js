@@ -20,7 +20,9 @@
  * @returns {object} `{ count, views: [{ id, label, description, status, displays }] }`.
  */
 const views = async ({ druxt }) => {
-  const collection = await druxt.getCollectionAll('view--view', { 'page[limit]': 100 })
+  const collection = await druxt.getCollectionAll('view--view', {
+    'page[limit]': 100,
+  })
 
   const entities = collection.flatMap((page) => page.data)
 
@@ -54,7 +56,10 @@ const renderViews = (data) => {
   return [
     `${'VIEW'.padEnd(idWidth)}  LABEL`,
     `${'-'.repeat(idWidth)}  ${'-'.repeat(5)}`,
-    ...data.views.map((o) => `${o.id.padEnd(idWidth)}  ${o.label}\n${''.padEnd(idWidth)}  displays: ${o.displays.join(', ')}`),
+    ...data.views.map(
+      (o) =>
+        `${o.id.padEnd(idWidth)}  ${o.label}\n${''.padEnd(idWidth)}  displays: ${o.displays.join(', ')}`,
+    ),
     '',
     `${data.count} views`,
   ].join('\n')

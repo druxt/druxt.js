@@ -6,7 +6,7 @@ it('Examples: reactive filtering re-ranks by ingredient coverage', () => {
   // Rows render with the default pantry (onion, garlic) applied.
   cy.get('.rf-status').should(
     'contain.text',
-    'watcher: idle matching on: onion, garlic'
+    'watcher: idle matching on: onion, garlic',
   )
   cy.get('.rf-row').should('have.length', 6)
   cy.get('.rf-pct').each(($pct) => {
@@ -36,7 +36,7 @@ it('Examples: reactive filtering re-ranks by ingredient coverage', () => {
         .then((last) => {
           const [lastMatch, lastTotal] = last.match(/(\d+) of (\d+)/).slice(1)
           expect(Number(firstMatch) / Number(firstTotal)).to.be.at.least(
-            Number(lastMatch) / Number(lastTotal)
+            Number(lastMatch) / Number(lastTotal),
           )
         })
     })
@@ -66,7 +66,7 @@ it('Examples: reactive filtering re-ranks by ingredient coverage', () => {
   cy.wait(400)
   cy.get('.rf-status').should(
     'contain.text',
-    'watcher: idle matching on: onion, garlic'
+    'watcher: idle matching on: onion, garlic',
   )
 
   // Typed terms participate in ranking: garlic-heavy recipes rise, and the

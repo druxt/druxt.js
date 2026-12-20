@@ -17,7 +17,9 @@ let fetchDelay = 0
  *
  * @param {(number|Promise)} delay - The delay in milliseconds, 0 for none, or a promise each fetch stays running until, for a test that acts inside the delay.
  */
-const setFetchDelay = (delay) => { fetchDelay = delay }
+const setFetchDelay = (delay) => {
+  fetchDelay = delay
+}
 
 /**
  * Holds every fetch in its delay until released, for a test that acts while
@@ -28,11 +30,26 @@ const setFetchDelay = (delay) => { fetchDelay = delay }
 const holdFetchDelay = () => {
   let open
   let reach
-  const gate = new Promise((resolve) => { open = resolve })
-  const entered = new Promise((resolve) => { reach = resolve })
+  const gate = new Promise((resolve) => {
+    open = resolve
+  })
+  const entered = new Promise((resolve) => {
+    reach = resolve
+  })
   // A fetch reaches the delay when it starts waiting on it.
-  fetchDelay = { then: (...args) => { reach(); return gate.then(...args) } }
-  return { entered, release: () => { fetchDelay = 0; open() } }
+  fetchDelay = {
+    then: (...args) => {
+      reach()
+      return gate.then(...args)
+    },
+  }
+  return {
+    entered,
+    release: () => {
+      fetchDelay = 0
+      open()
+    },
+  }
 }
 
 // Gives a component the data it is hydrated with. Nuxt restores a
@@ -46,7 +63,9 @@ let hydration = null
  *
  * @param {?Function} restore - Takes the component and returns its data, or nothing for a component that fetches. `null` turns hydration off.
  */
-const setHydration = (restore) => { hydration = restore }
+const setHydration = (restore) => {
+  hydration = restore
+}
 
 const NuxtFetch = {
   beforeCreate() {
@@ -59,11 +78,15 @@ const NuxtFetch = {
         const start = Date.now()
         this._fetchPromise = Promise.resolve()
           .then(() => this.$options.fetch.call(this))
-          .catch((err) => { this.$fetchState.error = err })
+          .catch((err) => {
+            this.$fetchState.error = err
+          })
           .then(() => {
-            if (fetchDelay && typeof fetchDelay.then === 'function') return fetchDelay
+            if (fetchDelay && typeof fetchDelay.then === 'function')
+              return fetchDelay
             const left = fetchDelay - (Date.now() - start)
-            if (left > 0) return new Promise((resolve) => setTimeout(resolve, left))
+            if (left > 0)
+              return new Promise((resolve) => setTimeout(resolve, left))
           })
           // Also when the delay rejects, so the next fetch starts a new one.
           // The rejection still reaches whoever waits on this fetch.
@@ -103,4 +126,11 @@ const settle = async (localVue) => {
   throw new Error(`${inFlight.size} fetches still running after 20 rounds`)
 }
 
-module.exports = { NuxtFetch, holdFetchDelay, inFlight, setFetchDelay, setHydration, settle }
+module.exports = {
+  NuxtFetch,
+  holdFetchDelay,
+  inFlight,
+  setFetchDelay,
+  setHydration,
+  settle,
+}

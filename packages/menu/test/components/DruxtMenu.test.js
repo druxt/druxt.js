@@ -23,11 +23,16 @@ let store
 const mocks = {
   $druxt: { settings: {} },
   $route: { path: '/' },
-  $fetchState: { pending: true }
+  $fetchState: { pending: true },
 }
 
 const mountComponent = (options = {}) => {
-  return shallowMount(DruxtMenuComponent, { ...options, store, localVue, mocks })
+  return shallowMount(DruxtMenuComponent, {
+    ...options,
+    store,
+    localVue,
+    mocks,
+  })
 }
 
 describe('DruxtMenu', () => {
@@ -46,13 +51,18 @@ describe('DruxtMenu', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Fetch key.
-    expect(DruxtMenuComponent.fetchKey.call(wrapper.vm, jest.fn(() => 1))).toBe('DruxtMenu:main:1')
+    expect(
+      DruxtMenuComponent.fetchKey.call(
+        wrapper.vm,
+        jest.fn(() => 1),
+      ),
+    ).toBe('DruxtMenu:main:1')
 
     // DruxtModule.
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
     expect(wrapper.vm.component.options).toStrictEqual([
       'DruxtMenuMain',
-      'DruxtMenuDefault'
+      'DruxtMenuDefault',
     ])
     expect(Object.keys(wrapper.vm.getScopedSlots())).toStrictEqual(['default'])
 
@@ -114,25 +124,35 @@ describe('DruxtMenu', () => {
   })
 
   test('a flush during the fetch renders the menu fetched after it', async () => {
-    const item = (id) => ({ id, attributes: { menu_name: 'main', parent: null } })
+    const item = (id) => ({
+      id,
+      attributes: { menu_name: 'main', parent: null },
+    })
     const responses = [item('stale'), item('fresh')]
     store.$druxtMenu = {
       get: jest.fn(async () => {
         const entity = responses.shift()
         if (entity.id === 'stale') store.commit('druxtMenu/flushEntities', {})
         return { entities: [entity] }
-      })
+      }),
     }
     const wrapper = mountComponent()
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
-    expect(wrapper.vm.model).toStrictEqual([{ entity: item('fresh'), children: [] }])
+    expect(wrapper.vm.model).toStrictEqual([
+      { entity: item('fresh'), children: [] },
+    ])
   })
 
   test('a menu unmounted during a flushed fetch builds no model', async () => {
-    const item = { id: 'main.home', attributes: { menu_name: 'main', parent: null } }
+    const item = {
+      id: 'main.home',
+      attributes: { menu_name: 'main', parent: null },
+    }
     const pending = []
-    store.$druxtMenu = { get: jest.fn(() => new Promise((resolve) => pending.push(resolve))) }
+    store.$druxtMenu = {
+      get: jest.fn(() => new Promise((resolve) => pending.push(resolve))),
+    }
 
     const first = mountComponent()
     const fetched = first.vm.$options.fetch.call(first.vm)
@@ -151,27 +171,27 @@ describe('DruxtMenu', () => {
     expect(first.vm.model).toBe(null)
   })
 
-  test('getEntitiesByFilter', async() => {
+  test('getEntitiesByFilter', async () => {
     const mock = {
       entities: {
         undefined: {
           test: {
             attributes: {
               menu_name: 'test',
-              parent: null
-            }
-          }
-        }
+              parent: null,
+            },
+          },
+        },
       },
       getEntitiesByFilter: jest.fn(({ filter }) => {
         expect(filter('test')).toBe(true)
       }),
-      name: 'test'
+      name: 'test',
     }
     DruxtMenuComponent.methods.getMenuItems.call(mock)
     expect(mock.getEntitiesByFilter).toHaveBeenLastCalledWith({
       filter: expect.any(Function),
-      prefix: undefined
+      prefix: undefined,
     })
   })
 
@@ -179,11 +199,18 @@ describe('DruxtMenu', () => {
     // Each request waits for the test, so the language can change while it runs.
     const pending = []
     const hold = () => new Promise((resolve) => pending.push(resolve))
-    const wrapper = shallowMount(DruxtMenuComponent, { store, localVue, mocks: { ...mocks, $fetch: jest.fn() }, propsData: { langcode: 'es' } })
+    const wrapper = shallowMount(DruxtMenuComponent, {
+      store,
+      localVue,
+      mocks: { ...mocks, $fetch: jest.fn() },
+      propsData: { langcode: 'es' },
+    })
     wrapper.vm.getMenu = hold
     const before = wrapper.vm.model
 
-    const data = wrapper.vm.$options.druxt.fetchData.call(wrapper.vm, { query: {} })
+    const data = wrapper.vm.$options.druxt.fetchData.call(wrapper.vm, {
+      query: {},
+    })
     await wrapper.setProps({ langcode: 'en' })
     pending.shift()()
     await data
@@ -193,7 +220,8 @@ describe('DruxtMenu', () => {
   test('items - warns that the computed property is deprecated when it is read', async () => {
     deprecate.reset()
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
-    const message = '[druxt-menu] The `items` computed property of `DruxtMenu` is deprecated. See https://druxtjs.org/modules/menu/deprecations#druxtmenu-items'
+    const message =
+      '[druxt-menu] The `items` computed property of `DruxtMenu` is deprecated. See https://druxtjs.org/modules/menu/deprecations#druxtmenu-items'
     const wrapper = mountComponent()
     await wrapper.vm.$options.fetch.call(wrapper.vm)
     expect(warn).not.toHaveBeenCalledWith(message)

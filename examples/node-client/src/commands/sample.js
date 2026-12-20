@@ -15,7 +15,12 @@
  * @returns {string} The label, or '(no label)'.
  */
 const labelOf = (attributes) =>
-  attributes.title || attributes.name || attributes.label || attributes.info || attributes.display_name || '(no label)'
+  attributes.title ||
+  attributes.name ||
+  attributes.label ||
+  attributes.info ||
+  attributes.display_name ||
+  '(no label)'
 
 /**
  * Runs the `sample` command.
@@ -28,10 +33,11 @@ const labelOf = (attributes) =>
  * @returns {object} `{ resourceType, count, entities: [{ id, langcode, label }] }`.
  */
 const sample = async ({ druxt }, resourceType, { limit = 3 } = {}) => {
-  const collection = await druxt.getCollection(
-    resourceType,
-    { [`page[limit]`]: limit, [`fields[${resourceType}]`]: 'drupal_internal__id,title,name,label,info,display_name,langcode' },
-  )
+  const collection = await druxt.getCollection(resourceType, {
+    [`page[limit]`]: limit,
+    [`fields[${resourceType}]`]:
+      'drupal_internal__id,title,name,label,info,display_name,langcode',
+  })
 
   return {
     resourceType,
@@ -56,7 +62,10 @@ const renderSample = (data) => {
   return [
     `${'UUID'.padEnd(idWidth)}  LANG   LABEL`,
     `${'-'.repeat(idWidth)}  ----   ${'-'.repeat(5)}`,
-    ...data.entities.map((o) => `${o.id.padEnd(idWidth)}  ${String(o.langcode).padEnd(5)}  ${o.label}`),
+    ...data.entities.map(
+      (o) =>
+        `${o.id.padEnd(idWidth)}  ${String(o.langcode).padEnd(5)}  ${o.label}`,
+    ),
     '',
     `${data.count} of ${data.resourceType} (page 1)`,
   ].join('\n')

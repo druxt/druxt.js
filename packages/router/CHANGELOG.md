@@ -22,7 +22,7 @@
 - Components no longer flicker or fetch their data again on the first load of a production build. Remove any `components:extend` hook added to work around it. ([#854](https://github.com/druxt/druxt.js/issues/854), [`8b47d6f`](https://github.com/druxt/druxt.js/commit/8b47d6f9a446405a5aa9dd619cbd2cdc8b7f05f8))
 - A route fetched across a flush is no longer stored, but the page still renders it, so the title, breadcrumb and block regions follow the page shown. `druxtRouter/setRoute` also takes `{ path, route }`. ([#885](https://github.com/druxt/druxt.js/issues/885), [`75b3768`](https://github.com/druxt/druxt.js/commit/75b37680976671879b03eaf2eb046d799456f5ef))
   ```js
-  this.$store.commit('druxtRouter/setRoute', { path, route });
+  this.$store.commit('druxtRouter/setRoute', { path, route })
   ```
 - `druxt-router` depends on `drupal-jsonapi-params` ^2.3.2, where it declared a `*` peer. ([#877](https://github.com/druxt/druxt.js/issues/877), [`1f55b29`](https://github.com/druxt/druxt.js/commit/1f55b29959749d1f44db45b964747b82c3a60738))
 - Each package exports its `package.json`, so `require('druxt/package.json')` works. ([#835](https://github.com/druxt/druxt.js/issues/835), [`14dca08`](https://github.com/druxt/druxt.js/commit/14dca0820203f9b1e7bec186f47f379cc245375f))
@@ -174,7 +174,7 @@
         middleware: false,
       },
     },
-  };
+  }
   ```
 
   Note: This is experimental and your results may vary.

@@ -47,29 +47,44 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
   const { secret, ...cache } = options.cache || {}
   if (options.cache) options.cache = cache
   if (options.cache && secret) {
-    this.addServerMiddleware({ path: '/_druxt/cache/clear', handler: cacheClearHandler(secret) })
+    this.addServerMiddleware({
+      path: '/_druxt/cache/clear',
+      handler: cacheClearHandler(secret),
+    })
   }
 
   // Normalize slashes.
-  this.options.baseUrl = options.baseUrl = options.baseUrl.endsWith('/') ? options.baseUrl.slice(0, -1) : options.baseUrl
-  this.options.endpoint = options.endpoint = options.endpoint.startsWith('/') ? options.endpoint : `/${options.endpoint}`
+  this.options.baseUrl = options.baseUrl = options.baseUrl.endsWith('/')
+    ? options.baseUrl.slice(0, -1)
+    : options.baseUrl
+  this.options.endpoint = options.endpoint = options.endpoint.startsWith('/')
+    ? options.endpoint
+    : `/${options.endpoint}`
 
   const druxt = new DruxtClient(options.baseUrl, {
     ...options,
     // Disable API Proxy, as Proxies aren't available at build.
-    proxy: { ...options.proxy || {}, api: false },
+    proxy: { ...(options.proxy || {}), api: false },
   })
 
   // Each language's URL prefix, read from Drupal. The client requests each language under the prefix Drupal serves
   // it at: `/jsonapi` for a default language without a prefix, rather than `/en/jsonapi`. The prefixes in the options
   // override the ones read, language by language, and are used alone when Drupal can't be read.
   const given = options.prefixes || {}
-  const languages = await getLanguages(druxt, { build: this.nuxt, endpoint: options.endpoint, prefixes: given })
-  if (languages.length) options.prefixes = Object.fromEntries(languages.map(({ langcode, prefix }) => [langcode, prefix]))
+  const languages = await getLanguages(druxt, {
+    build: this.nuxt,
+    endpoint: options.endpoint,
+    prefixes: given,
+  })
+  if (languages.length)
+    options.prefixes = Object.fromEntries(
+      languages.map(({ langcode, prefix }) => [langcode, prefix]),
+    )
 
   // The language of a request without a langcode. Drupal lets only the language it falls back to have no
   // prefix, so an empty prefix in the options names it. Otherwise it is the one Drupal answers in.
-  options.defaultLangcode = options.defaultLangcode ||
+  options.defaultLangcode =
+    options.defaultLangcode ||
     Object.keys(given).find((langcode) => given[langcode] === '') ||
     (languages.find((o) => o.default) || {}).langcode
   if (!options.defaultLangcode) delete options.defaultLangcode
@@ -88,11 +103,24 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
       // request percent-encodes a prefix such as `français`, and the proxy
       // compares the path without decoding it.
       // A prefix already written percent-encoded, or partly, is decoded first, so it isn't encoded twice.
-      const written = Object.values(options.prefixes || {}).filter((prefix) => prefix)
+      const written = Object.values(options.prefixes || {}).filter(
+        (prefix) => prefix,
+      )
       const encoded = (prefix) => {
-        try { return encodeURIComponent(decodeURIComponent(prefix)) } catch { return encodeURIComponent(prefix) }
+        try {
+          return encodeURIComponent(decodeURIComponent(prefix))
+        } catch {
+          return encodeURIComponent(prefix)
+        }
       }
-      const prefixes = [...new Set(written.reduce((all, prefix) => [...all, prefix, encoded(prefix)], []))]
+      const prefixes = [
+        ...new Set(
+          written.reduce(
+            (all, prefix) => [...all, prefix, encoded(prefix)],
+            [],
+          ),
+        ),
+      ]
 
       // The API endpoint under each language's prefix.
       for (const prefix of prefixes) {
@@ -108,7 +136,10 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
 
     // Enable proxying of the Drupal site files.
     if ((options.proxy || {}).files) {
-      const filesPath = typeof options.proxy.files === 'string' ? options.proxy.files : 'default'
+      const filesPath =
+        typeof options.proxy.files === 'string'
+          ? options.proxy.files
+          : 'default'
       proxies[`/sites/${filesPath}/files`] = options.baseUrl
     }
 
@@ -117,13 +148,12 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
       if (Array.isArray(this.options.proxy)) {
         this.options.proxy = [
           ...this.options.proxy,
-          ...Object.keys(proxies).map((path) => `${options.baseUrl}${path}`)
+          ...Object.keys(proxies).map((path) => `${options.baseUrl}${path}`),
         ]
-      }
-      else {
+      } else {
         this.options.proxy = {
           ...this.options.proxy,
-          ...proxies
+          ...proxies,
         }
       }
     }
@@ -141,7 +171,7 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
     this.options.axios = {
       baseURL: options.baseUrl,
       proxy: !!(options.proxy || {}).api,
-      ...this.options.axios
+      ...this.options.axios,
     }
     this.addModule('@nuxtjs/axios')
   }
@@ -154,7 +184,7 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
   }
 
   // Register components directories.
-  this.nuxt.hook('components:dirs', dirs => {
+  this.nuxt.hook('components:dirs', (dirs) => {
     dirs.push({ path: join(__dirname, 'components'), extendComponent })
   })
 
@@ -162,22 +192,27 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
   this.addPlugin({
     src: resolve(__dirname, '../templates/plugin.js'),
     fileName: 'druxt.js',
-    options
+    options,
   })
 
   // Make the $axios and $druxt plugins the first to load.
   const extendPlugins = this.options.extendPlugins
   this.options.extendPlugins = (plugins) => {
     // Run the user defined extendPlugins function if defined.
-    plugins = typeof extendPlugins === 'function' ? extendPlugins(plugins) : plugins
+    plugins =
+      typeof extendPlugins === 'function' ? extendPlugins(plugins) : plugins
 
     // Extract the $axios plugin.
-    const axiosIndex = plugins.findIndex(({ src }) => src === normalize(`${this.options.buildDir}/axios.js`))
+    const axiosIndex = plugins.findIndex(
+      ({ src }) => src === normalize(`${this.options.buildDir}/axios.js`),
+    )
     const axiosPlugin = plugins[axiosIndex]
     plugins.splice(axiosIndex, 1)
 
     // Extract the $druxt plugin.
-    const druxtIndex = plugins.findIndex(({ src }) => src === normalize(`${this.options.buildDir}/druxt.js`))
+    const druxtIndex = plugins.findIndex(
+      ({ src }) => src === normalize(`${this.options.buildDir}/druxt.js`),
+    )
     const druxtPlugin = plugins[druxtIndex]
     plugins.splice(druxtIndex, 1)
 
@@ -191,7 +226,7 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
   this.addPlugin({
     src: resolve(__dirname, '../templates/store.js'),
     fileName: 'store/druxt.js',
-    options
+    options,
   })
 
   // Enable Vuex Store.
@@ -201,21 +236,25 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
   this.options.components = this.options.components ?? true
 
   // Add CLI badge.
-  this.options.cli.badgeMessages.push(`${chalk.blue.bold('Druxt')} @ v${meta.version}`)
-  this.options.cli.badgeMessages.push(`${chalk.bold('API:')} ${chalk.blue.underline(options.baseUrl + options.endpoint)}`)
+  this.options.cli.badgeMessages.push(
+    `${chalk.blue.bold('Druxt')} @ v${meta.version}`,
+  )
+  this.options.cli.badgeMessages.push(
+    `${chalk.bold('API:')} ${chalk.blue.underline(options.baseUrl + options.endpoint)}`,
+  )
 
   // Development mode features.
   if (this.options.dev) {
     // Add the template stubber server middleware.
     this.addServerMiddleware({
       path: '/_druxt/template',
-      handler: 'druxt/dist/server-middleware/template.mjs'
+      handler: 'druxt/dist/server-middleware/template.mjs',
     })
 
     // Add the Vue devtools plugin.
     this.addPlugin({
       src: resolve(__dirname, '../dist/plugins/devtools.mjs'),
-      fileName: 'druxt-devtools.js'
+      fileName: 'druxt-devtools.js',
     })
   }
 
@@ -227,21 +266,27 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
       src: resolve(__dirname, '../templates/stories/README.stories.mdx'),
       fileName: 'stories/druxt-README.stories.mdx',
     })
-    stories.push(resolve(self.options.buildDir, './stories/druxt-README.stories.mdx'))
+    stories.push(
+      resolve(self.options.buildDir, './stories/druxt-README.stories.mdx'),
+    )
 
     // Druxt custom module story.
     self.addTemplate({
       src: resolve(__dirname, '../templates/stories/druxt-module.stories.mdx'),
       fileName: 'stories/druxt-module.stories.mdx',
     })
-    stories.push(resolve(self.options.buildDir, './stories/druxt-module.stories.mdx'))
+    stories.push(
+      resolve(self.options.buildDir, './stories/druxt-module.stories.mdx'),
+    )
 
     // DruxtDebug component story.
     self.addTemplate({
       src: resolve(__dirname, '../templates/stories/druxt-debug.stories.js'),
       fileName: 'stories/druxt-debug.stories.js',
     })
-    stories.push(resolve(self.options.buildDir, './stories/druxt-debug.stories.js'))
+    stories.push(
+      resolve(self.options.buildDir, './stories/druxt-debug.stories.js'),
+    )
   })
 }
 

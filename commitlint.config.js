@@ -5,12 +5,12 @@ const AI_ATTRIBUTION = [
   /^claude-session:.*$/im,
   /^\S*https:\/\/claude\.ai\/code\/session_.*$/im,
   /^\W*generated (with|by) \[?(claude|anthropic|copilot|cursor|codex|openai|gemini|aider).*$/im,
-];
+]
 
-const { default: isIgnored } = require('@commitlint/is-ignored');
+const { default: isIgnored } = require('@commitlint/is-ignored')
 
 const hasAttribution = (message) =>
-  AI_ATTRIBUTION.some((pattern) => pattern.test(message || ''));
+  AI_ATTRIBUTION.some((pattern) => pattern.test(message || ''))
 
 module.exports = {
   extends: ['@commitlint/config-conventional'],
@@ -25,11 +25,11 @@ module.exports = {
         'no-ai-attribution': ({ raw }) => {
           const hit = AI_ATTRIBUTION.map((pattern) =>
             (raw || '').match(pattern),
-          ).find(Boolean);
+          ).find(Boolean)
           return [
             !hit,
             hit && `remove the AI attribution line "${hit[0].trim()}"`,
-          ];
+          ]
         },
       },
     },
@@ -37,4 +37,4 @@ module.exports = {
   rules: {
     'no-ai-attribution': [2, 'always'],
   },
-};
+}

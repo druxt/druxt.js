@@ -11,12 +11,26 @@ const server = drupalServer()
 
 // Each server request gets its own Axios instance, client and DruxtMenu.
 // Menus are kept without `cache.content`.
-const requestMenu = ({ headers = {}, cache = {}, jsonApiMenuItems = true } = {}) => {
-  const druxtClient = new DruxtClient(server.baseUrl, { axios: server.instance(headers), cache })
-  return new DruxtMenu(server.baseUrl, { druxtClient, menu: { jsonApiMenuItems } })
+const requestMenu = ({
+  headers = {},
+  cache = {},
+  jsonApiMenuItems = true,
+} = {}) => {
+  const druxtClient = new DruxtClient(server.baseUrl, {
+    axios: server.instance(headers),
+    cache,
+  })
+  return new DruxtMenu(server.baseUrl, {
+    druxtClient,
+    menu: { jsonApiMenuItems },
+  })
 }
 // The menu requests Drupal was asked for.
-const asked = () => server.requests().filter(({ path }) => path.includes('/menu_')).map(({ path }) => path)
+const asked = () =>
+  server
+    .requests()
+    .filter(({ path }) => path.includes('/menu_'))
+    .map(({ path }) => path)
 
 describe('DruxtMenu server cache', () => {
   // Empties the built client's server cache.
@@ -46,7 +60,10 @@ describe('DruxtMenu server cache', () => {
     }
     await withDefault('en').get('main')
     await withDefault('es').get('main')
-    expect(asked()).toEqual(['/jsonapi/menu_items/main', '/es/jsonapi/menu_items/main'])
+    expect(asked()).toEqual([
+      '/jsonapi/menu_items/main',
+      '/es/jsonapi/menu_items/main',
+    ])
 
     // The same language asked for by its langcode shares the answer.
     await withDefault('en').get('main', undefined, 'es')
@@ -56,7 +73,9 @@ describe('DruxtMenu server cache', () => {
   test('a menu of menu_link_content entities is kept too', async () => {
     await requestMenu({ jsonApiMenuItems: false }).get('main')
     await requestMenu({ jsonApiMenuItems: false }).get('main')
-    expect(asked()).toEqual([expect.stringMatching(/\/jsonapi\/menu_link_content\/menu_link_content$/)])
+    expect(asked()).toEqual([
+      expect.stringMatching(/\/jsonapi\/menu_link_content\/menu_link_content$/),
+    ])
   })
 
   test('off without the cache option', async () => {
@@ -66,7 +85,9 @@ describe('DruxtMenu server cache', () => {
   })
 
   test('a signed-in request neither reads nor fills it', async () => {
-    const headers = { Authorization: `Bearer ${server.drupal.tokenFor('admin').access}` }
+    const headers = {
+      Authorization: `Bearer ${server.drupal.tokenFor('admin').access}`,
+    }
     await requestMenu({ headers }).get('main')
     await requestMenu().get('main')
     await requestMenu({ headers }).get('main')
@@ -79,7 +100,8 @@ describe('DruxtMenu server cache', () => {
     const signing = () => {
       const menu = requestMenu()
       menu.druxt.axios.interceptors.request.use(async (config) => {
-        if (config.url.includes('/menu_items/')) config.headers.Authorization = Authorization
+        if (config.url.includes('/menu_items/'))
+          config.headers.Authorization = Authorization
         return config
       })
       return menu
@@ -94,7 +116,10 @@ describe('DruxtMenu server cache', () => {
     server.answers.fail = { '/menu_items/footer': 500 }
     expect((await requestMenu().get('footer')).entities).toStrictEqual([])
     expect(await requestMenu().get('main')).toStrictEqual(first)
-    expect(asked()).toEqual(['/jsonapi/menu_items/main', '/jsonapi/menu_items/footer'])
+    expect(asked()).toEqual([
+      '/jsonapi/menu_items/main',
+      '/jsonapi/menu_items/footer',
+    ])
   })
 
   test('a menu fetched before a clear is not kept after it', async () => {
@@ -127,7 +152,10 @@ describe('DruxtMenu server cache', () => {
       getIndex: async () => ({}),
       getCollectionAll: jest.fn(async () => [{ data: [] }]),
     }
-    const menu = new DruxtMenu(server.baseUrl, { druxtClient, menu: { jsonApiMenuItems: true } })
+    const menu = new DruxtMenu(server.baseUrl, {
+      druxtClient,
+      menu: { jsonApiMenuItems: true },
+    })
     try {
       await menu.get('main', undefined, '__proto__')
       expect({}['menu_items--main']).toBeUndefined()
@@ -138,12 +166,17 @@ describe('DruxtMenu server cache', () => {
 
   // Every name an object inherits, as a prefix is read as a key of the index.
   // The index has no prototype, so each is a prefix Drupal doesn't serve.
-  test.each(Object.getOwnPropertyNames(Object.prototype))('a prefix of %s fails like any prefix Drupal lacks', async (prefix) => {
-    const inherited = Object.getOwnPropertyNames(Object.prototype)
-    await expect(requestMenu().get('main', undefined, prefix)).rejects.toThrow(`${prefix}/jsonapi`)
-    expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(inherited)
-    expect(Object.keys(Object)).toEqual([])
-  })
+  test.each(Object.getOwnPropertyNames(Object.prototype))(
+    'a prefix of %s fails like any prefix Drupal lacks',
+    async (prefix) => {
+      const inherited = Object.getOwnPropertyNames(Object.prototype)
+      await expect(
+        requestMenu().get('main', undefined, prefix),
+      ).rejects.toThrow(`${prefix}/jsonapi`)
+      expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(inherited)
+      expect(Object.keys(Object)).toEqual([])
+    },
+  )
 
   test('a client without the cache area option still works', async () => {
     // An older druxt, whose getCollectionAll() takes no cache area.
@@ -154,10 +187,17 @@ describe('DruxtMenu server cache', () => {
         this.index[prefix] = this.index[prefix] || {}
         return this.index[prefix]
       },
-      getCollectionAll: jest.fn(async () => [{ data: [{ id: 'a', attributes: { url: '/', title: 'Home' } }] }]),
+      getCollectionAll: jest.fn(async () => [
+        { data: [{ id: 'a', attributes: { url: '/', title: 'Home' } }] },
+      ]),
     }
-    const menu = new DruxtMenu(server.baseUrl, { druxtClient, menu: { jsonApiMenuItems: true } })
+    const menu = new DruxtMenu(server.baseUrl, {
+      druxtClient,
+      menu: { jsonApiMenuItems: true },
+    })
     expect((await menu.get('main')).entities).toHaveLength(1)
-    expect(druxtClient.getCollectionAll.mock.calls[0][3]).toEqual({ cacheArea: 'menu' })
+    expect(druxtClient.getCollectionAll.mock.calls[0][3]).toEqual({
+      cacheArea: 'menu',
+    })
   })
 })

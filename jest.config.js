@@ -2,7 +2,7 @@ module.exports = {
   collectCoverage: true,
   collectCoverageFrom: [
     'packages/*/src/**/*.{js,vue}',
-    '!packages/*/src/**/*.d.ts'
+    '!packages/*/src/**/*.d.ts',
   ],
   coverageDirectory: './coverage/',
   // Floor, not a target: set from the measured baseline (measure first,
@@ -13,15 +13,15 @@ module.exports = {
       statements: 79,
       branches: 62,
       functions: 79,
-      lines: 79
-    }
+      lines: 79,
+    },
   },
   coveragePathIgnorePatterns: [
     '/dist/',
     // CLI bootstrap script: runs top-level code on import (parses
     // process.argv, immediately invokes main()) - not practical to unit
     // test in isolation, same as any bin/ entry point.
-    'packages/docgen/src/druxt-docgen/index.js'
+    'packages/docgen/src/druxt-docgen/index.js',
   ],
   // `mjs` so a test can import a script from scripts/, which are ES modules.
   moduleFileExtensions: ['js', 'mjs', 'json', 'vue'],
@@ -43,8 +43,11 @@ module.exports = {
   transform: {
     '^.+\\.(js)$': ['esbuild-jest', { sourcemap: true, target: 'node12' }],
     // esbuild-jest reads a file as text unless it knows the extension.
-    '^.+\\.(mjs)$': ['esbuild-jest', { sourcemap: true, target: 'node12', loaders: { '.mjs': 'js' } }],
-    '^.+\\.(vue)$': 'vue-jest'
+    '^.+\\.(mjs)$': [
+      'esbuild-jest',
+      { sourcemap: true, target: 'node12', loaders: { '.mjs': 'js' } },
+    ],
+    '^.+\\.(vue)$': 'vue-jest',
   },
-  transformIgnorePatterns: ['/node_modules/(?!(druxt))']
+  transformIgnorePatterns: ['/node_modules/(?!(druxt))'],
 }

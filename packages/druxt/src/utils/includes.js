@@ -25,7 +25,8 @@ export const includePaths = (include) =>
  *
  * @returns {string[]} The first relationship of each path, once each.
  */
-export const topIncludes = (include) => Array.from(new Set(includePaths(include).map((path) => path.split('.')[0])))
+export const topIncludes = (include) =>
+  Array.from(new Set(includePaths(include).map((path) => path.split('.')[0])))
 
 /**
  * The paths below one relationship, relative to it.

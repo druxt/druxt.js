@@ -4,9 +4,20 @@ import Vue from 'vue'
 
 import { deprecated } from '../deprecate'
 import { getDrupalJsonApiParams } from '../utils/getDrupalJsonApiParams'
-import { fieldsWithIncludes, includesFor, subIncludes, topIncludes } from '../utils/includes'
+import {
+  fieldsWithIncludes,
+  includesFor,
+  subIncludes,
+  topIncludes,
+} from '../utils/includes'
 
-const dehydrateResources = ({ commit, queryObject, resources, prefix, older = () => false }) => {
+const dehydrateResources = ({
+  commit,
+  queryObject,
+  resources,
+  prefix,
+  older = () => false,
+}) => {
   return (resources || []).map((data) => {
     // A newer copy of this resource is already in the store. Keep that copy
     // and return a reference to it.
@@ -15,9 +26,13 @@ const dehydrateResources = ({ commit, queryObject, resources, prefix, older = ()
     // Generate a query link for included resources.
     // This is used to determine if the resource is a partial.
     const link = decodeURI(((data.links || {}).self || {}).href || '')
-    const href = typeof (queryObject.fields || {})[data.type] === 'string'
-      ? [link.split('?')[0], `fields[${data.type}]=${queryObject.fields[data.type]}`].join('?')
-      : link
+    const href =
+      typeof (queryObject.fields || {})[data.type] === 'string'
+        ? [
+            link.split('?')[0],
+            `fields[${data.type}]=${queryObject.fields[data.type]}`,
+          ].join('?')
+        : link
 
     // Commit the included resource.
     commit('druxt/addResource', {
@@ -43,9 +58,12 @@ const collectionHash = (query) => {
 // would fetch it. A ref with no resource behind it means flushResource ran
 // since the collection was stored, and that counts as not stored.
 const storedCollection = (state, { type, query, prefix }) => {
-  const cached = ((state.collections[type] || {})[collectionHash(query)] || {})[prefix]
+  const cached = ((state.collections[type] || {})[collectionHash(query)] || {})[
+    prefix
+  ]
   if (!cached) return
-  const hydrate = (o) => (((state.resources[o.type] || {})[o.id] || {})[prefix] || {}).data
+  const hydrate = (o) =>
+    (((state.resources[o.type] || {})[o.id] || {})[prefix] || {}).data
   const data = cached.data.map(hydrate)
   const included = cached.included ? cached.included.map(hydrate) : undefined
   if (!data.every((o) => o) || !(included || []).every((o) => o)) return
@@ -103,17 +121,25 @@ const DruxtStore = ({ store }) => {
   // resource in that answer, in a collection or as an include, is skipped
   // when the store got a newer copy of it after the request started.
   let storing
-  const older = ({ id, type }, prefix) => storing !== undefined
-    && (bypassed.get(JSON.stringify(['resource', type, id, prefix])) || 0) > storing
+  const older = ({ id, type }, prefix) =>
+    storing !== undefined &&
+    (bypassed.get(JSON.stringify(['resource', type, id, prefix])) || 0) >
+      storing
   const commitAs = (ticket, commit, ...args) => {
     storing = ticket
-    try { commit(...args) } finally { storing = undefined }
+    try {
+      commit(...args)
+    } finally {
+      storing = undefined
+    }
   }
 
   const share = (key, request) => {
     if (!inFlight.has(key)) {
       const promise = request()
-      const clear = () => { if (inFlight.get(key) === promise) inFlight.delete(key) }
+      const clear = () => {
+        if (inFlight.get(key) === promise) inFlight.delete(key)
+      }
       inFlight.set(key, promise)
       promise.then(clear, clear)
     }
@@ -144,7 +170,7 @@ const DruxtStore = ({ store }) => {
      */
     state: () => ({
       collections: {},
-      resources: {}
+      resources: {},
     }),
 
     /**
@@ -181,22 +207,37 @@ const DruxtStore = ({ store }) => {
        * @example @lang js
        * this.$store.commit('druxt/addCollection', { collection, type, hash })
        */
-      addCollection (state, { collection, type, hash, prefix }) {
+      addCollection(state, { collection, type, hash, prefix }) {
         if (!state.collections[type]) Vue.set(state.collections, type, {})
-        if (!state.collections[type][hash]) Vue.set(state.collections[type], hash, {})
+        if (!state.collections[type][hash])
+          Vue.set(state.collections[type], hash, {})
 
         // Parse the query.
-        const link = decodeURI((((collection || {}).links || {}).self || {}).href || '')
+        const link = decodeURI(
+          (((collection || {}).links || {}).self || {}).href || '',
+        )
         const query = link.split('?')[1] || ''
         const queryObject = getDrupalJsonApiParams(query).getQueryObject()
 
         // Store and dehydrate collection resources.
-        collection.data = dehydrateResources({ commit: this.commit, older, prefix, queryObject, resources: collection.data })
+        collection.data = dehydrateResources({
+          commit: this.commit,
+          older,
+          prefix,
+          queryObject,
+          resources: collection.data,
+        })
 
         // Keep the dehydrated refs (don't delete) so a cache hit in
         // getCollection can re-hydrate `included`, same as `data`.
         if (collection.included) {
-          collection.included = dehydrateResources({ commit: this.commit, older, prefix, queryObject, resources: collection.included })
+          collection.included = dehydrateResources({
+            commit: this.commit,
+            older,
+            prefix,
+            queryObject,
+            resources: collection.included,
+          })
         }
 
         // Recursively merge new collection data into stored collection.
@@ -205,7 +246,11 @@ const DruxtStore = ({ store }) => {
         // does not carry, which would leave the previous query's `included`
         // refs behind for getCollection to hydrate and return unasked for.
         const hadIncluded = !!collection.included
-        collection = merge(state.collections[type][hash][prefix] || {}, collection, { arrayMerge: (dst, src) => src })
+        collection = merge(
+          state.collections[type][hash][prefix] || {},
+          collection,
+          { arrayMerge: (dst, src) => src },
+        )
         if (!hadIncluded) delete collection.included
 
         Vue.set(state.collections[type][hash], prefix, collection)
@@ -220,7 +265,7 @@ const DruxtStore = ({ store }) => {
        * @example @lang js
        * this.$store.commit('druxt/addResource', { resource })
        */
-      addResource (state, { prefix, resource, hash }) {
+      addResource(state, { prefix, resource, hash }) {
         if (hash) {
           deprecated('druxtstore-addresource-hash')
         }
@@ -232,12 +277,19 @@ const DruxtStore = ({ store }) => {
         }
 
         // Parse the query.
-        const link = decodeURI((((resource || {}).links || {}).self || {}).href || '')
+        const link = decodeURI(
+          (((resource || {}).links || {}).self || {}).href || '',
+        )
         const query = link.split('?')[1] || ''
         const queryObject = getDrupalJsonApiParams(query).getQueryObject()
 
         // Add cache flag to resource.
-        const flag = typeof (queryObject.fields || {})[((resource || {}).data || {}).type] === 'string' ? '_druxt_partial' : '_druxt_full'
+        const flag =
+          typeof (queryObject.fields || {})[
+            ((resource || {}).data || {}).type
+          ] === 'string'
+            ? '_druxt_partial'
+            : '_druxt_full'
         resource[flag] = Date.now()
 
         // Ensure Resource type array is reactive.
@@ -246,12 +298,20 @@ const DruxtStore = ({ store }) => {
 
         // Extract and store included data.
         if (resource.included) {
-          dehydrateResources({ commit: this.commit, older, prefix, queryObject, resources: resource.included })
+          dehydrateResources({
+            commit: this.commit,
+            older,
+            prefix,
+            queryObject,
+            resources: resource.included,
+          })
           delete resource.included
         }
 
         // Recursively merge new resource data into stored resource.
-        resource = merge(state.resources[type][id][prefix] || {}, resource, { arrayMerge: (dst, src) => src })
+        resource = merge(state.resources[type][id][prefix] || {}, resource, {
+          arrayMerge: (dst, src) => src,
+        })
 
         Vue.set(state.resources[type][id], prefix, resource)
       },
@@ -272,10 +332,15 @@ const DruxtStore = ({ store }) => {
        * // Flush every collection of a type in one language.
        * this.$store.commit('druxt/flushCollection', { type, prefix })
        */
-      flushCollection (state, { type, hash, query, prefix } = {}) {
+      flushCollection(state, { type, hash, query, prefix } = {}) {
         flushInFlight()
         if (!type) return Vue.set(state, 'collections', {})
-        const key = hash !== undefined ? hash : (query !== undefined ? collectionHash(query) : undefined)
+        const key =
+          hash !== undefined
+            ? hash
+            : query !== undefined
+              ? collectionHash(query)
+              : undefined
         flush(state.collections, type, key !== undefined ? [key] : [], prefix)
       },
 
@@ -292,11 +357,11 @@ const DruxtStore = ({ store }) => {
        * // Flush target resource.
        * this.$store.commit('druxt/flushResource', { id, type, prefix })
        */
-      flushResource (state, { type, id, prefix } = {}) {
+      flushResource(state, { type, id, prefix } = {}) {
         flushInFlight()
         if (!type) return Vue.set(state, 'resources', {})
         flush(state.resources, type, id !== undefined ? [id] : [], prefix)
-      }
+      },
     },
 
     /**
@@ -319,13 +384,19 @@ const DruxtStore = ({ store }) => {
        * @example @lang js
        * await this.$store.dispatch('druxt/clearCache')
        */
-      clearCache ({ commit }) {
-        if (this.$druxt && typeof this.$druxt.clearCache === 'function') this.$druxt.clearCache()
+      clearCache({ commit }) {
+        if (this.$druxt && typeof this.$druxt.clearCache === 'function')
+          this.$druxt.clearCache()
 
         commit('flushCollection', {})
         commit('flushResource', {})
         // Stores from other Druxt modules, flushed only when the site uses them.
-        for (const mutation of ['druxt/views/flushResults', 'druxtMenu/flushEntities', 'druxtRouter/flushRoutes', 'druxtSchema/flushSchemas']) {
+        for (const mutation of [
+          'druxt/views/flushResults',
+          'druxtMenu/flushEntities',
+          'druxtRouter/flushRoutes',
+          'druxtSchema/flushSchemas',
+        ]) {
           if (this._mutations[mutation]) commit(mutation, {}, { root: true })
         }
       },
@@ -349,26 +420,54 @@ const DruxtStore = ({ store }) => {
        *   bypassCache: false
        * })
        */
-      async getCollection ({ commit, state }, { type, query, prefix, bypassCache = false }) {
+      async getCollection(
+        { commit, state },
+        { type, query, prefix, bypassCache = false },
+      ) {
         const hash = collectionHash(query)
 
         // If the collection is stored with all its resources, re-hydrate and return the data.
-        const stored = !bypassCache && storedCollection(state, { type, query, prefix })
+        const stored =
+          !bypassCache && storedCollection(state, { type, query, prefix })
         if (stored) return stored
 
         // Identical concurrent dispatches share one request and one commit.
         // A bypass never joins a request that may be answered from the process cache.
-        const key = JSON.stringify(['collection', prefix, type, hash, getDrupalJsonApiParams(query).getQueryObject(), bypassCache])
+        const key = JSON.stringify([
+          'collection',
+          prefix,
+          type,
+          hash,
+          getDrupalJsonApiParams(query).getQueryObject(),
+          bypassCache,
+        ])
         return share(key, async () => {
           const since = generation.value
           const ticket = ++requests
           // Get the collection using the DruxtClient instance.
           // A bypass also skips the server's process cache.
-          const collection = await this.$druxt.getCollection(type, query, prefix, { bypassCache })
+          const collection = await this.$druxt.getCollection(
+            type,
+            query,
+            prefix,
+            { bypassCache },
+          )
 
           // Store the collection in the DruxtStore, unless a flush happened meanwhile.
-          if (since === generation.value && fresh(JSON.stringify(['collection', type, hash, prefix]), ticket, bypassCache)) {
-            commitAs(ticket, commit, 'addCollection', { collection: { ...collection }, type, hash, prefix })
+          if (
+            since === generation.value &&
+            fresh(
+              JSON.stringify(['collection', type, hash, prefix]),
+              ticket,
+              bypassCache,
+            )
+          ) {
+            commitAs(ticket, commit, 'addCollection', {
+              collection: { ...collection },
+              type,
+              hash,
+              prefix,
+            })
           }
 
           return collection
@@ -401,10 +500,13 @@ const DruxtStore = ({ store }) => {
        *   bypassCache: false
        * })
        */
-      async getResource ({ commit, dispatch, state }, { type, id, query, prefix, bypassCache = false }) {
+      async getResource(
+        { commit, dispatch, state },
+        { type, id, query, prefix, bypassCache = false },
+      ) {
         // Get the resource from the store if it's available.
-        const storedResource = ((state.resources[type] || {})[id] || {})[prefix] ?
-          { ...state.resources[type][id][prefix] }
+        const storedResource = ((state.resources[type] || {})[id] || {})[prefix]
+          ? { ...state.resources[type][id][prefix] }
           : null
 
         // Parse the query.
@@ -414,8 +516,14 @@ const DruxtStore = ({ store }) => {
           : queryObject.include
 
         // Ensure that includes are in the fields filter.
-        if (queryObject.include && typeof (queryObject.fields || {})[type] === 'string') {
-          queryObject.fields[type] = fieldsWithIncludes(queryObject.fields[type], queryObject.include)
+        if (
+          queryObject.include &&
+          typeof (queryObject.fields || {})[type] === 'string'
+        ) {
+          queryObject.fields[type] = fieldsWithIncludes(
+            queryObject.fields[type],
+            queryObject.include,
+          )
         }
 
         // The sub-includes a related resource can take. One relationship can hold
@@ -423,18 +531,29 @@ const DruxtStore = ({ store }) => {
         // type has. Its stored copy shows the relationships it has; a related
         // resource that was flushed has none, so its listed fields decide alone.
         const includeFor = (related, include) => {
-          const stored = ((state.resources[related.type] || {})[related.id] || {})[prefix]
-          const relationships = Object.keys(((stored || {}).data || {}).relationships || {})
-          return includesFor(include, (queryObject.fields || {})[related.type], relationships)
+          const stored = ((state.resources[related.type] || {})[related.id] ||
+            {})[prefix]
+          const relationships = Object.keys(
+            ((stored || {}).data || {}).relationships || {},
+          )
+          return includesFor(
+            include,
+            (queryObject.fields || {})[related.type],
+            relationships,
+          )
         }
 
         // Hydrate included data based on the include query. A bypass takes its includes from the fresh response.
         let included = []
         if (queryObject.include && storedResource && !bypassCache) {
           // Request included resources from druxt/getResource.
-          const resources =
-            await Promise.all(topIncludes(queryObject.include)
-              .filter((s) => Object.keys((storedResource.data.relationships || {})).includes(s))
+          const resources = await Promise.all(
+            topIncludes(queryObject.include)
+              .filter((s) =>
+                Object.keys(storedResource.data.relationships || {}).includes(
+                  s,
+                ),
+              )
               .map((key) => {
                 let { data } = storedResource.data.relationships[key]
                 data = Array.isArray(data) ? data : [data]
@@ -442,23 +561,32 @@ const DruxtStore = ({ store }) => {
                 // Get any sub-includes, e.g., `media,media.image` becomes `image`.
                 const include = subIncludes(queryObject.include, key)
 
-                return data.filter((o) => typeof o === 'object' && o).map((o) => {
-                  return dispatch('getResource', {
-                    id: o.id,
-                    prefix,
-                    type: o.type,
-                    query: { ...queryObject, include: includeFor(o, include) },
+                return data
+                  .filter((o) => typeof o === 'object' && o)
+                  .map((o) => {
+                    return dispatch('getResource', {
+                      id: o.id,
+                      prefix,
+                      type: o.type,
+                      query: {
+                        ...queryObject,
+                        include: includeFor(o, include),
+                      },
+                    })
                   })
-                })
               })
-              .flat()
-            )
+              .flat(),
+          )
 
           // Merge all nested, included resources.
           // A refused include has no data, so it is left out, as Drupal leaves
           // it out of a fresh response.
           for (const include of resources) {
-            included = [...included, ...include.data ? [include.data] : [], ...include.included || []]
+            included = [
+              ...included,
+              ...(include.data ? [include.data] : []),
+              ...(include.included || []),
+            ]
           }
           storedResource.included = included
         }
@@ -474,14 +602,21 @@ const DruxtStore = ({ store }) => {
         if (storedResource && !isFull && fields && !bypassCache) {
           const queryFields = fields.split(',')
           const resourceFields = [
-            ...Object.keys(((storedResource || {}).data || {}).attributes || {}),
-            ...Object.keys(((storedResource || {}).data || {}).relationships || {}),
+            ...Object.keys(
+              ((storedResource || {}).data || {}).attributes || {},
+            ),
+            ...Object.keys(
+              ((storedResource || {}).data || {}).relationships || {},
+            ),
           ]
-          const missingFields = queryFields.filter((key) => !resourceFields.includes(key))
+          const missingFields = queryFields.filter(
+            (key) => !resourceFields.includes(key),
+          )
           fields = !!missingFields.length
 
           // Modify query to load additional fields, if required.
-          queryObject.fields[type] = (missingFields || []).join(',') || undefined
+          queryObject.fields[type] =
+            (missingFields || []).join(',') || undefined
         }
 
         // Request the resource from the DruxtClient if required.
@@ -491,19 +626,42 @@ const DruxtStore = ({ store }) => {
         if (bypassCache || !storedResource || fields) {
           try {
             // Identical concurrent dispatches share one request and one commit.
-            const key = JSON.stringify(['resource', prefix, type, id, queryObject, bypassCache])
+            const key = JSON.stringify([
+              'resource',
+              prefix,
+              type,
+              id,
+              queryObject,
+              bypassCache,
+            ])
             resource = await share(key, async () => {
               const started = generation.value
               const ticket = ++requests
               // A bypass also skips the server's process cache.
-              const response = await this.$druxt.getResource(type, id, getDrupalJsonApiParams(queryObject), prefix, { bypassCache })
+              const response = await this.$druxt.getResource(
+                type,
+                id,
+                getDrupalJsonApiParams(queryObject),
+                prefix,
+                { bypassCache },
+              )
               // Stored unless a flush happened meanwhile.
-              if (started === generation.value && fresh(JSON.stringify(['resource', type, id, prefix]), ticket, bypassCache)) {
-                commitAs(ticket, commit, 'addResource', { prefix, resource: { ...response } })
+              if (
+                started === generation.value &&
+                fresh(
+                  JSON.stringify(['resource', type, id, prefix]),
+                  ticket,
+                  bypassCache,
+                )
+              ) {
+                commitAs(ticket, commit, 'addResource', {
+                  prefix,
+                  resource: { ...response },
+                })
               }
               return response
             })
-          } catch(err) {
+          } catch (err) {
             // Without the status an empty document is the only signal, so a 401
             // reads as a resource that does not exist. A failure with no HTTP
             // response (backend unreachable, timeout, connection reset) has no
@@ -512,7 +670,10 @@ const DruxtStore = ({ store }) => {
             const data = response.data || {}
             error = {
               statusCode: response.status || 500,
-              message: ((data.errors || [])[0] || {}).detail || data.message || err.message,
+              message:
+                ((data.errors || [])[0] || {}).detail ||
+                data.message ||
+                err.message,
             }
           }
         }
@@ -520,16 +681,24 @@ const DruxtStore = ({ store }) => {
         // Build resource to be returned: the stored entry, or the response when
         // a flush during the wait kept it out of the store and may have left a stale entry.
         const stored = ((state.resources[type] || {})[id] || {})[prefix]
-        const result = { ...(since === generation.value && stored ? stored : (resource || stored)) }
+        const result = {
+          ...(since === generation.value && stored
+            ? stored
+            : resource || stored),
+        }
 
         // Merge included resources into resource.
-        if (queryObject.include && ((resource || {}).included || (storedResource || {}).included)) {
+        if (
+          queryObject.include &&
+          ((resource || {}).included || (storedResource || {}).included)
+        ) {
           included = [
-            ...(resource || {}).included || [],
-            ...(storedResource || {}).included || [],
+            ...((resource || {}).included || []),
+            ...((storedResource || {}).included || []),
           ]
-          result.included = Array.from(new Set(included.filter((o) => (o || {}).id).map((o) => o.id)))
-            .map((id) => included.find((o) => o.id === id))
+          result.included = Array.from(
+            new Set(included.filter((o) => (o || {}).id).map((o) => o.id)),
+          ).map((id) => included.find((o) => o.id === id))
         }
 
         // Report a failed request beside whatever the store holds, so the
@@ -559,18 +728,22 @@ const DruxtStore = ({ store }) => {
        * const response = await this.$druxt.updateResource(resource, prefix)
        * this.$store.dispatch('druxt/storeResource', { resource: response.data, prefix })
        */
-      storeResource ({ commit }, { resource, prefix }) {
+      storeResource({ commit }, { resource, prefix }) {
         const { id, type } = (resource || {}).data || {}
         // Mark the resource as newer than every request that has started. A
         // cache bypass is marked the same way.
-        if (id && type) bypassed.set(JSON.stringify(['resource', type, id, prefix]), ++requests)
+        if (id && type)
+          bypassed.set(
+            JSON.stringify(['resource', type, id, prefix]),
+            ++requests,
+          )
         commit('addResource', { prefix, resource })
       },
-    }
+    },
   }
 
   store.registerModule(namespace, module, {
-    preserveState: Boolean(store.state[namespace])
+    preserveState: Boolean(store.state[namespace]),
   })
 }
 

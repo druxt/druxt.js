@@ -22,27 +22,36 @@ const mountComponent = (link = true, options) => {
     attributes: {
       title: 'Welcome to Contenta CMS!',
       path: {
-        alias: '/welcome'
-      }
-    }
+        alias: '/welcome',
+      },
+    },
   }
-  store.commit('druxt/addResource', { resource: { data: entity }})
+  store.commit('druxt/addResource', { resource: { data: entity } })
 
   const mocks = {
     $fetchState: {
-      pending: false
-    }
+      pending: false,
+    },
   }
 
   const propsData = {
-    value: [{
-      type: entity.type,
-      uuid: entity.id
-    }],
-    schema: { settings: { display: { link } }}
+    value: [
+      {
+        type: entity.type,
+        uuid: entity.id,
+      },
+    ],
+    schema: { settings: { display: { link } } },
   }
 
-  return shallowMount(DruxtFieldEntityReferenceLabel, { ...options, localVue, mocks, propsData, store, stubs })
+  return shallowMount(DruxtFieldEntityReferenceLabel, {
+    ...options,
+    localVue,
+    mocks,
+    propsData,
+    store,
+    stubs,
+  })
 }
 
 describe('Component - DruxtFieldEntityReferenceLabel', () => {
@@ -65,12 +74,14 @@ describe('Component - DruxtFieldEntityReferenceLabel', () => {
 
     expect(wrapper.vm.entities.length).toBe(1)
     expect(wrapper.vm.component).toBe('nuxt-link')
-    expect(wrapper.vm.entities).toStrictEqual([{
-      props: {
-        to: '/welcome'
+    expect(wrapper.vm.entities).toStrictEqual([
+      {
+        props: {
+          to: '/welcome',
+        },
+        text: 'Welcome to Contenta CMS!',
       },
-      text: 'Welcome to Contenta CMS!'
-    }])
+    ])
   })
 
   test('no link', async () => {
@@ -80,9 +91,11 @@ describe('Component - DruxtFieldEntityReferenceLabel', () => {
 
     expect(wrapper.vm.entities.length).toBe(1)
     expect(wrapper.vm.component).toBe('span')
-    expect(wrapper.vm.entities).toStrictEqual([{
-      props: false,
-      text: 'Welcome to Contenta CMS!'
-    }])
+    expect(wrapper.vm.entities).toStrictEqual([
+      {
+        props: false,
+        text: 'Welcome to Contenta CMS!',
+      },
+    ])
   })
 })

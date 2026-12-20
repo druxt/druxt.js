@@ -41,4 +41,4 @@ export default DruxtBreadcrumbModule
  * }
  * </script>
  */
- export { DruxtBreadcrumbMixin } from './mixins/breadcrumb'
+export { DruxtBreadcrumbMixin } from './mixins/breadcrumb'

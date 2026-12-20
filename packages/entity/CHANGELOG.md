@@ -37,7 +37,7 @@
     druxt: {
       entity: { components: { fields: true } },
     },
-  };
+  }
   ```
 
 ### Patch Changes
@@ -228,7 +228,7 @@
         ],
       },
     },
-  };
+  }
   ```
 
 - Added **settings** property to the DruxtEntity and DruxtEntityForm components. ([`025315a`](https://github.com/druxt/druxt.js/commit/025315a))
@@ -328,7 +328,7 @@
         },
       },
     },
-  };
+  }
   ```
 
 ## 0.15.0 - 2021-06-18

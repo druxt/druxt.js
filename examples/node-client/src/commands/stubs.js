@@ -73,9 +73,13 @@ const stubs = async (clients, resourceType, options = {}) => {
   const result = await runSchema(clients, resourceType, options)
 
   if (!result.view) {
-    const modes = result.available.map((id) => id.split('--')[2]).filter((m, i, a) => a.indexOf(m) === i)
-    throw new Error(`No '${result.mode}' view schema for ${resourceType}.` +
-      (modes.length ? ` Available modes: ${modes.join(', ')}.` : ''))
+    const modes = result.available
+      .map((id) => id.split('--')[2])
+      .filter((m, i, a) => a.indexOf(m) === i)
+    throw new Error(
+      `No '${result.mode}' view schema for ${resourceType}.` +
+        (modes.length ? ` Available modes: ${modes.join(', ')}.` : ''),
+    )
   }
 
   const { entityType, bundle, mode } = result.view.config
@@ -98,7 +102,10 @@ const stubs = async (clients, resourceType, options = {}) => {
  */
 const renderStubs = (data) =>
   data.files
-    .map((file) => `${'#'.repeat(Math.max(8, file.filename.length + 4))}\n# ${file.filename}\n${'#'.repeat(Math.max(8, file.filename.length + 4))}\n\n${file.contents}`)
+    .map(
+      (file) =>
+        `${'#'.repeat(Math.max(8, file.filename.length + 4))}\n# ${file.filename}\n${'#'.repeat(Math.max(8, file.filename.length + 4))}\n\n${file.contents}`,
+    )
     .join('\n\n')
 
 module.exports = { buildStub, renderStubs, stubs }

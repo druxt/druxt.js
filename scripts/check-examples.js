@@ -25,7 +25,7 @@ const STRUCTURE_EXEMPT = ['shared']
  * @returns {string[]} Absolute paths of every package.json found one level
  *   below `dir` (`examples/<name>`).
  */
-function findPackageJsonFiles (dir) {
+function findPackageJsonFiles(dir) {
   const found = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
@@ -53,10 +53,14 @@ for (const pkgPath of findPackageJsonFiles(examplesDir)) {
     if (range.startsWith('link:')) {
       const target = path.join(pkgDir, range.slice('link:'.length))
       if (!fs.existsSync(target)) {
-        errors.push(`${path.relative(examplesDir, pkgPath)}: "${name}": "${range}" does not resolve (${target} does not exist)`)
+        errors.push(
+          `${path.relative(examplesDir, pkgPath)}: "${name}": "${range}" does not resolve (${target} does not exist)`,
+        )
       }
     } else if (range === 'latest' || /-edge(\.|$)/.test(range)) {
-      errors.push(`${path.relative(examplesDir, pkgPath)}: "${name}": "${range}" is an unpinned latest/edge-channel range - pin to a specific version`)
+      errors.push(
+        `${path.relative(examplesDir, pkgPath)}: "${name}": "${range}" is an unpinned latest/edge-channel range - pin to a specific version`,
+      )
     }
   }
 }
@@ -65,7 +69,8 @@ for (const pkgPath of findPackageJsonFiles(examplesDir)) {
 // a standalone package with a name and a dev/test entry point. The exact
 // script names vary by app type (Nuxt apps: dev/generate; the CLI: just
 // test), so only the invariants that hold across all of them are checked.
-const expected = fs.readdirSync(examplesDir, { withFileTypes: true })
+const expected = fs
+  .readdirSync(examplesDir, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
   .filter((name) => !STRUCTURE_EXEMPT.includes(name))
@@ -77,7 +82,9 @@ for (const name of expected) {
   const rel = path.relative(examplesDir, pkgPath)
 
   if (!fs.existsSync(pkgPath)) {
-    errors.push(`${name}/: missing package.json (every non-shared example is a standalone package)`)
+    errors.push(
+      `${name}/: missing package.json (every non-shared example is a standalone package)`,
+    )
     continue
   }
 
@@ -92,9 +99,13 @@ for (const name of expected) {
   }
 
   if (typeof pkg.scripts !== 'object' || !Object.keys(pkg.scripts).length) {
-    errors.push(`${rel}: missing scripts - every example declares at least one command (dev and/or test)`)
+    errors.push(
+      `${rel}: missing scripts - every example declares at least one command (dev and/or test)`,
+    )
   } else if (!pkg.scripts.test) {
-    errors.push(`${rel}: missing "test" script - see the root example:* scripts for how tests are invoked`)
+    errors.push(
+      `${rel}: missing "test" script - see the root example:* scripts for how tests are invoked`,
+    )
   }
 }
 
@@ -104,4 +115,6 @@ if (errors.length > 0) {
   process.exit(1)
 }
 
-console.log(`All ${expected.length} examples/* packages resolve, are pinned, and match the structure rules.`)
+console.log(
+  `All ${expected.length} examples/* packages resolve, are pinned, and match the structure rules.`,
+)

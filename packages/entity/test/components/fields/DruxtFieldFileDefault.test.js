@@ -22,24 +22,31 @@ const mountComponent = (link = {}, options) => {
     attributes: {
       filename: 'file.ext',
       uri: {
-        value: 'public://test/file.ext'
-      }
-    }
+        value: 'public://test/file.ext',
+      },
+    },
   }
-  store.commit('druxt/addResource', { resource: { data: entity }})
+  store.commit('druxt/addResource', { resource: { data: entity } })
 
   const mocks = {
     $fetchState: {
-      pending: false
-    }
+      pending: false,
+    },
   }
 
   const propsData = {
     value: [link],
-    schema: {}
+    schema: {},
   }
 
-  return shallowMount(DruxtFieldFileDefault, { ...options, localVue, mocks, propsData, store, stubs })
+  return shallowMount(DruxtFieldFileDefault, {
+    ...options,
+    localVue,
+    mocks,
+    propsData,
+    store,
+    stubs,
+  })
 }
 
 describe('Component - DruxtFieldFileDefault', () => {
@@ -58,7 +65,7 @@ describe('Component - DruxtFieldFileDefault', () => {
   test('default', async () => {
     const wrapper = mountComponent({
       type: 'file',
-      uuid: '8500bf6b-75d4-41b6-8385-f5c6eb6906d5'
+      uuid: '8500bf6b-75d4-41b6-8385-f5c6eb6906d5',
     })
 
     expect(wrapper.vm.entities.length).toBe(0)

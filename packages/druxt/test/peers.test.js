@@ -19,11 +19,13 @@ const manifests = fs
 const constraints = (name) =>
   manifests
     .flatMap((manifest) =>
-      ['dependencies', 'peerDependencies', 'optionalDependencies'].map((section) => ({
-        pkg: manifest.name,
-        section,
-        range: (manifest[section] || {})[name]
-      }))
+      ['dependencies', 'peerDependencies', 'optionalDependencies'].map(
+        (section) => ({
+          pkg: manifest.name,
+          section,
+          range: (manifest[section] || {})[name],
+        }),
+      ),
     )
     .filter((entry) => entry.range)
 
@@ -42,15 +44,21 @@ describe('Published axios constraints', () => {
       .map((set) => semver.minVersion(set.join(' ')))
       .filter(Boolean)
       .map((version) => version.version)
-    const satisfies = (version) => declared.every((entry) => semver.satisfies(version, entry.range))
+    const satisfies = (version) =>
+      declared.every((entry) => semver.satisfies(version, entry.range))
 
     // `declared` sits in the compared value on purpose. jest ignores a second
     // argument to `toBe`, so a bare assertion fails with "Expected: true,
     // Received: false" and says nothing about which packages disagreed.
-    const described = declared.map((entry) => `${entry.pkg} (${entry.section}: ${entry.range})`).join(', ')
-    expect({ satisfiable: candidates.some(satisfies), declared: described }).toEqual({
+    const described = declared
+      .map((entry) => `${entry.pkg} (${entry.section}: ${entry.range})`)
+      .join(', ')
+    expect({
+      satisfiable: candidates.some(satisfies),
+      declared: described,
+    }).toEqual({
       satisfiable: true,
-      declared: described
+      declared: described,
     })
   })
 
@@ -58,8 +66,11 @@ describe('Published axios constraints', () => {
     // Expect:
     // - the installed axios to satisfy what druxt declares, so the contract
     //   cannot drift away from the version the tests actually run against.
-    const range = manifests.find((manifest) => manifest.name === 'druxt').peerDependencies.axios
-    const installed = JSON.parse(fs.readFileSync(require.resolve('axios/package.json'), 'utf8')).version
+    const range = manifests.find((manifest) => manifest.name === 'druxt')
+      .peerDependencies.axios
+    const installed = JSON.parse(
+      fs.readFileSync(require.resolve('axios/package.json'), 'utf8'),
+    ).version
     expect(semver.satisfies(installed, range)).toBe(true)
   })
 
@@ -70,7 +81,8 @@ describe('Published axios constraints', () => {
     // The floor is asserted as a lower bound rather than as the exact value,
     // because raising it is a safe decision and freezing it here would fail
     // the bump that raises it, which is what happened to #923.
-    const range = manifests.find((manifest) => manifest.name === 'druxt').peerDependencies.axios
+    const range = manifests.find((manifest) => manifest.name === 'druxt')
+      .peerDependencies.axios
     expect(semver.satisfies('0.27.2', range)).toBe(false)
     expect(semver.gte(semver.minVersion(range), '0.28.0')).toBe(true)
   })

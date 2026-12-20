@@ -23,11 +23,11 @@ let store
 const mocks = {
   $druxt: {
     settings: {
-      router: {}
-    }
+      router: {},
+    },
   },
   $fetchState: {
-    pending: true
+    pending: true,
   },
   $nuxt: {
     context: {
@@ -37,9 +37,9 @@ const mocks = {
   $redirect: jest.fn(),
   app: {
     context: {
-      error: jest.fn()
-    }
-  }
+      error: jest.fn(),
+    },
+  },
 }
 
 const mountComponent = (propsData, fullPath, options = {}) => {
@@ -47,7 +47,15 @@ const mountComponent = (propsData, fullPath, options = {}) => {
   if (fullPath) {
     router.push({ path: fullPath })
   }
-  return mount(DruxtRouterComponent, { localVue, mocks, propsData, router, store, stubs, ...options })
+  return mount(DruxtRouterComponent, {
+    localVue,
+    mocks,
+    propsData,
+    router,
+    store,
+    stubs,
+    ...options,
+  })
 }
 
 describe('DruxtRouterComponent', () => {
@@ -63,10 +71,18 @@ describe('DruxtRouterComponent', () => {
   test('Middleware - Homepage', async () => {
     // Mount component.
     const wrapper = mountComponent({}, '/')
-    await DruxtRouterComponent.middleware({ $druxt: wrapper.vm.$druxt, store: wrapper.vm.$store, route: wrapper.vm.$route })
+    await DruxtRouterComponent.middleware({
+      $druxt: wrapper.vm.$druxt,
+      store: wrapper.vm.$store,
+      route: wrapper.vm.$route,
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
-    expect(mockAxios.get).toHaveBeenNthCalledWith(1, '/router/translate-path?path=/', expect.any(Object))
+    expect(mockAxios.get).toHaveBeenNthCalledWith(
+      1,
+      '/router/translate-path?path=/',
+      expect.any(Object),
+    )
 
     wrapper.vm.head = DruxtRouterComponent.head
 
@@ -74,18 +90,20 @@ describe('DruxtRouterComponent', () => {
 
     expect(wrapper.vm.head()).toStrictEqual({
       title: expect.any(String),
-      link: [{
-        hid: 'canonical',
-        href: `${baseUrl}/en/node`,
-        rel: 'canonical'
-      }]
+      link: [
+        {
+          hid: 'canonical',
+          href: `${baseUrl}/en/node`,
+          rel: 'canonical',
+        },
+      ],
     })
 
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
     expect(wrapper.vm.component.options).toStrictEqual([
       'DruxtRouterViewFront',
       'DruxtRouterView',
-      'DruxtRouterDefault'
+      'DruxtRouterDefault',
     ])
 
     expect(wrapper.vm.route).toHaveProperty('type')
@@ -99,13 +117,18 @@ describe('DruxtRouterComponent', () => {
     // Mount component.
     const wrapper = mountComponent({}, '/node/1')
     const redirect = jest.fn()
-    await DruxtRouterComponent.middleware({ $druxt: wrapper.vm.$druxt, store: wrapper.vm.$store, redirect, route: wrapper.vm.$route })
+    await DruxtRouterComponent.middleware({
+      $druxt: wrapper.vm.$druxt,
+      store: wrapper.vm.$store,
+      redirect,
+      route: wrapper.vm.$route,
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     expect(wrapper.vm.component.options).toStrictEqual([
       'DruxtRouterEntityNotFront',
       'DruxtRouterEntity',
-      'DruxtRouterDefault'
+      'DruxtRouterDefault',
     ])
   })
 
@@ -113,7 +136,12 @@ describe('DruxtRouterComponent', () => {
     // Mount component.
     const wrapper = mountComponent({}, '/en/node')
     const redirect = jest.fn()
-    await DruxtRouterComponent.middleware({ $druxt: wrapper.vm.$druxt, store: wrapper.vm.$store, redirect, route: wrapper.vm.$route })
+    await DruxtRouterComponent.middleware({
+      $druxt: wrapper.vm.$druxt,
+      store: wrapper.vm.$store,
+      redirect,
+      route: wrapper.vm.$route,
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // The front page comes back with its langcode, as Decoupled Router 2.1.0
@@ -129,17 +157,27 @@ describe('DruxtRouterComponent', () => {
     const middleware = (result) => {
       const redirect = jest.fn()
       const store = { dispatch: jest.fn().mockResolvedValue(result) }
-      return DruxtRouterComponent.middleware({ $druxt: mocks.$druxt, redirect, route: { fullPath: '/old' }, store })
-        .then(() => redirect)
+      return DruxtRouterComponent.middleware({
+        $druxt: mocks.$druxt,
+        redirect,
+        route: { fullPath: '/old' },
+        store,
+      }).then(() => redirect)
     }
     const saved = (status) => ({
       redirect: '/new',
-      route: { redirect: [{ from: '/old', to: '/new', status }] }
+      route: { redirect: [{ from: '/old', to: '/new', status }] },
     })
 
-    test.each(['301', '302', '303', '307', '308'])('sends a saved %s with its status', async (status) => {
-      expect(await middleware(saved(status))).toHaveBeenCalledWith(Number(status), '/new')
-    })
+    test.each(['301', '302', '303', '307', '308'])(
+      'sends a saved %s with its status',
+      async (status) => {
+        expect(await middleware(saved(status))).toHaveBeenCalledWith(
+          Number(status),
+          '/new',
+        )
+      },
+    )
 
     test('sends a saved redirect without a redirect status as a 302', async () => {
       expect(await middleware(saved('200'))).toHaveBeenCalledWith('/new')
@@ -148,7 +186,9 @@ describe('DruxtRouterComponent', () => {
 
     test("keeps the router's own redirects as they were", async () => {
       // The path is an alias spelling of the canonical path; nothing is saved.
-      expect(await middleware({ redirect: '/canonical', route: { redirect: [] } })).toHaveBeenCalledWith('/canonical')
+      expect(
+        await middleware({ redirect: '/canonical', route: { redirect: [] } }),
+      ).toHaveBeenCalledWith('/canonical')
     })
   })
 
@@ -156,10 +196,18 @@ describe('DruxtRouterComponent', () => {
     // Mount component.
     const wrapper = mountComponent({}, '/error')
     const error = jest.fn()
-    await DruxtRouterComponent.middleware({ $druxt: wrapper.vm.$druxt, error, store: wrapper.vm.$store, route: wrapper.vm.$route })
+    await DruxtRouterComponent.middleware({
+      $druxt: wrapper.vm.$druxt,
+      error,
+      store: wrapper.vm.$store,
+      route: wrapper.vm.$route,
+    })
 
     // Route errors are passed to the Nuxt error function.
-    expect(error).toHaveBeenCalledWith({ message: 'Unable to resolve path /error.', statusCode: 404 })
+    expect(error).toHaveBeenCalledWith({
+      message: 'Unable to resolve path /error.',
+      statusCode: 404,
+    })
   })
 
   test('Middleware - Disabled', async () => {
@@ -169,7 +217,12 @@ describe('DruxtRouterComponent', () => {
     // Mount component.
     const wrapper = mountComponent({}, '/en/node')
     const redirect = jest.fn()
-    await DruxtRouterComponent.middleware({ $druxt:wrapper.vm.$druxt, store: wrapper.vm.$store, redirect, route: wrapper.vm.$route })
+    await DruxtRouterComponent.middleware({
+      $druxt: wrapper.vm.$druxt,
+      store: wrapper.vm.$store,
+      redirect,
+      route: wrapper.vm.$route,
+    })
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Assert redirect wasn't invoked.
@@ -194,12 +247,12 @@ describe('DruxtRouterComponent', () => {
       name: 'DruxtRouterError',
       render(h) {
         return h('div', [this.$scopedSlots.default()])
-      }
+      },
     }
 
     // Simulate error.
     const wrapper = mountComponent({}, '/error', {
-      components: { DruxtRouterError }
+      components: { DruxtRouterError },
     })
     wrapper.vm.$fetch = wrapper.vm.$options.fetch
     await wrapper.vm.$options.fetch.call(wrapper.vm)
@@ -211,20 +264,28 @@ describe('DruxtRouterComponent', () => {
     // Build mocked slots.
     const mock = {
       ...wrapper.vm,
-      $createElement: jest.fn()
+      $createElement: jest.fn(),
     }
-    const mockedSlots = wrapper.vm.$options.druxt.slots.call(mock, mock.$createElement)
+    const mockedSlots = wrapper.vm.$options.druxt.slots.call(
+      mock,
+      mock.$createElement,
+    )
 
     // Assert default slot.
     mockedSlots.default()
     expect(mock.$createElement).toBeCalledWith('h1', ['Error 404'])
-    expect(mock.$createElement).toBeCalledWith('p', ['Unable to resolve path /error.'])
+    expect(mock.$createElement).toBeCalledWith('p', [
+      'Unable to resolve path /error.',
+    ])
   })
 
   test('Slots - no model', () => {
     // A router without a route yet returns an empty slots object instead of throwing.
     const mock = { model: undefined, $createElement: jest.fn() }
-    const slots = DruxtRouterComponent.druxt.slots.call(mock, mock.$createElement)
+    const slots = DruxtRouterComponent.druxt.slots.call(
+      mock,
+      mock.$createElement,
+    )
 
     expect(slots).toStrictEqual({})
   })
@@ -232,20 +293,26 @@ describe('DruxtRouterComponent', () => {
   test('Metatags', () => {
     const mock = {
       route: { canonical: undefined },
-      metatags: [{
-        name: 'test'
-      }]
+      metatags: [
+        {
+          name: 'test',
+        },
+      ],
     }
     expect(DruxtRouterComponent.head.call(mock)).toStrictEqual({
-      link: [{
-        hid: 'canonical',
-        href: undefined,
-        rel: 'canonical'
-      }],
-      meta: [{
-        name: 'test'
-      }],
-      title: undefined
+      link: [
+        {
+          hid: 'canonical',
+          href: undefined,
+          rel: 'canonical',
+        },
+      ],
+      meta: [
+        {
+          name: 'test',
+        },
+      ],
+      title: undefined,
     })
   })
 
@@ -253,24 +320,30 @@ describe('DruxtRouterComponent', () => {
     const wrapper = mountComponent({}, '/')
     wrapper.vm.$fetch = wrapper.vm.$options.fetch
     await wrapper.vm.$options.fetch.call(wrapper.vm)
-    expect(mockAxios.get).toHaveBeenNthCalledWith(1, '/router/translate-path?path=/', expect.any(Object))
+    expect(mockAxios.get).toHaveBeenNthCalledWith(
+      1,
+      '/router/translate-path?path=/',
+      expect.any(Object),
+    )
 
     // Assert that homepage route resoles correctly.
     wrapper.vm.head = DruxtRouterComponent.head
     expect(wrapper.vm.title).toBe('Home')
     expect(wrapper.vm.head()).toStrictEqual({
       title: expect.any(String),
-      link: [{
-        hid: 'canonical',
-        href: `${baseUrl}/en/node`,
-        rel: 'canonical'
-      }]
+      link: [
+        {
+          hid: 'canonical',
+          href: `${baseUrl}/en/node`,
+          rel: 'canonical',
+        },
+      ],
     })
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
     expect(wrapper.vm.component.options).toStrictEqual([
       'DruxtRouterViewFront',
       'DruxtRouterView',
-      'DruxtRouterDefault'
+      'DruxtRouterDefault',
     ])
     expect(wrapper.vm.route).toHaveProperty('type')
     expect(wrapper.vm.route).toHaveProperty('label')
@@ -283,7 +356,11 @@ describe('DruxtRouterComponent', () => {
     const wrapper = mountComponent({ path: '/' })
     wrapper.vm.$fetch = wrapper.vm.$options.fetch
     await wrapper.vm.$options.fetch.call(wrapper.vm)
-    expect(mockAxios.get).toHaveBeenNthCalledWith(1, '/router/translate-path?path=/', expect.any(Object))
+    expect(mockAxios.get).toHaveBeenNthCalledWith(
+      1,
+      '/router/translate-path?path=/',
+      expect.any(Object),
+    )
     expect(wrapper.vm.path).toBe('/')
     expect(wrapper.vm.route.resolvedPath).toBe('/en/node')
 
@@ -292,9 +369,14 @@ describe('DruxtRouterComponent', () => {
     // Wait for the fetch the new path starts to settle, rather than a count of
     // ticks that changes with the number of watchers the module has.
     await new Promise((resolve) => setTimeout(resolve))
-    expect(mockAxios.get).toHaveBeenLastCalledWith('/router/translate-path?path=/node/1', expect.any(Object))
+    expect(mockAxios.get).toHaveBeenLastCalledWith(
+      '/router/translate-path?path=/node/1',
+      expect.any(Object),
+    )
     expect(wrapper.vm.path).toBe('/node/1')
-    expect(wrapper.vm.route.resolvedPath).toBe('/en/recipes/deep-mediterranean-quiche')
+    expect(wrapper.vm.route.resolvedPath).toBe(
+      '/en/recipes/deep-mediterranean-quiche',
+    )
   })
 
   test('Watch - $route', async () => {
@@ -304,7 +386,11 @@ describe('DruxtRouterComponent', () => {
     await wrapper.vm.$options.fetch.call(wrapper.vm)
 
     // Assert default state.
-    expect(mockAxios.get).toHaveBeenNthCalledWith(1, '/router/translate-path?path=/', expect.any(Object))
+    expect(mockAxios.get).toHaveBeenNthCalledWith(
+      1,
+      '/router/translate-path?path=/',
+      expect.any(Object),
+    )
 
     // Change to mock route.
     wrapper.vm.$store.state.druxtRouter.routes['/test'] = { test: true }
@@ -312,7 +398,8 @@ describe('DruxtRouterComponent', () => {
 
     // Assert the route has been updated.
     await localVue.nextTick()
-    expect(wrapper.vm.$store.state.druxtRouter.route).toStrictEqual({ test: true })
+    expect(wrapper.vm.$store.state.druxtRouter.route).toStrictEqual({
+      test: true,
+    })
   })
-
 })

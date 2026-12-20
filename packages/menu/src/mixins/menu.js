@@ -24,7 +24,7 @@ const DruxtMenuMixin = {
      */
     items: {
       type: Array,
-      required: true
+      required: true,
     },
 
     /**
@@ -55,7 +55,7 @@ const DruxtMenuMixin = {
     value: {
       type: Array,
       default: undefined,
-    }
+    },
   },
 }
 
