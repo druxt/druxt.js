@@ -303,7 +303,10 @@ export default {
       // none in any language. Drop them here and not in the fetch: the store
       // can hand over the next entity before the fetch runs.
       this._druxtDrafts = {}
-      this.$fetch()
+      // Nuxt 2's $fetch() hands back a running fetch, which is for the
+      // previous uuid and drops its answer. Wait for it to end, so the fetch
+      // started here is for this uuid.
+      this.fetchAgain()
     },
   },
 

@@ -1010,7 +1010,7 @@ describe('DruxtEntity renders from the store', () => {
     })
 
     // A form whose entity a test can change, on the recipes.
-    const mountRecipeForm = async ({ langcode = 'en' } = {}) => {
+    const mountRecipeForm = async ({ langcode = 'en', uuid = recipes[0].id, wait = true } = {}) => {
       const { localVue, store: s } = setup()
       localVue.component('DruxtEntityForm', DruxtEntityForm)
       const $druxt = s.$druxt
@@ -1018,10 +1018,10 @@ describe('DruxtEntity renders from the store', () => {
       const reset = jest.fn()
       const root = mount({
         template: '<div><DruxtEntityForm ref="form" type="node--recipe" :uuid="uuid" :langcode="langcode" @reset="reset" /></div>',
-        data: () => ({ uuid: recipes[0].id, langcode }),
+        data: () => ({ uuid, langcode }),
         methods: { reset },
       }, { localVue, store: s, mocks: { ...mocks, $druxt }, stubs: ['DruxtDebug', 'DruxtEntityFormButtons'] })
-      await settle(localVue)
+      if (wait) await settle(localVue)
       return { localVue, store: s, root, form: root.vm.$refs.form, reset }
     }
 
@@ -1165,6 +1165,25 @@ describe('DruxtEntity renders from the store', () => {
       // The first entity is still refused, so the form keeps its copy rather
       // than showing the other entity under the first one's uuid.
       expect(form.model.id).toBe(first.id)
+    })
+
+    test('a uuid set while the first entity loads is fetched once that fetch ends', async () => {
+      const [, first, next] = recipes
+      // Neither entity is stored, so the store has nothing to follow.
+      const loading = hold('get', (url) => url.includes(`/node/recipe/${first.id}`))
+      const { localVue, root, form } = await mountRecipeForm({ uuid: first.id, wait: false })
+      try {
+        await loading.hit
+        // Nuxt hands back the running fetch, which is for the first entity.
+        root.vm.uuid = next.id
+        await localVue.nextTick()
+      } finally {
+        loading.release()
+      }
+      await settle(localVue)
+      expect(mockAxios.get.mock.calls.some(([url]) => decodeURIComponent(url).includes(`/node/recipe/${next.id}`))).toBe(true)
+      expect(form.model.id).toBe(next.id)
+      expect(titleOf(form)).toBe(next.attributes.title)
     })
 
     test('a save that returns after the form moved to another entity leaves that entity alone', async () => {
