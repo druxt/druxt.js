@@ -56,6 +56,10 @@ To resolve an issue or propose an improvement, use the following process to crea
 5. Make and commit your changes.
 6. Create a Pull request: https://github.com/druxt/druxt.js/compare
 
+Maintainers don't assign issues. To work on one, open a pull request without asking first. When two pull requests fix the same issue, the first one ready for review gets the review.
+
+Keep a pull request, issue or comment about the change itself. Maintainers decline links to a contributor's own products or projects, and requests to list them in the documentation.
+
 ## AI-assisted contributions
 
 Druxt welcomes contributions written with AI coding agents. They go through the same process as any other change: an issue, a branch from `0.x`, linting, tests, documentation, a pull request and review. CI checks every pull request the same way, and the person who opens the pull request is accountable for it.
