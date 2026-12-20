@@ -101,6 +101,12 @@ describe('DruxtView', () => {
     expect(DruxtView.druxt.slots.call(slotsMock, h).results({}).length).toBe(8)
     expect(h).toHaveBeenCalledTimes(8)
     expect(h).toHaveBeenCalledWith('DruxtEntity', expect.any(Object))
+    const keyMock = { display: wrapper.vm.display, mode: 'card', results: [{ id: 'uuid-1', type: 'node--article' }] }
+    DruxtView.druxt.slots.call(keyMock, h).results({})
+    expect(h).toHaveBeenLastCalledWith('DruxtEntity', expect.objectContaining({ key: 'node--article:uuid-1:card' }))
+    keyMock.mode = 'teaser'
+    DruxtView.druxt.slots.call(keyMock, h).results({})
+    expect(h).toHaveBeenLastCalledWith('DruxtEntity', expect.objectContaining({ key: 'node--article:uuid-1:teaser' }))
 
     // Test empty results.
     slotsMock.display.display_options.empty = [{
@@ -109,7 +115,7 @@ describe('DruxtView', () => {
     }]
     slotsMock.results = []
     expect(DruxtView.druxt.slots.call(slotsMock, h).results({}).length).toBe(1)
-    expect(h).toHaveBeenCalledTimes(9)
+    expect(h).toHaveBeenCalledTimes(11)
     expect(h).toHaveBeenCalledWith('div', expect.any(Object))
 
     // DruxtModule.
