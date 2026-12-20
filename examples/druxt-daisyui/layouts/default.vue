@@ -28,14 +28,16 @@
       <Nuxt />
     </main>
 
-    <footer class="footer footer-center bg-neutral text-neutral-content p-3 md:p-6">
+    <footer
+      class="footer footer-center bg-neutral text-neutral-content p-3 md:p-6"
+    >
       <p>Recipe Box: a Druxt + DaisyUI reference example.</p>
     </footer>
   </div>
 </template>
 
 <script>
-const STORAGE_KEY = 'druxt-daisyui-theme';
+const STORAGE_KEY = 'druxt-daisyui-theme'
 
 export default {
   data: () => ({
@@ -43,15 +45,15 @@ export default {
   }),
 
   mounted() {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored) this.theme = stored;
+    const stored = window.localStorage.getItem(STORAGE_KEY)
+    if (stored) this.theme = stored
   },
 
   methods: {
     toggleTheme() {
-      this.theme = this.theme === 'umami-dark' ? 'umami' : 'umami-dark';
-      window.localStorage.setItem(STORAGE_KEY, this.theme);
+      this.theme = this.theme === 'umami-dark' ? 'umami' : 'umami-dark'
+      window.localStorage.setItem(STORAGE_KEY, this.theme)
     },
   },
-};
+}
 </script>

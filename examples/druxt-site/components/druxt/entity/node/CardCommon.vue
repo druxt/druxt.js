@@ -20,8 +20,8 @@ export default {
   },
   druxt: {
     query: {
-      fields: ['path', 'field_media_image', 'title']
-    }
-  }
+      fields: ['path', 'field_media_image', 'title'],
+    },
+  },
 }
 </script>

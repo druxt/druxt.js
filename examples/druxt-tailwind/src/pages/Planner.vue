@@ -4,17 +4,21 @@
       class="border-b border-gray-200 pb-7 mb-8 lg:grid lg:grid-cols-[1.7fr_1fr] lg:gap-14 lg:items-end"
     >
       <div>
-        <p class="m-0 mb-3 text-[11px] font-semibold tracking-[.16em] uppercase text-accent">
+        <p
+          class="m-0 mb-3 text-[11px] font-semibold tracking-[.16em] uppercase text-accent"
+        >
           examples/druxt-tailwind &middot; bespoke modules, no Nuxt
         </p>
-        <h1 class="m-0 mb-3 text-4xl lg:text-[44px] leading-[1.05] font-bold tracking-tight">
+        <h1
+          class="m-0 mb-3 text-4xl lg:text-[44px] leading-[1.05] font-bold tracking-tight"
+        >
           Meal Planner
         </h1>
         <p class="m-0 text-[17px] leading-relaxed max-w-[62ch] text-gray-600">
-          Drag recipes onto a week and watch the plan take shape. A tool
-          built out of content rather than a page that renders it &mdash; and
-          the one app in the suite with nothing to server-render, which is
-          exactly why it runs without Nuxt.
+          Drag recipes onto a week and watch the plan take shape. A tool built
+          out of content rather than a page that renders it &mdash; and the one
+          app in the suite with nothing to server-render, which is exactly why
+          it runs without Nuxt.
         </p>
       </div>
       <div class="flex flex-col gap-2 text-xs leading-normal text-gray-500">
@@ -28,19 +32,30 @@
         </div>
         <div class="flex gap-2.5">
           <span class="w-1.5 h-1.5 bg-accent mt-1.5 shrink-0"></span>
-          <span>No SSR by design &mdash; plain Vue 2.7 + Vite + vue-router 3</span>
+          <span
+            >No SSR by design &mdash; plain Vue 2.7 + Vite + vue-router 3</span
+          >
         </div>
       </div>
     </header>
 
-    <div v-if="$fetchState.pending" class="text-sm text-gray-500 py-24 text-center">
+    <div
+      v-if="$fetchState.pending"
+      class="text-sm text-gray-500 py-24 text-center"
+    >
       Loading recipes&hellip;
     </div>
-    <div v-else-if="$fetchState.error" class="text-sm text-gray-500 py-24 text-center">
+    <div
+      v-else-if="$fetchState.error"
+      class="text-sm text-gray-500 py-24 text-center"
+    >
       Couldn't reach the backend.
     </div>
 
-    <div v-else class="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-8 items-start">
+    <div
+      v-else
+      class="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-8 items-start"
+    >
       <section class="border border-gray-200" aria-label="Recipe library">
         <div class="border-b border-gray-200 px-[18px] py-4">
           <h2 class="m-0 mb-1 text-xs font-semibold tracking-[.12em] uppercase">
@@ -48,7 +63,9 @@
           </h2>
           <p class="m-0 text-xs text-gray-500">{{ libraryCountLabel }}</p>
         </div>
-        <div class="border-b border-gray-200 px-[18px] py-3 flex flex-wrap gap-1.5">
+        <div
+          class="border-b border-gray-200 px-[18px] py-3 flex flex-wrap gap-1.5"
+        >
           <button
             v-for="chip in chips"
             :key="chip"
@@ -84,7 +101,9 @@
               class="w-14 h-14 object-cover block pointer-events-none"
             />
             <div class="flex flex-col gap-[3px]">
-              <span class="text-sm font-semibold leading-tight">{{ r.title }}</span>
+              <span class="text-sm font-semibold leading-tight">{{
+                r.title
+              }}</span>
               <span class="text-[11px] text-gray-500">{{ r.meta }}</span>
               <span
                 v-if="isSelected(r.id)"
@@ -96,43 +115,67 @@
             </div>
           </div>
         </div>
-        <div class="border-t border-gray-200 px-[18px] py-3.5 text-[11px] leading-relaxed text-gray-500">
+        <div
+          class="border-t border-gray-200 px-[18px] py-3.5 text-[11px] leading-relaxed text-gray-500"
+        >
           Drag a row onto a day. On touch, tap to select then tap a day &mdash;
           the same store action either way.
         </div>
       </section>
 
       <div class="flex flex-col gap-6">
-        <div class="grid grid-cols-2 lg:grid-cols-4 border border-gray-200 divide-x divide-gray-200">
+        <div
+          class="grid grid-cols-2 lg:grid-cols-4 border border-gray-200 divide-x divide-gray-200"
+        >
           <div class="px-5 py-4">
-            <p class="m-0 mb-1.5 text-[11px] font-semibold tracking-[.12em] uppercase text-gray-500">
+            <p
+              class="m-0 mb-1.5 text-[11px] font-semibold tracking-[.12em] uppercase text-gray-500"
+            >
               Meals planned
             </p>
-            <p data-testid="mp-week-count" class="m-0 text-[28px] font-bold tracking-tight">
+            <p
+              data-testid="mp-week-count"
+              class="m-0 text-[28px] font-bold tracking-tight"
+            >
               {{ weekCount }}
             </p>
           </div>
           <div class="px-5 py-4">
-            <p class="m-0 mb-1.5 text-[11px] font-semibold tracking-[.12em] uppercase text-gray-500">
+            <p
+              class="m-0 mb-1.5 text-[11px] font-semibold tracking-[.12em] uppercase text-gray-500"
+            >
               Total time
             </p>
-            <p data-testid="mp-week-time" class="m-0 text-[28px] font-bold tracking-tight">
+            <p
+              data-testid="mp-week-time"
+              class="m-0 text-[28px] font-bold tracking-tight"
+            >
               {{ weekTimeLabel }}
             </p>
           </div>
           <div class="px-5 py-4">
-            <p class="m-0 mb-1.5 text-[11px] font-semibold tracking-[.12em] uppercase text-gray-500">
+            <p
+              class="m-0 mb-1.5 text-[11px] font-semibold tracking-[.12em] uppercase text-gray-500"
+            >
               Busiest day
             </p>
-            <p data-testid="mp-busiest" class="m-0 text-[28px] font-bold tracking-tight">
+            <p
+              data-testid="mp-busiest"
+              class="m-0 text-[28px] font-bold tracking-tight"
+            >
               {{ busiestLabel }}
             </p>
           </div>
           <div class="px-5 py-4">
-            <p class="m-0 mb-1.5 text-[11px] font-semibold tracking-[.12em] uppercase text-gray-500">
+            <p
+              class="m-0 mb-1.5 text-[11px] font-semibold tracking-[.12em] uppercase text-gray-500"
+            >
               Category mix
             </p>
-            <p data-testid="mp-mix" class="m-0 text-[13px] leading-normal text-gray-600">
+            <p
+              data-testid="mp-mix"
+              class="m-0 text-[13px] leading-normal text-gray-600"
+            >
               {{ mixLabel }}
             </p>
           </div>
@@ -152,9 +195,15 @@
             @drop="onDrop(day, $event)"
             @click="onDayClick(day)"
           >
-            <div class="px-3 pt-3 pb-2.5 border-b border-gray-200 flex flex-col gap-[3px]">
-              <span class="text-xs font-semibold tracking-[.1em] uppercase">{{ day }}</span>
-              <span class="text-[11px] text-gray-500">{{ dayTotalsLabel(day) }}</span>
+            <div
+              class="px-3 pt-3 pb-2.5 border-b border-gray-200 flex flex-col gap-[3px]"
+            >
+              <span class="text-xs font-semibold tracking-[.1em] uppercase">{{
+                day
+              }}</span>
+              <span class="text-[11px] text-gray-500">{{
+                dayTotalsLabel(day)
+              }}</span>
             </div>
             <div class="flex-1 p-2.5 flex flex-col gap-2">
               <div
@@ -168,7 +217,9 @@
                 @dragstart.stop="onItemDragStart(day, item.id, $event)"
                 @dragend="onDragEnd"
               >
-                <span class="text-xs font-semibold leading-snug">{{ item.title }}</span>
+                <span class="text-xs font-semibold leading-snug">{{
+                  item.title
+                }}</span>
                 <span class="text-[10px] text-gray-500">{{ item.meta }}</span>
                 <button
                   data-testid="mp-remove"
@@ -192,15 +243,23 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          <section class="border border-gray-200 px-[22px] py-5" aria-label="Shopping list">
-            <h3 class="m-0 mb-3 text-xs font-semibold tracking-[.12em] uppercase">
+          <section
+            class="border border-gray-200 px-[22px] py-5"
+            aria-label="Shopping list"
+          >
+            <h3
+              class="m-0 mb-3 text-xs font-semibold tracking-[.12em] uppercase"
+            >
               Shopping list
             </h3>
             <p class="m-0 mb-3.5 text-xs leading-relaxed text-gray-500">
-              Derived state, not stored: every field_ingredients line from
-              every placed recipe, deduplicated in a Vuex getter.
+              Derived state, not stored: every field_ingredients line from every
+              placed recipe, deduplicated in a Vuex getter.
             </p>
-            <p v-if="!shoppingList.length" class="m-0 text-[13px] text-gray-400">
+            <p
+              v-if="!shoppingList.length"
+              class="m-0 text-[13px] text-gray-400"
+            >
               Place a recipe to build the list.
             </p>
             <div
@@ -219,17 +278,24 @@
             </div>
           </section>
 
-          <section class="border border-gray-200 px-[22px] py-5" aria-label="Why this app has no Nuxt">
-            <h3 class="m-0 mb-3 text-xs font-semibold tracking-[.12em] uppercase">
+          <section
+            class="border border-gray-200 px-[22px] py-5"
+            aria-label="Why this app has no Nuxt"
+          >
+            <h3
+              class="m-0 mb-3 text-xs font-semibold tracking-[.12em] uppercase"
+            >
               Why this app has no Nuxt
             </h3>
-            <div class="flex flex-col gap-2.5 text-[13px] leading-relaxed text-gray-600">
+            <div
+              class="flex flex-col gap-2.5 text-[13px] leading-relaxed text-gray-600"
+            >
               <p class="m-0">
                 A planner has no SEO surface and no shareable content URLs:
-                nothing here benefits from being rendered on a server. The
-                plan itself never round-trips to Drupal &mdash; it is Vuex
-                state assembled from server content, so the app can be a
-                static bundle that talks to JSON:API and nothing else.
+                nothing here benefits from being rendered on a server. The plan
+                itself never round-trips to Drupal &mdash; it is Vuex state
+                assembled from server content, so the app can be a static bundle
+                that talks to JSON:API and nothing else.
               </p>
               <p class="m-0">
                 Everything Nuxt would wire automatically is done by hand in
@@ -239,18 +305,18 @@
               </p>
               <p class="m-0">
                 <strong class="text-gray-900">Mobile.</strong> Below
-                <code class="font-mono text-xs">lg</code> the two panes
-                stack: library first, day columns become a vertical list of
-                day sections. Drag is replaced by select-then-tap (visible
-                on desktop too, as the keyboard/assistive path) &mdash; both
-                call the same <code class="font-mono text-xs">plan/place</code>
+                <code class="font-mono text-xs">lg</code> the two panes stack:
+                library first, day columns become a vertical list of day
+                sections. Drag is replaced by select-then-tap (visible on
+                desktop too, as the keyboard/assistive path) &mdash; both call
+                the same <code class="font-mono text-xs">plan/place</code>
                 action.
               </p>
               <p class="m-0">
-                <strong class="text-gray-900">Scope note.</strong> Per-day
-                lists rather than breakfast/lunch/dinner slots. Slots are a
-                one-line change to the store shape if wanted, but the
-                simpler model keeps the drag target big.
+                <strong class="text-gray-900">Scope note.</strong> Per-day lists
+                rather than breakfast/lunch/dinner slots. Slots are a one-line
+                change to the store shape if wanted, but the simpler model keeps
+                the drag target big.
               </p>
             </div>
           </section>
@@ -307,7 +373,7 @@ export default {
     })
 
     const included = Object.fromEntries(
-      (resources.included || []).map((resource) => [resource.id, resource])
+      (resources.included || []).map((resource) => [resource.id, resource]),
     )
     // Relationship data is an array for multi-value fields (category) and
     // a plain object for single-value fields (image refs) - normalize to
@@ -476,7 +542,9 @@ export default {
 
     onDrop(day, event) {
       event.preventDefault()
-      const raw = event.dataTransfer ? event.dataTransfer.getData('text/plain') : ''
+      const raw = event.dataTransfer
+        ? event.dataTransfer.getData('text/plain')
+        : ''
       const id = raw || (this.dragging || {}).id
       if (id) {
         this.$store.dispatch('plan/place', {

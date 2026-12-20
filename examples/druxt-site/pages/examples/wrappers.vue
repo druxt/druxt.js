@@ -1,7 +1,11 @@
 <template>
   <div v-if="!$fetchState.pending">
     <h1>DruxtWrapper examples</h1>
-    <blockquote>The DruxtWrapper is a theming component that wraps the DruxtModule output. The following examples demonstrate different ways it can be used.</blockquote>
+    <blockquote
+      >The DruxtWrapper is a theming component that wraps the DruxtModule
+      output. The following examples demonstrate different ways it can be
+      used.</blockquote
+    >
 
     <hr />
 
@@ -16,7 +20,10 @@
     <hr />
 
     <h2>DruxtEntity with wrapper disabled</h2>
-    <p>This will ignore any available wrapper components and renders the default output of the DruxtEntity module.</p>
+    <p
+      >This will ignore any available wrapper components and renders the default
+      output of the DruxtEntity module.</p
+    >
     <pre><code>&lt;DruxtEntity :type="type" :uuid="uuid" :wrapper="false" /&gt;</code></pre>
     <details>
       <summary><strong>Output</strong></summary>
@@ -26,7 +33,10 @@
     <hr />
 
     <h2>DruxtEntity using template injection, default wrapper</h2>
-    <p>The value of the template will be the output of the component, wrapper component is ignored.</p>
+    <p
+      >The value of the template will be the output of the component, wrapper
+      component is ignored.</p
+    >
     <details>
       <summary><strong>Output</strong></summary>
       <DruxtEntity :type="type" :uuid="uuid">
@@ -39,7 +49,10 @@
     <hr />
 
     <h2>DruxtEntity using template injection with wrapper enabled</h2>
-    <p>The value of the template will be the output of the default slot in a wrapper component.</p>
+    <p
+      >The value of the template will be the output of the default slot in a
+      wrapper component.</p
+    >
     <details>
       <summary><strong>Output</strong></summary>
       <DruxtEntity :type="type" :uuid="uuid" :wrapper="true">
@@ -56,13 +69,20 @@
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 
 export default {
-  async fetch() {
-    const query = new DrupalJsonApiParams().addPageLimit(1).addFields(this.type, ['id'])
-    this.uuid = (await this.$store.dispatch('druxt/getCollection', { type: this.type, query })).data[0].id
-  },
   data: () => ({
     uuid: null,
-    type: 'node--page'
-  })
+    type: 'node--page',
+  }),
+  async fetch() {
+    const query = new DrupalJsonApiParams()
+      .addPageLimit(1)
+      .addFields(this.type, ['id'])
+    this.uuid = (
+      await this.$store.dispatch('druxt/getCollection', {
+        type: this.type,
+        query,
+      })
+    ).data[0].id
+  },
 }
 </script>

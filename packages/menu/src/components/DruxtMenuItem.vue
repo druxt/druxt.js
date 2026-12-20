@@ -19,8 +19,8 @@ export default {
      */
     item: {
       type: Object,
-      required: true
-    }
+      required: true,
+    },
   },
 
   /** */
@@ -67,7 +67,8 @@ export default {
       let item = $parent
       while (item && !menu) {
         if (item.$options.name === 'DruxtMenu') menu = item
-        if (item.$options.extends && item.$options.extends.name === 'DruxtMenu') menu = item
+        if (item.$options.extends && item.$options.extends.name === 'DruxtMenu')
+          menu = item
 
         item = item.$parent ? item.$parent : false
       }
@@ -80,7 +81,7 @@ export default {
      *
      * @type {string}
      */
-    template: ({ item }) => (item.children || []).length ? 'parent' : 'item',
+    template: ({ item }) => ((item.children || []).length ? 'parent' : 'item'),
 
     /**
      * The `to` attribute for the menu item, or `false` if the menu item is
@@ -88,7 +89,7 @@ export default {
      *
      * @type {object|boolean}
      */
-    to: ({ item, resolveLink }) => resolveLink(item.entity).to || false
+    to: ({ item, resolveLink }) => resolveLink(item.entity).to || false,
   },
 
   methods: {
@@ -140,34 +141,34 @@ export default {
     templates(h) {
       return {
         // Default template for Item slot.
-        item: ({ item: { entity } }) => h(this.menu.itemComponent,
-          { class: this.classes },
-          [this.getLink(h, entity)]
-        ),
+        item: ({ item: { entity } }) =>
+          h(this.menu.itemComponent, { class: this.classes }, [
+            this.getLink(h, entity),
+          ]),
 
         // Default template for Parent slot.
         parent: ({ item: { entity, children } }) => {
           const childElements = []
 
           for (const key in children) {
-            childElements.push(h('druxt-menu-item', { props: { item: children[key] }}))
+            childElements.push(
+              h('druxt-menu-item', { props: { item: children[key] } }),
+            )
           }
 
-          return h(this.menu.parentComponent,
-            { class: this.classes },
-            [
-              this.getLink(h, entity),
-              h(this.menu.parentWrapperComponent,
-                { class: this.menu.parenWrapperClass },
-                childElements
-              )
-            ]
-          )
+          return h(this.menu.parentComponent, { class: this.classes }, [
+            this.getLink(h, entity),
+            h(
+              this.menu.parentWrapperComponent,
+              { class: this.menu.parenWrapperClass },
+              childElements,
+            ),
+          ])
         },
 
-        ...this.menu.$scopedSlots
+        ...this.menu.$scopedSlots,
       }
-    }
+    },
   },
 
   /**
@@ -178,6 +179,6 @@ export default {
   render(h) {
     if (!this.menu) return false
     return this.templates(h)[this.template](this)
-  }
+  },
 }
 </script>

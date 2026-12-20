@@ -15,7 +15,10 @@ import { mapActions } from 'vuex'
  * @param {number} id - The pager ID.
  * @return {number|null} The page, or `null` for the first page.
  */
-const readPage = (value, id) => parseInt(String(value === undefined || value === null ? '' : value).split(',')[id]) || null
+const readPage = (value, id) =>
+  parseInt(
+    String(value === undefined || value === null ? '' : value).split(',')[id],
+  ) || null
 
 /**
  * Writes one pager's page into a `page` query value and keeps the other pagers' pages.
@@ -26,7 +29,10 @@ const readPage = (value, id) => parseInt(String(value === undefined || value ===
  * @return {string|undefined} The new value, or `undefined` when every pager is on its first page.
  */
 const writePage = (value, id, page) => {
-  const pages = value === undefined || value === null || value === '' ? [] : String(value).split(',')
+  const pages =
+    value === undefined || value === null || value === ''
+      ? []
+      : String(value).split(',')
   while (pages.length <= id) pages.push('0')
   pages[id] = String(page || 0)
   while (pages.length && !parseInt(pages[pages.length - 1])) pages.pop()
@@ -165,7 +171,7 @@ export default {
     viewId: {
       type: String,
       default: null,
-    }
+    },
   },
 
   /**
@@ -184,12 +190,16 @@ export default {
         sort: model.sort || null,
       },
       resource: null,
-      view: false
+      view: false,
     }
   },
 
   fetchKey(getCounter) {
-    const parts = ['DruxtView', this.viewId || this.uuid, this.displayId].filter((o) => o)
+    const parts = [
+      'DruxtView',
+      this.viewId || this.uuid,
+      this.displayId,
+    ].filter((o) => o)
     return [...parts, getCounter(parts.join(':'))].join(':')
   },
 
@@ -201,14 +211,18 @@ export default {
      * @type {string[]}
      */
     attachments_after() {
-      if (!((((this.view || {}).data || {}).attributes || {}).display)) return false
+      if (!(((this.view || {}).data || {}).attributes || {}).display)
+        return false
 
       const displays = this.view.data.attributes.display
-      return Object.keys(displays).filter(key => {
-        return displays[key].display_plugin === 'attachment'
-          && displays[key].display_options.attachment_position === 'after'
-          && typeof displays[key].display_options.displays[this.displayId] !== 'undefined'
-        })
+      return Object.keys(displays).filter((key) => {
+        return (
+          displays[key].display_plugin === 'attachment' &&
+          displays[key].display_options.attachment_position === 'after' &&
+          typeof displays[key].display_options.displays[this.displayId] !==
+            'undefined'
+        )
+      })
     },
 
     /**
@@ -217,14 +231,18 @@ export default {
      * @type {string[]}
      */
     attachments_before() {
-      if (!((((this.view || {}).data || {}).attributes || {}).display)) return false
+      if (!(((this.view || {}).data || {}).attributes || {}).display)
+        return false
 
       const displays = this.view.data.attributes.display
-      return Object.keys(displays).filter(key => {
-        return displays[key].display_plugin === 'attachment'
-          && displays[key].display_options.attachment_position === 'before'
-          && typeof displays[key].display_options.displays[this.displayId] !== 'undefined'
-        })
+      return Object.keys(displays).filter((key) => {
+        return (
+          displays[key].display_plugin === 'attachment' &&
+          displays[key].display_options.attachment_position === 'before' &&
+          typeof displays[key].display_options.displays[this.displayId] !==
+            'undefined'
+        )
+      })
     },
 
     /**
@@ -244,11 +262,12 @@ export default {
     display() {
       if (!(((this.view || {}).data || {}).attributes || {}).display) return {}
 
-      if (this.display_id === 'default') return this.view.data.attributes.display[this.display_id]
+      if (this.display_id === 'default')
+        return this.view.data.attributes.display[this.display_id]
 
       return merge(
         this.view.data.attributes.display['default'],
-        this.view.data.attributes.display[this.displayId]
+        this.view.data.attributes.display[this.displayId],
       )
     },
 
@@ -258,7 +277,9 @@ export default {
      * @type {object[]}
      */
     filters() {
-      return Object.values(((this.display || {}).display_options || {}).filters || {}).filter(filter => filter.exposed)
+      return Object.values(
+        ((this.display || {}).display_options || {}).filters || {},
+      ).filter((filter) => filter.exposed)
     },
 
     /**
@@ -285,11 +306,13 @@ export default {
     filterKeys() {
       return this.filters.reduce((keys, filter) => {
         const expose = filter.expose || {}
-        return keys.concat([
-          expose.identifier,
-          expose.use_operator && expose.operator_id,
-          filter.is_grouped && (filter.group_info || {}).identifier,
-        ].filter((key) => key))
+        return keys.concat(
+          [
+            expose.identifier,
+            expose.use_operator && expose.operator_id,
+            filter.is_grouped && (filter.group_info || {}).identifier,
+          ].filter((key) => key),
+        )
       }, [])
     },
 
@@ -312,9 +335,12 @@ export default {
     mode() {
       if (!this.display || !this.display.display_options) return 'default'
 
-      if (!this.display.display_options.row.type.includes('entity:')) return 'default'
+      if (!this.display.display_options.row.type.includes('entity:'))
+        return 'default'
 
-      return (this.display.display_options.row.options || {}).view_mode || 'default'
+      return (
+        (this.display.display_options.row.options || {}).view_mode || 'default'
+      )
     },
 
     /**
@@ -359,7 +385,12 @@ export default {
      * @type {boolean}
      */
     showSorts() {
-      return !!(((((this.display || {}).display_options || {}).exposed_form || {}).options || {}).expose_sort_order && this.sorts.length)
+      return !!(
+        (
+          (((this.display || {}).display_options || {}).exposed_form || {})
+            .options || {}
+        ).expose_sort_order && this.sorts.length
+      )
     },
 
     /**
@@ -368,7 +399,9 @@ export default {
      * @type {object[]}
      */
     sorts() {
-      return Object.values(((this.display || {}).display_options || {}).sorts || {}).filter(sort => sort.exposed)
+      return Object.values(
+        ((this.display || {}).display_options || {}).sorts || {},
+      ).filter((sort) => sort.exposed)
     },
 
     /**
@@ -378,10 +411,15 @@ export default {
      * @private
      */
     storedResults() {
-      const viewId = this.viewId || (((this.view || {}).data || {}).attributes || {}).drupal_internal__id
+      const viewId =
+        this.viewId ||
+        (((this.view || {}).data || {}).attributes || {}).drupal_internal__id
       // The views store is one module named `druxt/views`. Its state is under
       // that key.
-      return ((((this.$store.state['druxt/views'] || {}).results || {})[viewId] || {})[this.displayId] || {})[this.lang] || {}
+      return (
+        ((((this.$store.state['druxt/views'] || {}).results || {})[viewId] ||
+          {})[this.displayId] || {})[this.lang] || {}
+      )
     },
 
     /**
@@ -399,7 +437,8 @@ export default {
       // A navigation that commits replaces a write still pending. That write
       // won't commit now, and the next write starts from this query.
       const pending = this.$router && pendingQueries.get(this.$router)
-      if (pending && stringify(pending) !== stringify(to || {})) pendingQueries.delete(this.$router)
+      if (pending && stringify(pending) !== stringify(to || {}))
+        pendingQueries.delete(this.$router)
 
       // A URL the view wrote itself is not a reset. The marker covers the next
       // change only, which is either that navigation or one that replaced it.
@@ -419,7 +458,8 @@ export default {
       // A filter neither query holds came from a parent, not the URL, so it
       // stays.
       if (this.view) {
-        if (this.applyRoute(to, true, this.keptFilter(from))) this.fetchResults()
+        if (this.applyRoute(to, true, this.keptFilter(from)))
+          this.fetchResults()
         return
       }
 
@@ -442,7 +482,12 @@ export default {
       // A view kept out of the URL opens the new display at its page there,
       // and keeps the filter and sort it has.
       if (this.view && this.$route) {
-        if (this.writesRoute()) this.applyRoute(this.$route.query, false, this.keptFilter(this.$route.query))
+        if (this.writesRoute())
+          this.applyRoute(
+            this.$route.query,
+            false,
+            this.keptFilter(this.$route.query),
+          )
         else this.model.page = this.fromRoute(this.$route.query).page
       }
       this.$fetch()
@@ -515,23 +560,32 @@ export default {
       // results under this view's query. Show those results instead of
       // fetching.
       const follow = () => {
-        const replaced = this._druxtResultsKey && this.storedResults[this._druxtResultsKey]
+        const replaced =
+          this._druxtResultsKey && this.storedResults[this._druxtResultsKey]
         if (replaced) this.resource = replaced
         return !!replaced
       }
-      this.$watch(() => [slot(), this.hasStoredResults], ([to, stored], [from, wasStored]) => {
-        if (to !== from || !wasStored || stored) return
-        if (!this._fetchPromise) return follow() || this.fetchAgain()
-        this._fetchPromise.then(() => {
-          if (slot() === to && !this.hasStoredResults && !follow()) this.$fetch()
-        })
-      })
+      this.$watch(
+        () => [slot(), this.hasStoredResults],
+        ([to, stored], [from, wasStored]) => {
+          if (to !== from || !wasStored || stored) return
+          if (!this._fetchPromise) return follow() || this.fetchAgain()
+          this._fetchPromise.then(() => {
+            if (slot() === to && !this.hasStoredResults && !follow())
+              this.$fetch()
+          })
+        },
+      )
 
       // A view Drupal refused has no results in the store to follow. When all
       // results are cleared, as they are after a sign-in, ask Drupal again.
-      this.$watch(() => (this.$store.state['druxt/views'] || {}).results, (to, from) => {
-        if (to !== from && this._druxtRefused && !this.hasStoredResults) this.fetchAgain()
-      })
+      this.$watch(
+        () => (this.$store.state['druxt/views'] || {}).results,
+        (to, from) => {
+          if (to !== from && this._druxtRefused && !this.hasStoredResults)
+            this.fetchAgain()
+        },
+      )
     }
   },
 
@@ -542,7 +596,9 @@ export default {
     if (this.$isServer) return
     if (!this.resource || this.hasStoredResults) return
     const json = JSON.stringify(this.resource)
-    const key = Object.keys(this.storedResults).find((o) => JSON.stringify(this.storedResults[o]) === json)
+    const key = Object.keys(this.storedResults).find(
+      (o) => JSON.stringify(this.storedResults[o]) === json,
+    )
     if (key === undefined) return
     this._druxtResultsKey = key
     this.resource = this.storedResults[key]
@@ -552,7 +608,8 @@ export default {
     // A view that mounts without results while it isn't fetching was rendered on
     // the server, and Drupal refused its results there. Mark it as refused, so
     // that the next flush fetches them.
-    if (!this.resource && !(this.$fetchState || {}).pending) this._druxtRefused = true
+    if (!this.resource && !(this.$fetchState || {}).pending)
+      this._druxtRefused = true
 
     // If static, re-fetch data allowing for cache-bypass.
     // @TODO - Don't re-fetch in serverless configuration.
@@ -560,7 +617,8 @@ export default {
       // `nuxt generate` rendered the page without a query, and the view opens
       // with the first page. It takes what it owns of the URL the page opened
       // at, as a server-rendered view does, before the URL hears from it.
-      if (this.view && this.$route) this.applyRoute(this.$route.query, false, (this.value || {}).filter)
+      if (this.view && this.$route)
+        this.applyRoute(this.$route.query, false, (this.value || {}).filter)
       this.$fetch()
     }
   },
@@ -619,7 +677,7 @@ export default {
       if (typeof settings.route === 'boolean') return settings.route
       const own = (this.settings || {}).route
       if (own !== undefined) return own !== false
-      return ((((this.$druxt || {}).settings || {}).views || {}).route) !== false
+      return (((this.$druxt || {}).settings || {}).views || {}).route !== false
     },
 
     /**
@@ -634,7 +692,9 @@ export default {
       const { page, sort } = this.fromRoute(query)
       let { filter } = this.fromRoute(query)
       const filterKeys = this.filterKeys || []
-      const keep = Object.entries(kept || {}).filter(([key]) => filterKeys.includes(key) && !(key in filter))
+      const keep = Object.entries(kept || {}).filter(
+        ([key]) => filterKeys.includes(key) && !(key in filter),
+      )
       filter = { ...Object.fromEntries(keep), ...filter }
       const json = JSON.stringify(filter)
       const changed = {
@@ -650,7 +710,9 @@ export default {
       // The model watchers leave the URL alone for this change: it came from
       // the URL, which may spell the same values another way.
       this.fromRouteQuery = true
-      this.$nextTick(() => { this.fromRouteQuery = false })
+      this.$nextTick(() => {
+        this.fromRouteQuery = false
+      })
       if (replace) {
         this.model = { ...this.model, filter, page, sort }
         return true
@@ -676,7 +738,11 @@ export default {
       const sortIds = this.sortIds || []
 
       return {
-        filter: Object.fromEntries(Object.entries(model.filter || {}).filter(([key]) => filterKeys.includes(key))),
+        filter: Object.fromEntries(
+          Object.entries(model.filter || {}).filter(([key]) =>
+            filterKeys.includes(key),
+          ),
+        ),
         page: this.showPager ? readPage(model.page, this.pagerId || 0) : null,
         sort: sortIds.includes(model.sort) ? model.sort : null,
       }
@@ -691,7 +757,11 @@ export default {
      */
     keptFilter(query) {
       const { filter } = this.fromRoute(query)
-      return Object.fromEntries(Object.entries((this.model || {}).filter || {}).filter(([key]) => !(key in filter)))
+      return Object.fromEntries(
+        Object.entries((this.model || {}).filter || {}).filter(
+          ([key]) => !(key in filter),
+        ),
+      )
     },
 
     /**
@@ -712,7 +782,8 @@ export default {
       if (!this.$router || !this.$route) return
       if (!this.writesRoute()) return
 
-      const current = pendingQueries.get(this.$router) || this.$route.query || {}
+      const current =
+        pendingQueries.get(this.$router) || this.$route.query || {}
       const query = { ...current }
 
       if (this.showPager) {
@@ -724,19 +795,30 @@ export default {
       const filterKeys = this.filterKeys || []
       if (filterKeys.length) {
         // Flat, as Vue Router writes it: filter[difficulty]=easy.
-        const flat = (values) => stringify(values, { skipNulls: true }).split('&').filter((o) => o)
-          .map((pair) => pair.split('=').map(decodeURIComponent))
-          .filter(([, value]) => value !== '')
+        const flat = (values) =>
+          stringify(values, { skipNulls: true })
+            .split('&')
+            .filter((o) => o)
+            .map((pair) => pair.split('=').map(decodeURIComponent))
+            .filter(([, value]) => value !== '')
         if (query.filter && typeof query.filter === 'object') {
-          for (const [key, value] of flat({ filter: query.filter })) query[key] = value
+          for (const [key, value] of flat({ filter: query.filter }))
+            query[key] = value
           delete query.filter
         }
 
-        const owned = (key) => filterKeys.some((id) => key === `filter[${id}]` || key.startsWith(`filter[${id}][`))
+        const owned = (key) =>
+          filterKeys.some(
+            (id) => key === `filter[${id}]` || key.startsWith(`filter[${id}][`),
+          )
         for (const key of Object.keys(query)) {
           if (owned(key)) delete query[key]
         }
-        const filter = Object.fromEntries(Object.entries(this.model.filter || {}).filter(([key]) => filterKeys.includes(key)))
+        const filter = Object.fromEntries(
+          Object.entries(this.model.filter || {}).filter(([key]) =>
+            filterKeys.includes(key),
+          ),
+        )
         for (const [key, value] of flat({ filter })) query[key] = value
       }
 
@@ -749,7 +831,11 @@ export default {
       // A query equal to the one the view started from is still written when
       // the view has a write pending, so it replaces that write.
       const sorted = { sort: (a, b) => a.localeCompare(b) }
-      if (this.routeQuery === undefined && stringify(query, sorted) === stringify(current, sorted)) return
+      if (
+        this.routeQuery === undefined &&
+        stringify(query, sorted) === stringify(current, sorted)
+      )
+        return
       this.routeQuery = stringify(query)
       const router = this.$router
       const navigation = router.replace({ hash: this.$route.hash, query })
@@ -778,7 +864,8 @@ export default {
       // Check all filters for 'bundle' plugin with bundle data, and use if
       // found build resourceTypes array.
       if ((settings.query || {}).bundleFilter === true) {
-        const filters = ((this.display || {}).display_options || {}).filters || []
+        const filters =
+          ((this.display || {}).display_options || {}).filters || []
         Object.values(filters).map((filter) => {
           if (filter.plugin_id === 'bundle' && filter.value) {
             Object.keys(filter.value).map((bundle) => {
@@ -791,7 +878,10 @@ export default {
       // Filter fields.
       if ((resourceTypes || []).length) {
         for (const resourceType of resourceTypes) {
-          query[`fields[${resourceType}]`] = ['uuid', ...(settings.query || {}).fields || []].join(',')
+          query[`fields[${resourceType}]`] = [
+            'uuid',
+            ...((settings.query || {}).fields || []),
+          ].join(',')
         }
       }
 
@@ -810,7 +900,11 @@ export default {
 
       // Exposed filters, the view's own.
       const filterKeys = this.filterKeys || []
-      const filter = Object.fromEntries(Object.entries(this.model.filter || {}).filter(([key]) => filterKeys.includes(key)))
+      const filter = Object.fromEntries(
+        Object.entries(this.model.filter || {}).filter(([key]) =>
+          filterKeys.includes(key),
+        ),
+      )
       if (Object.entries(filter).length) {
         query['views-filter'] = filter
       }
@@ -837,8 +931,8 @@ export default {
     ...mapActions({
       getCollection: 'druxt/getCollection',
       getResource: 'druxt/getResource',
-      getResults: 'druxt/views/getResults'
-    })
+      getResults: 'druxt/views/getResults',
+    }),
   },
 
   /** DruxtModule settings */
@@ -853,11 +947,14 @@ export default {
      * @param {string} context.viewId - The View ID.
      * @returns {ComponentOptions}
      */
-    componentOptions: ({ displayId, uuid, view, viewId }) => ([
-      [viewId || ((view.data || {}).attributes || {}).drupal_internal__id, displayId],
+    componentOptions: ({ displayId, uuid, view, viewId }) => [
+      [
+        viewId || ((view.data || {}).attributes || {}).drupal_internal__id,
+        displayId,
+      ],
       [uuid || (view.data || {}).id, displayId],
-      [displayId]
-    ]),
+      [displayId],
+    ],
 
     /**
      * Fetch View configuration resource.
@@ -877,7 +974,10 @@ export default {
           const collection = await this.getCollection({
             prefix: lang,
             type: this.type,
-            query: new DrupalJsonApiParams().addFilter('drupal_internal__id', this.viewId)
+            query: new DrupalJsonApiParams().addFilter(
+              'drupal_internal__id',
+              this.viewId,
+            ),
           })
           if (this.lang === lang) this.view = { data: collection.data[0] }
         }
@@ -885,7 +985,8 @@ export default {
         // With the display known, the view keeps only what it owns of the URL
         // it opened with. A filter the URL doesn't hold keeps the value a
         // parent binds with `v-model`.
-        if (this.$route) this.applyRoute(this.$route.query, false, (this.value || {}).filter)
+        if (this.$route)
+          this.applyRoute(this.$route.query, false, (this.value || {}).filter)
       }
     },
 
@@ -898,7 +999,9 @@ export default {
       // The `route` setting this request runs with, for writes made before
       // the settings are published.
       this._druxtRoute = settings.route
-      const viewId = this.viewId || (((this.view || {}).data || {}).attributes || {}).drupal_internal__id
+      const viewId =
+        this.viewId ||
+        (((this.view || {}).data || {}).attributes || {}).drupal_internal__id
       if (viewId) {
         // Check if we need to bypass cache.
         let bypassCache = false
@@ -924,13 +1027,21 @@ export default {
             prefix: lang,
             query,
             viewId,
-            bypassCache
+            bypassCache,
           })
-        } while (this.lang === lang && query !== stringify(this.getQuery(settings)))
+        } while (
+          this.lang === lang &&
+          query !== stringify(this.getQuery(settings))
+        )
         // The filter, page and sort of these results, and of the view as it
         // is when asked. `fetchResults()` compares the two for a change made
         // after this request, while Nuxt still holds the fetch.
-        this._druxtWanted = () => JSON.stringify([this.lang, this.displayId, stringify(this.getQuery(settings))])
+        this._druxtWanted = () =>
+          JSON.stringify([
+            this.lang,
+            this.displayId,
+            stringify(this.getQuery(settings)),
+          ])
         this._druxtShown = JSON.stringify([lang, this.displayId, query])
         // The store answers false for a request that failed with nothing
         // kept, and everything that reads the resource, the pager's prop
@@ -944,7 +1055,9 @@ export default {
 
         // Find the query the results are stored under. The flush watcher looks
         // there for results that replace them.
-        this._druxtResultsKey = Object.keys(this.storedResults).find((key) => this.storedResults[key] === this.resource)
+        this._druxtResultsKey = Object.keys(this.storedResults).find(
+          (key) => this.storedResults[key] === this.resource,
+        )
 
         // A flush during the request stops the store from keeping the answer.
         // That answer may be from before the flush, such as a signed-in copy
@@ -972,7 +1085,7 @@ export default {
       mode: vm.mode,
       pager: vm.pager,
       results: vm.results,
-      view: vm.view
+      view: vm.view,
     }),
 
     /**
@@ -987,13 +1100,20 @@ export default {
 
       // Start with the `nuxt.config.js` `druxt.settings.views` settings and
       // merge the Wrapper component settings on top.
-      let mergedSettings = merge(($druxt.settings || {}).views || {}, wrapperSettings || {}, { arrayMerge: (dest, src) => src })
+      let mergedSettings = merge(
+        ($druxt.settings || {}).views || {},
+        wrapperSettings || {},
+        { arrayMerge: (dest, src) => src },
+      )
       // Merge the DruxtViews component `settings` property on top.
-      mergedSettings = merge(mergedSettings || {}, settings || {}, { arrayMerge: (dest, src) => src })
+      mergedSettings = merge(mergedSettings || {}, settings || {}, {
+        arrayMerge: (dest, src) => src,
+      })
 
       // Evaluate the bypass cache function.
       if (typeof (mergedSettings.query || {}).bypassCache === 'function') {
-        mergedSettings.query.bypassCache = !!mergedSettings.query.bypassCache(context)
+        mergedSettings.query.bypassCache =
+          !!mergedSettings.query.bypassCache(context)
       }
 
       return {
@@ -1033,134 +1153,162 @@ export default {
       // Ensure an ID or UUID.
       if (!this.viewId && !this.uuid) {
         return {
-          default: () => h(
-            'DruxtDebug',
-            { props: { summary: "Missing required 'uuid' or 'viewId' prop.", }},
-            [h('p', "The DruxtView component requires either the 'uuid' or 'viewId' prop to be set.")]
-          )
+          default: () =>
+            h(
+              'DruxtDebug',
+              {
+                props: { summary: "Missing required 'uuid' or 'viewId' prop." },
+              },
+              [
+                h(
+                  'p',
+                  "The DruxtView component requires either the 'uuid' or 'viewId' prop to be set.",
+                ),
+              ],
+            ),
         }
       }
 
       // Headers.
-      scopedSlots.header = () => Object.entries(this.headers).map(([key, header]) => h('span', {
-        domProps: { innerHTML: (header.content || {}).value }, key
-      }))
+      scopedSlots.header = () =>
+        Object.entries(this.headers).map(([key, header]) =>
+          h('span', {
+            domProps: { innerHTML: (header.content || {}).value },
+            key,
+          }),
+        )
 
       // Exposed filters.
       if (this.filters.length) {
-        scopedSlots.filters = (attrs) => h('DruxtViewsFilters', {
-          attrs: { ...attrs },
-          on: {
-            input: (value) => {
-              this.model.filter = value
-            }
-          },
-          ref: 'filters',
-          props: {
-            filters: this.filters,
-            value: this.model.filter,
-            ...(((this.display || {}).display_options || {}).exposed_form || {})
-          },
-        })
+        scopedSlots.filters = (attrs) =>
+          h('DruxtViewsFilters', {
+            attrs: { ...attrs },
+            on: {
+              input: (value) => {
+                this.model.filter = value
+              },
+            },
+            ref: 'filters',
+            props: {
+              filters: this.filters,
+              value: this.model.filter,
+              ...(((this.display || {}).display_options || {}).exposed_form ||
+                {}),
+            },
+          })
       }
 
       // Exposed sorts.
       if (this.showSorts) {
-        scopedSlots.sorts = (attrs) => h('DruxtViewsSorts', {
-          attrs: { ...attrs },
-          on: {
-            input: (value) => {
-              this.model.sort = value
-            }
-          },
-          ref: 'sorts',
-          props: {
-            route: ((this.component || {}).settings || {}).route !== false,
-            sorts: this.sorts,
-            value: this.model.sort,
-            ...(((this.display || {}).display_options || {}).exposed_form || {})
-          }
-        })
+        scopedSlots.sorts = (attrs) =>
+          h('DruxtViewsSorts', {
+            attrs: { ...attrs },
+            on: {
+              input: (value) => {
+                this.model.sort = value
+              },
+            },
+            ref: 'sorts',
+            props: {
+              route: ((this.component || {}).settings || {}).route !== false,
+              sorts: this.sorts,
+              value: this.model.sort,
+              ...(((this.display || {}).display_options || {}).exposed_form ||
+                {}),
+            },
+          })
       }
 
       // Attachments before.
       if (this.attachments_before) {
-        scopedSlots.attachments_before = (attrs) => this.attachments_before.map((displayId) => h('DruxtView', {
-          attrs: { ...attrs },
-          key: displayId,
-          ref: 'attachments_before',
-          props: {
-            displayId,
-            langcode: this.lang,
-            type: this.type,
-            uuid: this.uuid,
-            viewId: this.viewId,
-          },
-        }))
+        scopedSlots.attachments_before = (attrs) =>
+          this.attachments_before.map((displayId) =>
+            h('DruxtView', {
+              attrs: { ...attrs },
+              key: displayId,
+              ref: 'attachments_before',
+              props: {
+                displayId,
+                langcode: this.lang,
+                type: this.type,
+                uuid: this.uuid,
+                viewId: this.viewId,
+              },
+            }),
+          )
       }
 
       // Results.
       scopedSlots.results = (attrs) => {
         if (!this.results.length) {
-          return Object.values(((this.display || {}).display_options || {}).empty || {})
+          return Object.values(
+            ((this.display || {}).display_options || {}).empty || {},
+          )
             .filter((o) => o.plugin_id === 'text_custom')
             .map((empty) => {
               return h('div', { domProps: { innerHTML: empty.content } })
             })
         }
 
-        return this.results.map((result) => h('DruxtEntity', {
-          attrs: { ...attrs },
-          key: result.id,
-          props: {
-            langcode: this.lang,
-            mode: this.mode,
-            type: result.type,
-            uuid: result.id
-          }
-        }))
+        return this.results.map((result) =>
+          h('DruxtEntity', {
+            attrs: { ...attrs },
+            key: result.id,
+            props: {
+              langcode: this.lang,
+              mode: this.mode,
+              type: result.type,
+              uuid: result.id,
+            },
+          }),
+        )
       }
 
       // Pager.
       if (this.showPager) {
-        scopedSlots.pager = (attrs) => h('DruxtViewsPager', {
-          attrs: { ...attrs },
-          on: {
-            input: (value) => {
-              this.model.page = value
-            }
-          },
-          ref: 'pager',
-          props: {
-            count: this.count,
-            resource: this.resource,
-            route: ((this.component || {}).settings || {}).route !== false,
-            value: this.model.page,
-            ...this.pager,
-          }
-        })
+        scopedSlots.pager = (attrs) =>
+          h('DruxtViewsPager', {
+            attrs: { ...attrs },
+            on: {
+              input: (value) => {
+                this.model.page = value
+              },
+            },
+            ref: 'pager',
+            props: {
+              count: this.count,
+              resource: this.resource,
+              route: ((this.component || {}).settings || {}).route !== false,
+              value: this.model.page,
+              ...this.pager,
+            },
+          })
       }
 
       // Attachments after.
       if (this.attachments_after) {
-        scopedSlots.attachments_after = (attrs) => this.attachments_after.map((displayId) => h('DruxtView', {
-          attrs: { ...attrs },
-          key: displayId,
-          ref: 'attachments_after',
-          props: {
-            displayId,
-            langcode: this.lang,
-            type: this.type,
-            uuid: this.uuid,
-            viewId: this.viewId,
-          },
-        }))
+        scopedSlots.attachments_after = (attrs) =>
+          this.attachments_after.map((displayId) =>
+            h('DruxtView', {
+              attrs: { ...attrs },
+              key: displayId,
+              ref: 'attachments_after',
+              props: {
+                displayId,
+                langcode: this.lang,
+                type: this.type,
+                uuid: this.uuid,
+                viewId: this.viewId,
+              },
+            }),
+          )
       }
 
       // Build default slot.
-      scopedSlots.default = (attrs) => Object.keys(scopedSlots)
-        .filter((key) => !['default', '_normalized'].includes(key))
-        .map((key) => scopedSlots[key](attrs))
+      scopedSlots.default = (attrs) =>
+        Object.keys(scopedSlots)
+          .filter((key) => !['default', '_normalized'].includes(key))
+          .map((key) => scopedSlots[key](attrs))
 
       return scopedSlots
     },
@@ -1169,12 +1317,12 @@ export default {
      * Druxt development template tool configuration.
      */
     template: {
-      debug: "{ view, results }",
+      debug: '{ view, results }',
       mixins: {
-        'DruxtViewsViewMixin': 'druxt-views'
-      }
-    }
-  }
+        DruxtViewsViewMixin: 'druxt-views',
+      },
+    },
+  },
 }
 
 /**

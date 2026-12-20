@@ -22,7 +22,8 @@
           class="coc-nav-item"
           :class="isNavActive(item) ? 'coc-nav-active' : 'coc-nav-muted'"
           @click="selectNav(item)"
-        >{{ item.label }}</button>
+          >{{ item.label }}</button
+        >
       </nav>
       <div class="mt-auto px-3 small" style="line-height: 1.6">
         <p v-if="$auth.loggedIn" class="mb-2">
@@ -37,14 +38,18 @@
         >
           Sign in to edit
         </button>
-        <p v-if="!$auth.loggedIn" data-testid="coc-test-creds" class="mb-2 coc-creds">
+        <p
+          v-if="!$auth.loggedIn"
+          data-testid="coc-test-creds"
+          class="mb-2 coc-creds"
+        >
           Test login: <strong class="text-white">admin</strong> /
           <strong class="text-white">druxt123</strong>
         </p>
         <p class="mb-0">
-          Writes go straight to Drupal's JSON:API — a real OAuth2
-          (Authorization Code + PKCE) round trip against the backend, not a
-          mock. No Drupal admin UI in the loop.
+          Writes go straight to Drupal's JSON:API — a real OAuth2 (Authorization
+          Code + PKCE) round trip against the backend, not a mock. No Drupal
+          admin UI in the loop.
         </p>
       </div>
     </aside>
@@ -57,7 +62,8 @@
           class="coc-menu-toggle btn btn-sm btn-outline-secondary"
           aria-label="Open menu"
           @click="mobileMenuOpen = true"
-        >&#9776;</button>
+          >&#9776;</button
+        >
         <h1 class="mb-0" style="font-size: 20px">{{ sectionTitle }}</h1>
         <span class="badge badge-light coc-count">{{ countLabel }}</span>
         <div class="ml-auto d-flex align-items-center" style="gap: 8px">
@@ -101,7 +107,9 @@
 
       <div class="coc-filters">
         <label class="d-flex flex-column">
-          <span class="coc-filter-label">{{ section === 'content' ? 'Search title' : 'Search name' }}</span>
+          <span class="coc-filter-label">{{
+            section === 'content' ? 'Search title' : 'Search name'
+          }}</span>
           <input
             v-model="q"
             data-testid="coc-search"
@@ -121,7 +129,9 @@
         >
           Needs attention only
         </button>
-        <span v-if="section === 'content'" class="ml-auto small text-muted">{{ issueSummary }}</span>
+        <span v-if="section === 'content'" class="ml-auto small text-muted">{{
+          issueSummary
+        }}</span>
       </div>
 
       <div v-if="section === 'content'" class="coc-table-shell">
@@ -161,14 +171,18 @@
           <span class="px-3 py-2">
             <span class="badge badge-light coc-type">{{ row.typeLabel }}</span>
           </span>
-          <div class="px-3 py-2 d-flex align-items-center" style="gap: 8px; min-width: 0">
+          <div
+            class="px-3 py-2 d-flex align-items-center"
+            style="gap: 8px; min-width: 0"
+          >
             <span class="text-truncate">{{ row.title }}</span>
             <span
               v-if="row.issue"
               :title="row.issue"
               class="badge badge-warning flex-shrink-0"
               style="font-size: 11px"
-            >{{ row.issue }}</span>
+              >{{ row.issue }}</span
+            >
           </div>
           <span class="px-3 py-2 text-secondary">{{ row.category }}</span>
           <span class="px-2 py-1">
@@ -184,10 +198,18 @@
             >
               <!-- Storage values are lowercase (easy/medium/hard); the
                    capitalized labels are just presentation. -->
-              <option value="" :selected="!row.difficulty">&mdash; not set &mdash;</option>
-              <option value="easy" :selected="row.difficulty === 'easy'">Easy</option>
-              <option value="medium" :selected="row.difficulty === 'medium'">Medium</option>
-              <option value="hard" :selected="row.difficulty === 'hard'">Hard</option>
+              <option value="" :selected="!row.difficulty"
+                >&mdash; not set &mdash;</option
+              >
+              <option value="easy" :selected="row.difficulty === 'easy'"
+                >Easy</option
+              >
+              <option value="medium" :selected="row.difficulty === 'medium'"
+                >Medium</option
+              >
+              <option value="hard" :selected="row.difficulty === 'hard'"
+                >Hard</option
+              >
             </select>
             <span v-else class="text-muted">n/a</span>
           </span>
@@ -197,18 +219,30 @@
               :value="row.prep"
               type="number"
               class="form-control form-control-sm"
-              @change="patchCell(row, 'field_preparation_time', $event.target.value)"
+              @change="
+                patchCell(row, 'field_preparation_time', $event.target.value)
+              "
             />
             <span v-else class="text-muted">n/a</span>
           </span>
           <span class="px-3 py-2 text-secondary">{{ row.words }}</span>
-          <span class="px-3 py-2 text-muted" style="font-size: 13px">{{ row.updated }}</span>
+          <span class="px-3 py-2 text-muted" style="font-size: 13px">{{
+            row.updated
+          }}</span>
           <span class="px-3 py-2" data-testid="coc-state">
             <span v-if="row.saving" class="coc-saving">
               <span class="coc-spinner"></span> Saving
             </span>
-            <span v-else-if="row.saved" class="text-success small font-weight-bold">&#10003; Saved</span>
-            <span v-else-if="row.failed" class="text-danger small font-weight-bold">&#9888; Failed</span>
+            <span
+              v-else-if="row.saved"
+              class="text-success small font-weight-bold"
+              >&#10003; Saved</span
+            >
+            <span
+              v-else-if="row.failed"
+              class="text-danger small font-weight-bold"
+              >&#9888; Failed</span
+            >
             <span v-else class="text-muted small">&mdash;</span>
           </span>
         </div>
@@ -249,40 +283,48 @@
               @change="patchCell(row, 'name', $event.target.value)"
             />
           </span>
-          <span class="px-3 py-2 text-muted" style="font-size: 13px">{{ row.updated }}</span>
+          <span class="px-3 py-2 text-muted" style="font-size: 13px">{{
+            row.updated
+          }}</span>
           <span class="px-3 py-2" data-testid="coc-state">
             <span v-if="row.saving" class="coc-saving">
               <span class="coc-spinner"></span> Saving
             </span>
-            <span v-else-if="row.saved" class="text-success small font-weight-bold">&#10003; Saved</span>
-            <span v-else-if="row.failed" class="text-danger small font-weight-bold">&#9888; Failed</span>
+            <span
+              v-else-if="row.saved"
+              class="text-success small font-weight-bold"
+              >&#10003; Saved</span
+            >
+            <span
+              v-else-if="row.failed"
+              class="text-danger small font-weight-bold"
+              >&#9888; Failed</span
+            >
             <span v-else class="text-muted small">&mdash;</span>
           </span>
         </div>
 
         <div class="coc-foot">
           <span class="small text-muted">
-            Recipe categories and tags - the same optimistic single-cell
-            editing as Content, over a different content type.
+            Recipe categories and tags - the same optimistic single-cell editing
+            as Content, over a different content type.
           </span>
         </div>
       </div>
     </main>
 
-    <b-modal
-      v-model="modalOpen"
-      size="lg"
-      hide-footer
-    >
+    <b-modal v-model="modalOpen" size="lg" hide-footer>
       <template #modal-title>
         <span class="coc-modal-title-main">Edit recipe</span>
-        <span v-if="modalRecipe" class="coc-modal-title-sub">{{ modalRecipe.title }}</span>
+        <span v-if="modalRecipe" class="coc-modal-title-sub">{{
+          modalRecipe.title
+        }}</span>
       </template>
       <div data-testid="coc-modal" class="coc-modal-form">
         <p class="small text-muted">
           DruxtEntityForm renders the full node--recipe form from the Drupal
-          form display. Anything beyond a single-cell edit happens here
-          rather than in the table.
+          form display. Anything beyond a single-cell edit happens here rather
+          than in the table.
         </p>
         <DruxtEntityForm
           v-if="modalOpen && modalRecipe"
@@ -368,7 +410,12 @@ export default {
 
     const articleParams = new DrupalJsonApiParams()
       .addFilter('status', '1')
-      .addFields('node--article', ['title', 'changed', 'field_body', 'field_tags'])
+      .addFields('node--article', [
+        'title',
+        'changed',
+        'field_body',
+        'field_tags',
+      ])
       .addInclude(['field_tags'])
       .addFields('taxonomy_term--tags', ['name'])
       .addPageLimit(50)
@@ -405,7 +452,7 @@ export default {
     ;[...(recipeRes.included || []), ...(articleRes.included || [])].forEach(
       (resource) => {
         this.$set(this.included, resource.id, resource)
-      }
+      },
     )
 
     this.recipes = recipeRes.data || []
@@ -442,13 +489,17 @@ export default {
       const row = this.rows.find((r) => r.editable)
       if (!row) return null
       const resource = this.recipes.find((r) => r.id === row.id)
-      return resource ? { id: resource.id, title: resource.attributes.title } : null
+      return resource
+        ? { id: resource.id, title: resource.attributes.title }
+        : null
     },
 
     decorated() {
       return [
         ...this.recipes.map((r) => {
-          const category = (this.names(r.relationships.field_recipe_category) || [])
+          const category = (
+            this.names(r.relationships.field_recipe_category) || []
+          )
             .filter(Boolean)
             .join(', ')
           return {
@@ -470,7 +521,9 @@ export default {
           type: 'node--article',
           typeLabel: 'Article',
           title: a.attributes.title,
-          category: (this.names(a.relationships.field_tags) || []).filter(Boolean).join(', '),
+          category: (this.names(a.relationships.field_tags) || [])
+            .filter(Boolean)
+            .join(', '),
           difficulty: null,
           prep: null,
           words: words((a.attributes.field_body || {}).value),
@@ -503,12 +556,12 @@ export default {
           return { ...row, difficulty, prep, issue }
         })
         .filter((row) =>
-          this.type === 'all' ? true : row.type === `node--${this.type}`
+          this.type === 'all' ? true : row.type === `node--${this.type}`,
         )
         .filter((row) =>
           this.q
             ? row.title.toLowerCase().includes(this.q.toLowerCase())
-            : true
+            : true,
         )
         .filter((row) => (this.issuesOnly ? !!row.issue : true))
 
@@ -556,9 +609,13 @@ export default {
       let out = this.decoratedTerms
         .map((row) => ({ ...row, name: value(row) }))
         .filter((row) =>
-          this.q ? row.name.toLowerCase().includes(this.q.toLowerCase()) : true
+          this.q ? row.name.toLowerCase().includes(this.q.toLowerCase()) : true,
         )
-        .sort((a, b) => a.typeLabel.localeCompare(b.typeLabel) || a.name.localeCompare(b.name))
+        .sort(
+          (a, b) =>
+            a.typeLabel.localeCompare(b.typeLabel) ||
+            a.name.localeCompare(b.name),
+        )
 
       return out.map((row) => this.withState(row))
     },
@@ -574,7 +631,8 @@ export default {
       return this.decorated.filter((r) => {
         // Edits are keyed by JSON:API field name - see rows().
         const edit = this.edits[r.id] || {}
-        const difficulty = 'field_difficulty' in edit ? edit.field_difficulty : r.difficulty
+        const difficulty =
+          'field_difficulty' in edit ? edit.field_difficulty : r.difficulty
         return (r.editable && !difficulty) || r.words < 130
       }).length
     },
@@ -728,10 +786,11 @@ export default {
           id: row.id,
           field,
           value,
-          detail:
-            ((((response.errors || [])[0] || {}).detail) ||
-              err.message ||
-              'The server rejected the change.')
+          detail: (
+            ((response.errors || [])[0] || {}).detail ||
+            err.message ||
+            'The server rejected the change.'
+          )
             .split('\n')
             .pop(),
           path: `PATCH /jsonapi/${row.type.replace('--', '/')}/${row.id}`,
@@ -742,7 +801,7 @@ export default {
     retry() {
       if (!this.error) return
       const found = [...this.decorated, ...this.decoratedTerms].find(
-        (r) => r.id === this.error.id
+        (r) => r.id === this.error.id,
       )
       if (!found) return
       const row = { id: this.error.id, type: found.type }
@@ -784,7 +843,8 @@ export default {
     },
 
     onModalError(response) {
-      const detail = ((((response || {}).errors || [])[0] || {}).detail) ||
+      const detail =
+        (((response || {}).errors || [])[0] || {}).detail ||
         'The full-form save was rejected.'
       this.error = {
         id: this.modalRecipe ? this.modalRecipe.id : null,
@@ -934,7 +994,9 @@ export default {
 }
 .coc-grid {
   display: grid;
-  grid-template-columns: 88px minmax(240px, 2fr) 150px 132px 108px 78px 130px 96px;
+  grid-template-columns:
+    88px minmax(240px, 2fr)
+    150px 132px 108px 78px 130px 96px;
   align-items: center;
   font-size: 14px;
 }

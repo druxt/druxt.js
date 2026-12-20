@@ -1,5 +1,7 @@
 <template>
-  <NuxtLink v-if="to" :to="to" class="taxonomy-term">{{ entity.attributes.name }}</NuxtLink>
+  <NuxtLink v-if="to" :to="to" class="taxonomy-term">{{
+    entity.attributes.name
+  }}</NuxtLink>
   <span v-else v-text="entity.attributes.name" />
 </template>
 
