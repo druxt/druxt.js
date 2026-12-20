@@ -1010,15 +1010,15 @@ describe('DruxtEntity renders from the store', () => {
     })
 
     // A form whose entity a test can change, on the recipes.
-    const mountRecipeForm = async () => {
+    const mountRecipeForm = async ({ langcode = 'en' } = {}) => {
       const { localVue, store: s } = setup()
       localVue.component('DruxtEntityForm', DruxtEntityForm)
       const $druxt = s.$druxt
       $druxt.settings = {}
       const reset = jest.fn()
       const root = mount({
-        template: '<div><DruxtEntityForm ref="form" type="node--recipe" :uuid="uuid" langcode="en" @reset="reset" /></div>',
-        data: () => ({ uuid: recipes[0].id }),
+        template: '<div><DruxtEntityForm ref="form" type="node--recipe" :uuid="uuid" :langcode="langcode" @reset="reset" /></div>',
+        data: () => ({ uuid: recipes[0].id, langcode }),
         methods: { reset },
       }, { localVue, store: s, mocks: { ...mocks, $druxt }, stubs: ['DruxtDebug', 'DruxtEntityFormButtons'] })
       await settle(localVue)
@@ -1097,6 +1097,74 @@ describe('DruxtEntity renders from the store', () => {
       expect(titleOf(form)).toBe(first.attributes.title)
       expect(form.dirty).toBe(false)
       expect(mockAxios.patch).toHaveBeenCalledTimes(1)
+    })
+
+    test('the first entity\'s copy in the previous language is not taken as this language\'s when uuid changes back', async () => {
+      mockAxios.__signIn('editor')
+      const { localVue, root, form } = await mountRecipeForm()
+      const first = recipes[0]
+      const { id } = recipes[1]
+      const other = hold('get', (url) => url.includes(`/node/recipe/${id}`))
+      const spanish = hold('get', (url) => url.includes(`/es/jsonapi/node/recipe/${first.id}`))
+      mockAxios.patch.mockClear()
+      try {
+        root.vm.uuid = id
+        await other.hit
+        // The language changes while the other entity loads, so the form still
+        // holds the first entity's English copy, and no Spanish copy is stored.
+        root.vm.langcode = 'es'
+        await localVue.nextTick()
+        root.vm.uuid = first.id
+        await localVue.nextTick()
+
+        // Until the Spanish copy loads, a save would send English values to
+        // the Spanish translation, so it sends nothing.
+        expect(await form.onSubmit()).toBe(false)
+        expect(mockAxios.patch).not.toHaveBeenCalled()
+      } finally {
+        spanish.release()
+        other.release()
+      }
+      await settle(localVue)
+      expect(form.model.attributes.langcode).toBe('es')
+    })
+
+    test('the other entity\'s answer is not taken once uuid changes back', async () => {
+      mockAxios.__signIn('editor')
+      const { localVue, store: s, root, form } = await mountRecipeForm()
+      const first = recipes[0]
+      const { id } = recipes[1]
+
+      // Drupal refuses the first entity when it fetches again after a flush,
+      // so the store holds no copy of it.
+      const get = mockAxios.get.getMockImplementation()
+      mockAxios.get.mockImplementation((url, config) => {
+        if (!decodeURIComponent(url).includes(`/node/recipe/${first.id}`)) return get(url, config)
+        const err = new Error('Request failed with status code 403')
+        err.response = { status: 403, statusText: 'Forbidden', data: { errors: [{ status: '403', title: 'Forbidden' }] } }
+        return Promise.reject(err)
+      })
+      s.dispatch('druxt/clearCache')
+      await settle(localVue)
+      expect(form.storedEntity).toBeFalsy()
+
+      const other = hold('get', (url) => url.includes(`/node/recipe/${id}`))
+      try {
+        root.vm.uuid = id
+        await other.hit
+        form.model = { ...form.model, attributes: { ...form.model.attributes, title: 'Typed while loading' } }
+        root.vm.uuid = first.id
+        await localVue.nextTick()
+        expect(titleOf(form)).toBe(first.attributes.title)
+      } finally {
+        other.release()
+      }
+      await settle(localVue)
+      mockAxios.get.mockImplementation(get)
+
+      // The first entity is still refused, so the form keeps its copy rather
+      // than showing the other entity under the first one's uuid.
+      expect(form.model.id).toBe(first.id)
     })
 
     test('a save that returns after the form moved to another entity leaves that entity alone', async () => {

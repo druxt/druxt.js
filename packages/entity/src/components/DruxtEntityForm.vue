@@ -132,7 +132,11 @@ export default {
       } else {
         const copy = typeof this._druxtPristine === 'string' ? JSON.parse(this._druxtPristine) : {}
         if (copy.id !== this.uuid) return
-        this.setModelFromStore({ ...copy, included: (this.model || {}).included })
+        // The copy keeps the language it loaded in, which a language change
+        // made meanwhile hasn't loaded yet. A save waits for that language.
+        const data = { ...copy, included: (this.model || {}).included }
+        this.setPristine(data, this._druxtPristineLang)
+        this.model = JSON.parse(JSON.stringify(data))
       }
     },
   },
