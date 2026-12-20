@@ -113,8 +113,8 @@ as `link.resolvable_uri`, and the menu item links to it. Older cores give only
 the link URI, so an `entity:node/33` link goes to the Drupal system path,
 `/node/33`, not its alias.
 
-A custom menu wrapper can apply the same rules with `getMenuLinkUrl` and
-`resolveMenuLink` from `druxt-menu`.
+A custom menu wrapper can apply the same rules with `getMenuLinkUrl` from
+`druxt-menu` and `resolveLink` from `druxt`. Link fields follow them too.
 
 ## Reducing JSON:API data
 

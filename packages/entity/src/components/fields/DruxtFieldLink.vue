@@ -27,6 +27,7 @@
 </template>
 
 <script>
+import { getLinkUrl } from 'druxt'
 import { deprecated, DruxtFieldMixin } from 'druxt-entity'
 
 /**
@@ -77,18 +78,25 @@ export default {
           props: {}
         }
 
+        // The URL comes from resolvable_uri when Drupal gives it, so a link
+        // keeps its language prefix and alias.
+        const url = getLinkUrl(link)
+
+        // Use <span> for links with no URL, such as <nolink>.
+        if (!url) {
+          links[key].component = 'span'
+        }
+
         // Use <a> for absolute URLs.
-        if (/^(?:[a-z]+:)?\/\//i.test(link.uri)) {
+        else if (/^(?:[a-z]+:)?\/\//i.test(url)) {
           links[key].component = 'a'
-          links[key].props.href = link.uri
+          links[key].props.href = url
         }
 
         // Use <nuxt-link> for relative links.
         else {
           links[key].component = 'nuxt-link'
-          // Remove 'internal:' prefix.
-          // @see - https://www.drupal.org/project/drupal/issues/3066751
-          links[key].props.to = link.uri.replace(/^internal:/, '')
+          links[key].props.to = url
         }
       }
 

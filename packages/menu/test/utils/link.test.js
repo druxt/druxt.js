@@ -1,4 +1,4 @@
-import { getMenuLinkUrl, resolveMenuLink } from '../../src/utils/link'
+import { getMenuLinkUrl } from '../../src/utils/link'
 
 describe('getMenuLinkUrl', () => {
   test.each([
@@ -19,38 +19,5 @@ describe('getMenuLinkUrl', () => {
     ['no attributes', undefined, ''],
   ])('reads %s', (_, attributes, expected) => {
     expect(getMenuLinkUrl(attributes)).toBe(expected)
-  })
-})
-
-describe('resolveMenuLink', () => {
-  const context = {
-    baseUrl: 'https://cms.example.com',
-    frontendUrl: 'https://www.example.com',
-  }
-
-  test.each([
-    ['an unrouted internal path', '/api', { to: { path: '/api' } }],
-    ['a path with query and hash', '/search?q=menu&tag=a&tag=b#results', { to: { path: '/search', query: { q: 'menu', tag: ['a', 'b'] }, hash: '#results' } }],
-    ['an empty URL', '', {}],
-    ['a missing URL', undefined, {}],
-    ['a Drupal host URL', 'https://cms.example.com/about', { to: { path: '/about' } }],
-    ['a frontend host URL', 'https://www.example.com/about?ref=menu', { to: { path: '/about', query: { ref: 'menu' } } }],
-    ['a frontend host URL over http', 'http://www.example.com/about', { to: { path: '/about' } }],
-    ['a protocol-relative Drupal host URL', '//cms.example.com/about', { to: { path: '/about' } }],
-    ['a Drupal public file', 'https://cms.example.com/sites/default/files/guide.pdf', { href: 'https://cms.example.com/sites/default/files/guide.pdf' }],
-    ['a Drupal private file', 'https://cms.example.com/system/files/report.pdf', { href: 'https://cms.example.com/system/files/report.pdf' }],
-    ['a relative file path', '/sites/default/files/guide.pdf', { href: '/sites/default/files/guide.pdf' }],
-    ['an external URL', 'https://github.com/druxt/druxt.js', { href: 'https://github.com/druxt/druxt.js' }],
-    ['a host that only starts with the Drupal host', 'https://cms.example.com.test/about', { href: 'https://cms.example.com.test/about' }],
-    ['the Drupal hostname on another port', 'https://cms.example.com:8443/about', { href: 'https://cms.example.com:8443/about' }],
-    ['a protocol-relative external URL', '//cdn.example.org/app.js', { href: '//cdn.example.org/app.js' }],
-    ['a mailto link', 'mailto:hello@example.com', { href: 'mailto:hello@example.com' }],
-    ['an unparsable URL', 'https://[invalid/about', { href: 'https://[invalid/about' }],
-  ])('resolves %s', (_, url, expected) => {
-    expect(resolveMenuLink(url, context)).toStrictEqual(expected)
-  })
-
-  test('treats absolute URLs as external when no host is known', () => {
-    expect(resolveMenuLink('https://www.example.com/about')).toStrictEqual({ href: 'https://www.example.com/about' })
   })
 })

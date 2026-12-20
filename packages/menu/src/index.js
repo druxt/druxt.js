@@ -23,16 +23,6 @@ export { DruxtMenu } from './menu.js'
 export { getMenuLinkUrl } from './utils/link.js'
 
 /**
- * Resolves how a menu item links to its URL.
- *
- * @type {Function}
- * @exports resolveMenuLink
- * @name resolveMenuLink
- * @see {@link ./utils/link|Menu links}
- */
-export { resolveMenuLink } from './utils/link.js'
-
-/**
  * The DruxtMenu vuex store.
  *
  * @type {object}

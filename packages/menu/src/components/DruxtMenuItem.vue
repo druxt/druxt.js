@@ -1,5 +1,6 @@
 <script>
-import { getMenuLinkUrl, resolveMenuLink } from 'druxt-menu'
+import { getFrontendUrl, resolveLink } from 'druxt'
+import { getMenuLinkUrl } from 'druxt-menu'
 
 /**
  * Used by the DruxtMenu component to render individual Druxt Wrapper themeable
@@ -53,15 +54,7 @@ export default {
      *
      * @type {string|undefined}
      */
-    frontendUrl: ({ $ssrContext }) => {
-      const { headers } = ($ssrContext || {}).req || {}
-      if (headers) {
-        const host = String(headers['x-forwarded-host'] || headers.host || '').split(',')[0].trim()
-        return host ? `//${host}` : undefined
-      }
-
-      return typeof window !== 'undefined' ? window.location.origin : undefined
-    },
+    frontendUrl: ({ $ssrContext }) => getFrontendUrl($ssrContext),
 
     /**
      * The parent DruxtMenu component, if present.
@@ -107,7 +100,7 @@ export default {
      * @returns {object} The link: `to` for the frontend router, `href` for a plain link, or neither for text.
      */
     resolveLink(entity) {
-      return resolveMenuLink(getMenuLinkUrl((entity || {}).attributes), {
+      return resolveLink(getMenuLinkUrl((entity || {}).attributes), {
         baseUrl: ((this.$druxt || {}).settings || {}).baseUrl,
         frontendUrl: this.frontendUrl,
       })

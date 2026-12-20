@@ -452,6 +452,61 @@ describe('DruxtField', () => {
     expect(wrapper.html()).toMatchSnapshot()
   })
 
+  describe('link - view', () => {
+    // Renders the route it was given, so tests can read it back.
+    const NuxtLink = {
+      name: 'NuxtLink',
+      props: ['to'],
+      render(h) {
+        return h('a', { attrs: { 'data-to': JSON.stringify(this.to) } }, this.$slots.default)
+      }
+    }
+
+    const renderLink = async (link) => {
+      const mockPage = await getMockResource('node--page')
+      const wrapper = await mountComponent({
+        entity: mockPage.data,
+        field: 'field_link',
+        schema: {
+          config: { schemaType: 'view' },
+          fields: [{ id: 'field_link', settings: { display: {} }, type: 'link' }],
+        },
+        data: { field_link: link },
+        options: { stubs: { NuxtLink } },
+      })
+      await wrapper.vm.$options.fetch.call(wrapper.vm)
+      const [element] = wrapper.element.firstElementChild.children
+      return element
+    }
+
+    afterEach(() => { delete mocks.$druxt.settings.baseUrl })
+
+    test('links to the resolvable_uri, with its language prefix', async () => {
+      const element = await renderLink({
+        title: 'Acerca de Umami',
+        uri: 'internal:/acerca-de-umami',
+        resolvable_uri: '/spanish/acerca-de-umami',
+      })
+      expect(JSON.parse(element.dataset.to)).toStrictEqual({ path: '/spanish/acerca-de-umami' })
+      expect(element.textContent).toBe('Acerca de Umami')
+    })
+
+    test('renders a <nolink> item as text', async () => {
+      const element = await renderLink({ title: 'Heading', uri: 'route:<nolink>', resolvable_uri: '' })
+      expect(element.tagName).toBe('SPAN')
+      expect(element.textContent).toBe('Heading')
+    })
+
+    test('routes an absolute URL on the Drupal host through the frontend router', async () => {
+      mocks.$druxt.settings.baseUrl = 'https://api.umami.demo.druxtjs.org'
+      const element = await renderLink({
+        title: 'Recipes',
+        uri: 'https://api.umami.demo.druxtjs.org/recipes?tag=12',
+      })
+      expect(JSON.parse(element.dataset.to)).toStrictEqual({ path: '/recipes', query: { tag: '12' } })
+    })
+  })
+
   test('text - form', async () => {
     const mockPage = await getMockResource('node--page')
     const wrapper = await mountComponent({

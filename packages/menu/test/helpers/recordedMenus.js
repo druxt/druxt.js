@@ -1,7 +1,7 @@
 import { DruxtMenu } from '../../src/menu'
 
-// Two menus recorded from a Drupal 11.4 site through both menu sources: the
-// `footer` menu, and a `probe` menu with a draft child and a <nolink> heading.
+// The `footer` menu, and a `probe` menu with a draft child and a <nolink>
+// heading, recorded from a Drupal 11.4 site through both menu sources.
 // The Umami site the rest of the suite answers from has no menu links of its
 // own.
 const recordings = {

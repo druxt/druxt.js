@@ -1,4 +1,5 @@
 <script>
+import { getFrontendUrl, getLinkUrl, resolveLink } from 'druxt'
 import { deprecated } from 'druxt-entity'
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
@@ -370,11 +371,18 @@ export default {
           }
 
           // Link: View.
+          // The URL comes from resolvable_uri when Drupal gives it, so a
+          // link keeps its language prefix and alias.
           if (this.isLink && schemaType === 'view') {
             if (!(item || {}).uri) return
-            return /^(?:[a-z]+:)?\/\//i.test(item.uri)
-              ? h('a', { attrs, domProps: { href: item.uri, target: '_blank' } }, [item.title])
-              : h('NuxtLink', { attrs, props: { to: item.uri.replace('internal:', '') } }, [item.title])
+            const { to, href } = resolveLink(getLinkUrl(item), {
+              baseUrl: ((this.$druxt || {}).settings || {}).baseUrl,
+              frontendUrl: getFrontendUrl(this.$ssrContext),
+            })
+            if (to) return h('NuxtLink', { attrs, props: { to } }, [item.title])
+            if (href) return h('a', { attrs, domProps: { href, target: '_blank' } }, [item.title])
+            // A link with no URL, such as <nolink>, renders as text.
+            return h('span', { attrs }, [item.title])
           }
 
           // Text: Form.
