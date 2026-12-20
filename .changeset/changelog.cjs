@@ -243,7 +243,12 @@ const pullFor = (commit) => {
   const repo = REPO.replace('https://github.com/', '')
   if (!token || !commit) return Promise.resolve(null)
 
-  return new Promise((resolve) => {
+  return new Promise((settle) => {
+    let deadline
+    const resolve = (author) => {
+      clearTimeout(deadline)
+      settle(author)
+    }
     const request = https.get(
       {
         host: 'api.github.com',
@@ -287,11 +292,15 @@ const pullFor = (commit) => {
     // A response cut off after its headers ends with neither 'end' nor a
     // request error. 'close' always comes, and a settled promise ignores it.
     request.on('close', () => resolve(null))
+    // The timeout above only notices a silent socket. A response that keeps
+    // sending and never ends is cut off here, and 'close' resolves it.
+    deadline = setTimeout(() => request.destroy(), github.deadline)
   })
 }
 
-// Exported as an object, so the tests can answer for GitHub.
-const github = { pullFor }
+// Exported as an object, so the tests can answer for GitHub. The deadline is
+// the longest a lookup may take, in milliseconds.
+const github = { pullFor, deadline: 30000 }
 
 /**
  * The people an entry thanks.

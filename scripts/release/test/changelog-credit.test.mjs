@@ -164,3 +164,33 @@ test('a response that breaks off settles the lookup', async () => {
     server.close()
   }
 })
+
+test('a response that never ends is given up after the deadline', async () => {
+  // Data arrives often enough that the socket's idle timeout never fires.
+  let trickle
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.write('[')
+    trickle = setInterval(() => response.write(' '), 50)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  https.get = (options, callback) =>
+    http.get({ ...options, host: '127.0.0.1', port }, callback)
+  process.env.GITHUB_TOKEN = 'test-token'
+  const deadline = github.deadline
+  github.deadline = 300
+
+  try {
+    const settled = await Promise.race([
+      pullFor(COMMIT).then((author) => ({ author })),
+      new Promise((resolve) => setTimeout(() => resolve('pending'), 2000)),
+    ])
+    assert.deepEqual(settled, { author: null })
+  } finally {
+    github.deadline = deadline
+    clearInterval(trickle)
+    server.closeAllConnections()
+    server.close()
+  }
+})
