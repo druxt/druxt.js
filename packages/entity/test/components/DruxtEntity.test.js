@@ -329,8 +329,21 @@ describe('DruxtEntity', () => {
     expect($fetch).toHaveBeenCalledTimes(2)
     DruxtEntity.watch.type.call({ $fetch })
     expect($fetch).toHaveBeenCalledTimes(3)
-    DruxtEntity.watch.uuid.call({ $fetch })
+    DruxtEntity.watch.uuid.call({ $fetch, fetchAgain: DruxtEntity.methods.fetchAgain })
     expect($fetch).toHaveBeenCalledTimes(4)
+  })
+
+  test('watch - uuid waits for a running fetch', async () => {
+    const $fetch = jest.fn()
+    let settle
+    const _fetchPromise = new Promise((resolve) => { settle = resolve })
+    DruxtEntity.watch.uuid.call({ $fetch, _fetchPromise, fetchAgain: DruxtEntity.methods.fetchAgain })
+    await Promise.resolve()
+    expect($fetch).not.toHaveBeenCalled()
+    settle()
+    await _fetchPromise
+    await Promise.resolve()
+    expect($fetch).toHaveBeenCalledTimes(1)
   })
 
   test('field labels in the entity\'s language', async () => {

@@ -116,6 +116,31 @@ export default {
     errors: ({ response }) => (response || {}).errors,
   },
 
+  /**
+   * Vue.js Watchers.
+   */
+  watch: {
+    /**
+     * Drops edits typed while another entity loads when `uuid` changes back
+     * to the entity the model still holds.
+     */
+    uuid() {
+      if (this.value !== undefined && this.value !== null) return
+      if (!this.uuid || (this.model || {}).id !== this.uuid) return
+      if (this.storedEntity && this.hasModelFields(this.storedEntity)) {
+        this.setModelFromStore(this.entity)
+      } else {
+        const copy = typeof this._druxtPristine === 'string' ? JSON.parse(this._druxtPristine) : {}
+        if (copy.id !== this.uuid) return
+        // The copy keeps the language it loaded in, which a language change
+        // made meanwhile hasn't loaded yet. A save waits for that language.
+        const data = { ...copy, included: (this.model || {}).included }
+        this.setPristine(data, this._druxtPristineLang)
+        this.model = JSON.parse(JSON.stringify(data))
+      }
+    },
+  },
+
   methods: {
     /**
      * Reset event handler:

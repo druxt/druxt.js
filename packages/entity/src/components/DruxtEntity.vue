@@ -303,7 +303,10 @@ export default {
       // none in any language. Drop them here and not in the fetch: the store
       // can hand over the next entity before the fetch runs.
       this._druxtDrafts = {}
-      this.$fetch()
+      // Nuxt 2's $fetch() hands back a running fetch, which is for the
+      // previous uuid and drops its answer. Wait for it to end, so the fetch
+      // started here is for this uuid.
+      this.fetchAgain()
     },
   },
 
@@ -678,9 +681,11 @@ export default {
         this.switchLanguage()
 
         // A value the parent sets while the request is pending wins over the
-        // response, and a language switch leaves it for the fetch the switch starts.
+        // response, and a language switch leaves it for the fetch the switch
+        // starts. So does a change of uuid: the answer is for another entity.
         const value = this.value
         const lang = this.lang
+        const uuid = this.uuid
 
         // Check if we need to bypass cache.
         let bypassCache = false
@@ -699,7 +704,7 @@ export default {
           query,
           bypassCache
         })
-        if (this.value !== value || this.lang !== lang) return
+        if (this.value !== value || this.lang !== lang || this.uuid !== uuid) return
 
         // Drupal refused an entity this component already shows, as it does
         // after a sign-out. Throw to show the component's error state in place
