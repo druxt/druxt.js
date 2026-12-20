@@ -76,7 +76,8 @@ export default {
     model(to, from) {
       if (to !== from) {
         /**
-         * Emitted with the selected sort ID when the reader picks a sort, so `v-model` stays in step.
+         * Emitted with the selected sort ID when the reader picks a sort, so
+         * `v-model` stays in step.
          *
          * @type {string}
          */
@@ -145,9 +146,9 @@ export default {
               'ul',
               this.sorts.map((sort) =>
                 h('li', [
-                  // A link to the sort, or a button for sorts kept out of the URL.
-                  // The view follows the URL the link opens, and the link doesn't set
-                  // the sort itself.
+                  // A link to the sort, or a button for sorts kept out of the
+                  // URL. The view follows the URL the link opens, and the link
+                  // doesn't set the sort itself.
                   self.route
                     ? h(
                         'NuxtLink',

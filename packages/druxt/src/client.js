@@ -84,7 +84,8 @@ const stripOrigin = (href, basePath) => {
 }
 
 /**
- * Serializes a query object, with nested values in bracket notation, such as `filter[status]=1`.
+ * Serializes a query object, with nested values in bracket notation, such as
+ * `filter[status]=1`.
  *
  * @param {object|Array} value - The query object, or a nested value.
  * @param {string} [name] - The encoded parameter name a nested value belongs to.
@@ -95,10 +96,12 @@ const stripOrigin = (href, basePath) => {
 const stringifyNested = (value, name) =>
   Object.entries(value)
     .map(([key, item]) => {
-      // A top-level value or array is serialized as before, nested ones in bracket notation.
+      // A top-level value or array is serialized as before, nested ones in
+      // bracket notation.
       if (!name && (!isNested(item) || Array.isArray(item)))
         return stringify({ [key]: item })
-      // A nested null is left out, as an `IS NULL` condition must have no value.
+      // A nested null is left out, as an `IS NULL` condition must have no
+      // value.
       if (item === null || typeof item === 'undefined') return ''
       const nested = name
         ? `${name}[${encodeURIComponent(key)}]`
@@ -166,15 +169,18 @@ class DruxtClient {
       })
     }
 
-    // Percent-encode the characters outside ASCII in each request's URL, as a browser does. Node writes one as it
-    // is given, which is no URL, so a language prefix such as `français` reached Drupal as a path it doesn't serve.
-    // What is already percent-encoded is left as written. Once per instance, as clients can share one.
+    // Percent-encode the characters outside ASCII in each request's URL, as a
+    // browser does. Node writes one as it is given, which is no URL, so a
+    // language prefix such as `français` reached Drupal as a path it doesn't
+    // serve. What is already percent-encoded is left as written. Once per
+    // instance, as clients can share one.
     if (this.axios.interceptors && !encoded.has(this.axios)) {
       encoded.add(this.axios)
       this.axios.interceptors.request.use((config) => {
         if (typeof config.url === 'string') {
           try {
-            // The host of an absolute URL is left as written, for Axios to send as a domain name.
+            // The host of an absolute URL is left as written, for Axios to send
+            // as a domain name.
             const [host] = config.url.match(
               /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#]*/i,
             ) || ['']
@@ -184,7 +190,8 @@ class DruxtClient {
                 .slice(host.length)
                 .replace(/[\u0080-\uffff]+/g, encodeURIComponent)
           } catch {
-            /* Half of a surrogate pair can't be encoded, so the URL is sent as written. */
+            // Half of a surrogate pair can't be encoded, so the URL is sent as
+            // written.
           }
         }
         return config
@@ -221,7 +228,8 @@ class DruxtClient {
 
       ...options,
     }
-    // A leading slash, so a prefix joins the endpoint as `/es/api` however it was given.
+    // A leading slash, so a prefix joins the endpoint as `/es/api` however it
+    // was given.
     this.options.endpoint = `/${String(this.options.endpoint).replace(/^\/+/, '')}`
 
     // Put the server cache under the instance, where it sees each request as
@@ -235,7 +243,8 @@ class DruxtClient {
     }
 
     // Share the index between clients on the same Axios instance, base URL,
-    // endpoint, resource config and prefixes, as an index's links follow the prefixes.
+    // endpoint, resource config and prefixes, as an index's links follow the
+    // prefixes.
     const indexKey = JSON.stringify([
       baseUrl,
       this.options.endpoint,
@@ -243,7 +252,8 @@ class DruxtClient {
       this.options.prefixes || null,
     ])
     this.indexKey = indexKey
-    // The generation moves on each clear, so an index fetched before one is not kept.
+    // The generation moves on each clear, so an index fetched before one is not
+    // kept.
     if (!indexCache.has(this.axios))
       indexCache.set(this.axios, { index: {}, requests: {}, generation: 0 })
     const cache = indexCache.get(this.axios)
@@ -258,12 +268,14 @@ class DruxtClient {
      *
      * @type {object}
      */
-    // Keyed by URL prefix, so without a prototype for a prefix such as `constructor` to find.
+    // Keyed by URL prefix, so without a prototype for a prefix such as
+    // `constructor` to find.
     this.index =
       cache.index[indexKey] || (cache.index[indexKey] = Object.create(null))
 
     /**
-     * Moves on each time `clearCache()` runs, so caches keyed by this client know to empty.
+     * Moves on each time `clearCache()` runs, so caches keyed by this client
+     * know to empty.
      *
      * @type {number}
      */
@@ -273,8 +285,9 @@ class DruxtClient {
   /**
    * Clear the caches this client holds, and the server's process cache.
    *
-   * Empties the JSON:API index and the process cache, and moves `cacheGeneration`
-   * on so results cached per client, such as menus, are fetched again.
+   * Empties the JSON:API index and the process cache, and moves
+   * `cacheGeneration` on so results cached per client, such as menus, are
+   * fetched again.
    *
    * @example @lang js
    * this.$druxt.clearCache()
@@ -357,7 +370,8 @@ class DruxtClient {
       return query.charAt(0) === '?' ? url + query : [url, query].join('?')
     }
 
-    // If Query is object with 'getQueryString' function, (e.g., drupal-jsonapi-params)...
+    // If Query is object with 'getQueryString' function, (e.g.,
+    // drupal-jsonapi-params)...
     if (
       typeof query === 'object' &&
       typeof query.getQueryString === 'function' &&
@@ -646,11 +660,12 @@ class DruxtClient {
    * @returns {object} The resource index object or the specified resource.
    */
   async getIndex(resource, langcode) {
-    // The index is kept by the URL prefix it's served at, which a langcode maps to.
+    // The index is kept by the URL prefix it's served at, which a langcode maps
+    // to.
     const prefix = this.urlPrefix(langcode)
     if (!(this.index || {})[prefix]) {
-      // Concurrent callers, on this client or another sharing the index,
-      // wait on one request. A failed request is dropped so the next call retries.
+      // Concurrent callers, on this client or another sharing the index, wait
+      // on one request. A failed request is dropped so the next call retries.
       const key = [this.indexKey, prefix || ''].join(':')
       const started = this.indexCache.generation
       let request = this.indexRequests[key]
@@ -768,10 +783,12 @@ class DruxtClient {
   }
 
   /**
-   * Puts a resource URL from an index under the prefix the index was asked at, when it names another language's.
+   * Puts a resource URL from an index under the prefix the index was asked at,
+   * when it names another language's.
    *
-   * With a default language that has no prefix, Drupal's Dynamic Page Cache can give `/es/jsonapi` the links of
-   * `/jsonapi`. Those links lead to English. Only a known language's prefix is replaced, so it needs the `prefixes`
+   * With a default language that has no prefix, Drupal's Dynamic Page Cache can
+   * give `/es/jsonapi` the links of `/jsonapi`. Those links lead to English.
+   * Only a known language's prefix is replaced, so it needs the `prefixes`
    * option.
    *
    * @private
@@ -782,7 +799,8 @@ class DruxtClient {
    */
   atPrefix(href, prefix) {
     if (!this.options.prefixes || typeof href !== 'string') return href
-    // Drupal writes a prefix such as `français` into its links as `fran%C3%A7ais`, so prefixes are compared decoded.
+    // Drupal writes a prefix such as `français` into its links as
+    // `fran%C3%A7ais`, so prefixes are compared decoded.
     const decode = (segment) => {
       try {
         return decodeURIComponent(segment)
@@ -797,11 +815,13 @@ class DruxtClient {
         .map(decode),
     )
     const endpoint = this.options.endpoint
-    // The endpoint as a whole path segment, so a prefix such as `jsonapi-es` is not taken for it.
+    // The endpoint as a whole path segment, so a prefix such as `jsonapi-es` is
+    // not taken for it.
     const isEndpoint = (path) =>
       path.startsWith(endpoint) &&
       /^([/?#]|$)/.test(path.slice(endpoint.length))
-    // A known prefix with the endpoint after it, before the endpoint alone, so a prefix named `jsonapi` is a prefix.
+    // A known prefix with the endpoint after it, before the endpoint alone, so
+    // a prefix named `jsonapi` is a prefix.
     const first = href.slice(1).split('/')[0]
     const at =
       known.has(decode(first)) && isEndpoint(href.slice(first.length + 1))
@@ -845,7 +865,8 @@ class DruxtClient {
     }
 
     let { href } = await this.getIndex(type, prefix)
-    // A type the index does not list, such as a View, is served under the prefix too.
+    // A type the index does not list, such as a View, is served under the
+    // prefix too.
     if (!href) {
       href =
         [this.urlPrefix(prefix), this.options.endpoint]
@@ -879,8 +900,8 @@ class DruxtClient {
    * @param {boolean} [options.bypassCache] - Fetch from Drupal even when the process cache holds the resource.
    *
    * @returns {object|boolean} The full JSON:API document; the requested resource is on the
-   *   `data` property, e.g. `result.data.attributes`. Returns `false` if either `type` or
-   *   `id` is missing.
+   *   `data` property, e.g. `result.data.attributes`. Returns `false` if either
+   *   `type` or `id` is missing.
    * @todo update method to take a context object instead of 4 parameters.
    */
   async getResource(type, id, query, prefix, options = {}) {
@@ -889,7 +910,8 @@ class DruxtClient {
     }
 
     let { href } = await this.getIndex(type, prefix)
-    // A type the index does not list, such as a View, is served under the prefix too.
+    // A type the index does not list, such as a View, is served under the
+    // prefix too.
     if (!href) {
       href =
         [this.urlPrefix(prefix), this.options.endpoint]
@@ -950,8 +972,10 @@ class DruxtClient {
   }
 
   /**
-   * Gives the URL prefix for a langcode, from the `prefixes` option, such as `spanish` for `es`. A langcode the map
-   * lacks, or a prefix, comes back unchanged. Without a langcode, it's the prefix of the `defaultLangcode` option.
+   * Gives the URL prefix for a langcode, from the `prefixes` option, such as
+   * `spanish` for `es`. A langcode the map lacks, or a prefix, comes back
+   * unchanged. Without a langcode, it's the prefix of the `defaultLangcode`
+   * option.
    *
    * @example @lang js
    * // With the prefixes { en: '', es: 'spanish' }:
@@ -984,7 +1008,8 @@ export { DruxtClient }
  *
  * @param {object} [axios] - Axios instance settings.
  * @param {object} [cache] - Server-side cache shared between requests that do not send credentials, each
- *   response kept for as long as its Cache-Control allows. Off by default. The Nuxt module turns it on in production.
+ *   response kept for as long as its Cache-Control allows. Off by default. The
+ *   Nuxt module turns it on in production.
  * @param {boolean} [cache.content=false] - Also keep entities, collections, views and route lookups, not only the index and menus.
  * @param {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, each counted with its URL and headers.
  * @param {number} [cache.ttl] - Seconds a cached response may live at most. It never extends Cache-Control.
@@ -992,14 +1017,14 @@ export { DruxtClient }
  * @param {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the session cookie name.
  * @param {boolean} [debug=false] - Enable Debug mode for verbose console log messages.
  * @param {string} [defaultLangcode] - The langcode a request without one asks for, under its prefix, such as `en` for
- *   `/en/jsonapi` with the prefixes `{ en: 'en', es: 'es' }`. Without it, such a request is unprefixed. The Nuxt
- *   module reads it from Drupal at build.
+ *   `/en/jsonapi` with the prefixes `{ en: 'en', es: 'es' }`. Without it, such
+ *   a request is unprefixed. The Nuxt module reads it from Drupal at build.
  * @param {string} [endpoint=jsonapi] - The JSON:API endpoint.
  * @param {string} [jsonapiResourceConfig=jsonapi_resource_config--jsonapi_resource_config] -
  *   The JSON:API resource config type, used for [JSON:API Extras](https://www.drupal.org/project/jsonapi_extras) support.
  * @param {object} [prefixes] - The URL prefix Drupal serves each langcode under, such as `{ en: '', es: 'spanish' }`,
- *   so a method's `prefix` argument takes a langcode. A langcode the map lacks is its own prefix. The Nuxt module reads
- *   it from Drupal at build.
+ *   so a method's `prefix` argument takes a langcode. A langcode the map lacks
+ *   is its own prefix. The Nuxt module reads it from Drupal at build.
  *
  * @see {@link https://github.com/axios/axios#request-config}
  *

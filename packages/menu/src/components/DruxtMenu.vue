@@ -258,7 +258,8 @@ export default {
         if (entity) {
           parent = entity.id
 
-          // Ensure that the parent is prefixed correctly if we're not using the JSON:API Menu Items module.
+          // Ensure that the parent is prefixed correctly if we're not using the
+          // JSON:API Menu Items module.
           if (typeof entity.attributes.bundle !== 'undefined') {
             parent = [entity.attributes.bundle, entity.id].join(':')
           }
@@ -313,7 +314,8 @@ export default {
      */
     async fetchData(settings) {
       if (!this.value) {
-        // A language switch while a request runs leaves its result for the fetch the switch starts.
+        // A language switch while a request runs leaves its result for the
+        // fetch the switch starts.
         const lang = this.lang
         await this.getMenu({
           name: this.name,

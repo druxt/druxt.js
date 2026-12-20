@@ -254,7 +254,8 @@ export default {
       const path = this.debug.path || this.path || this.$route.fullPath
       const lang = this.lang
       const route = await this.$store.dispatch('druxtRouter/getRoute', path)
-      // A new path or language while the route was fetched leaves it for the fetch that follows.
+      // A new path or language while the route was fetched leaves it for the
+      // fetch that follows.
       if (!this.isFetchCurrent(lang)) return
       this.model = route
 

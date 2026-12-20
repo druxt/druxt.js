@@ -1,6 +1,7 @@
 <script>
 /**
- * Renders the specified Druxt module component, with support for wrapper and inner elements.
+ * Renders the specified Druxt module component, with support for wrapper and
+ * inner elements.
  *
  * @example @lang vue
  * <Druxt
@@ -113,7 +114,8 @@ export default {
     model() {
       if (this.value !== this.model) {
         /**
-         * Emitted with the new value when the module component changes it, so `v-model` stays in step.
+         * Emitted with the new value when the module component changes it, so
+         * `v-model` stays in step.
          *
          * @type {*}
          */

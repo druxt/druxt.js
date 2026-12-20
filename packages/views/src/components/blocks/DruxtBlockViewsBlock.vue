@@ -12,7 +12,8 @@ import { DruxtBlocksBlockMixin } from 'druxt-blocks'
 /**
  * Views block.
  *
- * _This component is intended to be rendered by the `<DruxtBlock />` component._
+ * _This component is intended to be rendered by the `<DruxtBlock />`
+ * component._
  *
  * - Renders a Views block component.
  *

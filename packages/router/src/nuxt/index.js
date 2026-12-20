@@ -12,11 +12,13 @@ const extendComponent = (component) => ({ ...component, isAsync: false })
  * - Adds the Druxt router plugin.
  * - Adds the Druxt router Vuex store.
  *
- * The module function should not be used directly, but rather installed via your Nuxt configuration file.
+ * The module function should not be used directly, but rather installed via
+ * your Nuxt configuration file.
  *
  * Options are set on the root level `druxt` Nuxt config object.
  *
- * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal module.
+ * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal
+ * module.
  *
  * @see https://druxtjs.org/modules/router
  * @see https://druxtjs.org/explanation/nuxt-for-drupal-developers
@@ -79,7 +81,8 @@ const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
       options,
     })
 
-    // Each language's URL prefix, read from Drupal, with the ones in the options over them.
+    // Each language's URL prefix, read from Drupal, with the ones in the
+    // options over them.
     const druxt = new DruxtClient(options.baseUrl, {
       ...options,
       // Disable API Proxy, as Proxies aren't available at build.
@@ -91,17 +94,23 @@ const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
       prefixes: options.prefixes,
     })
 
-    // Extend routes once every module is in. A module that rewrites the routes there are when it runs, such as
-    // @nuxtjs/i18n, which adds a language prefix to each, then can't rewrite Druxt's, whatever order the modules are in.
+    // Extend routes once every module is in. A module that rewrites the routes
+    // there are when it runs, such as @nuxtjs/i18n, which adds a language
+    // prefix to each, then can't rewrite Druxt's, whatever order the modules
+    // are in.
     this.nuxt.hook('modules:done', () =>
       this.extendRoutes((routes) => {
-        // Routes for each language under its prefix: its front page, and every path below it. A language without a
-        // prefix, usually the default, is served by the wildcard route. The prefix is a whole path segment, so `/es-food`
-        // is not Spanish. Only a `*` keeps the slashes of a path when Vue Router builds it again from the route's params,
-        // so the paths below the prefix have their own route rather than an optional group.
-        // A browser percent-encodes a prefix outside ASCII, and Vue Router matches a path as it is written. Such a prefix
-        // gets its other spellings as aliases, so `/français` and `/fran%C3%A7ais` are the same route.
-        // A prefix is matched as the text it is, so a character Vue Router reads as syntax, such as `:`, is escaped.
+        // Routes for each language under its prefix: its front page, and every
+        // path below it. A language without a prefix, usually the default, is
+        // served by the wildcard route. The prefix is a whole path segment, so
+        // `/es-food` is not Spanish. Only a `*` keeps the slashes of a path
+        // when Vue Router builds it again from the route's params, so the paths
+        // below the prefix have their own route rather than an optional group.
+        // A browser percent-encodes a prefix outside ASCII, and Vue Router
+        // matches a path as it is written. Such a prefix gets its other
+        // spellings as aliases, so `/français` and `/fran%C3%A7ais` are the
+        // same route. A prefix is matched as the text it is, so a character Vue
+        // Router reads as syntax, such as `:`, is escaped.
         const literal = (text) => text.replace(/[\\:*?+()]/g, '\\$&')
         languages
           .filter(({ prefix }) => prefix)

@@ -3,38 +3,51 @@ import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 
 const languageType = 'configurable_language--configurable_language'
 
-// How long each request of the read waits for Drupal, in milliseconds. A Drupal that accepts a connection and never
-// answers would hold the build forever. It is long enough for a Drupal with cold caches.
+// How long each request of the read waits for Drupal, in milliseconds. A Drupal
+// that accepts a connection and never answers would hold the build forever. It
+// is long enough for a Drupal with cold caches.
 const timeout = 30000
 
-// One read per build, by backend and endpoint, as the Druxt and router modules each read the languages. A build is
-// known by its Nuxt instance. A new build reads again.
+// One read per build, by backend and endpoint, as the Druxt and router modules
+// each read the languages. A build is known by its Nuxt instance. A new build
+// reads again.
 const builds = new WeakMap()
 
 /**
- * Drupal's languages and the URL prefix Drupal serves each one under, read at build.
+ * Drupal's languages and the URL prefix Drupal serves each one under, read at
+ * build.
  *
- * Drupal keeps the prefixes in `language.negotiation`, which no JSON:API resource holds, so they are read from
- * Drupal's own answers:
+ * Drupal keeps the prefixes in `language.negotiation`, which no JSON:API
+ * resource holds, so they are read from Drupal's own answers:
  *
- * - An unprefixed request is answered in the default language, which Drupal names in its `Content-Language` header,
- *   and the index's `self` link carries that language's prefix, empty when it has none.
- * - A language's configured prefix comes from decoupled settings, when the Decoupled Settings module publishes
- *   `language.negotiation` to a visitor. That's the one way to read a prefix that is neither the langcode nor the
- *   default language's.
- * - Any other language is asked for under its langcode, and Drupal answers with its index at that prefix when the
+ * - An unprefixed request is answered in the default language, which Drupal
+ *   names in its `Content-Language` header,
+ *   and the index's `self` link carries that language's prefix, empty when it
+ *   has none.
+ * - A language's configured prefix comes from decoupled settings, when the
+ *   Decoupled Settings module publishes
+ *   `language.negotiation` to a visitor. That's the one way to read a prefix
+ *   that is neither the langcode nor the default language's.
+ * - Any other language is asked for under its langcode, and Drupal answers with
+ *   its index at that prefix when the
  *   langcode is its prefix.
  *
- * A language whose prefix can't be read is taken to be served under its langcode, with a warning. A failed or slow
- * read of decoupled settings, or of a language's own index, keeps the languages and falls back that way. When the
- * JSON:API index or the language list can't be read, or takes more than 30 seconds, no languages are returned.
+ * A language whose prefix can't be read is taken to be served under its
+ * langcode, with a warning. A failed or slow read of decoupled settings, or of
+ * a language's own index, keeps the languages and falls back that way. When the
+ * JSON:API index or the language list can't be read, or takes more than 30
+ * seconds, no languages are returned.
  *
- * The `prefixes` option overrides what is read, language by language. A language it names is not asked for, a
- * language only it names is added, and it is used alone when Drupal can't be reached.
+ * The `prefixes` option overrides what is read, language by language. A
+ * language it names is not asked for, a language only it names is added, and it
+ * is used alone when Drupal can't be reached.
  *
  * @example @lang js
  * const languages = await getLanguages(druxt, { endpoint: '/jsonapi' })
- * // [{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'es' }]
+ * // [
+ * //   { langcode: 'en', prefix: '', default: true },
+ * //   { langcode: 'es', prefix: 'es' },
+ * // ]
  *
  * @param {DruxtClient} druxt - A Druxt client, without the API proxy.
  * @param {object} [options] - The options.
@@ -63,7 +76,8 @@ export const getLanguages = (
   if (!builds.has(build))
     builds.set(build, { reads: new Map(), warned: new Set() })
   const { reads, warned } = builds.get(build)
-  // A read leaves out the languages its caller gives, so callers share one only when they give the same prefixes.
+  // A read leaves out the languages its caller gives, so callers share one only
+  // when they give the same prefixes.
   const key = JSON.stringify([
     druxt.options.baseUrl,
     endpoint,
@@ -74,13 +88,15 @@ export const getLanguages = (
     reads.set(key, read)
     read.catch(() => reads.delete(key))
   }
-  // Without prefixes to apply, each caller in the build that gives none gets the one list.
+  // Without prefixes to apply, each caller in the build that gives none gets
+  // the one list.
   return Object.keys(given).length
     ? reads.get(key).then((languages) => withGiven(languages, given))
     : reads.get(key)
 }
 
-// The languages with the prefixes the options give: each one's own replaced, and a language only they name added.
+// The languages with the prefixes the options give: each one's own replaced,
+// and a language only they name added.
 const withGiven = (languages, given) => [
   ...languages.map((language) =>
     Object.prototype.hasOwnProperty.call(given, language.langcode)
@@ -104,16 +120,18 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
     consola.warn(`[druxt] ${message}`)
   }
 
-  // A link's path and query on the base URL. Drupal builds its links on the scheme and host it saw, which behind TLS
-  // or a proxy is not the base URL, so a link is cut by path.
+  // A link's path and query on the base URL. Drupal builds its links on the
+  // scheme and host it saw, which behind TLS or a proxy is not the base URL, so
+  // a link is cut by path.
   const basePath = new URL(`${baseUrl}/`).pathname
   const pathOf = (href) => {
     const url = new URL(href, `${baseUrl}/`)
     return `${url.pathname.slice(basePath.length - 1)}${url.search}`
   }
 
-  // Requests `path` and returns the language of Drupal's response, with the path its index names itself at and the
-  // resource types it lists. Nothing, for a failed request.
+  // Requests `path` and returns the language of Drupal's response, with the
+  // path its index names itself at and the resource types it lists. Nothing,
+  // for a failed request.
   const answer = async (path) => {
     try {
       const response = await druxt.axios.get(path, {
@@ -134,7 +152,8 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
     }
   }
 
-  // The prefix of an index at `/<prefix><endpoint>`, or empty at the endpoint itself. Any other path isn't trusted.
+  // The prefix of an index at `/<prefix><endpoint>`, or empty at the endpoint
+  // itself. Any other path isn't trusted.
   const prefixOf = (self) => {
     if (!self || !self.endsWith(endpoint)) return undefined
     const prefix = self.slice(0, -endpoint.length)
@@ -142,7 +161,8 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
     return /^\/[^/]+$/.test(prefix) ? prefix.slice(1) : undefined
   }
 
-  // Without the language type in its index, the site has one language and no prefixes.
+  // Without the language type in its index, the site has one language and no
+  // prefixes.
   const unprefixed = await answer(endpoint)
   if (!unprefixed.types) {
     warnOnce(
@@ -152,9 +172,11 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
   }
   if (!unprefixed.types.includes(languageType)) return []
 
-  // The language list is read where the unprefixed index says it is, which was just found to answer. The client's
-  // own collection request goes under the default language's prefix. When the options set a default language and
-  // leave its prefix out, that prefix is taken to be the langcode, which Drupal needn't serve.
+  // The language list is read where the unprefixed index says it is, which was
+  // just found to answer. The client's own collection request goes under the
+  // default language's prefix. When the options set a default language and
+  // leave its prefix out, that prefix is taken to be the langcode, which Drupal
+  // needn't serve.
   let langcodes
   try {
     const query = new DrupalJsonApiParams()
@@ -199,16 +221,19 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
     configured = undefined
   }
 
-  // Whether Drupal answers at the prefix in the language. Drupal names the language of each answer, and an index's
-  // own links can't be trusted: with a default language that has no prefix, Drupal's Dynamic Page Cache gives
-  // `/es/jsonapi` the links of `/jsonapi`. Without the header, the index's link to itself decides.
+  // Whether Drupal answers at the prefix in the language. Drupal names the
+  // language of each answer, and an index's own links can't be trusted: with a
+  // default language that has no prefix, Drupal's Dynamic Page Cache gives
+  // `/es/jsonapi` the links of `/jsonapi`. Without the header, the index's link
+  // to itself decides.
   const answersIn = async (prefix, langcode) => {
     const answered = await answer(`/${prefix}${endpoint}`)
     if (answered.langcode) return answered.langcode === langcode
     return prefixOf(answered.self) === prefix
   }
 
-  // The default language has a prefix of its own when Drupal answers there in it, and none otherwise.
+  // The default language has a prefix of its own when Drupal answers there in
+  // it, and none otherwise.
   const defaultLangcode = unprefixed.langcode
   const named = prefixOf(unprefixed.self)
   const defaultPrefix = defaultLangcode
@@ -219,7 +244,8 @@ const readLanguages = async (druxt, endpoint, warned, given = {}) => {
 
   const prefixes = await Promise.all(
     langcodes.map(async (langcode) => {
-      // A prefix the options give is used as it is, so Drupal isn't asked for it.
+      // A prefix the options give is used as it is, so Drupal isn't asked for
+      // it.
       if (Object.prototype.hasOwnProperty.call(given, langcode))
         return given[langcode]
       if (configured && typeof configured[langcode] === 'string')

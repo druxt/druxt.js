@@ -151,7 +151,8 @@ export default {
   methods: {
     /**
      * Reset event handler:
-     * - Sets `model` back to the stored entity, or to the pristine copy when the store holds none or holds a copy with fewer fields.
+     * - Sets `model` back to the stored entity, or to the pristine copy when
+     *   the store holds none or holds a copy with fewer fields.
      * - Unsets `response` data.
      * - Emits `reset`.
      *
@@ -171,9 +172,9 @@ export default {
         this.setModelFromStore(this.entity)
       } else if (!fromParent && (this.uuid || this.storedEntity)) {
         // The store doesn't have the whole entity, as happens while it loads
-        // again after a flush. Reset to the pristine copy instead. While another
-        // entity loads, that copy is still the previous entity's, so it is
-        // used only when its ID matches.
+        // again after a flush. Reset to the pristine copy instead. While
+        // another entity loads, that copy is still the previous entity's, so it
+        // is used only when its ID matches.
         const copy =
           typeof this._druxtPristine === 'string'
             ? JSON.parse(this._druxtPristine)
@@ -186,7 +187,9 @@ export default {
       }
       this.response = undefined
       /**
-       * Emitted once the form shows the stored entity again, without its unsaved edits or the last submission's response. Not emitted while the next language or another entity loads.
+       * Emitted once the form shows the stored entity again, without its
+       * unsaved edits or the last submission's response. Not emitted while the
+       * next language or another entity loads.
        */
       this.$emit('reset')
     },
@@ -314,7 +317,8 @@ export default {
           }
         }
         /**
-         * Emitted with the saved JSON:API resource once Drupal accepts the submission.
+         * Emitted with the saved JSON:API resource once Drupal accepts the
+         * submission.
          *
          * @type {object}
          */
@@ -323,7 +327,8 @@ export default {
         // Network-level failures reject without a response object.
         this.response = (err.response || {}).data
         /**
-         * Emitted when the submission fails, with Drupal's JSON:API error document, or `undefined` when no response arrived.
+         * Emitted when the submission fails, with Drupal's JSON:API error
+         * document, or `undefined` when no response arrived.
          *
          * @type {object}
          */

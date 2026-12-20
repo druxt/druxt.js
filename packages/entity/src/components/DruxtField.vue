@@ -36,7 +36,7 @@ const imageAttrs = (meta = {}) => {
  *     },
  *     type: 'basic_string'
  *   }"
- *   value="A wholesome pasta bake is the ultimate comfort food. This delicious bake is super quick to prepare and an ideal midweek meal for all the family."
+ *   value="A wholesome pasta bake is the ultimate comfort food."
  * />
  */
 export default {
@@ -111,9 +111,10 @@ export default {
         break
       }
     }
-    // The view mode, and whether the field is in a form, are part of the key. A full static site gives a component
-    // created in the browser the data the page stored under its key, so an entity's field in a form must not have the
-    // key of the same field the page rendered for viewing.
+    // The view mode, and whether the field is in a form, are part of the key. A
+    // full static site gives a component created in the browser the data the
+    // page stored under its key, so an entity's field in a form must not have
+    // the key of the same field the page rendered for viewing.
     const { mode, schemaType } = (this.schema || {}).config || {}
     const parts = [
       'DruxtField',
@@ -406,7 +407,8 @@ export default {
                 default: ({ entity }) =>
                   h('img', {
                     // Drupal gives the item its size and text. With a width and
-                    // height the browser keeps the image's space while it loads.
+                    // height the browser keeps the image's space while it
+                    // loads.
                     attrs: imageAttrs((item || {}).meta),
                     domProps: {
                       src: (entity.attributes.uri || {}).url,

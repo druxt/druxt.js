@@ -18,7 +18,8 @@ export { DruxtSchema } from './schema'
 /**
  * Vue.js Mixin.
  *
- * Adds required props and methods for lazy-loaded Schema support to custom Vue.js components.
+ * Adds required props and methods for lazy-loaded Schema support to custom
+ * Vue.js components.
  *
  * @exports DruxtSchemaMixin
  * @type {object}
@@ -55,7 +56,8 @@ export { DruxtSchemaMixin } from './mixins/schema'
 export { DruxtSchemaStore } from './stores/schema'
 
 /**
- * Schema refresh for a server Druxt's Nuxt module does not run, such as a static site's own.
+ * Schema refresh for a server Druxt's Nuxt module does not run, such as a
+ * static site's own.
  *
  * @type {Function}
  * @exports createSchemaRefresh

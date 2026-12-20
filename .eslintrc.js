@@ -37,7 +37,7 @@ module.exports = {
       files: ['packages/*/src/**/*.js', 'packages/*/src/**/*.vue'],
       rules: {
         'max-len': [
-          'warn',
+          'error',
           {
             code: 120,
             comments: 80,

@@ -25,22 +25,25 @@ describe('DruxtDocgen events', () => {
         .map((item) => [item.name, item]),
     )
 
+    // A description wrapped in the source keeps its line breaks, which the
+    // docs render as spaces.
+    const text = (name) => events[name].description.replace(/\s+/g, ' ')
     expect(Object.keys(events).sort()).toStrictEqual([
       'error',
       'input',
       'reset',
       'submit',
     ])
-    expect(events.input.description).toBe(
+    expect(text('input')).toBe(
       'Emitted with the updated entity when one of its fields changes, so `v-model` stays in step.',
     )
-    expect(events.reset.description).toBe(
+    expect(text('reset')).toBe(
       "Emitted once the form shows the stored entity again, without its unsaved edits or the last submission's response. Not emitted while the next language or another entity loads.",
     )
-    expect(events.submit.description).toBe(
+    expect(text('submit')).toBe(
       'Emitted with the saved JSON:API resource once Drupal accepts the submission.',
     )
-    expect(events.error.description).toBe(
+    expect(text('error')).toBe(
       "Emitted when the submission fails, with Drupal's JSON:API error document, or `undefined` when no response arrived.",
     )
     expect(events.submit.type).toStrictEqual({ names: ['object'] })

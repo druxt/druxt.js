@@ -1,5 +1,6 @@
 /* global globalThis */
-// The generation druxt moves on each cache clear, shared across module copies through this symbol.
+// The generation druxt moves on each cache clear, shared across module copies
+// through this symbol.
 const GENERATION = Symbol.for('druxt.processCacheGeneration')
 const clears = () => (globalThis[GENERATION] || { value: 0 }).value
 
@@ -20,10 +21,12 @@ export const parseSchemaId = (id) => {
 }
 
 /**
- * The langcode of a labels path, `labels/<langcode>`: where the build writes a language's translated field labels
- * beside the schemas, and where the schema route serves them. It is not a schema ID.
+ * The langcode of a labels path, `labels/<langcode>`: where the build writes a
+ * language's translated field labels beside the schemas, and where the schema
+ * route serves them. It is not a schema ID.
  *
- * A langcode is one Drupal accepts: one to eight letters, then any number of hyphenated parts of one to eight letters or digits.
+ * A langcode is one Drupal accepts: one to eight letters, then any number of
+ * hyphenated parts of one to eight letters or digits.
  *
  * @param {string} path - The labels path.
  *
@@ -35,8 +38,8 @@ export const parseLabelsPath = (path) => {
 }
 
 /**
- * A hold for schemas, and each language's field labels, regenerated from one Drupal site and kept until the next
- * cache clear.
+ * A hold for schemas, and each language's field labels, regenerated from one
+ * Drupal site and kept until the next cache clear.
  *
  * Each hold has its own schemas and generator, so refreshes for different sites
  * never share them. Each clear starts a new generator, as a generator keeps the
@@ -47,8 +50,8 @@ export const parseLabelsPath = (path) => {
  * @param {Function} createDruxtSchema - Returns a new schema generator for the site.
  *
  * @returns {{ get: Function, getLabels: Function, clear: Function }} `get(id)` resolves to the schema, and
- *   `getLabels(langcode)` to the language's labels. Each resolves to false when Drupal has none. `clear()` empties
- *   the hold.
+ *   `getLabels(langcode)` to the language's labels. Each resolves to false when
+ *   Drupal has none. `clear()` empties the hold.
  */
 export const createHold = (createDruxtSchema) => {
   const hold = {
@@ -79,7 +82,8 @@ export const createHold = (createDruxtSchema) => {
       if (!hold.generator) hold.generator = createDruxtSchema()
       const request = generate(hold.generator)
         .then((schema) => {
-          // A request from before a clear is no longer the pending one, and its schema isn't cached.
+          // A request from before a clear is no longer the pending one, and its
+          // schema isn't cached.
           if (
             schema &&
             hold.generation === now &&

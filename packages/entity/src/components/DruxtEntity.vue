@@ -209,9 +209,9 @@ export default {
      * Whether the model holds edits that aren't saved.
      *
      * The model is compared with the pristine copy, which is the entity as last
-     * taken from the store, a fetch or a save. Setting the model to a value equal
-     * to that copy isn't an edit. A component whose parent passes `value` holds
-     * its parent's data and is never dirty.
+     * taken from the store, a fetch or a save. Setting the model to a value
+     * equal to that copy isn't an edit. A component whose parent passes `value`
+     * holds its parent's data and is never dirty.
      *
      * @return {boolean} `true` when the model differs from the pristine copy.
      */
@@ -708,7 +708,8 @@ export default {
     ],
 
     /**
-     * Fetches the Druxt schema object, with its field labels in the entity's language.
+     * Fetches the Druxt schema object, with its field labels in the entity's
+     * language.
      */
     async fetchConfig() {
       this.schemaError = undefined
@@ -965,7 +966,8 @@ export default {
                   this.$delete(this.model[type], id)
                 }
                 /**
-                 * Emitted with the updated entity when one of its fields changes, so `v-model` stays in step.
+                 * Emitted with the updated entity when one of its fields
+                 * changes, so `v-model` stays in step.
                  *
                  * @type {object}
                  */
@@ -1045,9 +1047,9 @@ export default {
  */
 
 /**
- * Provides settings for the Entity module, via the `nuxt.config.js` `druxt.entity`,
- * the wrapper component `druxt` object or the DruxtEntity component `settings`
- * property.
+ * Provides settings for the Entity module, via the `nuxt.config.js`
+ * `druxt.entity`, the wrapper component `druxt` object or the DruxtEntity
+ * component `settings` property.
  *
  * @typedef {object} ModuleSettings
  * @param {object} query - Entity query settings:
