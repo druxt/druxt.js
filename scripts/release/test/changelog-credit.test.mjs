@@ -140,57 +140,71 @@ test('every Thanks line is credited', async () => {
   )
 })
 
-test('a response that breaks off settles the lookup', async () => {
-  // A server that sends the headers and the start of a body, then drops the
-  // connection, the way a stalled GitHub response ends after the timeout.
-  const server = http.createServer((request, response) => {
-    response.writeHead(200, { 'content-type': 'application/json' })
-    response.write('[')
-    setTimeout(() => response.socket.destroy(), 20)
+// Answers the changelog's GitHub requests from a local server. close() drops
+// any open connection first, as Node 16 has no server.closeAllConnections().
+const serve = async (handler) => {
+  const sockets = new Set()
+  const server = http.createServer(handler)
+  server.on('connection', (socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
   https.get = (options, callback) =>
     http.get({ ...options, host: '127.0.0.1', port }, callback)
   process.env.GITHUB_TOKEN = 'test-token'
+  return {
+    close: () => {
+      for (const socket of sockets) socket.destroy()
+      return new Promise((resolve) => server.close(resolve))
+    },
+  }
+}
+
+// The lookup's answer, or 'pending' if it hasn't come within two seconds.
+const settles = (lookup) => {
+  let timer
+  return Promise.race([
+    lookup.then((author) => ({ author })),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve('pending'), 2000)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+test('a response that breaks off settles the lookup', async () => {
+  // A server that sends the headers and the start of a body, then drops the
+  // connection, the way a stalled GitHub response ends after the timeout.
+  const server = await serve((request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.write('[')
+    setTimeout(() => response.socket.destroy(), 20)
+  })
 
   try {
-    const settled = await Promise.race([
-      pullFor(COMMIT).then((author) => ({ author })),
-      new Promise((resolve) => setTimeout(() => resolve('pending'), 2000)),
-    ])
-    assert.deepEqual(settled, { author: null })
+    assert.deepEqual(await settles(pullFor(COMMIT)), { author: null })
   } finally {
-    server.close()
+    await server.close()
   }
 })
 
 test('a response that never ends is given up after the deadline', async () => {
   // Data arrives often enough that the socket's idle timeout never fires.
   let trickle
-  const server = http.createServer((request, response) => {
+  const server = await serve((request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' })
     response.write('[')
     trickle = setInterval(() => response.write(' '), 50)
   })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address()
-  https.get = (options, callback) =>
-    http.get({ ...options, host: '127.0.0.1', port }, callback)
-  process.env.GITHUB_TOKEN = 'test-token'
   const deadline = github.deadline
   github.deadline = 300
 
   try {
-    const settled = await Promise.race([
-      pullFor(COMMIT).then((author) => ({ author })),
-      new Promise((resolve) => setTimeout(() => resolve('pending'), 2000)),
-    ])
-    assert.deepEqual(settled, { author: null })
+    assert.deepEqual(await settles(pullFor(COMMIT)), { author: null })
   } finally {
     github.deadline = deadline
     clearInterval(trickle)
-    server.closeAllConnections()
-    server.close()
+    await server.close()
   }
 })
