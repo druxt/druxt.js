@@ -1,13 +1,17 @@
-name: DevPod
+name: Test this pull request
 
-# Comments on each pull request with a link and a command that open it in
-# DevPod, so a reviewer can run the change without checking it out by hand.
+# Comments on each pull request with ways to open it in a ready development
+# environment, DevPod or GitHub Codespaces, so a reviewer can run the change
+# without checking it out by hand.
 #
 # pull_request_target, because a pull request from a fork gets a read-only
 # token and could not comment. That event runs with a token that can write, so
 # this job must never check out or run the pull request's code. It does
 # neither: the comment is built from the repository name and the pull request
 # number alone.
+#
+# The repository's Actions policy allows pull_request_target by this file's
+# path. Renaming the file means changing the policy, or the job stops running.
 #
 # In a file of its own, away from ci.yml: a workflow's triggers and its
 # concurrency group apply to every job in it.
@@ -19,7 +23,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: devpod-${{ github.event.pull_request.number }}
+  group: test-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -29,7 +33,9 @@ jobs:
     steps:
       # One comment per pull request, found again by its marker, so a reopened
       # pull request updates the comment it has and does not gain a second.
-      - name: Comment with the DevPod link and command
+      # The marker keeps its old name, so comments made before the rename are
+      # found too.
+      - name: Comment with the DevPod and Codespaces links
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -42,7 +48,11 @@ jobs:
           id="$(printf '%s' "${REPO##*/}" | tr '.' '-')-pr-${PR}"
           body="$(cat <<EOT
           ${marker}
-          **Test this pull request in DevPod**
+          **Test this pull request**
+
+          Both open this pull request as it stands, in this repository's dev container, for running and testing it. Then run \`yarn build\`, as [CONTRIBUTING.md](https://github.com/${REPO}/blob/${GITHUB_BASE_REF}/CONTRIBUTING.md) describes.
+
+          **DevPod**
 
           [![Open in DevPod!](https://devpod.sh/assets/open-in-devpod.svg)](https://devpod.sh/open#https://${source})
 
@@ -52,7 +62,9 @@ jobs:
           devpod up ${source} --id ${id}
           \`\`\`
 
-          The workspace is this pull request as it stands, for running and testing it. Then run \`yarn build\`, as [CONTRIBUTING.md](https://github.com/${REPO}/blob/${GITHUB_BASE_REF}/CONTRIBUTING.md) describes.
+          **GitHub Codespaces**
+
+          [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/${REPO}/pull/${PR})
           EOT
           )"
           # The heredoc is indented with the step, so strip that indent.
