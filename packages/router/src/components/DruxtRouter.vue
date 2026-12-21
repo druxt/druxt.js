@@ -268,8 +268,10 @@ export default {
       const setActiveRoute = path === this.$route.fullPath
       if (setActiveRoute) {
         // Report route errors to Nuxt when the middleware is off, so SSR and
-        // static generation return the error status.
+        // static generation return the error status. Exclude components with an
+        // explicit path prop so embedded routers keep rendering errors inline.
         if (
+          !this.path &&
           isMiddlewareDisabled(this.$druxt) &&
           route.error &&
           typeof route.error.statusCode !== 'undefined'
