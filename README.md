@@ -95,6 +95,12 @@ The [Umami demo](https://umami.demo.druxtjs.org) is a food magazine. It renders
 Drupal's Umami install profile through Druxt, with a
 [Storybook](https://storybook.umami.demo.druxtjs.org) of its components.
 
+To edit it yourself with nothing to install, open a copy that runs on recorded
+Drupal responses:
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/druxt/druxt-drupal-mock-umami?quickstart=1)
+[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/druxt/druxt-drupal-mock-umami?file=DEMO.md)
+
 ## Documentation
 
 The documentation is at [druxtjs.org](https://druxtjs.org): tutorials, how-to
@@ -116,7 +122,8 @@ This repository includes a dev container (`.devcontainer/devcontainer.json`) for
 VS Code, GitHub Codespaces and [DevPod](https://devpod.sh), with Node, Yarn
 and all dependencies installed on first open.
 
-[![Open in DevPod!](https://devpod.sh/assets/open-in-devpod.svg)](https://devpod.sh/open#https://github.com/druxt/druxt.js)
+<a href="https://devpod.sh/open#https://github.com/druxt/druxt.js"><img src="https://devpod.sh/assets/open-in-devpod.svg" alt="Open in DevPod!" height="32"></a>
+<a href="https://codespaces.new/druxt/druxt.js?quickstart=1"><img src="https://github.com/codespaces/badge.svg" alt="Open in GitHub Codespaces" height="32"></a>
 
 ## License
 
