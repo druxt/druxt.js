@@ -25,13 +25,10 @@ menus to an existing Nuxt project.
 
 ## Try it
 
-See Druxt running first. The Umami food magazine demo opens in your browser
-with nothing to install, and Druxt renders it from recorded Drupal responses.
-
+See Druxt running first:
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/druxt/druxt-drupal-mock-umami?quickstart=1)
-
-It runs on your GitHub account's free Codespaces hours. It also opens in
-[StackBlitz](https://stackblitz.com/github/druxt/druxt-drupal-mock-umami?file=DEMO.md).
+or [StackBlitz](https://stackblitz.com/github/druxt/druxt-drupal-mock-umami?file=DEMO.md),
+the Umami demo in your browser with nothing to install.
 
 To build your own, create a working Drupal + Nuxt + Druxt project from the
 quickstart template:
