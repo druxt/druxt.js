@@ -21,6 +21,10 @@
 import { DruxtViewsFilterMixin } from 'druxt-views'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 
+// "- Any -" is no value. A filter the view clears comes back as `null`, and a URL can hold an empty one, such as
+// `?filter[difficulty]=`. Passed up as they are, either asks Drupal for an empty difficulty.
+const any = (value) => (value === null || value === '' ? undefined : value)
+
 // An exposed filter on a list field, such as the recipes view's Difficulty. DruxtViewsFilter picks this component for
 // the filter plugin `list_field`, and the mixin gives it the filter and a `model` that DruxtView reads on change. The
 // view then asks Drupal for the filtered results and writes the filter to the URL.
@@ -56,14 +60,17 @@ export default {
     options: ({ allowed }) => Object.entries(allowed),
   },
 
-  // Back and Forward keep this component and change only its value, so the select follows it. The mixin passes the
-  // change back up, and DruxtView ignores a filter it already holds. A filter that is cleared comes back as `null`,
-  // which is "- Any -" here too: passed up as it is, it would ask Drupal for an empty difficulty.
+  // A link to another filter keeps this component and changes only its value, so the select follows it. The mixin
+  // passes the change back up, and DruxtView ignores a filter it already holds.
   watch: {
     value(to) {
-      const value = to === null ? undefined : to
-      if (value !== this.model) this.model = value
+      if (any(to) !== this.model) this.model = any(to)
     },
+  },
+
+  // A page opened with an empty filter in its URL starts on "- Any -", and the mixin passes that up.
+  created() {
+    this.model = any(this.model)
   },
 }
 </script>
