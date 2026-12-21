@@ -21,17 +21,18 @@ describe('Multilingual', () => {
     cy.get(languageBlock).contains('a', 'Spanish').click()
     cy.url().should('include', '/es')
 
-    // The view route resolved in Spanish: translated title, not "Home".
-    cy.get('.region-page_title').should('contain.text', 'Inicio')
+    // Wait for the Spanish view. Umami hides the title on both front pages.
+    cy.contains('Explore recetas').should('exist')
+    cy.get('.region-page_title').should('have.text', '')
   })
 
   it('serves the Spanish front page directly at /es', () => {
     cy.visit('/es')
     cy.url().should('include', '/es')
 
-    // View config translations: title and the view header text.
-    cy.get('.region-page_title').should('contain.text', 'Inicio')
+    // View config translations: the view header text.
     cy.contains('Explore recetas').should('exist')
+    cy.get('.region-page_title').should('have.text', '')
 
     // Menu config translations: the main menu links are defined by views
     // menu settings and translated via the language.es collection.
@@ -49,14 +50,16 @@ describe('Multilingual', () => {
     cy.url().should('include', '/es/recipes/')
 
     // Content entity translation.
-    cy.contains('h1, h2', 'Quiche mediterráneo profundo').should('exist')
+    cy.get('.region-page_title')
+      .contains('h1, h2', 'Quiche mediterráneo profundo')
+      .should('exist')
     cy.contains('Un quiche de inspiración italiana').should('exist')
   })
 
   it('keeps English behaviour intact at /en', () => {
     cy.visit('/en')
-    cy.get('.region-page_title').should('contain.text', 'Home')
     cy.contains('Explore recipes').should('exist')
+    cy.get('.region-page_title').should('have.text', '')
 
     cy.get('.region-header').within(() => {
       cy.contains('a', 'Articles').should('exist')
