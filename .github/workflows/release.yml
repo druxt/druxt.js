@@ -189,8 +189,18 @@ jobs:
 
   # Opens or updates the version pull request, and packs any version npm does
   # not have yet. It runs repository code, so it holds no publishing rights.
+  #
+  # A manual run on a release line does the same, to write the pull request
+  # again after a change the push trigger doesn't watch, such as the changelog
+  # format in .changeset/changelog.cjs. The branch test is the dev job's: a
+  # manual run can target a tag named like a release line.
   version:
-    if: github.repository == 'druxt/druxt.js' && github.event_name == 'push'
+    if: >-
+      github.repository == 'druxt/druxt.js' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' &&
+      startsWith(github.ref, 'refs/heads/') &&
+      endsWith(github.ref, '.x')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
