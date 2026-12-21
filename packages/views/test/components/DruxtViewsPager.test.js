@@ -14,7 +14,7 @@ localVue.use(Vuex)
 // Setup mock Vuex store.
 let store
 
-const mountComponent = (propsData) => {
+const mountComponent = (propsData, query = {}) => {
   const mocks = {
     $fetch: jest.fn(),
     $fetchState: {
@@ -26,7 +26,7 @@ const mountComponent = (propsData) => {
       },
     },
     $route: {
-      query: {},
+      query,
     },
   }
 
@@ -96,7 +96,7 @@ describe('DruxtViewsPager', () => {
     // The view follows the URL. A click handler that also set the page ran
     // after the navigation had re-rendered the pager. By then Vue could have
     // reused the link's element for the other link, whose page it then set.
-    const wrapper = mountComponent({ type: 'test', value: 1 })
+    const wrapper = mountComponent({ type: 'test', value: 1 }, { page: '1' })
     await wrapper.setProps({
       options: { tags: { next: 'Next', previous: 'Previous' } },
       resource: {
@@ -148,9 +148,10 @@ describe('DruxtViewsPager', () => {
     // A pager kept out of the URL doesn't follow it.
     expect(kept.emitted().input).toBeUndefined()
 
+    $route.query = {}
+    await localVue.nextTick()
     // The first page as the URL writes it changes nothing for a pager already there.
     const first = mounted({ type: 'full', value: null })
-    $route.query = {}
     await localVue.nextTick()
     expect(first.emitted().input).toBeUndefined()
     expect(wrapper.vm.model).toBe(0)
@@ -169,6 +170,48 @@ describe('DruxtViewsPager', () => {
     expect(next.data.attrs.type).toBe('button')
     next.data.on.click()
     expect(wrapper.vm.model).toBe(1)
+  })
+
+  test('a pager used alone starts on the page in the URL it opens at', async () => {
+    const mounted = (query, propsData = {}) =>
+      shallowMount(DruxtViewsPager, {
+        localVue,
+        mocks: {
+          $fetch: jest.fn(),
+          $fetchState: { pending: true },
+          $nuxt: { context: { isDev: false } },
+          $route: { query },
+        },
+        propsData: {
+          options: { id: 1 },
+          type: 'full',
+          ...propsData,
+        },
+        store,
+      })
+
+    const wrapper = mounted({ page: '4,2' })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe(2)
+    expect(wrapper.emitted().input.pop()).toStrictEqual([2])
+
+    // A pager already on the URL's page emits nothing.
+    const current = mounted({ page: '3' }, { options: {}, value: 3 })
+    await localVue.nextTick()
+    expect(current.vm.model).toBe(3)
+    expect(current.emitted().input).toBeUndefined()
+
+    // A URL without a page starts on the first page.
+    const cleared = mounted({}, { value: 2 })
+    await localVue.nextTick()
+    expect(cleared.vm.model).toBe(0)
+    expect(cleared.emitted().input.pop()).toStrictEqual([0])
+
+    // A pager kept out of the URL ignores it.
+    const kept = mounted({ page: '2' }, { route: false })
+    await localVue.nextTick()
+    expect(kept.vm.model).toBe(0)
+    expect(kept.emitted().input).toBeUndefined()
   })
 
   test('a pager whose ID is not 0 reads and writes its own place in the page', () => {

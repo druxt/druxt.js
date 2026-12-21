@@ -64,13 +64,7 @@ export default {
     // A link's click changes the URL and doesn't set the sort. Inside a view
     // the view passes the URL's sort down. Sorts used alone read it here.
     '$route.query.sort'(to) {
-      if (!this.route || to === this.model) return
-      // A URL without a sort clears it. A sort this component doesn't have is
-      // another view's, and leaves the value as it is.
-      if (to === undefined || to === null || to === '') {
-        if (this.model) this.model = null
-      } else if ((this.sorts || []).some((sort) => sort.id === to))
-        this.model = to
+      this.setSortFromQuery(to)
     },
 
     model(to, from) {
@@ -86,7 +80,29 @@ export default {
     },
   },
 
+  created() {
+    // Sorts used alone take the sort from the URL they open at. Inside a view
+    // the view passes the URL's sort down.
+    if (this.$route) this.setSortFromQuery((this.$route.query || {}).sort)
+  },
+
   methods: {
+    /**
+     * Sets the model from a `sort` query value.
+     *
+     * @param {string} [value] - The `sort` query value.
+     * @private
+     */
+    setSortFromQuery(value) {
+      if (!this.route || value === this.model) return
+      // A URL without a sort clears it. A sort this component doesn't have is
+      // another view's, and leaves the value as it is.
+      if (value === undefined || value === null || value === '') {
+        if (this.model) this.model = null
+      } else if ((this.sorts || []).some((sort) => sort.id === value))
+        this.model = value
+    },
+
     /**
      * Returns a merged Route object with the provided sort.
      *
