@@ -243,6 +243,25 @@ describe('DruxtViewsPager', () => {
     expect(pager.emitted().input).toStrictEqual([[2], [1]])
   })
 
+  test('a pager used alone emits the URL page on the server', () => {
+    const ssrVue = createLocalVue()
+    ssrVue.use(Vuex)
+    Object.defineProperty(ssrVue.prototype, '$isServer', { value: true })
+    const wrapper = mount(DruxtViewsPager, {
+      localVue: ssrVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { page: '2' } },
+      },
+      propsData: { type: 'full' },
+      store,
+    })
+    expect(wrapper.vm.model).toBe(2)
+    expect(wrapper.emitted().input).toStrictEqual([[2]])
+  })
+
   test('a custom wrapper emits input once', async () => {
     localVue.component('DruxtViewsPagerTestWrapper', {
       props: ['value'],
