@@ -152,6 +152,54 @@ describe('DruxtViewsSorts', () => {
     expect(wrapper.emitted().input.pop()).toStrictEqual([null])
   })
 
+  test('sorts used alone start on the sort in the URL they open at', async () => {
+    const mounted = (query, propsData = {}) =>
+      mount(DruxtViewsSorts, {
+        localVue,
+        mocks: {
+          $fetch: jest.fn(),
+          $fetchState: { pending: true },
+          $nuxt: { context: { isDev: false } },
+          $route: { query },
+        },
+        propsData: {
+          type: 'test',
+          sorts: [{ expose: { label: 'Test' }, id: 'test' }],
+          ...propsData,
+        },
+        store,
+      })
+
+    const wrapper = mounted({ sort: 'test' })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('test')
+    expect(wrapper.emitted().input.pop()).toStrictEqual(['test'])
+
+    // Sorts already on the URL's sort emit nothing.
+    const current = mounted({ sort: 'test' }, { value: 'test' })
+    await localVue.nextTick()
+    expect(current.vm.model).toBe('test')
+    expect(current.emitted().input).toBeUndefined()
+
+    // A sort the component doesn't have is another view's.
+    const other = mounted({ sort: 'other' })
+    await localVue.nextTick()
+    expect(other.vm.model).toBeNull()
+    expect(other.emitted().input).toBeUndefined()
+
+    // Sorts kept out of the URL ignore it.
+    const kept = mounted({ sort: 'test' }, { route: false })
+    await localVue.nextTick()
+    expect(kept.vm.model).toBeNull()
+    expect(kept.emitted().input).toBeUndefined()
+
+    // A URL without a sort clears an initial value.
+    const cleared = mounted({}, { value: 'test' })
+    await localVue.nextTick()
+    expect(cleared.vm.model).toBeNull()
+    expect(cleared.emitted().input.pop()).toStrictEqual([null])
+  })
+
   test('sorts with the route setting off change the sort without navigating', async () => {
     const wrapper = mountComponent({
       type: 'test',

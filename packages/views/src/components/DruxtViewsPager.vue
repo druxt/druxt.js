@@ -111,14 +111,7 @@ export default {
     // A link's click changes the URL and doesn't set the page. Inside a view
     // the view passes the URL's page down. A pager used alone reads it here.
     '$route.query.page'(to) {
-      if (!this.route) return
-      const page =
-        parseInt(
-          String(to === undefined || to === null ? '' : to).split(',')[
-            this.pagerId
-          ],
-        ) || 0
-      if ((this.model || 0) !== page) this.model = page
+      this.setPageFromQuery(to)
     },
 
     model(to, from) {
@@ -134,8 +127,31 @@ export default {
     },
   },
 
+  created() {
+    // A pager used alone takes its page from the URL it opens at. Inside a
+    // view the view passes the URL's page down.
+    if (this.$route) this.setPageFromQuery((this.$route.query || {}).page)
+  },
+
   /** */
   methods: {
+    /**
+     * Sets the model from a `page` query value.
+     *
+     * @param {string} [value] - The `page` query value.
+     * @private
+     */
+    setPageFromQuery(value) {
+      if (!this.route) return
+      const page =
+        parseInt(
+          String(value === undefined || value === null ? '' : value).split(',')[
+            this.pagerId
+          ],
+        ) || 0
+      if ((this.model || 0) !== page) this.model = page
+    },
+
     /**
      * Get the query object from provided link.
      *
