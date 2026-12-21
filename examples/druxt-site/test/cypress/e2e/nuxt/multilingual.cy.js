@@ -21,8 +21,9 @@ describe('Multilingual', () => {
     cy.get(languageBlock).contains('a', 'Spanish').click()
     cy.url().should('include', '/es')
 
-    // Wait for the Spanish view. Umami hides the title on both front pages.
+    // The title region can still be fetching when the Spanish view appears.
     cy.contains('Explore recetas').should('exist')
+    cy.window().its('$nuxt.isFetching').should('eq', false)
     cy.get('.region-page_title').should('have.text', '')
   })
 
