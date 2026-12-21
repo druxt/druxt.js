@@ -1,6 +1,12 @@
 <script>
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
+// Whether the DruxtRouter page middleware is turned off in Nuxt config.
+const isMiddlewareDisabled = ($druxt) => {
+  const { middleware } = (($druxt || {}).settings || {}).router || {}
+  return typeof middleware !== 'undefined' && !middleware
+}
+
 /**
  * The DruxtRouter component renders a Drupal decoupled route, or path, using
  * the appropriate Druxt component.
@@ -69,10 +75,7 @@ export default {
    */
   async middleware({ $druxt, error, redirect, route, store }) {
     // Ensure Router middleware is enabled.
-    if (
-      typeof ($druxt.settings.router || {}).middleware !== 'undefined' &&
-      !$druxt.settings.router.middleware
-    ) {
+    if (isMiddlewareDisabled($druxt)) {
       return
     }
 
@@ -264,6 +267,22 @@ export default {
       // This is also done when via the middleware if in use.
       const setActiveRoute = path === this.$route.fullPath
       if (setActiveRoute) {
+        // Report route errors to Nuxt when the middleware is off, so SSR and
+        // static generation return the error status.
+        if (
+          isMiddlewareDisabled(this.$druxt) &&
+          route.error &&
+          typeof route.error.statusCode !== 'undefined'
+        ) {
+          const { context, error } = this.$nuxt || {}
+          if (typeof (context || {}).error === 'function') {
+            context.error(route.error)
+          } else if (typeof error === 'function') {
+            this.$nuxt.error(route.error)
+          }
+          return
+        }
+
         // A flush while the route was fetched keeps it out of the cache, so set
         // the active route from the route itself rather than by path.
         this.$store.commit('druxtRouter/setRoute', { path, route })
