@@ -162,7 +162,10 @@ const toLocation = ({ pathname, searchParams, hash }) => {
  * `entity:node/1` link goes to the system path, `/node/1`.
  *
  * @example @lang js
- * getLinkUrl({ uri: 'internal:/acerca-de-umami', resolvable_uri: '/spanish/acerca-de-umami' })
+ * getLinkUrl({
+ *   uri: 'internal:/acerca-de-umami',
+ *   resolvable_uri: '/spanish/acerca-de-umami',
+ * })
  * // '/spanish/acerca-de-umami'
  *
  * @param {object} [link] - The link field item, with `uri` and `resolvable_uri`.

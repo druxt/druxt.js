@@ -10,12 +10,16 @@ import { parseLabelsPath, parseSchemaId } from './utils/hold'
  *
  * - Adds the Schema plugin to Nuxt.js.
  * - Adds the Schema Vuex store to Nuxt.js.
- * - Builds the Schema data via the `builder:prepared` hook, and each language's translated field labels.
- * - With `druxt.schema.refresh`, regenerates schemas on the server after each cache clear, or on each request under `nuxt dev`.
+ * - Builds the Schema data via the `builder:prepared` hook, and each language's
+ *   translated field labels.
+ * - With `druxt.schema.refresh`, regenerates schemas on the server after each
+ *   cache clear, or on each request under `nuxt dev`.
  *
- * The module function should not be used directly, but rather installed via your Nuxt.js configuration file.
+ * The module function should not be used directly, but rather installed via
+ * your Nuxt.js configuration file.
  *
- * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal module.
+ * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal
+ * module.
  *
  * Options are set on the root level `druxt` Nuxt.js config object.
  *
@@ -66,18 +70,20 @@ const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
   })
 
   if (options.schema.refresh) {
-    // Schemas are generated with the same access the build uses. Under `nuxt dev`
-    // there is no cache or clear, so each request regenerates.
+    // Schemas are generated with the same access the build uses. Under `nuxt
+    // dev` there is no cache or clear, so each request regenerates.
     const { getSchema, getLabels, handler } = createSchemaRefresh(
       options.baseUrl,
       options,
       { hold: !this.options.dev },
     )
     this.addServerMiddleware({ path: '/_druxt/schema', handler })
-    // Nuxt runs the server bundle in a new context under `nuxt dev`, sharing process but not globalThis.
-    // Keyed by base URL, so apps for different sites in one process never share a refresh.
-    // The plugin asks by the built file's path: a schema ID, or `labels/<langcode>` for a language's labels. A path
-    // that is neither resolves to null. The server render then uses the built file for it.
+    // Nuxt runs the server bundle in a new context under `nuxt dev`, sharing
+    // process but not globalThis. Keyed by base URL, so apps for different
+    // sites in one process never share a refresh. The plugin asks by the built
+    // file's path: a schema ID, or `labels/<langcode>` for a language's labels.
+    // A path that is neither resolves to null. The server render then uses the
+    // built file for it.
     const refreshes =
       process[Symbol.for('druxt.schemaRefresh')] ||
       (process[Symbol.for('druxt.schemaRefresh')] = new Map())
@@ -95,11 +101,13 @@ const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
       // Disable API Proxy, as Proxies aren't available at build.
       proxy: { ...(options.proxy || {}), api: false },
     })
-    // The languages are read first, with the build's own read, so the schemas are in the default language.
+    // The languages are read first, with the build's own read, so the schemas
+    // are in the default language.
     const { schemas } = await druxtSchema.get({ build: this.nuxt })
 
     // Throw error if no schema files generated. The message gives both causes,
-    // because Drupal only reports the displays it withheld when `jsonapi.debug` is on.
+    // because Drupal only reports the displays it withheld when `jsonapi.debug`
+    // is on.
     if (!Object.entries(schemas).length) {
       throw new Error(
         [
@@ -123,7 +131,8 @@ const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
       })
     }
 
-    // The field labels each language translates, as the schemas are in the default language.
+    // The field labels each language translates, as the schemas are in the
+    // default language.
     const labels = await druxtSchema.getAllLabels({ build: this.nuxt })
     for (const langcode in labels) {
       if (!Object.keys(labels[langcode]).length) continue

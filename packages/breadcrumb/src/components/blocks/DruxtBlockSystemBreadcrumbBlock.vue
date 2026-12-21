@@ -8,7 +8,8 @@ import { DruxtBlocksBlockMixin } from 'druxt-blocks'
 /**
  * System Breadcrumb block.
  *
- * _This component is intended to be rendered by the `<druxt-block />` component._
+ * _This component is intended to be rendered by the `<druxt-block />`
+ * component._
  *
  * - Renders the `<druxt-breadcrumb />` component.
  *

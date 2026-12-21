@@ -21,7 +21,8 @@ const DruxtSchemaStore = ({ store }) => {
   /**
    * The druxtSchema Vuex module.
    *
-   * Provides a Vuex state object, mutations and actions for interacting with the Druxt Schemas.
+   * Provides a Vuex state object, mutations and actions for interacting with
+   * the Druxt Schemas.
    *
    * @name druxtSchema
    * @module druxtSchema
@@ -95,10 +96,12 @@ const DruxtSchemaStore = ({ store }) => {
      */
     actions: {
       /**
-       * Get a schema, with its field labels in a language when `langcode` is given.
+       * Get a schema, with its field labels in a language when `langcode` is
+       * given.
        *
-       * The schemas are built in Drupal's default language. In another language, the field labels and descriptions
-       * Drupal translates replace those of the built schema.
+       * The schemas are built in Drupal's default language. In another
+       * language, the field labels and descriptions Drupal translates replace
+       * those of the built schema.
        *
        * @name get
        * @action get=schema
@@ -106,7 +109,10 @@ const DruxtSchemaStore = ({ store }) => {
        * @returns {Schema} The Druxt Schema object.
        *
        * @example @lang js
-       * const schema = await this.$store.dispatch('druxtSchema/get', { resourceType: 'node--page', langcode: 'es' })
+       * const schema = await this.$store.dispatch('druxtSchema/get', {
+       *   resourceType: 'node--page',
+       *   langcode: 'es',
+       * })
        */
       async get({ state, commit, dispatch }, resource = {}) {
         resource = {
@@ -155,8 +161,9 @@ const DruxtSchemaStore = ({ store }) => {
         ]
         if (!labels) return schema
 
-        // Kept only beside the schema it was made from, and only when no flush came while the labels loaded, as a
-        // built file loads as the same schema after one.
+        // Kept only beside the schema it was made from, and only when no flush
+        // came while the labels loaded, as a built file loads as the same
+        // schema after one.
         const translated = withLabels(schema, labels)
         if (since === generation.value && state.schemas[resource.id] === schema)
           commit('addSchema', { id, schema: translated })
@@ -172,7 +179,10 @@ const DruxtSchemaStore = ({ store }) => {
        * @returns {Schema} The Druxt Schema object.
        *
        * @example @lang js
-       * const schema = await this.$store.dispatch('druxtSchema/getBuilt', 'node--page--default--view')
+       * const schema = await this.$store.dispatch(
+       *   'druxtSchema/getBuilt',
+       *   'node--page--default--view',
+       * )
        */
       async getBuilt({ state, commit }, id) {
         if (state.schemas[id]) return state.schemas[id]
@@ -193,9 +203,11 @@ const DruxtSchemaStore = ({ store }) => {
       },
 
       /**
-       * Get the field labels and descriptions Drupal translates in a language, by resource type and field.
+       * Get the field labels and descriptions Drupal translates in a language,
+       * by resource type and field.
        *
-       * Empty for a language without translated labels, or when they can't be loaded.
+       * Empty for a language without translated labels, or when they can't be
+       * loaded.
        *
        * @name getLabels
        * @action getLabels=labels
@@ -203,7 +215,10 @@ const DruxtSchemaStore = ({ store }) => {
        * @returns {object} The labels.
        *
        * @example @lang js
-       * const labels = await this.$store.dispatch('druxtSchema/getLabels', 'es')
+       * const labels = await this.$store.dispatch(
+       *   'druxtSchema/getLabels',
+       *   'es',
+       * )
        */
       async getLabels({ state, commit }, langcode) {
         if (Object.prototype.hasOwnProperty.call(state.labels, langcode))

@@ -47,7 +47,8 @@ const dehydrateResources = ({
   })
 }
 
-// The key a collection is stored under: its query without the fields and includes.
+// The key a collection is stored under: its query without the fields and
+// includes.
 const collectionHash = (query) => {
   if (!query) return '_default'
   const queryObject = getDrupalJsonApiParams(query).getQueryObject()
@@ -74,11 +75,13 @@ const storedCollection = (state, { type, query, prefix }) => {
   }
 }
 
-// Removes the entries a flush names from a keyed tree, and nothing when they were never stored.
+// Removes the entries a flush names from a keyed tree, and nothing when they
+// were never stored.
 const flush = (tree, key, keys, leaf) => {
   const byKey = tree[key]
   if (!byKey) return
-  // An empty string is a real key, so only an omitted selector widens the flush.
+  // An empty string is a real key, so only an omitted selector widens the
+  // flush.
   if (!keys.length && leaf === undefined) return Vue.delete(tree, key)
   for (const k of keys.length ? keys : Object.keys(byKey)) {
     if (!byKey[k]) continue
@@ -149,7 +152,8 @@ const DruxtStore = ({ store }) => {
   /**
    * The DruxtStore Vuex module.
    *
-   * Provides a Vuex state object, mutations and actions for interacting with the DruxtClient.
+   * Provides a Vuex state object, mutations and actions for interacting with
+   * the DruxtClient.
    *
    * @name druxt
    * @module druxt
@@ -189,7 +193,11 @@ const DruxtStore = ({ store }) => {
        * @return {Function} Takes the `type`, `query` and `prefix` that `druxt/getCollection` takes, and returns a boolean.
        *
        * @example @lang js
-       * this.$store.getters['druxt/hasCollection']({ type: 'block--block', query, prefix: 'en' })
+       * this.$store.getters['druxt/hasCollection']({
+       *   type: 'block--block',
+       *   query,
+       *   prefix: 'en',
+       * })
        */
       hasCollection: (state) => (payload) => !!storedCollection(state, payload),
     },
@@ -390,7 +398,8 @@ const DruxtStore = ({ store }) => {
 
         commit('flushCollection', {})
         commit('flushResource', {})
-        // Stores from other Druxt modules, flushed only when the site uses them.
+        // Stores from other Druxt modules, flushed only when the site uses
+        // them.
         for (const mutation of [
           'druxt/views/flushResults',
           'druxtMenu/flushEntities',
@@ -426,13 +435,15 @@ const DruxtStore = ({ store }) => {
       ) {
         const hash = collectionHash(query)
 
-        // If the collection is stored with all its resources, re-hydrate and return the data.
+        // If the collection is stored with all its resources, re-hydrate and
+        // return the data.
         const stored =
           !bypassCache && storedCollection(state, { type, query, prefix })
         if (stored) return stored
 
-        // Identical concurrent dispatches share one request and one commit.
-        // A bypass never joins a request that may be answered from the process cache.
+        // Identical concurrent dispatches share one request and one commit. A
+        // bypass never joins a request that may be answered from the process
+        // cache.
         const key = JSON.stringify([
           'collection',
           prefix,
@@ -453,7 +464,8 @@ const DruxtStore = ({ store }) => {
             { bypassCache },
           )
 
-          // Store the collection in the DruxtStore, unless a flush happened meanwhile.
+          // Store the collection in the DruxtStore, unless a flush happened
+          // meanwhile.
           if (
             since === generation.value &&
             fresh(
@@ -489,9 +501,10 @@ const DruxtStore = ({ store }) => {
        * @param {object} context.state - The Vuex module state.
        * @param {getResourceContext} payload - The action parameters.
        * @return {object} The full JSON:API document for the resource; the resource itself is
-       *   on the `data` property, e.g. `resource.data.attributes`. A failed request adds an
-       *   `error` property, `{ statusCode, message }`, leaving the caller to decide what to
-       *   render; a request that never reached Drupal reports a `statusCode` of 500.
+       *   on the `data` property, e.g. `resource.data.attributes`. A failed
+       *   request adds an `error` property, `{ statusCode, message }`, leaving
+       *   the caller to decide what to render; a request that never reached
+       *   Drupal reports a `statusCode` of 500.
        *
        * @example @lang js
        * const resource = await this.$store.dispatch('druxt/getResource', {
@@ -526,10 +539,11 @@ const DruxtStore = ({ store }) => {
           )
         }
 
-        // The sub-includes a related resource can take. One relationship can hold
-        // several types, such as paragraphs, and each takes only the includes its
-        // type has. Its stored copy shows the relationships it has; a related
-        // resource that was flushed has none, so its listed fields decide alone.
+        // The sub-includes a related resource can take. One relationship can
+        // hold several types, such as paragraphs, and each takes only the
+        // includes its type has. Its stored copy shows the relationships it
+        // has; a related resource that was flushed has none, so its listed
+        // fields decide alone.
         const includeFor = (related, include) => {
           const stored = ((state.resources[related.type] || {})[related.id] ||
             {})[prefix]
@@ -543,7 +557,8 @@ const DruxtStore = ({ store }) => {
           )
         }
 
-        // Hydrate included data based on the include query. A bypass takes its includes from the fresh response.
+        // Hydrate included data based on the include query. A bypass takes its
+        // includes from the fresh response.
         let included = []
         if (queryObject.include && storedResource && !bypassCache) {
           // Request included resources from druxt/getResource.
@@ -558,7 +573,8 @@ const DruxtStore = ({ store }) => {
                 let { data } = storedResource.data.relationships[key]
                 data = Array.isArray(data) ? data : [data]
 
-                // Get any sub-includes, e.g., `media,media.image` becomes `image`.
+                // Get any sub-includes, e.g., `media,media.image` becomes
+                // `image`.
                 const include = subIncludes(queryObject.include, key)
 
                 return data
@@ -679,7 +695,8 @@ const DruxtStore = ({ store }) => {
         }
 
         // Build resource to be returned: the stored entry, or the response when
-        // a flush during the wait kept it out of the store and may have left a stale entry.
+        // a flush during the wait kept it out of the store and may have left a
+        // stale entry.
         const stored = ((state.resources[type] || {})[id] || {})[prefix]
         const result = {
           ...(since === generation.value && stored
@@ -726,7 +743,10 @@ const DruxtStore = ({ store }) => {
        *
        * @example @lang js
        * const response = await this.$druxt.updateResource(resource, prefix)
-       * this.$store.dispatch('druxt/storeResource', { resource: response.data, prefix })
+       * this.$store.dispatch('druxt/storeResource', {
+       *   resource: response.data,
+       *   prefix,
+       * })
        */
       storeResource({ commit }, { resource, prefix }) {
         const { id, type } = (resource || {}).data || {}

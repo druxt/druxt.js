@@ -16,7 +16,8 @@ import { withLabels } from './utils/labels'
 /**
  * The DruxtSchema class.
  *
- * Builds Druxt Schema objects using Drupal JSON:API Entity Form and View Display mode data.
+ * Builds Druxt Schema objects using Drupal JSON:API Entity Form and View
+ * Display mode data.
  */
 class DruxtSchema {
   /**
@@ -79,7 +80,8 @@ class DruxtSchema {
   }
 
   /**
-   * Reads every item of a configuration collection, such as displays or field config.
+   * Reads every item of a configuration collection, such as displays or field
+   * config.
    *
    * The collection is read page by page. When a page after the first fails,
    * it is read again filtered by entity type, and by bundle for an entity type
@@ -209,8 +211,8 @@ class DruxtSchema {
   /**
    * The IDs of every enabled display, as the build reads them.
    *
-   * Read once for the life of this instance, which the schema refresh replaces on
-   * each cache clear.
+   * Read once for the life of this instance, which the schema refresh replaces
+   * on each cache clear.
    *
    * @returns {Promise<Set<string>>} Schema IDs, `<entity type>--<bundle>--<mode>--<view|form>`.
    */
@@ -243,17 +245,22 @@ class DruxtSchema {
   }
 
   /**
-   * Generates one schema by its ID, with its field labels in a language when `langcode` is given.
+   * Generates one schema by its ID, with its field labels in a language when
+   * `langcode` is given.
    *
-   * The ID's entity type and bundle must be a resource type in the JSON:API index,
-   * so only schemas the build could have generated are generated.
+   * The ID's entity type and bundle must be a resource type in the JSON:API
+   * index, so only schemas the build could have generated are generated.
    *
-   * A schema is generated in Drupal's default language. With a `langcode`, the labels and descriptions that
-   * language translates replace the schema's own, as `getLabels()` gives them.
+   * A schema is generated in Drupal's default language. With a `langcode`, the
+   * labels and descriptions that language translates replace the schema's own,
+   * as `getLabels()` gives them.
    *
    * @example @lang js
    * const schema = await druxtSchema.getSchemaById('node--page--default--view')
-   * const spanish = await druxtSchema.getSchemaById('node--page--default--view', { langcode: 'es' })
+   * const spanish = await druxtSchema.getSchemaById(
+   *   'node--page--default--view',
+   *   { langcode: 'es' },
+   * )
    *
    * @param {string} id - The schema ID, `<entity type>--<bundle>--<mode>--<view|form>`.
    * @param {object} [options] - The options.
@@ -271,7 +278,8 @@ class DruxtSchema {
     const resource = index[[parts.entityType, parts.bundle].join('--')]
     if (!resource) return false
 
-    // Only a display that exists and is enabled, so an invented mode never reaches Drupal.
+    // Only a display that exists and is enabled, so an invented mode never
+    // reaches Drupal.
     if (!(await this.getDisplayIds()).has(id)) return false
 
     const { schema } =
@@ -289,9 +297,10 @@ class DruxtSchema {
   }
 
   /**
-   * Reads the languages before a schema is generated. That read can give the default language's URL prefix. The
-   * schemas are generated under that prefix, because the labels are compared with the default language's. A read
-   * that fails leaves the prefixes the options give.
+   * Reads the languages before a schema is generated. That read can give the
+   * default language's URL prefix. The schemas are generated under that prefix,
+   * because the labels are compared with the default language's. A read that
+   * fails leaves the prefixes the options give.
    *
    * @param {object} [options] - The options, as `getPrefixes()` takes them.
    *
@@ -303,9 +312,10 @@ class DruxtSchema {
   }
 
   /**
-   * Each language's URL prefix, read from Drupal once, with the prefixes in the `prefixes` option over them, as
-   * `getLanguages()` gives them. A read that returns an empty list isn't cached, because an unreachable Drupal
-   * returns one too. The next call reads again.
+   * Each language's URL prefix, read from Drupal once, with the prefixes in the
+   * `prefixes` option over them, as `getLanguages()` gives them. A read that
+   * returns an empty list isn't cached, because an unreachable Drupal returns
+   * one too. The next call reads again.
    *
    * @param {object} [options] - The options.
    * @param {object} [options.build] - The build reading them, as `getLanguages()` takes it. The modules of one build share one read.
@@ -337,8 +347,9 @@ class DruxtSchema {
   }
 
   /**
-   * The field labels each of the site's languages translates, as `getLabels()` gives them. A language whose labels
-   * can't be read is left out, with a warning.
+   * The field labels each of the site's languages translates, as `getLabels()`
+   * gives them. A language whose labels can't be read is left out, with a
+   * warning.
    *
    * @example @lang js
    * const { es } = await schema.getAllLabels()
@@ -354,7 +365,8 @@ class DruxtSchema {
       langcodes.map((langcode) => this.getLabels(langcode)),
     )
 
-    // One language that can't be read, a wrong prefix in the options for one, is no reason to lose the rest.
+    // One language that can't be read, a wrong prefix in the options for one,
+    // is no reason to lose the rest.
     const labels = {}
     reads.forEach(({ status, value, reason }, index) => {
       if (status === 'fulfilled') {
@@ -369,29 +381,41 @@ class DruxtSchema {
   }
 
   /**
-   * The field labels and descriptions a language translates, read from Drupal under the language's URL prefix.
+   * The field labels and descriptions a language translates, read from Drupal
+   * under the language's URL prefix.
    *
-   * Drupal applies config translations to the field config it serves under a language's prefix. A label or
-   * description is given where it differs from the default language's, which the schemas are built in.
+   * Drupal applies config translations to the field config it serves under a
+   * language's prefix. A label or description is given where it differs from
+   * the default language's, which the schemas are built in.
    *
    * @example @lang js
    * const labels = await schema.getLabels('es')
-   * // { 'node--recipe': { field_preparation_time: { label: 'Tiempo de preparación', description: null } } }
+   * // {
+   * //   'node--recipe': {
+   * //     field_preparation_time: {
+   * //       label: 'Tiempo de preparación',
+   * //       description: null,
+   * //     },
+   * //   },
+   * // }
    *
    * @param {string} langcode - The langcode.
    *
    * @returns {Promise<object|boolean>} Each translated field's `label` and `description`, by resource type and field
-   *   name, empty for a language served under the default language's prefix. False for a langcode the site doesn't have. Rejects while
-   *   no languages can be read.
+   *   name, empty for a language served under the default language's prefix.
+   *   False for a langcode the site doesn't have. Rejects while no languages
+   *   can be read.
    */
   async getLabels(langcode) {
     const prefixes = await this.getPrefixes()
-    // No languages can be a Drupal that did not answer, which says nothing about this one. Failing sends a refresh
-    // to the labels it was built with, where false would tell it the site has no such language.
+    // No languages can be a Drupal that did not answer, which says nothing
+    // about this one. Failing sends a refresh to the labels it was built with,
+    // where false would tell it the site has no such language.
     if (!Object.keys(prefixes).length)
       throw new Error('The languages could not be read from Drupal.')
     if (!Object.prototype.hasOwnProperty.call(prefixes, langcode)) return false
-    // The schemas are built under the default language's prefix, so that language translates nothing.
+    // The schemas are built under the default language's prefix, so that
+    // language translates nothing.
     if (this.druxt.urlPrefix(langcode) === this.druxt.urlPrefix()) return {}
 
     const type = 'field_config--field_config'

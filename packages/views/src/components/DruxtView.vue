@@ -21,7 +21,8 @@ const readPage = (value, id) =>
   ) || null
 
 /**
- * Writes one pager's page into a `page` query value and keeps the other pagers' pages.
+ * Writes one pager's page into a `page` query value and keeps the other pagers'
+ * pages.
  *
  * @param {string} [value] - The `page` query value.
  * @param {number} id - The pager ID.
@@ -104,7 +105,11 @@ export default {
      * @default []
      *
      * @example
-     * <DruxtView :arguments="[1, 2, 3]" display-id="block_1" view-id="articles_aside" />
+     * <DruxtView
+     *   :arguments="[1, 2, 3]"
+     *   display-id="block_1"
+     *   view-id="articles_aside"
+     * />
      */
     arguments: {
       type: Array,
@@ -605,9 +610,9 @@ export default {
   },
 
   mounted() {
-    // A view that mounts without results while it isn't fetching was rendered on
-    // the server, and Drupal refused its results there. Mark it as refused, so
-    // that the next flush fetches them.
+    // A view that mounts without results while it isn't fetching was rendered
+    // on the server, and Drupal refused its results there. Mark it as refused,
+    // so that the next flush fetches them.
     if (!this.resource && !(this.$fetchState || {}).pending)
       this._druxtRefused = true
 
@@ -961,7 +966,8 @@ export default {
      */
     async fetchConfig() {
       if (!this.view && (this.uuid || this.viewId)) {
-        // A language switch while a request runs leaves its result for the fetch the switch starts.
+        // A language switch while a request runs leaves its result for the
+        // fetch the switch starts.
         const lang = this.lang
         if (this.uuid) {
           const view = await this.getResource({

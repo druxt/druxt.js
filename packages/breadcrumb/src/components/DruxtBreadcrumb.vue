@@ -106,7 +106,8 @@ export default {
      */
     async fetchCrumbs() {
       const path = this.path || this.$route.path
-      // A new path or language while the crumbs are fetched leaves them for the fetch that follows.
+      // A new path or language while the crumbs are fetched leaves them for the
+      // fetch that follows.
       const lang = this.lang
       let route = this.route
       if (path && path !== route.path) {
@@ -147,7 +148,8 @@ export default {
           route = false
         }
 
-        // If this route has a label and doesn't resolve to the current path, add to the crumbs.
+        // If this route has a label and doesn't resolve to the current path,
+        // add to the crumbs.
         if (route.label && route.resolvedPath !== path) {
           crumbs.push({ to, text: route.label })
         }

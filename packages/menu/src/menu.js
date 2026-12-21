@@ -151,8 +151,8 @@ class DruxtMenu {
   /**
    * Gets the menu items JSON:API resources using the configured method.
    *
-   * Results are cached per client and process, keyed by the URL prefix the language resolves to, the method and the
-   * query the settings build.
+   * Results are cached per client and process, keyed by the URL prefix the
+   * language resolves to, the method and the query the settings build.
    *
    * @example @lang js
    * const menu = await druxtMenu.get('main')
@@ -164,7 +164,8 @@ class DruxtMenu {
   async get(menuName, settings, prefix) {
     if (!menuCache.has(this.druxt)) menuCache.set(this.druxt, new Map())
     const cache = menuCache.get(this.druxt)
-    // The client's clearCache() moves its generation on, which empties these results.
+    // The client's clearCache() moves its generation on, which empties these
+    // results.
     const generation = this.druxt.cacheGeneration || 0
     if (cache.generation !== generation) {
       cache.clear()
@@ -175,7 +176,8 @@ class DruxtMenu {
     const query = jsonApiMenuItems
       ? this.buildJsonApiMenuItemsQuery(menuName, settings)
       : this.buildMenuLinkContentQuery(menuName, settings)
-    // By the prefix the language resolves to, so clients with another default language don't share a menu.
+    // By the prefix the language resolves to, so clients with another default
+    // language don't share a menu.
     const cacheKey = JSON.stringify([
       this.urlPrefix(prefix),
       menuName,
@@ -183,14 +185,16 @@ class DruxtMenu {
       query.getQueryString(),
     ])
     if (!cache.has(cacheKey)) {
-      // The fetch takes the query the key was built from, so settings changed meanwhile cannot part them.
+      // The fetch takes the query the key was built from, so settings changed
+      // meanwhile cannot part them.
       const request = jsonApiMenuItems
         ? this.getJsonApiMenuItems(menuName, settings, prefix, query)
         : this.getMenuLinkContent(menuName, settings, prefix, query)
       cache.set(cacheKey, request)
       // A failed request is dropped so the next call retries.
       request.catch(() => cache.delete(cacheKey))
-      // A browser keeps one client for the whole tab, so a result would outlive a login: share it only in flight.
+      // A browser keeps one client for the whole tab, so a result would outlive
+      // a login: share it only in flight.
       if (!runtime.isServer()) {
         const drop = () => {
           if (cache.get(cacheKey) === request) cache.delete(cacheKey)
@@ -203,8 +207,8 @@ class DruxtMenu {
   }
 
   /**
-   * The URL prefix a langcode is served under, from the Druxt client's `prefixes`, or the langcode itself with a
-   * client that has none.
+   * The URL prefix a langcode is served under, from the Druxt client's
+   * `prefixes`, or the langcode itself with a client that has none.
    *
    * @private
    *
@@ -268,8 +272,10 @@ class DruxtMenu {
   /**
    * Gets menu items via the Drupal JSON:API Menu Items module.
    *
-   * - This method gets all menu items, but requires the JSON:API Menu Items module.
-   * - This method is used by the `get()` method when the `jsonApiMenuItems` option is set.
+   * - This method gets all menu items, but requires the JSON:API Menu Items
+   *   module.
+   * - This method is used by the `get()` method when the `jsonApiMenuItems`
+   *   option is set.
    *
    * @see {@link https://www.drupal.org/project/jsonapi_menu_items|JSON:API Menu Items}
    *

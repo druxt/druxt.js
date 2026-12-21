@@ -59,8 +59,8 @@ class DruxtRouter {
    *   creates its own client. The Nuxt plugin passes `app.$druxt`.
    * @param {string} [options.endpoint=jsonapi] - The JSON:API endpoint.
    * @param {object[]} [options.types] - Druxt Router route type definitions. These are
-   *   constructor-only: the Nuxt module's plugin does not forward a `types` option from
-   *   `nuxt.config.js`.
+   *   constructor-only: the Nuxt module's plugin does not forward a `types`
+   *   option from `nuxt.config.js`.
    * @param {string} [options.types[].type] - The type id, e.g. 'entity' or 'views'.
    * @param {Function|string} [options.types[].canonical] - The canonical path, or a function of
    *   the route data that returns it.
@@ -124,7 +124,8 @@ class DruxtRouter {
    * Add headers to the Axios instance.
    *
    * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-   *   Set headers via the DruxtClient axios options, or client.axios interceptors instead.
+   *   Set headers via the DruxtClient axios options, or client.axios
+   *   interceptors instead.
    * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-addheaders
    * @see {@link https://druxtjs.org/api/packages/druxt/client}
    *
@@ -221,7 +222,8 @@ class DruxtRouter {
   }
 
   /**
-   * The language URL prefix a path starts with, from the `prefixes` option, or an empty string.
+   * The language URL prefix a path starts with, from the `prefixes` option, or
+   * an empty string.
    *
    * @example @lang js
    * // With the prefixes { en: '', es: 'spanish' }:
@@ -235,8 +237,8 @@ class DruxtRouter {
     const prefixes =
       (this.druxt.options || {}).prefixes || this.options.prefixes || {}
     const segment = String(path).split(/[/?#]/)[1] || ''
-    // A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two are compared decoded. The prefix is
-    // returned as the path writes it.
+    // A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two
+    // are compared decoded. The prefix is returned as the path writes it.
     return segment &&
       Object.values(prefixes)
         .filter((o) => o)
@@ -262,8 +264,9 @@ class DruxtRouter {
    * @returns {boolean|string} The redirect path or false.
    */
   getRedirect(path, route = {}) {
-    // The URL prefix the route's language is served under, which needn't be its langcode. A released Decoupled
-    // Router doesn't report a langcode. It was asked under the path's own prefix, and that prefix is the route's.
+    // The URL prefix the route's language is served under, which needn't be its
+    // langcode. A released Decoupled Router doesn't report a langcode. It was
+    // asked under the path's own prefix, and that prefix is the route's.
     const langcode = (route.props || {}).langcode || ''
     const prefix = !langcode
       ? this.pathPrefix(Url(path).pathname)
@@ -276,7 +279,8 @@ class DruxtRouter {
       return route.redirect[0].to
     }
     const url = Url(path)
-    // The route was found by the path alone. A redirect keeps the query and hash.
+    // The route was found by the path alone. A redirect keeps the query and
+    // hash.
     const rest = `${url.query || ''}${url.hash || ''}`
 
     // Redirect to root if route is home path but path isn't root.
@@ -284,7 +288,8 @@ class DruxtRouter {
       const homePath = prefix ? `/${prefix}` : '/'
       // An unprefixed path reports the default langcode, so "/" is already the
       // home path and redirecting it to "/<langcode>" is a redirect to itself.
-      // A browser percent-encodes the prefix that the options write as text, so the two are compared decoded.
+      // A browser percent-encodes the prefix that the options write as text, so
+      // the two are compared decoded.
       if (
         !['/', homePath, `${homePath}/`]
           .map(decodePrefix)
@@ -401,12 +406,15 @@ class DruxtRouter {
    */
   async getRoute(path = '/') {
     // @TODO - Add validation/error handling.
-    // Only the path goes to Drupal. A query or hash isn't part of what it resolves, and would be read as the endpoint's own.
+    // Only the path goes to Drupal. A query or hash isn't part of what it
+    // resolves, and would be read as the endpoint's own.
     const pathname = String(path).split(/[?#]/)[0] || '/'
-    // Asked under the path's language prefix, as Decoupled Router resolves an unprefixed request in the default
-    // language. The path keeps its prefix, as Drupal reads it with one. The endpoint's prefix is percent-encoded
-    // whichever way the path writes it, as that is the spelling the API proxy forwards and a server can send. It is
-    // encoded as one path segment, so a `#` or `?` in a prefix can't end the request's path.
+    // Asked under the path's language prefix, as Decoupled Router resolves an
+    // unprefixed request in the default language. The path keeps its prefix, as
+    // Drupal reads it with one. The endpoint's prefix is percent-encoded
+    // whichever way the path writes it, as that is the spelling the API proxy
+    // forwards and a server can send. It is encoded as one path segment, so a
+    // `#` or `?` in a prefix can't end the request's path.
     const prefix = encodeURIComponent(decodePrefix(this.pathPrefix(pathname)))
     const url = `${prefix ? `/${prefix}` : ''}/router/translate-path?path=${pathname}`
 
@@ -472,8 +480,9 @@ class DruxtRouter {
       break
     }
 
-    // A path under its language's URL prefix, which needn't be the langcode, has its resource requested in that
-    // language. An unprefixed path can report the default langcode, and doesn't get a prefix.
+    // A path under its language's URL prefix, which needn't be the langcode,
+    // has its resource requested in that language. An unprefixed path can
+    // report the default langcode, and doesn't get a prefix.
     const langcode = (route.props || {}).langcode
     const languagePrefix =
       langcode &&

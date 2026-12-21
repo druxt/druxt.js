@@ -195,7 +195,8 @@ export default {
      * Fetches the Block JSON:API resource by either UUID or ID.
      */
     async fetchConfig() {
-      // A language switch while a request runs leaves its result for the fetch the switch starts.
+      // A language switch while a request runs leaves its result for the fetch
+      // the switch starts.
       const lang = this.lang
       const { type, query } = blockQuery(this)
 

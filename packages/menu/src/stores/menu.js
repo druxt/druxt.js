@@ -54,7 +54,8 @@ const DruxtMenuStore = ({ store }) => {
 
         for (const index in entities) {
           const entity = entities[index]
-          // Menus asking for different fields share items, so each keeps the fields the others fetched.
+          // Menus asking for different fields share items, so each keeps the
+          // fields the others fetched.
           const stored = state.entities[prefix][entity.id]
           Vue.set(
             state.entities[prefix],
@@ -102,7 +103,8 @@ const DruxtMenuStore = ({ store }) => {
        * this.$store.commit('druxtMenu/flushEntities', {})
        */
       flushEntities(state, { prefix }) {
-        // A menu being fetched for a flushed prefix is fetched again before it is stored.
+        // A menu being fetched for a flushed prefix is fetched again before it
+        // is stored.
         for (const request of inFlight.values()) {
           if (!prefix || request.prefix === String(prefix)) request.stale = true
         }
@@ -125,9 +127,12 @@ const DruxtMenuStore = ({ store }) => {
       /**
        * Get menu by name.
        *
-       * - Returns the stored items without a request when the same menu, settings and prefix are already in the store.
-       * - Fetches the menu items from the JSON:API endpoint, sharing one request between identical concurrent calls.
-       * - Fetches again when the store is flushed for the menu's prefix during the request, so a flushed menu is never stored or returned.
+       * - Returns the stored items without a request when the same menu,
+       *   settings and prefix are already in the store.
+       * - Fetches the menu items from the JSON:API endpoint, sharing one
+       *   request between identical concurrent calls.
+       * - Fetches again when the store is flushed for the menu's prefix during
+       *   the request, so a flushed menu is never stored or returned.
        * - Commits the menu items to the Vuex state object and returns them.
        *
        * @name get
@@ -139,7 +144,9 @@ const DruxtMenuStore = ({ store }) => {
        * @returns {object[]|undefined} The stored menu items, or undefined when the store was flushed during every attempt.
        *
        * @example @lang js
-       * const entities = await this.$store.dispatch('druxtMenu/get', { name: 'main' })
+       * const entities = await this.$store.dispatch('druxtMenu/get', {
+       *   name: 'main',
+       * })
        */
       async get({ commit, state }, context) {
         const { name, settings, prefix } =
@@ -151,14 +158,17 @@ const DruxtMenuStore = ({ store }) => {
         if (loaded)
           return loaded.map((id) => ((state.entities || {})[prefix] || {})[id])
 
-        // Identical concurrent calls share one request, which a flush of its prefix restarts.
+        // Identical concurrent calls share one request, which a flush of its
+        // prefix restarts.
         const requestKey = JSON.stringify([String(prefix), key])
         if (!inFlight.has(requestKey)) {
-          // Registered before it starts, so a flush during the first call still reaches it.
+          // Registered before it starts, so a flush during the first call still
+          // reaches it.
           const request = { prefix: String(prefix), stale: false }
           inFlight.set(requestKey, request)
           request.promise = (async () => {
-            // A menu fetched across a flush may be stale, so it is fetched again.
+            // A menu fetched across a flush may be stale, so it is fetched
+            // again.
             for (let attempt = 0; attempt < 3; attempt += 1) {
               request.stale = false
               const { entities } =
@@ -224,8 +234,9 @@ const DruxtMenuStore = ({ store }) => {
     preserveState: Boolean(store.state[namespace]),
   })
 
-  // A browser tab keeps its store across a login or logout, so loaded menus would show the previous user's links.
-  // Synchronous, so a read straight after the login never sees the previous user's menu.
+  // A browser tab keeps its store across a login or logout, so loaded menus
+  // would show the previous user's links. Synchronous, so a read straight after
+  // the login never sees the previous user's menu.
   if (!runtime.isServer()) {
     store.watch(
       (state) => (state.auth || {}).loggedIn,

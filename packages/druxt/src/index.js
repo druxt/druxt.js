@@ -62,13 +62,17 @@ export { DruxtStore } from './stores/druxt'
 export { deprecate } from './utils/deprecate'
 
 /**
- * Reads Drupal's languages and the URL prefix each one is served under, at build.
+ * Reads Drupal's languages and the URL prefix each one is served under, at
+ * build.
  *
  * @example <caption>Reading the languages in a Nuxt module</caption> @lang js
  * import { DruxtClient, getLanguages } from 'druxt'
  * const druxt = new DruxtClient('https://api.umami.demo.druxtjs.org')
  * const languages = await getLanguages(druxt, { build: this.nuxt })
- * // [{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'es' }]
+ * // [
+ * //   { langcode: 'en', prefix: '', default: true },
+ * //   { langcode: 'es', prefix: 'es' },
+ * // ]
  *
  * @type {Function}
  * @exports getLanguages
@@ -83,7 +87,10 @@ export { getLanguages } from './utils/languages'
  *
  * @example @lang js
  * import { getLinkUrl } from 'druxt'
- * getLinkUrl({ uri: 'internal:/acerca-de-umami', resolvable_uri: '/spanish/acerca-de-umami' })
+ * getLinkUrl({
+ *   uri: 'internal:/acerca-de-umami',
+ *   resolvable_uri: '/spanish/acerca-de-umami',
+ * })
  * // '/spanish/acerca-de-umami'
  *
  * @type {Function}

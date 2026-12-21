@@ -37,13 +37,16 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
     ...(this.options || {}).druxt,
   }
 
-  // Share responses between server requests that carry no credentials, for as long as Drupal allows, in production only.
+  // Share responses between server requests that carry no credentials, for as
+  // long as Drupal allows, in production only.
   if (options.cache !== false) {
     options.cache = this.options.dev ? false : { ...options.cache }
   }
 
-  // Let Drupal empty the process cache. The secret is taken out of the options, which the plugins send to the browser.
-  // The handler takes the secret, so it is registered as a function rather than by path like the template middleware.
+  // Let Drupal empty the process cache. The secret is taken out of the options,
+  // which the plugins send to the browser. The handler takes the secret, so it
+  // is registered as a function rather than by path like the template
+  // middleware.
   const { secret, ...cache } = options.cache || {}
   if (options.cache) options.cache = cache
   if (options.cache && secret) {
@@ -67,9 +70,11 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
     proxy: { ...(options.proxy || {}), api: false },
   })
 
-  // Each language's URL prefix, read from Drupal. The client requests each language under the prefix Drupal serves
-  // it at: `/jsonapi` for a default language without a prefix, rather than `/en/jsonapi`. The prefixes in the options
-  // override the ones read, language by language, and are used alone when Drupal can't be read.
+  // Each language's URL prefix, read from Drupal. The client requests each
+  // language under the prefix Drupal serves it at: `/jsonapi` for a default
+  // language without a prefix, rather than `/en/jsonapi`. The prefixes in the
+  // options override the ones read, language by language, and are used alone
+  // when Drupal can't be read.
   const given = options.prefixes || {}
   const languages = await getLanguages(druxt, {
     build: this.nuxt,
@@ -81,8 +86,9 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
       languages.map(({ langcode, prefix }) => [langcode, prefix]),
     )
 
-  // The language of a request without a langcode. Drupal lets only the language it falls back to have no
-  // prefix, so an empty prefix in the options names it. Otherwise it is the one Drupal answers in.
+  // The language of a request without a langcode. Drupal lets only the language
+  // it falls back to have no prefix, so an empty prefix in the options names
+  // it. Otherwise it is the one Drupal answers in.
   options.defaultLangcode =
     options.defaultLangcode ||
     Object.keys(given).find((langcode) => given[langcode] === '') ||
@@ -101,8 +107,9 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
 
       // Each language's prefix, as written and as a request writes it. A
       // request percent-encodes a prefix such as `français`, and the proxy
-      // compares the path without decoding it.
-      // A prefix already written percent-encoded, or partly, is decoded first, so it isn't encoded twice.
+      // compares the path without decoding it. A prefix already written
+      // percent-encoded, or partly, is decoded first, so it isn't encoded
+      // twice.
       const written = Object.values(options.prefixes || {}).filter(
         (prefix) => prefix,
       )
@@ -176,7 +183,8 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
     this.addModule('@nuxtjs/axios')
   }
 
-  // Transpile axios: 1.0 to 1.13 publish an ESM main that vue-server-renderer require()s, breaking SSR (#658).
+  // Transpile axios: 1.0 to 1.13 publish an ESM main that vue-server-renderer
+  // require()s, breaking SSR (#658).
   this.options.build = this.options.build || {}
   this.options.build.transpile = this.options.build.transpile || []
   if (!this.options.build.transpile.includes('axios')) {
@@ -299,24 +307,29 @@ export { DruxtNuxtModule }
  * @property {string} baseUrl - The Base URL of the Drupal JSON:API backend.
  * @property {string} [endpoint=/jsonapi] - The JSON:API endpoint path.
  * @property {object} [prefixes] - URL prefixes to use over the ones read from Drupal at build, by langcode, such as
- *   `{ es: 'spanish' }`. A language it leaves out keeps the prefix Drupal serves it under.
+ *   `{ es: 'spanish' }`. A language it leaves out keeps the prefix Drupal
+ *   serves it under.
  * @property {string} [defaultLangcode] - The langcode a request without one asks for, under its prefix. Read from
  *   `prefixes`, or from Drupal at build, when not set.
  * @property {object} [proxy] - Proxy settings object.
  * @property {boolean} [proxy.api] - Proxy the JSON:API.
  * @property {(boolean|string)} [proxy.files] - Proxy Drupal's site files directory. Provide String to specify multi-site path.
  * @property {(object|boolean)} [cache] - Server-side cache of the JSON:API index and menus, and with `cache.content` every other response, shared between
- *   requests that do not send an Authorization header, basic auth or a session cookie. Each response is kept for
- *   as long as Drupal's `Cache-Control` header allows, which is never on a site whose page cache max-age is 0.
- *   Off under `nuxt dev`. `false` turns it off.
+ *   requests that do not send an Authorization header, basic auth or a session
+ *   cookie. Each response is kept for as long as Drupal's `Cache-Control`
+ *   header allows, which is never on a site whose page cache max-age is 0. Off
+ *   under `nuxt dev`. `false` turns it off.
  * @property {boolean} [cache.content=false] - Also keep entities, collections, views and route lookups, under the
- *   same rules. Pair it with a clear from Drupal, as content changes far more often than menus.
+ *   same rules. Pair it with a clear from Drupal, as content changes far more
+ *   often than menus.
  * @property {number} [cache.maxSize=52428800] - Bytes of responses each cache area keeps, each counted with its URL and headers.
- *   Past it the least recently used go first, and a response larger than the limit is not kept.
+ *   Past it the least recently used go first, and a response larger than the
+ *   limit is not kept.
  * @property {number} [cache.ttl] - Seconds a cached response may live at most. It shortens Drupal's lifetime,
  *   never extends it.
  * @property {string} [cache.secret] - Turns on `POST /_druxt/cache/clear`, which empties the cache when the
- *   `X-Druxt-Secret` header matches. It stays on the server and is never sent to the browser.
+ *   `X-Druxt-Secret` header matches. It stays on the server and is never sent
+ *   to the browser.
  * @property {string[]} [cache.vary] - Request headers that change Drupal's answer when its `Vary` header does not name them.
  * @property {string} [cache.sessionCookie=S?SESS[0-9a-f]+] - A pattern for the name of the backend's session
  *   cookie. A request with a matching cookie never uses the cache.

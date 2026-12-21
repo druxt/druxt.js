@@ -207,7 +207,8 @@ export default {
      * Fetches all blocks by region and theme.
      */
     async fetchConfig() {
-      // A language switch while a request runs leaves its result for the fetch the switch starts.
+      // A language switch while a request runs leaves its result for the fetch
+      // the switch starts.
       const lang = this.lang
       const collection = await this.getCollection({
         ...regionCollection(this),

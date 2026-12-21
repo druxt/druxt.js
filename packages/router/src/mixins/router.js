@@ -1,5 +1,6 @@
 /**
- * The DruxtRouterMixin Vue.js mixin provides the props required for a Router Druxt wrapper component.
+ * The DruxtRouterMixin Vue.js mixin provides the props required for a Router
+ * Druxt wrapper component.
  *
  * @mixin
  *

@@ -2,7 +2,8 @@
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
 /**
- * Writes one pager's page into a `page` query value and keeps the other pagers' pages.
+ * Writes one pager's page into a `page` query value and keeps the other pagers'
+ * pages.
  *
  * Drupal keeps every pager on a page in one value, comma separated in pager ID
  * order, so `0,2` is page 2 for pager 1.
@@ -123,7 +124,8 @@ export default {
     model(to, from) {
       if (to !== from) {
         /**
-         * Emitted with the new page number when the reader changes page, so `v-model` stays in step.
+         * Emitted with the new page number when the reader changes page, so
+         * `v-model` stays in step.
          *
          * @type {number}
          */
@@ -220,7 +222,8 @@ export default {
     /**
      * Provides the scoped slots object for the Module render function.
      *
-     * The `default` slot will render basic pagination based on the JSON:API links.
+     * The `default` slot will render basic pagination based on the JSON:API
+     * links.
      *
      * @param {Function} h - The Vue createElement function.
      * @return {ScopedSlots} The Scoped slots object.
@@ -228,7 +231,8 @@ export default {
     slots(h) {
       const self = this
       // A link to the page, or a button for a pager kept out of the URL. The
-      // view follows the URL the link opens. The link doesn't set the page itself.
+      // view follows the URL the link opens. The link doesn't set the page
+      // itself.
       const link = (target, label) =>
         self.route
           ? h(
