@@ -41,6 +41,27 @@ const writePage = (value, id, page) => {
 }
 
 /**
+ * The values of a view's own exposed filters that filter it.
+ *
+ * An empty value means no filter, as "- Any -" does on a view Drupal renders,
+ * so `''`, `null` and `undefined` are left out.
+ *
+ * @param {object} [filter] - The filter values, by identifier.
+ * @param {string[]} filterKeys - The view's exposed filter identifiers.
+ * @return {object} The filter values the view sends and reads.
+ */
+const ownFilter = (filter, filterKeys) =>
+  Object.fromEntries(
+    Object.entries(filter || {}).filter(
+      ([key, value]) =>
+        filterKeys.includes(key) &&
+        value !== '' &&
+        value !== null &&
+        value !== undefined,
+    ),
+  )
+
+/**
  * The query of each router's newest URL write that has not yet committed.
  *
  * A navigation waits on its guards, so `$route` still holds the query from
@@ -743,11 +764,7 @@ export default {
       const sortIds = this.sortIds || []
 
       return {
-        filter: Object.fromEntries(
-          Object.entries(model.filter || {}).filter(([key]) =>
-            filterKeys.includes(key),
-          ),
-        ),
+        filter: ownFilter(model.filter, filterKeys),
         page: this.showPager ? readPage(model.page, this.pagerId || 0) : null,
         sort: sortIds.includes(model.sort) ? model.sort : null,
       }
@@ -819,11 +836,7 @@ export default {
         for (const key of Object.keys(query)) {
           if (owned(key)) delete query[key]
         }
-        const filter = Object.fromEntries(
-          Object.entries(this.model.filter || {}).filter(([key]) =>
-            filterKeys.includes(key),
-          ),
-        )
+        const filter = ownFilter(this.model.filter, filterKeys)
         for (const [key, value] of flat({ filter })) query[key] = value
       }
 
@@ -904,12 +917,7 @@ export default {
       }
 
       // Exposed filters, the view's own.
-      const filterKeys = this.filterKeys || []
-      const filter = Object.fromEntries(
-        Object.entries(this.model.filter || {}).filter(([key]) =>
-          filterKeys.includes(key),
-        ),
-      )
+      const filter = ownFilter(this.model.filter, this.filterKeys || [])
       if (Object.entries(filter).length) {
         query['views-filter'] = filter
       }
