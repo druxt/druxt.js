@@ -517,6 +517,23 @@ describe('DruxtRouterComponent', () => {
       expect(contextError).not.toHaveBeenCalled()
     })
 
+    test('does not report a route error when an embedded path prop matches the active Vue route', async () => {
+      const { wrapper, contextError } = mountWithErrorMocks({
+        propsData: { path: '/error' },
+        fullPath: '/error',
+      })
+      await wrapper.vm.$options.fetch.call(wrapper.vm)
+
+      expect(contextError).not.toHaveBeenCalled()
+      expect(wrapper.vm.model.error).toStrictEqual({
+        message: 'Unable to resolve path /error.',
+        statusCode: 404,
+      })
+      expect(wrapper.vm.$store.state.druxtRouter.route).toStrictEqual(
+        wrapper.vm.model,
+      )
+    })
+
     test('does not report an error and sets the active route on a resolved path', async () => {
       const { wrapper, contextError } = mountWithErrorMocks({
         fullPath: '/',
