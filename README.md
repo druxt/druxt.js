@@ -48,9 +48,9 @@ Drupal responses:
 Create a working Drupal + Nuxt + Druxt project from the quickstart template:
 
 ```sh
-npx giget@latest gh:druxt/quickstart#0.x my-druxt-site
+npx giget@1 gh:druxt/quickstart#0.x my-druxt-site --install
 cd my-druxt-site
-npm run setup
+npm run dev
 ```
 
 The [getting started tutorial](https://druxtjs.org/tutorials/getting-started)
