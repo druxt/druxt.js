@@ -25,7 +25,16 @@ menus to an existing Nuxt project.
 
 ## Try it
 
-Create a working Drupal + Nuxt + Druxt project from the quickstart template:
+See Druxt running first. The Umami food magazine demo opens in your browser
+with nothing to install, and Druxt renders it from recorded Drupal responses.
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/druxt/druxt-drupal-mock-umami?quickstart=1)
+
+It runs on your GitHub account's free Codespaces hours. It also opens in
+[StackBlitz](https://stackblitz.com/github/druxt/druxt-drupal-mock-umami?file=DEMO.md).
+
+To build your own, create a working Drupal + Nuxt + Druxt project from the
+quickstart template:
 
 ```sh
 npx giget@latest gh:druxt/quickstart#develop my-druxt-site
@@ -116,7 +125,7 @@ This repository includes a dev container (`.devcontainer/devcontainer.json`) for
 VS Code, GitHub Codespaces and [DevPod](https://devpod.sh), with Node, Yarn
 and all dependencies installed on first open.
 
-[![Open in DevPod!](https://devpod.sh/assets/open-in-devpod.svg)](https://devpod.sh/open#https://github.com/druxt/druxt.js)
+[![Open in DevPod!](https://devpod.sh/assets/open-in-devpod.svg)](https://devpod.sh/open#https://github.com/druxt/druxt.js) [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/druxt/druxt.js?quickstart=1)
 
 ## License
 

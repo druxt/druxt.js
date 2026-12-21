@@ -19,7 +19,7 @@ Your fork is `https://github.com/USER/druxt.js`.
 
 `.devcontainer/devcontainer.json` provides a ready environment with Node 16 and Yarn via corepack. Monorepo dependencies install on first open. It starts from a prebuilt image, defined in `.github/.devcontainer` and published to `ghcr.io/druxt/druxt.js-devcontainer`, so a new container does not build its tools.
 
-[![Open in DevPod!](https://devpod.sh/assets/open-in-devpod.svg)](https://devpod.sh/open#https://github.com/druxt/druxt.js)
+[![Open in DevPod!](https://devpod.sh/assets/open-in-devpod.svg)](https://devpod.sh/open#https://github.com/druxt/druxt.js) [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/druxt/druxt.js?quickstart=1)
 
 1. Open the fork in the tool of your choice:
    - **VS Code**: clone, open the folder, run `Dev Containers: Reopen in Container`.
