@@ -158,6 +158,10 @@ describe('Component - DruxtBlockRegion', () => {
     ['<front>\r\n/recipes', '/recipes', true],
     ['<front>\n/recipes', '/about', false],
     ['/RECIPES', '/recipes', true],
+    ['/recetas/café', '/es/recetas/caf%C3%A9', true],
+    ['/café', '/caf%C3%89', true],
+    ['/100%', '/100%', true],
+    ['/a%20b', '/a%2520b', true],
     ['/recipes/*', '/Recipes/soup/tomato', true],
     ['/recipes/*', '/other/recipes/soup', false],
     ['/recipes/*/edit', '/recipes/soup/edit/more', false],
@@ -170,7 +174,9 @@ describe('Component - DruxtBlockRegion', () => {
       isHomePath: resolvedPath === '/en/node',
       resolvedPath,
     }
-    const { vm } = mountComponent()
+    const { vm } = mountComponent(null, {
+      propsData: { theme: 'umami', langcode: 'es' },
+    })
     const visible = (negate) =>
       vm.isVisible({
         attributes: { visibility: { request_path: { pages, negate } } },

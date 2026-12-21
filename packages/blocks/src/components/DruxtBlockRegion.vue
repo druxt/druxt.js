@@ -3,8 +3,8 @@ import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 import { mapActions, mapState } from 'vuex'
 
-// A prefix decoded, or as written when it isn't valid percent-encoding.
-const decodePrefix = (text) => {
+// Keep the path or prefix as written if its percent-encoding is invalid.
+const decodePath = (text) => {
   try {
     return decodeURIComponent(text)
   } catch {
@@ -149,6 +149,7 @@ export default {
      * Drupal's Pages setting matches paths regardless of case. `*` matches any
      * text and `<front>` matches the home page. A block set to hide on the
      * listed pages appears only when none of them match.
+     * On an aliased page, this checks only the alias, not the system path.
      *
      * @param {object} block - The Block entity object.
      *
@@ -168,10 +169,10 @@ export default {
           typeof (this.$druxt || {}).urlPrefix === 'function'
             ? this.$druxt.urlPrefix(this.lang)
             : this.lang
-        const resolvedPath = (
-          prefix && decodePrefix(segment) === decodePrefix(prefix)
+        const resolvedPath = decodePath(
+          prefix && decodePath(segment) === decodePath(prefix)
             ? path.slice(segment.length + 1)
-            : path
+            : path,
         ).toLowerCase()
 
         const matches = pages
