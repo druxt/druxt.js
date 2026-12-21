@@ -5,36 +5,56 @@
 # DruxtJS
 
 [![npm](https://badgen.net/npm/v/druxt)](https://www.npmjs.com/package/druxt)
-[![dev](https://badgen.net/npm/v/druxt/dev)](https://www.npmjs.com/package/druxt/v/dev)
 [![CI](https://github.com/druxt/druxt.js/actions/workflows/ci.yml/badge.svg?branch=0.x)](https://github.com/druxt/druxt.js/actions/workflows/ci.yml)
-[![Known Vulnerabilities](https://snyk.io/test/github/druxt/druxt.js/badge.svg?targetFile=package.json)](https://snyk.io/test/github/druxt/druxt.js?targetFile=package.json)
 [![codecov](https://codecov.io/gh/druxt/druxt.js/graph/badge.svg)](https://codecov.io/gh/druxt/druxt.js)
 
 > Druxt = DRUpal + nUXT: fully decoupled Drupal, rendered by Nuxt.
 
 Druxt connects a [Drupal](https://www.drupal.org) backend to a
 [Nuxt](https://v2.nuxt.com) frontend. Drupal stays the editorial system your
-authors know, and Nuxt renders the site. Druxt reads Drupal's JSON:API and
-turns routes, content entities, menus, blocks and views into Vue components
-you can theme.
+authors know, and Nuxt renders the site from Drupal's JSON:API. Use the whole
+of it for a complete decoupled site, or single modules in an existing Nuxt
+project.
 
-You choose how much of it to use. The `druxt-site` module gives you a complete
-decoupled site out of the box, driven by your Drupal display configuration. Or
-install individual modules and add decoupled routing, entity rendering or
-menus to an existing Nuxt project.
+## Features
 
-## Try it
+- A complete decoupled site from your Drupal display configuration, with
+  `druxt-site`.
+- Drupal routes, entities, menus, blocks, breadcrumbs and Views as Vue
+  components.
+- Theming through wrapper components and slots, chosen by entity type, bundle
+  and display mode.
+- A JSON:API client with Vuex caching, working with
+  [nuxt/axios](https://axios.nuxtjs.org/) and
+  [nuxt/auth](https://auth.nuxtjs.org/).
+- Multilingual content.
+- A proxy for Drupal's files directory, on by default with DruxtSite, and an opt-in one for
+  the JSON:API.
+
+## Demo
+
+The [Umami demo](https://umami.demo.druxtjs.org) is a food magazine. It renders
+Drupal's Umami install profile through Druxt, with a
+[Storybook](https://storybook.umami.demo.druxtjs.org) of its components.
+
+To edit it yourself with nothing to install, open a copy that runs on recorded
+Drupal responses:
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/druxt/druxt-drupal-mock-umami?quickstart=1)
+[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/druxt/druxt-drupal-mock-umami?file=DEMO.md)
+
+## Getting started
 
 Create a working Drupal + Nuxt + Druxt project from the quickstart template:
 
 ```sh
-npx giget@latest gh:druxt/quickstart#develop my-druxt-site
+npx giget@1 gh:druxt/quickstart#0.x my-druxt-site --install
 cd my-druxt-site
-npm run setup
+npm run dev
 ```
 
 The [getting started tutorial](https://druxtjs.org/tutorials/getting-started)
-walks through the same steps with explanations. Other starters cover
+walks through the same steps. Other starters cover
 [Tome static content](https://github.com/druxt/quickstart-druxt-site-tome) and
 [serverless](https://github.com/druxt/quickstart-druxt-serverless) setups.
 
@@ -55,25 +75,9 @@ export default {
 }
 ```
 
-### Development releases
-
-Every change merged to `0.x` is published under the `dev` tag:
-
-```sh
-npm i druxt-site@dev
-```
-
-These are unreleased builds. See [development releases](https://druxtjs.org/how-to/use-development-releases) before using one.
-
-## Features
-
-- Fully decoupled Drupal, with [Nuxt](https://v2.nuxt.com) in the frontend.
-- Drupal JSON:API client with Vuex caching, supporting
-  [nuxt/axios](https://axios.nuxtjs.org/) and [nuxt/auth](https://auth.nuxtjs.org/).
-- Modular Vue.js component library system.
-- Slot and wrapper theming system, driven by Drupal display modes.
-- Support for multilingual content.
-- API and file proxy.
+Each change merged to `0.x` is published under the `dev` tag. See
+[development releases](https://druxtjs.org/how-to/use-development-releases)
+before using one.
 
 ## Modules
 
@@ -89,29 +93,21 @@ These are unreleased builds. See [development releases](https://druxtjs.org/how-
 | [Site](https://druxtjs.org/modules/site)             | `druxt-site`       | A decoupled Drupal site out of the box     |
 | [Views](https://druxtjs.org/modules/views)           | `druxt-views`      | Decoupled Drupal Views                     |
 
-## Demo
+## Versions
 
-The [Umami demo](https://umami.demo.druxtjs.org) is a food magazine. It renders
-Drupal's Umami install profile through Druxt, with a
-[Storybook](https://storybook.umami.demo.druxtjs.org) of its components.
+This branch, `0.x`, is Druxt for Nuxt 2 and Vue 2. It leads to 1.0.0, the
+first stable release and the last on Nuxt 2.
 
-To edit it yourself with nothing to install, open a copy that runs on recorded
-Drupal responses:
+Druxt 2.0.0 is a rewrite for Nuxt 3 and 4, Vue 3 and TypeScript, with its
+packages under `@druxt/*`. It's in progress on the `2.0.x` branch. Follow
+[#337](https://github.com/druxt/druxt.js/issues/337) for news.
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/druxt/druxt-drupal-mock-umami?quickstart=1)
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/druxt/druxt-drupal-mock-umami?file=DEMO.md)
-
-## Documentation
+## Documentation and community
 
 The documentation is at [druxtjs.org](https://druxtjs.org): tutorials, how-to
-guides, module documentation and the full API reference.
-
-## Support
-
-Find support or get involved in building Druxt via the community channels:
-
-- [DruxtJS Discord server](https://discord.druxtjs.org)
-- **#druxt** Slack channel on [Drupal.org slack](https://drupal.org/slack)
+guides, module documentation and the full API reference. For help, or to get
+involved, join the [DruxtJS Discord server](https://discord.druxtjs.org) or
+**#druxt** on [Drupal Slack](https://drupal.org/slack).
 
 ## Contributing
 
