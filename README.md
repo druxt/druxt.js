@@ -28,7 +28,8 @@ project.
   [nuxt/axios](https://axios.nuxtjs.org/) and
   [nuxt/auth](https://auth.nuxtjs.org/).
 - Multilingual content.
-- An API and file proxy: the browser talks to Nuxt alone.
+- A proxy for Drupal's files directory, on by default with DruxtSite, and an opt-in one for
+  the JSON:API.
 
 ## Demo
 
