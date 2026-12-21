@@ -72,7 +72,7 @@ export default {
     // and route changes.
     sorts() {
       const sort = this.$route && (this.$route.query || {}).sort
-      if (sort) this.setSortFromQuery(sort)
+      if (sort && !this.model) this.setSortFromQuery(sort)
     },
 
     // DruxtModule emits input for its default wrapper when the model leaves
@@ -82,7 +82,8 @@ export default {
       // DruxtModule's input and updates the prop.
       sync: true,
       handler(to, from) {
-        if (to === from) return
+        // Server rendering does not observe data, so created() emits instead.
+        if (this.$isServer || to === from) return
         // The wrapper's own input handler has already emitted this value.
         if (this.hasEmittedInput && this.model === this.emittedInput) return
         if (this.component.is === 'DruxtWrapper' && this.model !== this.value)
@@ -102,7 +103,10 @@ export default {
   created() {
     // Sorts used alone take the sort from the URL they open at. Inside a view
     // the view passes the URL's sort down.
+    const model = this.model
     if (this.$route) this.setSortFromQuery((this.$route.query || {}).sort)
+    // Watchers do not run during server rendering, so tell the parent here.
+    if (this.$isServer && this.model !== model) this.$emit('input', this.model)
   },
 
   methods: {

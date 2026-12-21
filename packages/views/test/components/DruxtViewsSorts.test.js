@@ -272,6 +272,54 @@ describe('DruxtViewsSorts', () => {
     expect(wrapper.emitted().input).toStrictEqual([['test']])
   })
 
+  test('refreshing sorts keeps a selection while the URL has another sort', async () => {
+    const wrapper = mount(DruxtViewsSorts, {
+      localVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { sort: 'test' } },
+      },
+      propsData: { type: 'test', sorts: [], value: 'other' },
+      store,
+    })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('other')
+
+    await wrapper.setProps({
+      sorts: [
+        { expose: { label: 'Test' }, id: 'test' },
+        { expose: { label: 'Other' }, id: 'other' },
+      ],
+    })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('other')
+    expect(wrapper.emitted().input).toBeUndefined()
+  })
+
+  test('sorts used alone emit the URL sort on the server', () => {
+    const ssrVue = createLocalVue()
+    ssrVue.use(Vuex)
+    Object.defineProperty(ssrVue.prototype, '$isServer', { value: true })
+    const wrapper = mount(DruxtViewsSorts, {
+      localVue: ssrVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { sort: 'test' } },
+      },
+      propsData: {
+        type: 'test',
+        sorts: [{ expose: { label: 'Test' }, id: 'test' }],
+      },
+      store,
+    })
+    expect(wrapper.vm.model).toBe('test')
+    expect(wrapper.emitted().input).toStrictEqual([['test']])
+  })
+
   test('sorts with the route setting off change the sort without navigating', async () => {
     const wrapper = mountComponent({
       type: 'test',

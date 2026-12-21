@@ -121,7 +121,8 @@ export default {
       // DruxtModule's input and updates the prop.
       sync: true,
       handler(to, from) {
-        if (to === from) return
+        // Server rendering does not observe data, so created() emits instead.
+        if (this.$isServer || to === from) return
         // The wrapper's own input handler has already emitted this value.
         if (this.hasEmittedInput && this.model === this.emittedInput) return
         if (this.component.is === 'DruxtWrapper' && this.model !== this.value)
@@ -141,7 +142,10 @@ export default {
   created() {
     // A pager used alone takes its page from the URL it opens at. Inside a
     // view the view passes the URL's page down.
+    const model = this.model
     if (this.$route) this.setPageFromQuery((this.$route.query || {}).page)
+    // Watchers do not run during server rendering, so tell the parent here.
+    if (this.$isServer && this.model !== model) this.$emit('input', this.model)
   },
 
   /** */
