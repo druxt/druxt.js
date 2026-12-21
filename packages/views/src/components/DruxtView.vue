@@ -62,6 +62,24 @@ const ownFilter = (filter, filterKeys) =>
   )
 
 /**
+ * The view's own exposed filter identifiers that a URL query holds, empty
+ * values included.
+ *
+ * An empty value in the URL clears that filter, so a value a parent binds with
+ * `v-model` doesn't take its place.
+ *
+ * @param {object} query - The URL query.
+ * @param {string[]} filterKeys - The view's exposed filter identifiers.
+ * @return {string[]} The identifiers.
+ */
+const heldFilterKeys = (query, filterKeys) => {
+  const { filter } = parse(stringify(query || {}))
+  return Object.keys(filter && typeof filter === 'object' ? filter : {}).filter(
+    (key) => filterKeys.includes(key),
+  )
+}
+
+/**
  * The query of each router's newest URL write that has not yet committed.
  *
  * A navigation waits on its guards, so `$route` still holds the query from
@@ -718,8 +736,9 @@ export default {
       const { page, sort } = this.fromRoute(query)
       let { filter } = this.fromRoute(query)
       const filterKeys = this.filterKeys || []
+      const held = heldFilterKeys(query, filterKeys)
       const keep = Object.entries(kept || {}).filter(
-        ([key]) => filterKeys.includes(key) && !(key in filter),
+        ([key]) => filterKeys.includes(key) && !held.includes(key),
       )
       filter = { ...Object.fromEntries(keep), ...filter }
       const json = JSON.stringify(filter)
@@ -778,10 +797,10 @@ export default {
      * @return {object} The filter values.
      */
     keptFilter(query) {
-      const { filter } = this.fromRoute(query)
+      const held = heldFilterKeys(query, this.filterKeys || [])
       return Object.fromEntries(
         Object.entries((this.model || {}).filter || {}).filter(
-          ([key]) => !(key in filter),
+          ([key]) => !held.includes(key),
         ),
       )
     },

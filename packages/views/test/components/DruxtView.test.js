@@ -526,6 +526,30 @@ describe('DruxtView', () => {
       })
     })
 
+    test('an empty URL filter clears a value a parent binds', () => {
+      const vm = {
+        ...owner,
+        model: { filter: { difficulty: 'easy' }, page: null, sort: null },
+        fromRoute: DruxtView.methods.fromRoute,
+        keptFilter: DruxtView.methods.keptFilter,
+        $nextTick: () => {},
+      }
+      const applyRoute = (query, kept) =>
+        DruxtView.methods.applyRoute.call(vm, query, true, kept)
+
+      // The parent's value stays where the URL holds no filter.
+      expect(vm.keptFilter({})).toStrictEqual({ difficulty: 'easy' })
+      expect(applyRoute({}, vm.keptFilter({}))).toBe(false)
+      expect(vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+
+      // An empty value in the URL clears it.
+      expect(vm.keptFilter({ 'filter[difficulty]': '' })).toStrictEqual({})
+      expect(
+        applyRoute({ 'filter[difficulty]': '' }, vm.keptFilter({})),
+      ).toBe(true)
+      expect(vm.model.filter).toStrictEqual({})
+    })
+
     test('getQuery', () => {
       const mock = {
         arguments: [],
