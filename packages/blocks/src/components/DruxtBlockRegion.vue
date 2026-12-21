@@ -12,6 +12,21 @@ const decodePrefix = (text) => {
   }
 }
 
+// Only `*` is a wildcard. Match the literal parts in order.
+const matchesPath = (path, pattern) => {
+  const parts = pattern.split('*')
+  if (parts.length === 1) return path === pattern
+  if (!path.startsWith(parts[0])) return false
+
+  let offset = parts[0].length
+  for (let i = 1; i < parts.length - 1; i++) {
+    const index = path.indexOf(parts[i], offset)
+    if (index === -1) return false
+    offset = index + parts[i].length
+  }
+  return path.slice(offset).endsWith(parts[parts.length - 1])
+}
+
 // A region fetches the published blocks of its region and theme, by weight.
 const regionCollection = ({ name, theme }) => {
   const type = 'block--block'
@@ -131,7 +146,9 @@ export default {
     /**
      * Checks if a given block should be visible.
      *
-     * Uses Request Path visibility details if available with the DruxtRouter.
+     * Drupal's Pages setting matches paths regardless of case. `*` matches any
+     * text and `<front>` matches the home page. A block set to hide on the
+     * listed pages appears only when none of them match.
      *
      * @param {object} block - The Block entity object.
      *
@@ -140,18 +157,7 @@ export default {
     isVisible(block) {
       // Request path visibility conditions.
       if ((block.attributes.visibility || {}).request_path) {
-        let visible = false
-        const { negate } = block.attributes.visibility.request_path
-        const pages = block.attributes.visibility.request_path.pages
-          .split(/\r?\n/)
-          .filter((i) => i)
-
-        if (
-          pages.includes('<front>') &&
-          (this.route.isHomePath || (!this.route.isHomePath && negate))
-        ) {
-          visible = true
-        }
+        const { pages, negate } = block.attributes.visibility.request_path
 
         // Remove the language's URL prefix from the resolved path before
         // comparing. The prefix needn't be the langcode, and a path can write
@@ -162,18 +168,22 @@ export default {
           typeof (this.$druxt || {}).urlPrefix === 'function'
             ? this.$druxt.urlPrefix(this.lang)
             : this.lang
-        const resolvedPath =
+        const resolvedPath = (
           prefix && decodePrefix(segment) === decodePrefix(prefix)
             ? path.slice(segment.length + 1)
             : path
-        if (
-          pages.includes(resolvedPath) ||
-          (!pages.includes(resolvedPath) && negate)
-        ) {
-          visible = true
-        }
+        ).toLowerCase()
 
-        return visible
+        const matches = pages
+          .toLowerCase()
+          .split(/[\r\n]+/)
+          .filter(Boolean)
+          .some((page) =>
+            page === '<front>'
+              ? this.route.isHomePath
+              : matchesPath(resolvedPath, page),
+          )
+        return negate ? !matches : matches
       }
 
       // Default to true.

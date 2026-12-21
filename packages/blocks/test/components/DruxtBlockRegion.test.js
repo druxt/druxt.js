@@ -152,6 +152,34 @@ describe('Component - DruxtBlockRegion', () => {
     ).toBeTruthy()
   })
 
+  test.each([
+    ['/recipes', '/recipes', true],
+    ['<front>', '/en/node', true],
+    ['<front>\r\n/recipes', '/recipes', true],
+    ['<front>\n/recipes', '/about', false],
+    ['/RECIPES', '/recipes', true],
+    ['/recipes/*', '/Recipes/soup/tomato', true],
+    ['/recipes/*', '/other/recipes/soup', false],
+    ['/recipes/*/edit', '/recipes/soup/edit/more', false],
+    ['/v1.0/c++/*', '/v1.0/c++/guide', true],
+    ['/v1.0/*', '/v1x0/guide', false],
+    ['/recipes/*/tags/*', '/recipes/soup/tags/red', true],
+    ['/recipes/*/tags/*', '/recipes/soup', false],
+  ])('page list %j matches %s: %s', (pages, resolvedPath, matches) => {
+    store.state.druxtRouter.route = {
+      isHomePath: resolvedPath === '/en/node',
+      resolvedPath,
+    }
+    const { vm } = mountComponent()
+    const visible = (negate) =>
+      vm.isVisible({
+        attributes: { visibility: { request_path: { pages, negate } } },
+      })
+
+    expect(visible(false)).toBe(matches)
+    expect(visible(true)).toBe(!matches)
+  })
+
   test('a block limited to a path shows under a language prefix that is not the langcode', () => {
     store.$druxt.options.prefixes = { en: '', es: 'spanish' }
     const mocks = {
