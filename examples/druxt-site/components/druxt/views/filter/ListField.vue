@@ -57,10 +57,12 @@ export default {
   },
 
   // Back and Forward keep this component and change only its value, so the select follows it. The mixin passes the
-  // change back up, and DruxtView ignores a filter it already holds.
+  // change back up, and DruxtView ignores a filter it already holds. A filter that is cleared comes back as `null`,
+  // which is "- Any -" here too: passed up as it is, it would ask Drupal for an empty difficulty.
   watch: {
     value(to) {
-      if (to !== this.model) this.model = to
+      const value = to === null ? undefined : to
+      if (value !== this.model) this.model = value
     },
   },
 }
