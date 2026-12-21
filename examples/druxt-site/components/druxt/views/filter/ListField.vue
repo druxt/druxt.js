@@ -55,6 +55,14 @@ export default {
   computed: {
     options: ({ allowed }) => Object.entries(allowed),
   },
+
+  // Back and Forward keep this component and change only its value, so the select follows it. The mixin passes the
+  // change back up, and DruxtView ignores a filter it already holds.
+  watch: {
+    value(to) {
+      if (to !== this.model) this.model = to
+    },
+  },
 }
 </script>
 

@@ -105,17 +105,34 @@ describe('Multilingual', () => {
       .should('have.attr', 'href', '/es/articles')
 
     // The links for the recipes are made from the store, in a few milliseconds. Nuxt keeps that fetch pending for
-    // 200 ms at least, and the visitor is back on the articles before it ends.
-    cy.window()
-      .its('$nuxt.$router')
-      .then(
-        (router) =>
-          new Cypress.Promise((resolve) => {
-            router.push('/en/recipes', () =>
-              setTimeout(() => router.push('/en/articles', resolve), 50),
-            )
-          }),
-      )
+    // 200 ms at least, and the visitor goes back to the articles once the links are made and before the fetch ends.
+    // Going back earlier, while they are made, tests the loop in the block's fetch instead.
+    cy.get(languageBlock).then(
+      ($block) =>
+        new Cypress.Promise((resolve, reject) => {
+          const block = $block[0].__vue__
+          const router = block.$router
+          router.push('/en/recipes', () => {
+            const started = Date.now()
+            const back = () => {
+              if (block.pathsFor === '/en/recipes') {
+                if (!block.$fetchState.pending) {
+                  reject(
+                    new Error('The fetch ended before the visitor went back'),
+                  )
+                } else {
+                  router.push('/en/articles', resolve)
+                }
+              } else if (Date.now() - started > 5000) {
+                reject(new Error('The links for the recipes were never made'))
+              } else {
+                setTimeout(back)
+              }
+            }
+            back()
+          })
+        }),
+    )
     cy.location('pathname').should('eq', '/en/articles')
 
     cy.get(languageBlock)
