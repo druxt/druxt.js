@@ -544,9 +544,9 @@ describe('DruxtView', () => {
 
       // An empty value in the URL clears it.
       expect(vm.keptFilter({ 'filter[difficulty]': '' })).toStrictEqual({})
-      expect(
-        applyRoute({ 'filter[difficulty]': '' }, vm.keptFilter({})),
-      ).toBe(true)
+      expect(applyRoute({ 'filter[difficulty]': '' }, vm.keptFilter({}))).toBe(
+        true,
+      )
       expect(vm.model.filter).toStrictEqual({})
     })
 
