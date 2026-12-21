@@ -116,11 +116,17 @@ export default {
 
     // DruxtModule emits input for its default wrapper when the model leaves
     // its value. Emit here for a custom wrapper, or when it returns to it.
-    model(to, from) {
-      if (
-        to !== from &&
-        !(this.component.is === 'DruxtWrapper' && this.model !== this.value)
-      ) {
+    model: {
+      // Sync so the value is still the one before a v-model parent answers
+      // DruxtModule's input and updates the prop.
+      sync: true,
+      handler(to, from) {
+        if (to === from) return
+        // The wrapper's own input handler has already emitted this value.
+        if (this.hasEmittedInput && this.model === this.emittedInput) return
+        if (this.component.is === 'DruxtWrapper' && this.model !== this.value)
+          return
+
         /**
          * Emitted with the new page number when the reader changes page, so
          * `v-model` stays in step.
@@ -128,7 +134,7 @@ export default {
          * @type {number}
          */
         this.$emit('input', this.model)
-      }
+      },
     },
   },
 

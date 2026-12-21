@@ -67,18 +67,27 @@ export default {
       this.setSortFromQuery(to)
     },
 
-    // Sorts fetched after creation can still match the URL's sort.
+    // Sorts fetched after creation can still match the URL's sort. A URL
+    // without a sort keeps the selection, which is only cleared on creation
+    // and route changes.
     sorts() {
-      if (this.$route) this.setSortFromQuery((this.$route.query || {}).sort)
+      const sort = this.$route && (this.$route.query || {}).sort
+      if (sort) this.setSortFromQuery(sort)
     },
 
     // DruxtModule emits input for its default wrapper when the model leaves
     // its value. Emit here for a custom wrapper, or when it returns to it.
-    model(to, from) {
-      if (
-        to !== from &&
-        !(this.component.is === 'DruxtWrapper' && this.model !== this.value)
-      ) {
+    model: {
+      // Sync so the value is still the one before a v-model parent answers
+      // DruxtModule's input and updates the prop.
+      sync: true,
+      handler(to, from) {
+        if (to === from) return
+        // The wrapper's own input handler has already emitted this value.
+        if (this.hasEmittedInput && this.model === this.emittedInput) return
+        if (this.component.is === 'DruxtWrapper' && this.model !== this.value)
+          return
+
         /**
          * Emitted with the selected sort ID when the reader picks a sort, so
          * `v-model` stays in step.
@@ -86,7 +95,7 @@ export default {
          * @type {string}
          */
         this.$emit('input', this.model)
-      }
+      },
     },
   },
 
