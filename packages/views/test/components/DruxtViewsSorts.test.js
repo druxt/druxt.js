@@ -92,10 +92,10 @@ describe('DruxtViewsSorts', () => {
     expect((link.data.on || {}).click).toBeUndefined()
     expect(wrapper.vm.model).toBe(null)
 
-    // Ensure model change to emit input.
+    // Ensure model change to emit input once.
     wrapper.vm.model = 'title'
     await localVue.nextTick()
-    expect(wrapper.emitted().input[0]).toStrictEqual(['title'])
+    expect(wrapper.emitted().input).toStrictEqual([['title']])
 
     // DruxtModule.
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
@@ -173,7 +173,7 @@ describe('DruxtViewsSorts', () => {
     const wrapper = mounted({ sort: 'test' })
     await localVue.nextTick()
     expect(wrapper.vm.model).toBe('test')
-    expect(wrapper.emitted().input.pop()).toStrictEqual(['test'])
+    expect(wrapper.emitted().input).toStrictEqual([['test']])
 
     // Sorts already on the URL's sort emit nothing.
     const current = mounted({ sort: 'test' }, { value: 'test' })
@@ -197,7 +197,31 @@ describe('DruxtViewsSorts', () => {
     const cleared = mounted({}, { value: 'test' })
     await localVue.nextTick()
     expect(cleared.vm.model).toBeNull()
-    expect(cleared.emitted().input.pop()).toStrictEqual([null])
+    expect(cleared.emitted().input).toStrictEqual([[null]])
+  })
+
+  test('sorts used alone pick up the URL sort when sorts arrive later', async () => {
+    const wrapper = mount(DruxtViewsSorts, {
+      localVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { sort: 'test' } },
+      },
+      propsData: { type: 'test', sorts: [] },
+      store,
+    })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBeNull()
+    expect(wrapper.emitted().input).toBeUndefined()
+
+    await wrapper.setProps({
+      sorts: [{ expose: { label: 'Test' }, id: 'test' }],
+    })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('test')
+    expect(wrapper.emitted().input).toStrictEqual([['test']])
   })
 
   test('sorts with the route setting off change the sort without navigating', async () => {

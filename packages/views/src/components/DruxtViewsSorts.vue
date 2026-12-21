@@ -67,8 +67,18 @@ export default {
       this.setSortFromQuery(to)
     },
 
+    // Sorts fetched after creation can still match the URL's sort.
+    sorts() {
+      if (this.$route) this.setSortFromQuery((this.$route.query || {}).sort)
+    },
+
+    // DruxtModule emits input for its default wrapper when the model leaves
+    // its value. Emit here for a custom wrapper, or when it returns to it.
     model(to, from) {
-      if (to !== from) {
+      if (
+        to !== from &&
+        !(this.component.is === 'DruxtWrapper' && this.model !== this.value)
+      ) {
         /**
          * Emitted with the selected sort ID when the reader picks a sort, so
          * `v-model` stays in step.

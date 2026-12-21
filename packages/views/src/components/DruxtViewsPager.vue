@@ -114,8 +114,13 @@ export default {
       this.setPageFromQuery(to)
     },
 
+    // DruxtModule emits input for its default wrapper when the model leaves
+    // its value. Emit here for a custom wrapper, or when it returns to it.
     model(to, from) {
-      if (to !== from) {
+      if (
+        to !== from &&
+        !(this.component.is === 'DruxtWrapper' && this.model !== this.value)
+      ) {
         /**
          * Emitted with the new page number when the reader changes page, so
          * `v-model` stays in step.

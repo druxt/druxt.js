@@ -79,10 +79,10 @@ describe('DruxtViewsPager', () => {
       query: { page: 1 },
     })
 
-    // Ensure model change to emit input.
+    // Ensure model change to emit input once.
     wrapper.vm.setPage(link)
     await localVue.nextTick()
-    expect(wrapper.emitted().input[0]).toStrictEqual([1])
+    expect(wrapper.emitted().input).toStrictEqual([[1]])
 
     // DruxtModule.
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
@@ -193,7 +193,7 @@ describe('DruxtViewsPager', () => {
     const wrapper = mounted({ page: '4,2' })
     await localVue.nextTick()
     expect(wrapper.vm.model).toBe(2)
-    expect(wrapper.emitted().input.pop()).toStrictEqual([2])
+    expect(wrapper.emitted().input).toStrictEqual([[2]])
 
     // A pager already on the URL's page emits nothing.
     const current = mounted({ page: '3' }, { options: {}, value: 3 })
@@ -205,7 +205,7 @@ describe('DruxtViewsPager', () => {
     const cleared = mounted({}, { value: 2 })
     await localVue.nextTick()
     expect(cleared.vm.model).toBe(0)
-    expect(cleared.emitted().input.pop()).toStrictEqual([0])
+    expect(cleared.emitted().input).toStrictEqual([[0]])
 
     // A pager kept out of the URL ignores it.
     const kept = mounted({ page: '2' }, { route: false })
