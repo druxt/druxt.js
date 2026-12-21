@@ -152,24 +152,77 @@ describe('Component - DruxtBlockRegion', () => {
     ).toBeTruthy()
   })
 
+  // Each case runs with negate off and on: hiding a block on the listed
+  // pages is showing it everywhere else.
   test.each([
-    ['/recipes', '/recipes', true],
-    ['<front>', '/en/node', true],
-    ['<front>\r\n/recipes', '/recipes', true],
-    ['<front>\n/recipes', '/about', false],
-    ['/RECIPES', '/recipes', true],
-    ['/recetas/café', '/es/recetas/caf%C3%A9', true],
-    ['/café', '/caf%C3%89', true],
-    ['/100%', '/100%', true],
-    ['/a%20b', '/a%2520b', true],
-    ['/recipes/*', '/Recipes/soup/tomato', true],
-    ['/recipes/*', '/other/recipes/soup', false],
-    ['/recipes/*/edit', '/recipes/soup/edit/more', false],
-    ['/v1.0/c++/*', '/v1.0/c++/guide', true],
-    ['/v1.0/*', '/v1x0/guide', false],
-    ['/recipes/*/tags/*', '/recipes/soup/tags/red', true],
-    ['/recipes/*/tags/*', '/recipes/soup', false],
-  ])('page list %j matches %s: %s', (pages, resolvedPath, matches) => {
+    ['matches a listed path', '/recipes', '/recipes', true],
+    ['matches <front> on the home page', '<front>', '/en/node', true],
+    [
+      'matches one of several pages on Windows line endings',
+      '<front>\r\n/recipes',
+      '/recipes',
+      true,
+    ],
+    [
+      'matches none of several other pages',
+      '<front>\n/recipes',
+      '/about',
+      false,
+    ],
+    ['matches regardless of case', '/RECIPES', '/recipes', true],
+    [
+      'matches a percent-encoded alias',
+      '/recetas/café',
+      '/es/recetas/caf%C3%A9',
+      true,
+    ],
+    [
+      'matches a percent-encoded capital regardless of case',
+      '/café',
+      '/caf%C3%89',
+      true,
+    ],
+    ['keeps a path that is not valid percent-encoding', '/100%', '/100%', true],
+    ['decodes the alias once', '/a%20b', '/a%2520b', true],
+    [
+      'matches anything below a wildcard',
+      '/recipes/*',
+      '/Recipes/soup/tomato',
+      true,
+    ],
+    [
+      'matches a wildcard from the start of the path only',
+      '/recipes/*',
+      '/other/recipes/soup',
+      false,
+    ],
+    [
+      'matches the text after a wildcard at the end of the path only',
+      '/recipes/*/edit',
+      '/recipes/soup/edit/more',
+      false,
+    ],
+    [
+      'matches dots and pluses as themselves',
+      '/v1.0/c++/*',
+      '/v1.0/c++/guide',
+      true,
+    ],
+    ['does not read a dot as any character', '/v1.0/*', '/v1x0/guide', false],
+    [
+      'matches two wildcards',
+      '/recipes/*/tags/*',
+      '/recipes/soup/tags/red',
+      true,
+    ],
+    [
+      'matches two wildcards only with the text between them',
+      '/recipes/*/tags/*',
+      '/recipes/soup',
+      false,
+    ],
+  ])('the Pages setting %s', (_, pages, resolvedPath, matches) => {
+    // Only /en/node is the home page here.
     store.state.druxtRouter.route = {
       isHomePath: resolvedPath === '/en/node',
       resolvedPath,

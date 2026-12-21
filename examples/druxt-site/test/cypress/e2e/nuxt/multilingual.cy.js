@@ -21,7 +21,8 @@ describe('Multilingual', () => {
     cy.get(languageBlock).contains('a', 'Spanish').click()
     cy.url().should('include', '/es')
 
-    // The title region can still be fetching when the Spanish view appears.
+    // Umami hides its page title block on <front>. The title region can
+    // still be fetching when the Spanish view appears.
     cy.contains('Explore recetas').should('exist')
     cy.window().its('$nuxt.isFetching').should('eq', false)
     cy.get('.region-page_title').should('have.text', '')
@@ -31,7 +32,8 @@ describe('Multilingual', () => {
     cy.visit('/es')
     cy.url().should('include', '/es')
 
-    // View config translations: the view header text.
+    // View config translations: the view header text. No page title on
+    // <front>.
     cy.contains('Explore recetas').should('exist')
     cy.get('.region-page_title').should('have.text', '')
 
@@ -50,7 +52,8 @@ describe('Multilingual', () => {
     // The path holds - no bounce back to the English page.
     cy.url().should('include', '/es/recipes/')
 
-    // Content entity translation.
+    // Content entity translation, in the page title region that <front>
+    // hides.
     cy.get('.region-page_title')
       .contains('h1, h2', 'Quiche mediterráneo profundo')
       .should('exist')
@@ -59,6 +62,7 @@ describe('Multilingual', () => {
 
   it('keeps English behaviour intact at /en', () => {
     cy.visit('/en')
+    // No page title on <front>.
     cy.contains('Explore recipes').should('exist')
     cy.get('.region-page_title').should('have.text', '')
 
