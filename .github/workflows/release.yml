@@ -34,6 +34,9 @@ on:
     paths:
       - '.changeset/*.md'
       - '!.changeset/README.md'
+      # In pre mode a version commit keeps the changeset files and changes
+      # only this one, and so does `changeset pre exit`.
+      - '.changeset/pre.json'
   pull_request:
     # No branch filter, for the reason given in ci.yml: it matches the base,
     # so a stacked pull request that changes these paths ran no jobs.
@@ -94,17 +97,20 @@ jobs:
       - name: Count pending changesets
         id: pending
         run: |
-          count=$(find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' | wc -l)
+          # In pre mode a changeset keeps its file once a candidate has
+          # versioned it. A snapshot is not cut from those, so neither a
+          # candidate's own version commit nor `changeset pre exit` cuts one.
+          count=$(node --input-type=module -e "import { snapshotChangesets } from './scripts/release/lint-changesets.mjs'; console.log(snapshotChangesets(process.cwd()).length)")
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "Pending changesets: $count" >> "$GITHUB_STEP_SUMMARY"
 
-      # A snapshot cannot be cut in pre mode. The checkout is thrown away, so
-      # dropping the marker here changes nothing on the branch. Neither does
-      # the changeset the first script writes for the dependents.
+      # A snapshot cannot be cut in pre mode, so the script leaves it first:
+      # it drops the marker and the changesets a candidate has versioned. The
+      # checkout is thrown away, so that changes nothing on the branch. Neither
+      # does the changeset the script writes for the dependents.
       - name: Version the snapshot
         if: steps.pending.outputs.count != '0'
         run: |
-          rm -f .changeset/pre.json
           node scripts/release/snapshot.mjs
           yarn changeset version --snapshot dev
 
@@ -118,11 +124,13 @@ jobs:
 
       - name: Pack the tarballs
         if: steps.pending.outputs.count != '0'
-        # Only the versions npm does not have. A package outside the snapshot
-        # keeps its released version, which npm refuses, and one refusal
-        # stops the dev job's loop before the packages after it.
+        # Only the versions this snapshot made, and npm does not have. A
+        # package outside the snapshot keeps its released version, which npm
+        # refuses, and one refusal stops the dev job's loop before the
+        # packages after it. It can also hold a version that waits for
+        # approval, such as a candidate, which the dev job must not publish.
         run: |
-          unpublished=$(node scripts/release/check.mjs --list-unpublished)
+          unpublished=$(node scripts/release/check.mjs --list-unpublished --tag=dev)
           if [ -z "$unpublished" ]; then
             echo "Pending changesets, yet npm has every version." >&2
             exit 1
@@ -383,15 +391,22 @@ jobs:
         run: |
           node -p "require('./release-packages/manifest.json').map((p) => p.name + ' ' + p.version + ' ' + p.file).join('\n')" > entries.txt
           while read -r name version file; do
+            # A prerelease, such as 1.0.0-rc.0, goes under the `next` dist-tag.
+            # npm refuses to publish one with no tag, and it must not become
+            # `latest`, on npm or among the GitHub Releases.
+            tag=""
+            case "$version" in
+              *-*) tag="next" ;;
+            esac
             if [ -n "$(npm view "$name@$version" version 2>/dev/null)" ]; then
               echo "$name@$version is already on npm."
               state="already on npm"
             else
-              npm publish "./release-packages/$file" --access public
-              state="published"
+              npm publish "./release-packages/$file" --access public ${tag:+--tag "$tag"}
+              state="published${tag:+ under the $tag tag}"
             fi
             if ! gh release view "$name@$version" > /dev/null 2>&1; then
-              gh release create "$name@$version" --target "$GITHUB_SHA" --title "$name@$version" --notes-file "release-packages/$file.md"
+              gh release create "$name@$version" --target "$GITHUB_SHA" --title "$name@$version" --notes-file "release-packages/$file.md" ${tag:+--prerelease}
             fi
             echo "- $name@$version ($state)" >> "$GITHUB_STEP_SUMMARY"
           done < entries.txt

@@ -4,12 +4,14 @@
  * any `changeset publish`.
  *
  *   node scripts/release/check.mjs [--offline] [--skip-files]
- *   node scripts/release/check.mjs --list-unpublished
+ *   node scripts/release/check.mjs --list-unpublished [--tag=<tag>]
  *
  * --offline           skip the npm registry comparison.
  * --skip-files        skip the built-files check (no build has run).
  * --list-unpublished  print `name@version` for each package version npm
  *                     does not have yet, and check nothing.
+ * --tag=<tag>         with --list-unpublished, list only the prereleases of
+ *                     that tag, such as `dev` for a snapshot's own versions.
  */
 import fs from 'node:fs'
 import https from 'node:https'
@@ -140,11 +142,15 @@ export function checkPackages({ packages, registry, files = true }) {
  * @param {object} options - The input.
  * @param {object[]} options.packages - `{ dir, manifest }` entries.
  * @param {object} options.registry - Package name to `{ latest, versions }`, or `null` when unpublished.
+ * @param {string} [options.tag] - Lists only the prereleases of this tag, such as `dev` for the versions a
+ *   development snapshot made. A snapshot leaves the other manifests alone, and one of those can hold a version
+ *   that waits for approval before it is published.
  * @returns {string[]} One `name@version` per unpublished package version.
  */
-export function listUnpublished({ packages, registry }) {
+export function listUnpublished({ packages, registry, tag }) {
   return packages
     .filter(({ manifest }) => !manifest.private)
+    .filter(({ manifest }) => !tag || (semver.prerelease(manifest.version) || [])[0] === tag)
     .filter(({ manifest }) => !registry[manifest.name] || !registry[manifest.name].versions.includes(manifest.version))
     .map(({ manifest }) => `${manifest.name}@${manifest.version}`)
 }
@@ -187,8 +193,10 @@ export function fetchRecord(name) {
 
 async function main() {
   const args = process.argv.slice(2)
-  const unknown = args.filter((arg) => !['--offline', '--skip-files', '--list-unpublished'].includes(arg))
+  const tag = (args.find((arg) => arg.startsWith('--tag=')) || '').slice('--tag='.length) || undefined
+  const unknown = args.filter((arg) => !['--offline', '--skip-files', '--list-unpublished'].includes(arg) && !/^--tag=[a-z]+$/.test(arg))
   if (unknown.length) throw new Error(`Unknown option: ${unknown.join(', ')}`)
+  if (tag && !args.includes('--list-unpublished')) throw new Error('--tag goes with --list-unpublished.')
 
   const packages = readPackages(process.cwd())
   let registry
@@ -201,7 +209,7 @@ async function main() {
 
   if (args.includes('--list-unpublished')) {
     if (!registry) throw new Error('--list-unpublished needs the registry, so it cannot run with --offline.')
-    for (const entry of listUnpublished({ packages, registry })) console.log(entry)
+    for (const entry of listUnpublished({ packages, registry, tag })) console.log(entry)
     return
   }
 

@@ -129,6 +129,16 @@ test('unpublished versions are listed, private packages left out', () => {
   assert.deepEqual(listUnpublished({ packages, registry }), ['core@1.2.1', 'fresh@0.1.0'])
 })
 
+test('a snapshot lists only the versions it made', () => {
+  // A candidate waits for approval before it is published, so npm lacks its
+  // version while it is on the branch. A snapshot cut then leaves that
+  // package's manifest alone, and must not publish the candidate as its own.
+  const packages = [core('1.0.0-dev.20261222000000'), pkg({ name: 'site', version: '1.0.0-rc.0' }), pkg({ name: 'fresh', version: '0.1.0' })]
+  const registry = { core: { latest: '0.26.0', versions: ['0.26.0'] }, site: { latest: '0.26.0', versions: ['0.26.0'] }, fresh: null }
+  assert.deepEqual(listUnpublished({ packages, registry }), ['core@1.0.0-dev.20261222000000', 'site@1.0.0-rc.0', 'fresh@0.1.0'])
+  assert.deepEqual(listUnpublished({ packages, registry, tag: 'dev' }), ['core@1.0.0-dev.20261222000000'])
+})
+
 test('a range that leaves out a snapshot sibling is refused', () => {
   // npm keeps a prerelease out of a range that does not name one, so the
   // install would bring in a second, released copy of the sibling.

@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import semver from 'semver'
 import { readPackages } from './check.mjs'
 
 const require = createRequire(import.meta.url)
@@ -96,13 +97,32 @@ export function scanFences(text) {
 const prose = (text) => scanFences(text).outside.join('\n').replace(/`[^`]*`/g, '`code`')
 
 /**
+ * Reads a release line's major from the branch changesets compares against.
+ *
+ * @param {string} baseBranch - `baseBranch` of `.changeset/config.json`, such
+ *   as `origin/1.0.x`.
+ * @returns {number} The major, 1 for `origin/1.0.x`.
+ * @throws When the branch names no release line. A guess could let a major
+ *   through.
+ */
+export function lineMajor(baseBranch) {
+  const match = /(?:^|\/)(\d+)(?:\.\d+)?\.x$/.exec(baseBranch ?? '')
+  if (!match) {
+    throw new Error(`The baseBranch "${baseBranch}" in .changeset/config.json names no release line, such as origin/1.0.x.`)
+  }
+  return Number(match[1])
+}
+
+/**
  * Checks one changeset.
  *
  * @param {string} source - The changeset file.
  * @param {Map<string, object>} packages - Published package name to its manifest.
+ * @param {number} line - The major of the release line, from `lineMajor()`.
  * @returns {string[]} One message per problem.
  */
-export function lintChangeset(source, packages) {
+export function lintChangeset(source, packages, line) {
+  if (!Number.isInteger(line)) throw new TypeError('lintChangeset() needs the major of the release line.')
   const parsed = parseChangeset(source)
   if (!parsed) return ['has no frontmatter naming the packages it releases.']
   const { releases, duplicates, summary } = parsed
@@ -119,8 +139,13 @@ export function lintChangeset(source, packages) {
       problems.push(`names "${name}", which is not a published package here.`)
     } else if (!['patch', 'minor', 'major'].includes(bump)) {
       problems.push(`gives ${name} the bump "${bump}". Use patch, minor or major.`)
-    } else if (bump === 'major' && /^0\./.test(manifest.version)) {
-      problems.push(`gives ${name} a major bump, which publishes 1.0.0. A breaking change on 0.x is a minor.`)
+    } else if (bump === 'major' && semver.major(semver.inc(manifest.version, 'major')) > line) {
+      // A major may reach the line's own major, as 0.x to 1.0.0 does on 1.0.x.
+      // Past it, the version belongs to another line. The next version is
+      // worked out as changesets does it: a major from a candidate such as
+      // 1.0.0-rc.0 is 1.0.0, which is the case after `changeset pre exit`.
+      const next = semver.inc(manifest.version, 'major')
+      problems.push(`gives ${name} a major bump, which publishes ${next}. This line releases ${line}.x, so a breaking change here is a minor.`)
     }
   }
 
@@ -201,14 +226,53 @@ const readChangesets = (root) => {
     .map((file) => ({ id: file.replace(/\.md$/, ''), file, source: fs.readFileSync(path.join(dir, file), 'utf8') }))
 }
 
+/**
+ * Lists the changesets that are still to be released.
+ *
+ * In pre mode, changesets keeps a changeset's file after it has versioned it,
+ * and records its id in `.changeset/pre.json`. Such a changeset is part of a
+ * candidate that is already versioned. It is not pending, and the packages it
+ * names have moved on since it was checked.
+ *
+ * @param {string} root - The repository root.
+ * @returns {{id: string, file: string, source: string}[]} The pending changesets.
+ */
+export function pendingChangesets(root) {
+  const file = path.join(root, '.changeset/pre.json')
+  const pre = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+  const consumed = new Set(pre && pre.mode === 'pre' ? pre.changesets : [])
+  return readChangesets(root).filter(({ id }) => !consumed.has(id))
+}
+
+/**
+ * Lists the changesets a development snapshot is cut from.
+ *
+ * Those are the ones no candidate has versioned. After `changeset pre exit`
+ * the stable release is due the versioned ones again, and so they are
+ * pending. A snapshot is not due them: a candidate has already carried them,
+ * and the push that leaves pre mode would otherwise publish a snapshot of
+ * every package ahead of the stable release.
+ *
+ * @param {string} root - The repository root.
+ * @returns {{id: string, file: string, source: string}[]} The changesets.
+ */
+export function snapshotChangesets(root) {
+  const file = path.join(root, '.changeset/pre.json')
+  const pre = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+  const versioned = new Set(pre ? pre.changesets : [])
+  return readChangesets(root).filter(({ id }) => !versioned.has(id))
+}
+
 async function main() {
   const root = process.cwd()
   const packages = new Map(readPackages(root).filter(({ manifest }) => !manifest.private).map(({ manifest }) => [manifest.name, manifest]))
-  const changesets = readChangesets(root)
+  const changesets = pendingChangesets(root)
+  const config = JSON.parse(fs.readFileSync(path.join(root, '.changeset/config.json'), 'utf8'))
+  const line = lineMajor(config.baseBranch)
 
   let failed = 0
   for (const { file, source } of changesets) {
-    for (const problem of lintChangeset(source, packages)) {
+    for (const problem of lintChangeset(source, packages, line)) {
       console.error(`.changeset/${file} ${problem}`)
       failed += 1
     }

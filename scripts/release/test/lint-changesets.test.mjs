@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lintChangeset, parseChangeset } from '../lint-changesets.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { lineMajor, lintChangeset, parseChangeset, pendingChangesets, snapshotChangesets } from '../lint-changesets.mjs'
 
 const packages = new Map([
   ['druxt', { version: '0.25.0' }],
@@ -9,7 +12,8 @@ const packages = new Map([
 ])
 
 const changeset = (summary, releases = "'druxt': patch") => `---\n${releases}\n---\n\n${summary}\n`
-const lint = (...args) => lintChangeset(changeset(...args), packages)
+// The packages are at 0.x. The line is 0.x unless a test names another.
+const lint = (...args) => lintChangeset(changeset(...args), packages, 0)
 
 test('passes a changeset in the project style', () => {
   assert.deepEqual(lint('fix(#836): `getSchema()` resolves `false` when the bundle has no display.\n\nCheck the result first.'), [])
@@ -42,6 +46,39 @@ test('refuses a package that is not published here, a bad bump and a major on 0.
   assert.match(lint('fix(#1): a.', "'druxt-docgen': patch").join('\n'), /not a published package/)
   assert.match(lint('fix(#1): a.', "'druxt': tiny").join('\n'), /bump "tiny"/)
   assert.match(lint('fix(#1)!: a.', "'druxt': major").join('\n'), /publishes 1\.0\.0/)
+})
+
+test('takes a major that reaches the line\'s own major, and refuses one that passes it', () => {
+  const major = changeset('feat(#1)!: the store renames `get`.', "'druxt': major")
+  // On 1.0.x, a package at 0.x takes the major that publishes 1.0.0.
+  assert.deepEqual(lintChangeset(major, packages, 1), [])
+  // A package already at 1.x would publish 2.0.0, which is another line's.
+  const released = new Map([['druxt', { version: '1.0.0' }]])
+  assert.match(lintChangeset(major, released, 1).join('\n'), /publishes 2\.0\.0\. This line releases 1\.x/)
+  // A candidate of 1.0.0 is short of 1.0.0, so a major from it publishes 1.0.0, as changesets versions it. That is
+  // the case after `changeset pre exit`, when the major that made the candidates is pending again.
+  const candidate = new Map([['druxt', { version: '1.0.0-rc.0' }]])
+  assert.deepEqual(lintChangeset(major, candidate, 1), [])
+  assert.match(lintChangeset(major, candidate, 0).join('\n'), /publishes 1\.0\.0\. This line releases 0\.x/)
+  // A candidate of 2.0.0 on line 1 is past the line.
+  const next = new Map([['druxt', { version: '2.0.0-rc.3' }]])
+  assert.match(lintChangeset(major, next, 1).join('\n'), /publishes 2\.0\.0/)
+  // On 0.x it is refused, and the message names the line.
+  assert.match(lintChangeset(major, packages, 0).join('\n'), /This line releases 0\.x, so a breaking change here is a minor/)
+})
+
+test('reads the line\'s major from the base branch, and refuses a base branch that names no line', () => {
+  assert.equal(lineMajor('origin/0.x'), 0)
+  assert.equal(lineMajor('origin/1.0.x'), 1)
+  assert.equal(lineMajor('2.0.x'), 2)
+  assert.equal(lineMajor('origin/12.3.x'), 12)
+  for (const odd of [undefined, '', 'origin/main', 'origin/x', 'origin/1.0', 'origin/1.0.x-next', 'origin/v1.x']) {
+    assert.throws(() => lineMajor(odd), /names no release line/, String(odd))
+  }
+})
+
+test('a changeset is not checked without its line', () => {
+  assert.throws(() => lintChangeset(changeset('fix(#1): a.'), packages), /release line/)
 })
 
 test('a breaking change is not a patch', () => {
@@ -97,4 +134,37 @@ test('a heading after a tab, or with no text, is still a heading', () => {
   assert.match(lint('fix(#1): a.\n\n###').join('\n'), /Markdown heading/)
   // A hash with no space is a tag, not a heading.
   assert.deepEqual(lint('fix(#1): a.\n\n#hashtag in a sentence.'), [])
+})
+
+test('a changeset that pre mode has versioned is no longer pending', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'druxt-changesets-'))
+  fs.mkdirSync(path.join(root, '.changeset'))
+  const write = (name, text) => fs.writeFileSync(path.join(root, '.changeset', name), text)
+  write('README.md', '# Changesets\n')
+  write('one-major.md', changeset('feat(#1120)!: the first stable release.', "'druxt': major"))
+  write('a-fix.md', changeset('fix(#1): `get()` keeps its query.'))
+  const ids = () => pendingChangesets(root).map(({ id }) => id)
+  const snapshot = () => snapshotChangesets(root).map(({ id }) => id)
+
+  // Outside pre mode, every changeset is pending.
+  assert.deepEqual(ids(), ['a-fix', 'one-major'])
+
+  // A candidate has versioned the major: its file stays, and its id is recorded.
+  write('pre.json', JSON.stringify({ mode: 'pre', tag: 'rc', initialVersions: {}, changesets: ['one-major'] }))
+  assert.deepEqual(ids(), ['a-fix'])
+  // The package is at 1.0.0-rc.0 by then. Checked again, the major would be
+  // refused as one that publishes 2.0.0, and every candidate would fail.
+  const candidate = new Map([['druxt', { version: '1.0.0-rc.0' }]])
+  assert.deepEqual(pendingChangesets(root).flatMap(({ source }) => lintChangeset(source, candidate, 1)), [])
+
+  assert.deepEqual(snapshot(), ['a-fix'])
+  // After `changeset pre exit`, the ids are still listed until the version commit removes the files.
+  write('pre.json', JSON.stringify({ mode: 'exit', tag: 'rc', initialVersions: {}, changesets: ['one-major'] }))
+  assert.deepEqual(ids(), ['a-fix', 'one-major'])
+  // The stable release is due the major again. A development snapshot is not, so the push that leaves pre mode
+  // cuts none.
+  assert.deepEqual(snapshot(), ['a-fix'])
+  // The major is pending again then, with the package still at a candidate. It passes, as it publishes 1.0.0.
+  assert.deepEqual(pendingChangesets(root).flatMap(({ source }) => lintChangeset(source, candidate, 1)), [])
+  fs.rmSync(root, { recursive: true })
 })
