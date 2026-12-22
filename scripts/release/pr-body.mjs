@@ -2,7 +2,9 @@
  * Prints the version pull request's body: each release with its changelog
  * section beneath it, so the release can be read before it is merged.
  *
- *   node scripts/release/pr-body.mjs <base-ref>
+ *   GITHUB_REF_NAME=1.0.x node scripts/release/pr-body.mjs <base-ref>
+ *
+ * `GITHUB_REF_NAME` is the release line. GitHub Actions sets it.
  *
  * changesets/action writes this body itself, but it looks for a heading that
  * reads exactly the version. scripts/changelog-dates.mjs adds the date to

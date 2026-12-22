@@ -270,8 +270,13 @@ fork once, with `upstream` as druxt/druxt.js and `origin` as the fork:
 ```bash
 git fetch upstream 1.0.x
 git push origin upstream/1.0.x:refs/heads/1.0.x
-git fetch origin 1.0.x
+git fetch origin 1.0.x:refs/remotes/origin/1.0.x
 ```
+
+The last command writes the remote-tracking ref itself, which a clone that
+tracks one branch needs. Run all three again when the line has moved on since
+the copy. Changesets compares against the fork's copy. A stale copy counts
+the packages changed upstream since then as yours.
 
 When starting work, branch from the line you are targeting:
 
