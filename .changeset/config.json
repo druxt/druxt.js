@@ -2,6 +2,19 @@
   "$schema": "https://unpkg.com/@changesets/config@1.6.0/schema.json",
   "changelog": "./changelog.cjs",
   "commit": false,
+  "fixed": [
+    [
+      "druxt",
+      "druxt-blocks",
+      "druxt-breadcrumb",
+      "druxt-entity",
+      "druxt-menu",
+      "druxt-router",
+      "druxt-schema",
+      "druxt-site",
+      "druxt-views"
+    ]
+  ],
   "linked": [],
   "access": "public",
   "baseBranch": "origin/1.0.x",
