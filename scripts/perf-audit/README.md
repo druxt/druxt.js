@@ -61,7 +61,7 @@ A breach exits 1. The CI jobs are advisory. A breach marks the job and the comme
 ## Refreshing the CI baselines
 
 `perf/baseline.github.json` and `perf/baseline.gitlab.json` refresh themselves. A push to a
-release line such as `0.x` runs the audit with the baseline update switched on. If the numbers
+release line such as `1.0.x` runs the audit with the baseline update switched on. If the numbers
 moved, it opens a pull/merge request with only that file changed. Merging it is the only manual
 step.
 

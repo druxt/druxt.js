@@ -2,7 +2,9 @@
  * Prints the version pull request's body: each release with its changelog
  * section beneath it, so the release can be read before it is merged.
  *
- *   node scripts/release/pr-body.mjs <base-ref>
+ *   GITHUB_REF_NAME=1.0.x node scripts/release/pr-body.mjs <base-ref>
+ *
+ * `GITHUB_REF_NAME` is the release line. GitHub Actions sets it.
  *
  * changesets/action writes this body itself, but it looks for a heading that
  * reads exactly the version. scripts/changelog-dates.mjs adds the date to
@@ -82,11 +84,13 @@ export function readReleases(root, base, blob) {
 
 function main() {
   const base = process.argv[2]
-  if (!base) throw new Error('Pass the ref the version commit was made on, such as origin/0.x.')
+  if (!base) throw new Error('Pass the ref the version commit was made on, such as origin/1.0.x.')
   const repo = process.env.GITHUB_REPOSITORY || 'druxt/druxt.js'
   // changesets/action pushes the version commit to this branch through the API,
   // so the local checkout's own branch name says nothing about it.
-  const branch = `changeset-release/${process.env.GITHUB_REF_NAME || '0.x'}`
+  const line = process.env.GITHUB_REF_NAME
+  if (!line) throw new Error('Set GITHUB_REF_NAME to the release line the version commit is for, such as 1.0.x.')
+  const branch = `changeset-release/${line}`
   const releases = readReleases(process.cwd(), base, `https://github.com/${repo}/blob/${branch}`)
   if (!releases.length) throw new Error(`No package version differs from ${base}.`)
   process.stdout.write(buildBody(releases))

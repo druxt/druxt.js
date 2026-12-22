@@ -14,14 +14,14 @@ Search the open and closed issues on [druxt/druxt.js](https://github.com/druxt/d
 ## 2. Branch from the release line
 
 Each release line has its own branch, named for the minor it works towards, and
-0.x is the current one. A release is a tag on its line, so there is no
+1.0.x is the current one. A release is a tag on its line, so there is no
 integration branch and nothing merges back.
 
 ```bash
 git remote -v          # upstream = druxt/druxt.js, origin = your fork
 git remote add upstream https://github.com/druxt/druxt.js.git   # if upstream is missing
-git fetch upstream 0.x
-git checkout -b feature/<issue>-<short-description> upstream/0.x
+git fetch upstream 1.0.x
+git checkout -b feature/<issue>-<short-description> upstream/1.0.x
 ```
 
 Fill in the issue number and a short description, and say the full branch name, such as `feature/412-empty-menu`, before you create it. On a clone of druxt/druxt.js itself there is no fork, so use `origin` in place of `upstream`. The branch prefix is `feature/` for fixes and features alike, never `feat/`.

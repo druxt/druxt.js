@@ -5,7 +5,7 @@
 # DruxtJS
 
 [![npm](https://badgen.net/npm/v/druxt)](https://www.npmjs.com/package/druxt)
-[![CI](https://github.com/druxt/druxt.js/actions/workflows/ci.yml/badge.svg?branch=0.x)](https://github.com/druxt/druxt.js/actions/workflows/ci.yml)
+[![CI](https://github.com/druxt/druxt.js/actions/workflows/ci.yml/badge.svg?branch=1.0.x)](https://github.com/druxt/druxt.js/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/druxt/druxt.js/graph/badge.svg)](https://codecov.io/gh/druxt/druxt.js)
 
 > Druxt = DRUpal + nUXT: fully decoupled Drupal, rendered by Nuxt.
@@ -75,7 +75,7 @@ export default {
 }
 ```
 
-Each change merged to `0.x` is published under the `dev` tag. See
+Each change merged to `1.0.x` is published under the `dev` tag. See
 [development releases](https://druxtjs.org/how-to/use-development-releases)
 before using one.
 
@@ -95,7 +95,7 @@ before using one.
 
 ## Versions
 
-This branch, `0.x`, is Druxt for Nuxt 2 and Vue 2. It leads to 1.0.0, the
+This branch, `1.0.x`, is Druxt for Nuxt 2 and Vue 2. It leads to 1.0.0, the
 first stable release and the last on Nuxt 2.
 
 Druxt 2.0.0 is a rewrite for Nuxt 3 and 4, Vue 3 and TypeScript, with its

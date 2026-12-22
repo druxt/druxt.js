@@ -36,6 +36,6 @@ discussion.
 - **GitLab CI** runs the `Security/Secret-Detection.gitlab-ci.yml` template on
   every pipeline (branch push and merge-request event); commits containing known
   secret patterns are blocked.
-- **Dependency updates** arrive as one grouped Renovate PR against `develop`,
+- **Dependency updates** arrive as one grouped Renovate PR against `1.0.x`,
   automerge-on-green for non-major non-frozen bumps; majors and build-stack
   boundary packages are frozen and handled manually. See `renovate.json`.
