@@ -2647,14 +2647,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"axios@npm:^0.34.0":
-  version: 0.34.0
-  resolution: "axios@npm:0.34.0"
+"axios@npm:^0.35.0":
+  version: 0.35.0
+  resolution: "axios@npm:0.35.0"
   dependencies:
     follow-redirects: ^1.15.4
     form-data: ^4.0.4
     proxy-from-env: ^1.1.0
-  checksum: 888345cbaf63c84bd3d50fb514d2b2e70658b7802eb5fd763507b475737b72eff66079c915e69d26c776d8b7d1d9b57df8d12a61550b829e047a395183583a1a
+  checksum: 8ea50d742025371943f2dbe9b4a556245942fe5ec8fdceb43541f312148d9405259e4d531c0e29482ecca2904498b30fc4bb5b1e2e57bb53235303e49fbfff88
   languageName: node
   linkType: hard
 
@@ -4469,7 +4469,7 @@ __metadata:
   dependencies:
     "@babel/plugin-proposal-private-property-in-object": 7.21.11
     "@fontsource/source-sans-3": ^5.3.0
-    axios: ^0.34.0
+    axios: ^0.35.0
     body-parser: ^1.20.2
     bootstrap: 4.6.2
     bootstrap-vue: 2.23.1
