@@ -86,7 +86,9 @@ function main() {
   const repo = process.env.GITHUB_REPOSITORY || 'druxt/druxt.js'
   // changesets/action pushes the version commit to this branch through the API,
   // so the local checkout's own branch name says nothing about it.
-  const branch = `changeset-release/${process.env.GITHUB_REF_NAME || '1.0.x'}`
+  const line = process.env.GITHUB_REF_NAME
+  if (!line) throw new Error('Set GITHUB_REF_NAME to the release line the version commit is for, such as 1.0.x.')
+  const branch = `changeset-release/${line}`
   const releases = readReleases(process.cwd(), base, `https://github.com/${repo}/blob/${branch}`)
   if (!releases.length) throw new Error(`No package version differs from ${base}.`)
   process.stdout.write(buildBody(releases))

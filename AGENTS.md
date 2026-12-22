@@ -252,8 +252,7 @@ Each release line has its own branch, named for the minor it works towards:
 - **1.0.x** is the current line. Feature branches and dependency pull requests
   start here and merge back here.
 - 0.x holds the 0.26 releases, and 2.0.x works the same way. A release is a
-  tag on its line, not a branch, so there is no integration branch and nothing
-  merges back.
+  tag on its line, so there is no integration branch and nothing merges back.
 - Renovate matches every release line at once
   (`baseBranches: ["/^\\d+(\\.\\d+)?\\.x$/"]`). Changesets cannot. Its
   `baseBranch` in `.changeset/config.json` reaches `git merge-base`, which
@@ -264,10 +263,21 @@ Each release line has its own branch, named for the minor it works towards:
   on the interactive `yarn changeset` alike, with "Failed to find where HEAD
   diverged".
 
+A fork made before a line was cut has no branch for it. Changesets then finds
+no 1.0.x branch on origin, and `yarn changeset` fails. Copy the line to the
+fork once, with `upstream` as druxt/druxt.js and `origin` as the fork:
+
+```bash
+git fetch upstream 1.0.x
+git push origin upstream/1.0.x:refs/heads/1.0.x
+git fetch origin 1.0.x
+```
+
 When starting work, branch from the line you are targeting:
 
 ```bash
-git checkout 1.0.x && git pull && git checkout -b feature/<issue>-<short-desc>
+git fetch upstream 1.0.x
+git checkout -b feature/<issue>-<short-desc> upstream/1.0.x
 ```
 
 Branch prefix is `feature/`, not `feat/`. (The docs site's Lagoon project

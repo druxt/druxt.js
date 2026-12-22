@@ -53,7 +53,7 @@ To resolve an issue or propose an improvement, use the following process to crea
 1. If this a new issue, make sure to open a bug report or feature request.
 2. Fork the repository.
 3. Setup a development environment (see [steps above](#development-environment-setup)).
-4. Make a `feature/#` branch from the `1.0.x` branch.
+4. Make a `feature/#` branch from the `1.0.x` branch. A fork made before `1.0.x` was cut has no such branch: copy it from this repository first, as [AGENTS.md](AGENTS.md#branching) shows.
 5. Make and commit your changes.
 6. Create a Pull request: https://github.com/druxt/druxt.js/compare
 
