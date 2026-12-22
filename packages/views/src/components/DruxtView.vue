@@ -41,6 +41,45 @@ const writePage = (value, id, page) => {
 }
 
 /**
+ * The values of a view's own exposed filters that filter it.
+ *
+ * An empty value means no filter, as "- Any -" does on a view Drupal renders,
+ * so `''`, `null` and `undefined` are left out.
+ *
+ * @param {object} [filter] - The filter values, by identifier.
+ * @param {string[]} filterKeys - The view's exposed filter identifiers.
+ * @return {object} The filter values the view sends and reads.
+ */
+const ownFilter = (filter, filterKeys) =>
+  Object.fromEntries(
+    Object.entries(filter || {}).filter(
+      ([key, value]) =>
+        filterKeys.includes(key) &&
+        value !== '' &&
+        value !== null &&
+        value !== undefined,
+    ),
+  )
+
+/**
+ * The view's own exposed filter identifiers that a URL query holds, empty
+ * values included.
+ *
+ * An empty value in the URL clears that filter, so a value a parent binds with
+ * `v-model` doesn't take its place.
+ *
+ * @param {object} query - The URL query.
+ * @param {string[]} filterKeys - The view's exposed filter identifiers.
+ * @return {string[]} The identifiers.
+ */
+const heldFilterKeys = (query, filterKeys) => {
+  const { filter } = parse(stringify(query || {}))
+  return Object.keys(filter && typeof filter === 'object' ? filter : {}).filter(
+    (key) => filterKeys.includes(key),
+  )
+}
+
+/**
  * The query of each router's newest URL write that has not yet committed.
  *
  * A navigation waits on its guards, so `$route` still holds the query from
@@ -697,8 +736,9 @@ export default {
       const { page, sort } = this.fromRoute(query)
       let { filter } = this.fromRoute(query)
       const filterKeys = this.filterKeys || []
+      const held = heldFilterKeys(query, filterKeys)
       const keep = Object.entries(kept || {}).filter(
-        ([key]) => filterKeys.includes(key) && !(key in filter),
+        ([key]) => filterKeys.includes(key) && !held.includes(key),
       )
       filter = { ...Object.fromEntries(keep), ...filter }
       const json = JSON.stringify(filter)
@@ -743,11 +783,7 @@ export default {
       const sortIds = this.sortIds || []
 
       return {
-        filter: Object.fromEntries(
-          Object.entries(model.filter || {}).filter(([key]) =>
-            filterKeys.includes(key),
-          ),
-        ),
+        filter: ownFilter(model.filter, filterKeys),
         page: this.showPager ? readPage(model.page, this.pagerId || 0) : null,
         sort: sortIds.includes(model.sort) ? model.sort : null,
       }
@@ -761,10 +797,10 @@ export default {
      * @return {object} The filter values.
      */
     keptFilter(query) {
-      const { filter } = this.fromRoute(query)
+      const held = heldFilterKeys(query, this.filterKeys || [])
       return Object.fromEntries(
         Object.entries((this.model || {}).filter || {}).filter(
-          ([key]) => !(key in filter),
+          ([key]) => !held.includes(key),
         ),
       )
     },
@@ -819,11 +855,7 @@ export default {
         for (const key of Object.keys(query)) {
           if (owned(key)) delete query[key]
         }
-        const filter = Object.fromEntries(
-          Object.entries(this.model.filter || {}).filter(([key]) =>
-            filterKeys.includes(key),
-          ),
-        )
+        const filter = ownFilter(this.model.filter, filterKeys)
         for (const [key, value] of flat({ filter })) query[key] = value
       }
 
@@ -904,12 +936,7 @@ export default {
       }
 
       // Exposed filters, the view's own.
-      const filterKeys = this.filterKeys || []
-      const filter = Object.fromEntries(
-        Object.entries(this.model.filter || {}).filter(([key]) =>
-          filterKeys.includes(key),
-        ),
-      )
+      const filter = ownFilter(this.model.filter, this.filterKeys || [])
       if (Object.entries(filter).length) {
         query['views-filter'] = filter
       }

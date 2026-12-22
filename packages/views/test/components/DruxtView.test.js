@@ -518,6 +518,36 @@ describe('DruxtView', () => {
         page: null,
         sort: null,
       })
+      // An empty value is no filter, as "- Any -" is on a Drupal-rendered view.
+      expect(fromRoute({ 'filter[difficulty]': '' })).toStrictEqual({
+        filter: {},
+        page: null,
+        sort: null,
+      })
+    })
+
+    test('an empty URL filter clears a value a parent binds', () => {
+      const vm = {
+        ...owner,
+        model: { filter: { difficulty: 'easy' }, page: null, sort: null },
+        fromRoute: DruxtView.methods.fromRoute,
+        keptFilter: DruxtView.methods.keptFilter,
+        $nextTick: () => {},
+      }
+      const applyRoute = (query, kept) =>
+        DruxtView.methods.applyRoute.call(vm, query, true, kept)
+
+      // The parent's value stays where the URL holds no filter.
+      expect(vm.keptFilter({})).toStrictEqual({ difficulty: 'easy' })
+      expect(applyRoute({}, vm.keptFilter({}))).toBe(false)
+      expect(vm.model.filter).toStrictEqual({ difficulty: 'easy' })
+
+      // An empty value in the URL clears it.
+      expect(vm.keptFilter({ 'filter[difficulty]': '' })).toStrictEqual({})
+      expect(applyRoute({ 'filter[difficulty]': '' }, vm.keptFilter({}))).toBe(
+        true,
+      )
+      expect(vm.model.filter).toStrictEqual({})
     })
 
     test('getQuery', () => {
@@ -547,6 +577,27 @@ describe('DruxtView', () => {
           model: { filter: {}, page: 1, sort: null },
         }),
       ).toStrictEqual({ page: '1' })
+
+      // A filter component can set an empty value: it filters nothing.
+      for (const empty of ['', null, undefined]) {
+        expect(
+          DruxtView.methods.getQuery.call({
+            ...mock,
+            model: { filter: { difficulty: empty }, page: null, sort: null },
+          }),
+        ).toStrictEqual({})
+      }
+      expect(
+        DruxtView.methods.getQuery.call({
+          ...mock,
+          filterKeys: ['difficulty', 'title'],
+          model: {
+            filter: { difficulty: '', title: 'cake' },
+            page: null,
+            sort: null,
+          },
+        }),
+      ).toStrictEqual({ 'views-filter': { title: 'cake' } })
     })
 
     describe('updateRoute', () => {
@@ -610,6 +661,13 @@ describe('DruxtView', () => {
           write(
             { 'filter[difficulty]': 'medium', 'filter[other]': 'x' },
             { filter: {} },
+          ),
+        ).toStrictEqual({ 'filter[other]': 'x' })
+        // An empty value leaves the URL, as no filter does.
+        expect(
+          write(
+            { 'filter[difficulty]': '', 'filter[other]': 'x' },
+            { filter: { difficulty: '' } },
           ),
         ).toStrictEqual({ 'filter[other]': 'x' })
         expect(
