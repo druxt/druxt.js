@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+// Two steps of the release workflow that pre mode depends on. They are shell
+// in a workflow file, which no other test runs, so they are read as text.
+const workflow = fs.readFileSync(fileURLToPath(new URL('../../../.github/workflows/release.yml', import.meta.url)), 'utf8')
+
+test('a dev snapshot leaves pre mode before it is versioned', () => {
+  // With pre.json in place, `changeset version --snapshot` refuses to run.
+  const leave = workflow.indexOf('rm -f .changeset/pre.json')
+  const version = workflow.indexOf('yarn changeset version --snapshot dev')
+  assert.ok(leave > 0, 'the snapshot job removes .changeset/pre.json')
+  assert.ok(version > leave, 'and does so before it versions the snapshot')
+})
+
+test('a prerelease is published under the next dist-tag, and released as a pre-release', () => {
+  // The workflow's own lines, run in bash, so the shell is what is tested.
+  const lines = /^ *tag=""\n *case "\$version" in\n.*\n *esac$/m.exec(workflow)
+  assert.ok(lines, 'the publish step works the tag out of the version')
+  const tagOf = (version) => execFileSync('bash', ['-c', `version="$1"\n${lines[0]}\nprintf %s "$tag"`, 'bash', version], { encoding: 'utf8' })
+  assert.equal(tagOf('1.0.0'), '')
+  assert.equal(tagOf('1.0.0-rc.0'), 'next')
+  assert.equal(tagOf('1.0.0-rc.12'), 'next')
+  assert.equal(tagOf('2.0.0-alpha.1'), 'next')
+  // The tag is worked out before either use, and both uses take it.
+  const tag = workflow.indexOf(lines[0])
+  const publish = workflow.indexOf('npm publish "./release-packages/$file" --access public ${tag:+--tag "$tag"}')
+  const release = workflow.indexOf('--notes-file "release-packages/$file.md" ${tag:+--prerelease}')
+  assert.ok(publish > tag, 'npm gets the dist-tag')
+  assert.ok(release > publish, 'and the GitHub Release is marked a pre-release')
+})
+
+test('a candidate\'s version commit starts the release, and cuts no dev snapshot', () => {
+  // In pre mode, `changeset version` keeps the changeset files and changes
+  // .changeset/pre.json alone, so the push must be matched by that file.
+  const push = /^ {2}push:\n(?: {4}.*\n)+/m.exec(workflow)
+  assert.ok(push, 'the workflow runs on a push')
+  assert.match(push[0], /- '\.changeset\/\*\.md'/)
+  assert.match(push[0], /- '\.changeset\/pre\.json'/)
+  // The snapshot counts what is pending, not the files: a changeset a
+  // candidate has versioned keeps its file.
+  assert.match(workflow, /count=\$\(node --input-type=module -e "import \{ pendingChangesets \} from '\.\/scripts\/release\/lint-changesets\.mjs'/)
+  assert.doesNotMatch(workflow, /count=\$\(find \.changeset/)
+})
