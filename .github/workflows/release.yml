@@ -98,9 +98,9 @@ jobs:
         id: pending
         run: |
           # In pre mode a changeset keeps its file once a candidate has
-          # versioned it. Those are not pending, so a candidate's own version
-          # commit cuts no snapshot.
-          count=$(node --input-type=module -e "import { pendingChangesets } from './scripts/release/lint-changesets.mjs'; console.log(pendingChangesets(process.cwd()).length)")
+          # versioned it. A snapshot is not cut from those, so neither a
+          # candidate's own version commit nor `changeset pre exit` cuts one.
+          count=$(node --input-type=module -e "import { snapshotChangesets } from './scripts/release/lint-changesets.mjs'; console.log(snapshotChangesets(process.cwd()).length)")
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "Pending changesets: $count" >> "$GITHUB_STEP_SUMMARY"
 
@@ -124,11 +124,13 @@ jobs:
 
       - name: Pack the tarballs
         if: steps.pending.outputs.count != '0'
-        # Only the versions npm does not have. A package outside the snapshot
-        # keeps its released version, which npm refuses, and one refusal
-        # stops the dev job's loop before the packages after it.
+        # Only the versions this snapshot made, and npm does not have. A
+        # package outside the snapshot keeps its released version, which npm
+        # refuses, and one refusal stops the dev job's loop before the
+        # packages after it. It can also hold a version that waits for
+        # approval, such as a candidate, which the dev job must not publish.
         run: |
-          unpublished=$(node scripts/release/check.mjs --list-unpublished)
+          unpublished=$(node scripts/release/check.mjs --list-unpublished --tag=dev)
           if [ -z "$unpublished" ]; then
             echo "Pending changesets, yet npm has every version." >&2
             exit 1

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { lineMajor, lintChangeset, parseChangeset, pendingChangesets } from '../lint-changesets.mjs'
+import { lineMajor, lintChangeset, parseChangeset, pendingChangesets, snapshotChangesets } from '../lint-changesets.mjs'
 
 const packages = new Map([
   ['druxt', { version: '0.25.0' }],
@@ -144,6 +144,7 @@ test('a changeset that pre mode has versioned is no longer pending', () => {
   write('one-major.md', changeset('feat(#1120)!: the first stable release.', "'druxt': major"))
   write('a-fix.md', changeset('fix(#1): `get()` keeps its query.'))
   const ids = () => pendingChangesets(root).map(({ id }) => id)
+  const snapshot = () => snapshotChangesets(root).map(({ id }) => id)
 
   // Outside pre mode, every changeset is pending.
   assert.deepEqual(ids(), ['a-fix', 'one-major'])
@@ -156,9 +157,13 @@ test('a changeset that pre mode has versioned is no longer pending', () => {
   const candidate = new Map([['druxt', { version: '1.0.0-rc.0' }]])
   assert.deepEqual(pendingChangesets(root).flatMap(({ source }) => lintChangeset(source, candidate, 1)), [])
 
+  assert.deepEqual(snapshot(), ['a-fix'])
   // After `changeset pre exit`, the ids are still listed until the version commit removes the files.
   write('pre.json', JSON.stringify({ mode: 'exit', tag: 'rc', initialVersions: {}, changesets: ['one-major'] }))
   assert.deepEqual(ids(), ['a-fix', 'one-major'])
+  // The stable release is due the major again. A development snapshot is not, so the push that leaves pre mode
+  // cuts none.
+  assert.deepEqual(snapshot(), ['a-fix'])
   // The major is pending again then, with the package still at a candidate. It passes, as it publishes 1.0.0.
   assert.deepEqual(pendingChangesets(root).flatMap(({ source }) => lintChangeset(source, candidate, 1)), [])
   fs.rmSync(root, { recursive: true })

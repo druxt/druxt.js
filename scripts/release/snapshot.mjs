@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readPackages } from './check.mjs'
-import { parseChangeset, pendingChangesets } from './lint-changesets.mjs'
+import { parseChangeset, snapshotChangesets } from './lint-changesets.mjs'
 
 const DEPENDENCY_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies']
 
@@ -68,7 +68,8 @@ export function snapshotChangeset(names) {
  * changeset keeps its file once a candidate has versioned it, so removing
  * `.changeset/pre.json` alone would make each of those pending again, and
  * the snapshot would release their packages a second time. Their files go
- * with it. The checkout is the workflow's own, and is thrown away.
+ * with it, after `changeset pre exit` too. The checkout is the workflow's
+ * own, and is thrown away.
  *
  * @param {string} root - The repository root.
  */
@@ -76,7 +77,7 @@ export function leavePreMode(root) {
   const directory = path.join(root, '.changeset')
   const marker = path.join(directory, 'pre.json')
   if (!fs.existsSync(marker)) return
-  const pending = new Set(pendingChangesets(root).map(({ file }) => file))
+  const pending = new Set(snapshotChangesets(root).map(({ file }) => file))
   for (const file of fs.readdirSync(directory).filter((name) => name.endsWith('.md') && name !== 'README.md')) {
     if (!pending.has(file)) fs.rmSync(path.join(directory, file))
   }

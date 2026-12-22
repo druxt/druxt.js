@@ -244,6 +244,25 @@ export function pendingChangesets(root) {
   return readChangesets(root).filter(({ id }) => !consumed.has(id))
 }
 
+/**
+ * Lists the changesets a development snapshot is cut from.
+ *
+ * Those are the ones no candidate has versioned. After `changeset pre exit`
+ * the stable release is due the versioned ones again, and so they are
+ * pending. A snapshot is not due them: a candidate has already carried them,
+ * and the push that leaves pre mode would otherwise publish a snapshot of
+ * every package ahead of the stable release.
+ *
+ * @param {string} root - The repository root.
+ * @returns {{id: string, file: string, source: string}[]} The changesets.
+ */
+export function snapshotChangesets(root) {
+  const file = path.join(root, '.changeset/pre.json')
+  const pre = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+  const versioned = new Set(pre ? pre.changesets : [])
+  return readChangesets(root).filter(({ id }) => !versioned.has(id))
+}
+
 async function main() {
   const root = process.cwd()
   const packages = new Map(readPackages(root).filter(({ manifest }) => !manifest.private).map(({ manifest }) => [manifest.name, manifest]))

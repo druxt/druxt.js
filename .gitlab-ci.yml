@@ -532,10 +532,10 @@ test:release:
     - section_start "release-rehearsal" "Rehearsing a dev snapshot"
     - |
       set -euo pipefail
-      count=$(find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' | wc -l)
+      count=$(node --input-type=module -e "import { snapshotChangesets } from './scripts/release/lint-changesets.mjs'; console.log(snapshotChangesets(process.cwd()).length)")
       echo "$count pending changeset(s)"
       if [ "$count" -gt 0 ]; then
-        rm -f .changeset/pre.json
+        node scripts/release/snapshot.mjs
         yarn changeset version --snapshot dev
       fi
       yarn build

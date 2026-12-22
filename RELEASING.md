@@ -48,6 +48,7 @@ A release is the tags and the npm versions, with no release branch to merge into
 - **Retrying a failed publish.** Use "re-run failed jobs", which re-downloads the artifact the `version` job already uploaded. Re-running `version` itself fails at its upload step, because `upload-artifact` rejects a duplicate artifact name within a run. Delete the artifact first if you need that job again.
 - **A retry that goes red immediately.** npm's read model can trail a publish, so a retry straight after a partial failure may report a conflict for a version that did publish. Retry again rather than intervening.
 - **A `latest` that did not move.** A prerelease, such as `1.0.0-rc.0`, is published under the `next` dist-tag and never moves `latest`. npm refuses to publish a prerelease with no tag.
+- **A retry of an older candidate.** Publishing moves the `next` dist-tag to the version it publishes. A retry of an earlier candidate's run, after a later candidate is out, takes `next` back to the earlier one. Move it forward again with `npm dist-tag add <package>@<version> next`.
 - **A partial set.** The publish order is dependencies first, so a failure part way leaves a registry state no installer can break on. Every published version's siblings are already published or satisfied by their old ranges. A retry publishes what is missing and skips what is not.
 
 ## Build and publish jobs

@@ -45,6 +45,22 @@ test('a candidate\'s version commit starts the release, and cuts no dev snapshot
   assert.match(push[0], /- '\.changeset\/pre\.json'/)
   // The snapshot counts what is pending, not the files: a changeset a
   // candidate has versioned keeps its file.
-  assert.match(workflow, /count=\$\(node --input-type=module -e "import \{ pendingChangesets \} from '\.\/scripts\/release\/lint-changesets\.mjs'/)
+  assert.match(workflow, /count=\$\(node --input-type=module -e "import \{ snapshotChangesets \} from '\.\/scripts\/release\/lint-changesets\.mjs'/)
   assert.doesNotMatch(workflow, /count=\$\(find \.changeset/)
+})
+
+test('a snapshot packs only the versions it made', () => {
+  // The version job packs whatever npm lacks. The snapshot job must not: a
+  // candidate that waits for approval is one of those, and the dev job
+  // publishes with no approval.
+  const snapshot = /^ {2}snapshot:\n(?:(?: {4}.*)?\n)+/m.exec(workflow)
+  assert.ok(snapshot, 'the workflow has a snapshot job')
+  assert.match(snapshot[0], /check\.mjs --list-unpublished --tag=dev/)
+})
+
+test('the GitLab rehearsal counts and prepares a snapshot as the workflow does', () => {
+  const gitlab = fs.readFileSync(fileURLToPath(new URL('../../../.gitlab-ci.yml', import.meta.url)), 'utf8')
+  assert.match(gitlab, /import \{ snapshotChangesets \} from '\.\/scripts\/release\/lint-changesets\.mjs'/)
+  assert.match(gitlab, /node scripts\/release\/snapshot\.mjs\n\s+yarn changeset version --snapshot dev/)
+  assert.doesNotMatch(gitlab, /rm -f \.changeset\/pre\.json/)
 })

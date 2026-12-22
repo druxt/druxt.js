@@ -56,10 +56,11 @@ test('leaving pre mode drops the changesets a candidate has versioned', () => {
   leavePreMode(root)
   assert.deepEqual(files(), ['README.md', 'a-fix.md'])
 
-  // After `changeset pre exit` every changeset is pending again, and stays.
+  // After `changeset pre exit` the stable release is due those changesets
+  // again. A snapshot is not: a candidate has already carried them.
   write('one-major.md', "---\n'druxt': major\n---\n\nfeat: a major.\n")
   write('pre.json', JSON.stringify({ mode: 'exit', tag: 'rc', initialVersions: {}, changesets: ['one-major'] }))
   leavePreMode(root)
-  assert.deepEqual(files(), ['README.md', 'a-fix.md', 'one-major.md'])
+  assert.deepEqual(files(), ['README.md', 'a-fix.md'])
   fs.rmSync(root, { recursive: true })
 })
