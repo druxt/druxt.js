@@ -171,7 +171,7 @@ yarn changeset
 
 Be sure to commit your changeset file alongside your changes. `yarn lint:changesets` checks it against the project style, which the [add-changeset skill](.agents/skills/add-changeset/SKILL.md) describes, and `yarn lint:changesets --preview` prints the changelog it will produce.
 
-A merged changeset publishes a development release once it reaches a release line such as `1.0.x`, and a stable release once the pull request that versions the packages is merged. See [Releasing](RELEASING.md).
+A merged changeset publishes a development release once it reaches a release line such as `1.0.x`. Merging the pull request that versions the packages publishes a stable release, or a release candidate while the line is in pre mode. See [Releasing](RELEASING.md).
 
 ### Codecov
 

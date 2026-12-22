@@ -34,6 +34,9 @@ on:
     paths:
       - '.changeset/*.md'
       - '!.changeset/README.md'
+      # In pre mode a version commit keeps the changeset files and changes
+      # only this one, and so does `changeset pre exit`.
+      - '.changeset/pre.json'
   pull_request:
     # No branch filter, for the reason given in ci.yml: it matches the base,
     # so a stacked pull request that changes these paths ran no jobs.
@@ -94,7 +97,10 @@ jobs:
       - name: Count pending changesets
         id: pending
         run: |
-          count=$(find .changeset -maxdepth 1 -name '*.md' ! -name 'README.md' | wc -l)
+          # In pre mode a changeset keeps its file once a candidate has
+          # versioned it. Those are not pending, so a candidate's own version
+          # commit cuts no snapshot.
+          count=$(node --input-type=module -e "import { pendingChangesets } from './scripts/release/lint-changesets.mjs'; console.log(pendingChangesets(process.cwd()).length)")
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "Pending changesets: $count" >> "$GITHUB_STEP_SUMMARY"
 
@@ -383,15 +389,22 @@ jobs:
         run: |
           node -p "require('./release-packages/manifest.json').map((p) => p.name + ' ' + p.version + ' ' + p.file).join('\n')" > entries.txt
           while read -r name version file; do
+            # A prerelease, such as 1.0.0-rc.0, goes under the `next` dist-tag.
+            # npm refuses to publish one with no tag, and it must not become
+            # `latest`, on npm or among the GitHub Releases.
+            tag=""
+            case "$version" in
+              *-*) tag="next" ;;
+            esac
             if [ -n "$(npm view "$name@$version" version 2>/dev/null)" ]; then
               echo "$name@$version is already on npm."
               state="already on npm"
             else
-              npm publish "./release-packages/$file" --access public
-              state="published"
+              npm publish "./release-packages/$file" --access public ${tag:+--tag "$tag"}
+              state="published${tag:+ under the $tag tag}"
             fi
             if ! gh release view "$name@$version" > /dev/null 2>&1; then
-              gh release create "$name@$version" --target "$GITHUB_SHA" --title "$name@$version" --notes-file "release-packages/$file.md"
+              gh release create "$name@$version" --target "$GITHUB_SHA" --title "$name@$version" --notes-file "release-packages/$file.md" ${tag:+--prerelease}
             fi
             echo "- $name@$version ($state)" >> "$GITHUB_STEP_SUMMARY"
           done < entries.txt

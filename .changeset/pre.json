@@ -1,0 +1,18 @@
+{
+  "mode": "pre",
+  "tag": "rc",
+  "initialVersions": {
+    "druxt-blocks": "0.19.0",
+    "druxt-breadcrumb": "0.19.0",
+    "druxt-docgen": "0.6.0",
+    "druxt": "0.26.0",
+    "druxt-entity": "0.30.0",
+    "druxt-menu": "0.23.0",
+    "druxt-router": "0.33.0",
+    "druxt-schema": "0.13.0",
+    "druxt-site": "0.16.0",
+    "druxt-test-utils": "0.2.16",
+    "druxt-views": "0.24.0"
+  },
+  "changesets": []
+}

@@ -5,6 +5,7 @@ The packages publish to npm from `.github/workflows/release.yml`. Nobody runs `n
 | Channel     | npm dist-tag | When it publishes                                          | What it is for                        |
 | ----------- | ------------ | ---------------------------------------------------------- | ------------------------------------- |
 | Development | `dev`        | A push to a release line that adds or edits a changeset    | Trying unreleased work on a real site |
+| Candidate   | `next`       | When you merge that pull request while pre mode is on      | Testing a release before it is stable |
 | Stable      | `latest`     | When you merge the pull request that versions the packages | Everyone else                         |
 
 ## Development releases
@@ -30,13 +31,23 @@ To use one on a site, see [Use a development release](https://druxtjs.org/how-to
 3. Merge that pull request when the release is ready. This is the release decision.
 4. The push that follows publishes each new version to `latest`. It also pushes a `name@version` tag for each one, with a GitHub Release built from that version's changelog section.
 
+### Release candidates
+
+While `.changeset/pre.json` exists, changesets is in pre mode. The same pull request then versions each package as a prerelease, such as `1.0.0-rc.0`. Merging it publishes them under the `next` dist-tag, and marks each GitHub Release as a pre-release, so `latest` stays on the last stable release in both places.
+
+A candidate's version comes from the pending changesets. Before the first candidate of a major, merge the changesets that give each package its major bump. Leave the pull request that versions the packages open until then. Without them, a fix is versioned as a candidate of the old line, such as `0.26.1-rc.0`.
+
+In pre mode, changesets keeps a changeset's file after it has versioned it, and lists it in `pre.json`. Such a changeset is no longer pending: it cuts no development release and `yarn lint:changesets` leaves it alone.
+
+`yarn changeset pre exit` leaves pre mode. The next merge of that pull request then publishes the stable versions.
+
 A release is the tags and the npm versions, with no release branch to merge into. Step 4 creates a `name@version` tag for each published version, at the commit it was built from, and that tag identifies it.
 
 ### When something goes wrong
 
 - **Retrying a failed publish.** Use "re-run failed jobs", which re-downloads the artifact the `version` job already uploaded. Re-running `version` itself fails at its upload step, because `upload-artifact` rejects a duplicate artifact name within a run. Delete the artifact first if you need that job again.
 - **A retry that goes red immediately.** npm's read model can trail a publish, so a retry straight after a partial failure may report a conflict for a version that did publish. Retry again rather than intervening.
-- **A `latest` that did not move.** `npm publish` without `--tag` moves `latest` only for non-prerelease versions, which is npm's behaviour and not a failure. A prerelease published through this path lands without touching `latest`.
+- **A `latest` that did not move.** A prerelease, such as `1.0.0-rc.0`, is published under the `next` dist-tag and never moves `latest`. npm refuses to publish a prerelease with no tag.
 - **A partial set.** The publish order is dependencies first, so a failure part way leaves a registry state no installer can break on. Every published version's siblings are already published or satisfied by their old ranges. A retry publishes what is missing and skips what is not.
 
 ## Build and publish jobs
