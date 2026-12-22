@@ -1,5 +1,64 @@
 # druxt-views
 
+## 0.24.0 - 2026-12-22
+
+### Minor Changes
+
+- The built files include source maps, and a debugger attached to a Nuxt build or server steps through the original source. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  By default, VS Code doesn't read source maps inside `node_modules`. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages and nothing to what a browser downloads.
+
+- A view fetches its results again after `druxt/clearCache` or a flush of the results it shows, and keeps its rows on the page while it fetches. ([#1019](https://github.com/druxt/druxt.js/issues/1019), [`ea59309`](https://github.com/druxt/druxt.js/commit/ea5930941df1aa2c823c82ca950f92f6498befbc))
+
+  Signing out shows the results an anonymous visitor gets.
+
+  Flushing one language or one query with `druxt/views/flushResults` removes those results from the store. Earlier releases answered a flushed query from the store with empty results.
+
+- **Breaking:** A view writes its exposed filters, page and sort to the URL query as they change, and a reload or a shared link shows the same results. ([#1043](https://github.com/druxt/druxt.js/issues/1043), [`44dbf81`](https://github.com/druxt/druxt.js/commit/44dbf81c11c9755be50730465a4985c948dbe32b))
+
+  A filter change doesn't add a browser history entry. The pager's and the sorts' links add one. On a page with several views, give each view's pager its own ID in Drupal. Views with the same exposed filter identifier still share its value.
+
+  To keep a view out of the URL, pass it `:settings="{ route: false }"`, or set `druxt.views.route: false` in `nuxt.config.js` for every view. A view with the setting off still reads the URL when it opens. The module sets `router.stringifyQuery`, unless the site sets its own, so filters read as `?filter[difficulty]=easy`.
+
+### Patch Changes
+
+- A view, entity, block or menu shows the new language after a client-side language switch that comes while the previous fetch is still running. ([#940](https://github.com/druxt/druxt.js/issues/940), [`2651ff7`](https://github.com/druxt/druxt.js/commit/2651ff765ebc324cc868e4f7bb4db495e9fa8959))
+
+  A site with a patch that adds a `lang` watcher to `DruxtView` (druxt-views) or `DruxtEntity` (druxt-entity) can drop it.
+
+- Reword the source comments and API reference text written for this release. ([#1145](https://github.com/druxt/druxt.js/issues/1145), [`fa66385`](https://github.com/druxt/druxt.js/commit/fa663857d07174a03f20f36dd8408c06cc6e54bc))
+
+  The packages behave as before.
+
+- A view shows the results for its latest filter, page or sort when two changes come within Nuxt's `fetchDelay`, 200ms by default. ([#1135](https://github.com/druxt/druxt.js/issues/1135), [`4e01da1`](https://github.com/druxt/druxt.js/commit/4e01da1580ce90551d24f49c907c3357664a1a68))
+
+  The second change was never requested, and the view showed the new filter or page over the old results.
+
+- An empty exposed filter value, such as `?filter[difficulty]=` in the URL or `''` from a filter component, no longer filters the view. ([#1187](https://github.com/druxt/druxt.js/issues/1187), [`0ad1ede`](https://github.com/druxt/druxt.js/commit/0ad1ede889adbbaf2f203a2d139817e0a29e54b3)) Thanks [@zzoraemon043](https://github.com/zzoraemon043).
+
+  `DruxtView` leaves it out of the request to Drupal, as "- Any -" does on a view Drupal renders, so filter components no longer need to change an empty value to `undefined`.
+
+- A view whose results request fails no longer logs a Vue warning about the pager's `resource` prop on every render. ([#1085](https://github.com/druxt/druxt.js/issues/1085), [`e610a97`](https://github.com/druxt/druxt.js/commit/e610a97437803f0b9c94c888ed776d67ba866d76))
+- A view pages when its pager ID in Drupal isn't 0. ([#1049](https://github.com/druxt/druxt.js/issues/1049), [`44dbf81`](https://github.com/druxt/druxt.js/commit/44dbf81c11c9755be50730465a4985c948dbe32b))
+
+  The view and its pager read and write the page at the pager's place in `page`, such as `page=0,2` for page 2 of pager 1.
+
+- A pager or sorts wrapper component gets the `route` setting as a prop. ([#1154](https://github.com/druxt/druxt.js/issues/1154), [`79afa1b`](https://github.com/druxt/druxt.js/commit/79afa1b4dee6377f794fb6934762c038a4bd6cdf))
+
+  A wrapper renders links when `route` is `true`, and sets the value itself when it is `false`:
+
+  ```vue
+  <NuxtLink
+    v-if="route"
+    :to="{ query: { ...$route.query, sort: sort.id } }"
+  >{{ sort.expose.label }}</NuxtLink>
+  <button v-else type="button" @click="model = sort.id">{{ sort.expose.label }}</button>
+  ```
+
+  `DruxtViewsPager` and `DruxtViewsSorts` used without a `DruxtView` also take their value from the URL a link opens, and emit `input`.
+
+- Updated dependencies: druxt-blocks@0.19.0, druxt@0.26.0, druxt-entity@0.30.0, druxt-router@0.33.0.
+
 ## 0.23.2 - 2026-11-22
 
 ### Patch Changes

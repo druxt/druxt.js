@@ -1,5 +1,123 @@
 # druxt
 
+## 0.26.0 - 2026-12-22
+
+### Minor Changes
+
+- The built files include source maps, and a debugger attached to a Nuxt build or server steps through the original source. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  By default, VS Code doesn't read source maps inside `node_modules`. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages and nothing to what a browser downloads.
+
+- A deprecation warning links to its entry on the deprecations page and prints once, not on every use. ([#1101](https://github.com/druxt/druxt.js/issues/1101), [`4caf0fd`](https://github.com/druxt/druxt.js/commit/4caf0fd669da97140f8b10fad36cffb155d6a661))
+
+  `DruxtClass` also warns that it is deprecated.
+
+- `getLinkUrl`, `resolveLink` and `getFrontendUrl` resolve a Drupal link the way menus and link fields do, for custom wrappers. ([#1165](https://github.com/druxt/druxt.js/issues/1165), [`237a5ce`](https://github.com/druxt/druxt.js/commit/237a5ce90c0dc1848e0a4acdf01e56a2f56a307c))
+
+  ```js
+  import { getFrontendUrl, getLinkUrl, resolveLink } from 'druxt'
+
+  const { to, href } = resolveLink(getLinkUrl(link), {
+    baseUrl: this.$druxt.settings.baseUrl,
+    filesProxy: (this.$druxt.settings.proxy || {}).files,
+    frontendUrl: getFrontendUrl(this.$ssrContext),
+  })
+  ```
+
+  `to` is a route for `<NuxtLink>`, `href` a URL for `<a>`, and with neither the link has no URL.
+
+- **Breaking:** Each language is requested from Drupal under the URL prefix Drupal serves it at, such as `/jsonapi` for a default language without a prefix. ([#1054](https://github.com/druxt/druxt.js/issues/1054), [`d11d801`](https://github.com/druxt/druxt.js/commit/d11d801a35a73dca4ec5ae67626ef61902826149))
+
+  Druxt reads the prefixes at build. A prefix that is neither the langcode nor the default language's is read from `/jsonapi/decoupled/settings`. If Drupal doesn't publish `language.negotiation` there, set the prefix yourself:
+
+  ```js
+  export default {
+    druxt: {
+      prefixes: { es: 'spanish' },
+    },
+  }
+  ```
+
+  A request without a langcode goes under the default language's prefix. Set `defaultLangcode` to choose that language.
+
+- The `stored` setting of `DruxtModule` makes a module of your own fetch again after `druxt/clearCache`. ([#1115](https://github.com/druxt/druxt.js/issues/1115), [`003f77a`](https://github.com/druxt/druxt.js/commit/003f77a16085ca9b09c240cd877ddef4cafe4b8e))
+
+  It returns a `key` for what the module shows, and `held` for whether the store still has it:
+
+  ```js
+  export default {
+    extends: DruxtModule,
+    druxt: {
+      stored: ({ $store, lang, uuid }) => {
+        const page = ($store.state.druxt.resources['node--page'] || {})[uuid]
+        return { key: uuid, held: !!(page || {})[lang] }
+      },
+    },
+  }
+  ```
+
+  The `isFetchCurrent(lang)` method says whether an answer is still for the module's key and language. The `druxt/hasCollection` getter says whether `druxt/getCollection` would answer from the store, which it never does with `bypassCache`.
+
+- **Breaking:** A page under a language prefix loads in that language, and `/es/recipes` no longer loads in English and redirects to `/recipes`. ([#1065](https://github.com/druxt/druxt.js/issues/1065), [`992c897`](https://github.com/druxt/druxt.js/commit/992c897083724ab0917f558d0059900026eb1562))
+
+  A path resolves only in the language of its prefix. A Spanish prefix with an English alias, such as `/es/recipes/borscht-with-pork-ribs`, is not found. A language switcher must link to the translated alias, not swap the prefix alone.
+
+  A site with more than one language needs Decoupled Router 2.1.0 or later. If a language's prefix isn't its langcode, such as `spanish` for `es`, upgrade Druxt before Decoupled Router. Earlier Druxt releases render those pages empty with Decoupled Router 2.1.0.
+
+- **Breaking:** The server cache keeps a response once for each value of the request headers Drupal's `Vary` header names. ([#1017](https://github.com/druxt/druxt.js/issues/1017), [`8065520`](https://github.com/druxt/druxt.js/commit/806552006a594b6bfcfede1aad649afee9b014fa))
+
+  The `cache.vary` option lists request headers that change Drupal's answer when its `Vary` header doesn't name them. A site that picks the language from the browser can set it to `['Accept-Language']`:
+
+  ```js
+  export default {
+    druxt: {
+      cache: { content: true, vary: ['Accept-Language'] },
+    },
+  }
+  ```
+
+  `DruxtClient.processCache()` is deprecated and returns `null`. Fetch with `DruxtClient.get()` and its `cacheArea` option instead, which keeps the responses without `cache.content`.
+
+- The `druxt/storeResource` action stores a resource that is newer than any request for it, such as Drupal's answer to a save. ([#1019](https://github.com/druxt/druxt.js/issues/1019), [`ea59309`](https://github.com/druxt/druxt.js/commit/ea5930941df1aa2c823c82ca950f92f6498befbc))
+
+  A request that started before the action no longer replaces the resource when its answer arrives.
+
+  ```js
+  const response = await this.$druxt.updateResource(resource, prefix)
+  this.$store.dispatch('druxt/storeResource', { resource: response.data, prefix })
+  ```
+
+  `druxt/addResource` is unchanged.
+
+### Patch Changes
+
+- `cache.maxSize` limits each cache area as a whole, shared by every `X-Consumer-ID`, and no longer limits each consumer separately. ([#1016](https://github.com/druxt/druxt.js/issues/1016), [`1b77ddc`](https://github.com/druxt/druxt.js/commit/1b77ddc20a29bd0977c539572884692d6b4a2abe))
+
+  A site with one consumer isn't affected. A site with several consumers may need a larger `cache.maxSize` to keep its hit rate.
+
+- A signed-in request whose token comes from an `async` request interceptor, or one that returns a promise, no longer gets a response cached for anonymous visitors. ([#1064](https://github.com/druxt/druxt.js/issues/1064), [`678c4cf`](https://github.com/druxt/druxt.js/commit/678c4cfb7b91664e01fbd6f1d6d608bb55c86cd6))
+- The server cache counts a response whose text has half of a surrogate pair at its full size against `cache.maxSize`. ([#1110](https://github.com/druxt/druxt.js/issues/1110), [`9edde1b`](https://github.com/druxt/druxt.js/commit/9edde1b1e74bc46c295533f85700ceec194abba1))
+- Server renders and `nuxt generate` work for a path or language prefix with characters outside ASCII, such as `/café` or `français`. ([#1142](https://github.com/druxt/druxt.js/issues/1142), [`43653d0`](https://github.com/druxt/druxt.js/commit/43653d01e8ef1ec5840431fde718f9797c29df4b))
+
+  Druxt percent-encodes such a request to Drupal. A URL that is already percent-encoded is sent as written.
+
+- `druxt` declares its `express` dependency, and creating a component from Vue DevTools no longer needs another package to install it. ([#1095](https://github.com/druxt/druxt.js/issues/1095), [`44ca0f5`](https://github.com/druxt/druxt.js/commit/44ca0f51a86d0d96fa635039a659d2a9f15db02a))
+- A view, entity, block or menu shows the new language after a client-side language switch that comes while the previous fetch is still running. ([#940](https://github.com/druxt/druxt.js/issues/940), [`2651ff7`](https://github.com/druxt/druxt.js/commit/2651ff765ebc324cc868e4f7bb4db495e9fa8959))
+
+  A site with a patch that adds a `lang` watcher to `DruxtView` (druxt-views) or `DruxtEntity` (druxt-entity) can drop it.
+
+- A mounted menu, block region, block, breadcrumb or router fetches again after `druxt/clearCache`, and shows what it has until the answer arrives. ([#1115](https://github.com/druxt/druxt.js/issues/1115), [`ac8f19e`](https://github.com/druxt/druxt.js/commit/ac8f19e315e3dbdf1495d808b948de1422dbbe67))
+
+  After a sign-out, an editor's menu links, blocks and breadcrumbs no longer stay on the page until a full page load. A menu, breadcrumb or router given its data by `v-model` still never fetches.
+
+- Reword the source comments and API reference text written for this release. ([#1145](https://github.com/druxt/druxt.js/issues/1145), [`fa66385`](https://github.com/druxt/druxt.js/commit/fa663857d07174a03f20f36dd8408c06cc6e54bc))
+
+  The packages behave as before.
+
+- In development, the template middleware behind the Vue DevTools integration answers a request it can't use with an error, and no longer leaves it unanswered. ([#1091](https://github.com/druxt/druxt.js/issues/1091), [`ea89009`](https://github.com/druxt/druxt.js/commit/ea890095db18217ed04e342451b748210ad76656))
+
+  Such a request could end the development server. A component created from DevTools is also written correctly when it has a slot named by a string, or more than one mixin.
+
 ## 0.25.2 - 2026-11-22
 
 ### Patch Changes
