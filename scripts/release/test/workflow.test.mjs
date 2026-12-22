@@ -8,12 +8,19 @@ import { fileURLToPath } from 'node:url'
 // in a workflow file, which no other test runs, so they are read as text.
 const workflow = fs.readFileSync(fileURLToPath(new URL('../../../.github/workflows/release.yml', import.meta.url)), 'utf8')
 
+// The workflow without its comment lines. A step or a trigger that is
+// commented out is still in the text, and must not pass for one that runs.
+const active = workflow
+  .split('\n')
+  .filter((line) => !/^\s*#/.test(line))
+  .join('\n')
+
 test('a dev snapshot leaves pre mode before it is versioned', () => {
   // With pre.json in place, `changeset version --snapshot` refuses to run.
   // The script leaves pre mode, as the snapshot tests cover. A bare `rm` of
   // the file would bring back the changesets a candidate has versioned.
-  const leave = workflow.indexOf('node scripts/release/snapshot.mjs')
-  const version = workflow.indexOf('yarn changeset version --snapshot dev')
+  const leave = active.indexOf('node scripts/release/snapshot.mjs')
+  const version = active.indexOf('yarn changeset version --snapshot dev')
   assert.ok(leave > 0, 'the snapshot job runs the script that leaves pre mode')
   assert.ok(version > leave, 'and does so before it versions the snapshot')
   assert.doesNotMatch(workflow, /rm -f \.changeset\/pre\.json/)
@@ -39,7 +46,7 @@ test('a prerelease is published under the next dist-tag, and released as a pre-r
 test('a candidate\'s version commit starts the release, and cuts no dev snapshot', () => {
   // In pre mode, `changeset version` keeps the changeset files and changes
   // .changeset/pre.json alone, so the push must be matched by that file.
-  const push = /^ {2}push:\n(?: {4}.*\n)+/m.exec(workflow)
+  const push = /^ {2}push:\n(?: {4}.*\n)+/m.exec(active)
   assert.ok(push, 'the workflow runs on a push')
   assert.match(push[0], /- '\.changeset\/\*\.md'/)
   assert.match(push[0], /- '\.changeset\/pre\.json'/)
@@ -53,9 +60,14 @@ test('a snapshot packs only the versions it made', () => {
   // The version job packs whatever npm lacks. The snapshot job must not: a
   // candidate that waits for approval is one of those, and the dev job
   // publishes with no approval.
-  const snapshot = /^ {2}snapshot:\n(?:(?: {4}.*)?\n)+/m.exec(workflow)
+  const snapshot = /^ {2}snapshot:\n(?:(?: {4}.*)?\n)+/m.exec(active)
   assert.ok(snapshot, 'the workflow has a snapshot job')
-  assert.match(snapshot[0], /check\.mjs --list-unpublished --tag=dev/)
+  const pack = / {6}- name: Pack the tarballs\n(?:(?: {8}.*)?\n)+/.exec(snapshot[0])
+  assert.ok(pack, 'the snapshot job packs the tarballs')
+  assert.match(pack[0], /check\.mjs --list-unpublished --tag=dev/)
+  // A candidate's version commit leaves nothing pending. The step would then
+  // list no snapshot version and fail the job, so it runs only for a snapshot.
+  assert.match(pack[0], /^ {8}if: steps\.pending\.outputs\.count != '0'$/m)
 })
 
 test('the GitLab rehearsal counts and prepares a snapshot as the workflow does', () => {
