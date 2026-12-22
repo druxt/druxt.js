@@ -10,10 +10,13 @@ const workflow = fs.readFileSync(fileURLToPath(new URL('../../../.github/workflo
 
 test('a dev snapshot leaves pre mode before it is versioned', () => {
   // With pre.json in place, `changeset version --snapshot` refuses to run.
-  const leave = workflow.indexOf('rm -f .changeset/pre.json')
+  // The script leaves pre mode, as the snapshot tests cover. A bare `rm` of
+  // the file would bring back the changesets a candidate has versioned.
+  const leave = workflow.indexOf('node scripts/release/snapshot.mjs')
   const version = workflow.indexOf('yarn changeset version --snapshot dev')
-  assert.ok(leave > 0, 'the snapshot job removes .changeset/pre.json')
+  assert.ok(leave > 0, 'the snapshot job runs the script that leaves pre mode')
   assert.ok(version > leave, 'and does so before it versions the snapshot')
+  assert.doesNotMatch(workflow, /rm -f \.changeset\/pre\.json/)
 })
 
 test('a prerelease is published under the next dist-tag, and released as a pre-release', () => {
