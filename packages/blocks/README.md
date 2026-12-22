@@ -51,7 +51,7 @@ component.
 
 ### Development releases
 
-A merge to `1.0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
+A merge to `1.0.x` that adds a changeset publishes a development release under the `dev` tag:
 
 ```sh
 npm i druxt-blocks@dev

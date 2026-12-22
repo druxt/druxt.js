@@ -87,6 +87,25 @@ test('a breaking change is not a patch', () => {
   assert.deepEqual(lint('fix(#1)!: the store renames `get`.', "'druxt': minor"), [])
 })
 
+test('a stable line takes no breaking change', () => {
+  // From 1.0.0 a breaking change is a major release, and a major is another
+  // line's. So on 1.x it is refused at any level, and sent to the next line.
+  const stable = new Map([['druxt', { version: '1.0.0' }]])
+  const on = (summary, releases) => lintChangeset(changeset(summary, releases), stable, 1).join('\n')
+  assert.match(on('feat(#1)!: the store renames `get`.', "'druxt': minor"), /is breaking\. This line releases 1\.x, and a breaking change is a major release, which the next line takes/)
+  assert.match(on('fix(#1): the store renames `get`.\n\nBREAKING CHANGE: rename the call.', "'druxt': patch"), /is breaking\. This line releases 1\.x/)
+  assert.doesNotMatch(on('fix(#1)!: the store renames `get`.', "'druxt': patch"), /A breaking change is a minor on 0\.x/)
+  assert.deepEqual(lintChangeset(changeset('feat(#1): the store has `peek`.', "'druxt': minor"), stable, 1), [])
+  // A major past the line gets the same direction, not the 0.x one.
+  assert.match(on('feat(#1): the store renames `get`.', "'druxt': major"), /publishes 2\.0\.0\. This line releases 1\.x, so a breaking change goes to the next line/)
+  assert.doesNotMatch(on('feat(#1): the store renames `get`.', "'druxt': major"), /here is a minor/)
+  // The major that reaches the line's own first version is the line's to take, marked breaking or not.
+  assert.deepEqual(lintChangeset(changeset('feat(#1): the first stable release.', "'druxt': major"), packages, 1), [])
+  assert.deepEqual(lintChangeset(changeset('feat(#1)!: the first stable release.', "'druxt': major"), packages, 1), [])
+  // A breaking major past the line is refused once, by the version it publishes.
+  assert.equal(lintChangeset(changeset('feat(#1)!: the store renames `get`.', "'druxt': major"), stable, 1).length, 1)
+})
+
 test('keeps headings and bare code blocks out of the changelog', () => {
   assert.match(lint('fix(#1): a.\n\n## Upgrading\n\nDo it.').join('\n'), /Markdown heading/)
   assert.deepEqual(lint('fix(#1): a.\n\n```sh\n# a shell comment, not a heading\n```'), [])
