@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import semver from 'semver'
 import { readPackages } from './check.mjs'
 
 const require = createRequire(import.meta.url)
@@ -138,11 +139,13 @@ export function lintChangeset(source, packages, line) {
       problems.push(`names "${name}", which is not a published package here.`)
     } else if (!['patch', 'minor', 'major'].includes(bump)) {
       problems.push(`gives ${name} the bump "${bump}". Use patch, minor or major.`)
-    } else if (bump === 'major' && Number.parseInt(manifest.version, 10) + 1 > line) {
+    } else if (bump === 'major' && semver.major(semver.inc(manifest.version, 'major')) > line) {
       // A major may reach the line's own major, as 0.x to 1.0.0 does on 1.0.x.
-      // Past it, the version belongs to another line.
-      const next = Number.parseInt(manifest.version, 10) + 1
-      problems.push(`gives ${name} a major bump, which publishes ${next}.0.0. This line releases ${line}.x, so a breaking change here is a minor.`)
+      // Past it, the version belongs to another line. The next version is
+      // worked out as changesets does it: a major from a candidate such as
+      // 1.0.0-rc.0 is 1.0.0, which is the case after `changeset pre exit`.
+      const next = semver.inc(manifest.version, 'major')
+      problems.push(`gives ${name} a major bump, which publishes ${next}. This line releases ${line}.x, so a breaking change here is a minor.`)
     }
   }
 

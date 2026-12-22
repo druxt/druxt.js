@@ -104,13 +104,13 @@ jobs:
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "Pending changesets: $count" >> "$GITHUB_STEP_SUMMARY"
 
-      # A snapshot cannot be cut in pre mode. The checkout is thrown away, so
-      # dropping the marker here changes nothing on the branch. Neither does
-      # the changeset the first script writes for the dependents.
+      # A snapshot cannot be cut in pre mode, so the script leaves it first:
+      # it drops the marker and the changesets a candidate has versioned. The
+      # checkout is thrown away, so that changes nothing on the branch. Neither
+      # does the changeset the script writes for the dependents.
       - name: Version the snapshot
         if: steps.pending.outputs.count != '0'
         run: |
-          rm -f .changeset/pre.json
           node scripts/release/snapshot.mjs
           yarn changeset version --snapshot dev
 

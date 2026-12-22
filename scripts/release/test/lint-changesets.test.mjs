@@ -55,9 +55,14 @@ test('takes a major that reaches the line\'s own major, and refuses one that pas
   // A package already at 1.x would publish 2.0.0, which is another line's.
   const released = new Map([['druxt', { version: '1.0.0' }]])
   assert.match(lintChangeset(major, released, 1).join('\n'), /publishes 2\.0\.0\. This line releases 1\.x/)
-  // A release candidate of 1.0.0 is at 1.x too.
+  // A candidate of 1.0.0 is short of 1.0.0, so a major from it publishes 1.0.0, as changesets versions it. That is
+  // the case after `changeset pre exit`, when the major that made the candidates is pending again.
   const candidate = new Map([['druxt', { version: '1.0.0-rc.0' }]])
-  assert.match(lintChangeset(major, candidate, 1).join('\n'), /publishes 2\.0\.0/)
+  assert.deepEqual(lintChangeset(major, candidate, 1), [])
+  assert.match(lintChangeset(major, candidate, 0).join('\n'), /publishes 1\.0\.0\. This line releases 0\.x/)
+  // A candidate of 2.0.0 on line 1 is past the line.
+  const next = new Map([['druxt', { version: '2.0.0-rc.3' }]])
+  assert.match(lintChangeset(major, next, 1).join('\n'), /publishes 2\.0\.0/)
   // On 0.x it is refused, and the message names the line.
   assert.match(lintChangeset(major, packages, 0).join('\n'), /This line releases 0\.x, so a breaking change here is a minor/)
 })
@@ -154,5 +159,7 @@ test('a changeset that pre mode has versioned is no longer pending', () => {
   // After `changeset pre exit`, the ids are still listed until the version commit removes the files.
   write('pre.json', JSON.stringify({ mode: 'exit', tag: 'rc', initialVersions: {}, changesets: ['one-major'] }))
   assert.deepEqual(ids(), ['a-fix', 'one-major'])
+  // The major is pending again then, with the package still at a candidate. It passes, as it publishes 1.0.0.
+  assert.deepEqual(pendingChangesets(root).flatMap(({ source }) => lintChangeset(source, candidate, 1)), [])
   fs.rmSync(root, { recursive: true })
 })

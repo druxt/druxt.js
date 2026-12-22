@@ -1,7 +1,7 @@
 /**
  * Adds to a snapshot the packages that depend on the ones it releases, so
- * the published set is one coherent install. Run before
- * `changeset version --snapshot`.
+ * the published set is one coherent install. It leaves pre mode first. Run
+ * before `changeset version --snapshot`.
  *
  *   node scripts/release/snapshot.mjs
  *
@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readPackages } from './check.mjs'
-import { parseChangeset } from './lint-changesets.mjs'
+import { parseChangeset, pendingChangesets } from './lint-changesets.mjs'
 
 const DEPENDENCY_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies']
 
@@ -61,9 +61,32 @@ export function snapshotChangeset(names) {
   return `---\n${releases}\n---\n\nBuilt against the snapshot of the packages it depends on.\n`
 }
 
+/**
+ * Takes a checkout out of pre mode, so a snapshot can be versioned from it.
+ *
+ * `changeset version --snapshot` refuses to run in pre mode. In that mode a
+ * changeset keeps its file once a candidate has versioned it, so removing
+ * `.changeset/pre.json` alone would make each of those pending again, and
+ * the snapshot would release their packages a second time. Their files go
+ * with it. The checkout is the workflow's own, and is thrown away.
+ *
+ * @param {string} root - The repository root.
+ */
+export function leavePreMode(root) {
+  const directory = path.join(root, '.changeset')
+  const marker = path.join(directory, 'pre.json')
+  if (!fs.existsSync(marker)) return
+  const pending = new Set(pendingChangesets(root).map(({ file }) => file))
+  for (const file of fs.readdirSync(directory).filter((name) => name.endsWith('.md') && name !== 'README.md')) {
+    if (!pending.has(file)) fs.rmSync(path.join(directory, file))
+  }
+  fs.rmSync(marker)
+}
+
 function main() {
   const root = process.cwd()
   const directory = path.join(root, '.changeset')
+  leavePreMode(root)
 
   const released = new Set()
   for (const file of fs.readdirSync(directory).filter((name) => name.endsWith('.md') && name !== 'README.md' && name !== FILE)) {
