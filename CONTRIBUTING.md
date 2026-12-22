@@ -53,7 +53,7 @@ To resolve an issue or propose an improvement, use the following process to crea
 1. If this a new issue, make sure to open a bug report or feature request.
 2. Fork the repository.
 3. Setup a development environment (see [steps above](#development-environment-setup)).
-4. Make a `feature/#` branch from the `0.x` branch.
+4. Make a `feature/#` branch from the `1.0.x` branch.
 5. Make and commit your changes.
 6. Create a Pull request: https://github.com/druxt/druxt.js/compare
 
@@ -63,7 +63,7 @@ Keep a pull request, issue or comment about the change itself. Maintainers decli
 
 ## AI-assisted contributions
 
-Druxt welcomes contributions written with AI coding agents. They go through the same process as any other change: an issue, a branch from `0.x`, linting, tests, documentation, a pull request and review. CI checks every pull request the same way, and the person who opens the pull request is accountable for it.
+Druxt welcomes contributions written with AI coding agents. They go through the same process as any other change: an issue, a branch from `1.0.x`, linting, tests, documentation, a pull request and review. CI checks every pull request the same way, and the person who opens the pull request is accountable for it.
 
 The repository is set up for agents:
 
@@ -171,7 +171,7 @@ yarn changeset
 
 Be sure to commit your changeset file alongside your changes. `yarn lint:changesets` checks it against the project style, which the [add-changeset skill](.agents/skills/add-changeset/SKILL.md) describes, and `yarn lint:changesets --preview` prints the changelog it will produce.
 
-A merged changeset publishes a development release once it reaches a release line such as `0.x`, and a stable release once the pull request that versions the packages is merged. See [Releasing](RELEASING.md).
+A merged changeset publishes a development release once it reaches a release line such as `1.0.x`, and a stable release once the pull request that versions the packages is merged. See [Releasing](RELEASING.md).
 
 ### Codecov
 
@@ -286,7 +286,7 @@ yarn lint
 
 The performance audit builds the examples in production mode and measures each route. It counts backend requests per server render, API calls after load and server-rendered components discarded after hydration. It also records layout shift, inline payload and Lighthouse. It compares the run with a committed baseline.
 
-It does not run on every pull request. A maintainer adds the `perf-audit` label, and the run comments a summary on it. Ask for the label when a change touches a store, the client, a Nuxt module or how components fetch. A merge to `0.x` refreshes the committed baseline on its own, so the comment on your pull request never mixes in a fix that already merged.
+It does not run on every pull request. A maintainer adds the `perf-audit` label, and the run comments a summary on it. Ask for the label when a change touches a store, the client, a Nuxt module or how components fetch. A merge to `1.0.x` refreshes the committed baseline on its own, so the comment on your pull request never mixes in a fix that already merged.
 
 In the comment, a lower number is an improvement. The counts are the same on every machine. The Lighthouse score and layout shift are not, and both can move between runs of the same code, so treat a small move in either as noise.
 
