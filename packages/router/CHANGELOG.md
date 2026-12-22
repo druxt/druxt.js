@@ -1,5 +1,62 @@
 # druxt-router
 
+## 0.33.0 - 2026-12-22
+
+### Minor Changes
+
+- The built files include source maps, and a debugger attached to a Nuxt build or server steps through the original source. ([#1070](https://github.com/druxt/druxt.js/issues/1070), [`113ecdd`](https://github.com/druxt/druxt.js/commit/113ecdd324a9f4432089b6e9f7e164b158eecc7e))
+
+  By default, VS Code doesn't read source maps inside `node_modules`. To use them in a site, add `"resolveSourceMapLocations": ["${workspaceFolder}/**"]` to the launch configuration. The maps add about 0.8 MB to the installed packages and nothing to what a browser downloads.
+
+- **Breaking:** Each language is requested from Drupal under the URL prefix Drupal serves it at, such as `/jsonapi` for a default language without a prefix. ([#1054](https://github.com/druxt/druxt.js/issues/1054), [`d11d801`](https://github.com/druxt/druxt.js/commit/d11d801a35a73dca4ec5ae67626ef61902826149))
+
+  Druxt reads the prefixes at build. A prefix that is neither the langcode nor the default language's is read from `/jsonapi/decoupled/settings`. If Drupal doesn't publish `language.negotiation` there, set the prefix yourself:
+
+  ```js
+  export default {
+    druxt: {
+      prefixes: { es: 'spanish' },
+    },
+  }
+  ```
+
+  A request without a langcode goes under the default language's prefix. Set `defaultLangcode` to choose that language.
+
+- **Breaking:** A page under a language prefix loads in that language, and `/es/recipes` no longer loads in English and redirects to `/recipes`. ([#1065](https://github.com/druxt/druxt.js/issues/1065), [`992c897`](https://github.com/druxt/druxt.js/commit/992c897083724ab0917f558d0059900026eb1562))
+
+  A path resolves only in the language of its prefix. A Spanish prefix with an English alias, such as `/es/recipes/borscht-with-pork-ribs`, is not found. A language switcher must link to the translated alias, not swap the prefix alone.
+
+  A site with more than one language needs Decoupled Router 2.1.0 or later. If a language's prefix isn't its langcode, such as `spanish` for `es`, upgrade Druxt before Decoupled Router. Earlier Druxt releases render those pages empty with Decoupled Router 2.1.0.
+
+- **Breaking:** A language without a URL prefix has no `druxt-router__<langcode>` route, and the `druxt-router` route serves it. ([#1054](https://github.com/druxt/druxt.js/issues/1054), [`3eca1b6`](https://github.com/druxt/druxt.js/commit/3eca1b6268e64a8bccc7218819bc978cba468f7b))
+
+  A link to that route by name breaks, because 0.25.2 gave every language one. Each prefixed language has two routes. With `prefixes: { es: 'spanish' }`, Spanish has `druxt-router__es__home` at `/spanish` and `druxt-router__es` at `/spanish/*`. The router adds them in a `modules:done` hook. A site module that edits them must use that hook, and be listed after Druxt's.
+
+### Patch Changes
+
+- Each deprecated `DruxtRouter` pass-through method and `druxtRouter` store member warns once, with a working link to its entry on the deprecations page. ([#1101](https://github.com/druxt/druxt.js/issues/1101), [`4caf0fd`](https://github.com/druxt/druxt.js/commit/4caf0fd669da97140f8b10fad36cffb155d6a661))
+- A mounted menu, block region, block, breadcrumb or router fetches again after `druxt/clearCache`, and shows what it has until the answer arrives. ([#1115](https://github.com/druxt/druxt.js/issues/1115), [`ac8f19e`](https://github.com/druxt/druxt.js/commit/ac8f19e315e3dbdf1495d808b948de1422dbbe67))
+
+  After a sign-out, an editor's menu links, blocks and breadcrumbs no longer stay on the page until a full page load. A menu, breadcrumb or router given its data by `v-model` still never fetches.
+
+- A redirect saved in Drupal, such as one from the Redirect module, is sent with its saved status, such as 301, and not always 302. ([#1105](https://github.com/druxt/druxt.js/issues/1105), [`108113d`](https://github.com/druxt/druxt.js/commit/108113de8869793a7fb8ec5e7f1dce2bae5ad977))
+
+  The router's redirects from an alias spelling to its canonical path, and from the front page's path to `/`, still send a 302. With `target: 'static'`, a generated redirect is a client-side page that answers 200.
+
+- `this.$druxtRouter().getResourceByRoute(route)` returns the resource in the route's language, and no longer in the default language. ([#1118](https://github.com/druxt/druxt.js/issues/1118), [`23411b0`](https://github.com/druxt/druxt.js/commit/23411b02dd673bd9e66fe2a2df5bc164fe2533b7))
+
+  A route that `getRoute()` returns for a path under a language prefix has that language's langcode as `route.prefix`. Pass the route straight to `getResourceByRoute()`.
+
+- A page opened with a query string, such as `/recipes?page=2`, resolves and no longer shows a 404. ([#1055](https://github.com/druxt/druxt.js/issues/1055), [`d3ff0d7`](https://github.com/druxt/druxt.js/commit/d3ff0d74e0d79abe29c19467c644c60a5825d7f1))
+
+  A redirect to the page's clean URL, or to the home path, keeps the query string and the hash. `/node/1?page=2` goes to `/recipes?page=2`.
+
+- Reword the source comments and API reference text written for this release. ([#1145](https://github.com/druxt/druxt.js/issues/1145), [`fa66385`](https://github.com/druxt/druxt.js/commit/fa663857d07174a03f20f36dd8408c06cc6e54bc))
+
+  The packages behave as before.
+
+- Updated dependencies: druxt@0.26.0.
+
 ## 0.32.1 - 2026-11-01
 
 ### Patch Changes
