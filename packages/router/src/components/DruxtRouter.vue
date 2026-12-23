@@ -133,6 +133,33 @@ export default {
   },
 
   /**
+   * Nuxt asyncData; reports route errors to Nuxt before the server renders
+   * when the router middleware is disabled.
+   *
+   * Nuxt runs `asyncData` for the route's page component only, so an embedded
+   * `<DruxtRouter />` continues rendering errors inline.
+   *
+   * @param {object} context - The Nuxt context.
+   * @param {object} context.$druxt - The Druxt Nuxt context plugin instance.
+   * @param {Function} context.error - The Nuxt error method.
+   * @param {object} context.route - The current route.
+   * @param {object} context.store - The Vuex store.
+   * @returns {Promise<object>}
+   */
+  async asyncData({ $druxt, error, route, store }) {
+    if (!isMiddlewareDisabled($druxt)) return {}
+
+    const resolved = await store.dispatch(
+      'druxtRouter/getRoute',
+      route.fullPath,
+    )
+    if (resolved.error && typeof resolved.error.statusCode !== 'undefined') {
+      error(resolved.error)
+    }
+    return {}
+  },
+
+  /**
    * @param {object} vm - The component ViewModel.
    * @param {object} [vm.value] - The Router object, used to bypass the JSON:API.
    * @property {object|undefined} model - The route model, from the optional value prop.
@@ -267,24 +294,6 @@ export default {
       // This is also done when via the middleware if in use.
       const setActiveRoute = path === this.$route.fullPath
       if (setActiveRoute) {
-        // Report route errors to Nuxt when the middleware is off, so SSR and
-        // static generation return the error status. Exclude components with an
-        // explicit path prop so embedded routers keep rendering errors inline.
-        if (
-          !this.path &&
-          isMiddlewareDisabled(this.$druxt) &&
-          route.error &&
-          typeof route.error.statusCode !== 'undefined'
-        ) {
-          const { context, error } = this.$nuxt || {}
-          if (typeof (context || {}).error === 'function') {
-            context.error(route.error)
-          } else if (typeof error === 'function') {
-            this.$nuxt.error(route.error)
-          }
-          return
-        }
-
         // A flush while the route was fetched keeps it out of the cache, so set
         // the active route from the route itself rather than by path.
         this.$store.commit('druxtRouter/setRoute', { path, route })
