@@ -305,7 +305,9 @@ wait_for_connection() {
 }
 
 if [ "$mode" = "named" ]; then
-  "${work_dir}/cloudflared" tunnel --no-autoupdate run \
+  # The token is an argument. It is taken out of the environment cloudflared
+  # starts with, where a log line or a child process could read it back.
+  env -u CLOUDFLARE_TUNNEL_TOKEN "${work_dir}/cloudflared" tunnel --no-autoupdate run \
     --token "$CLOUDFLARE_TUNNEL_TOKEN" \
     --url "http://127.0.0.1:${tunnel_port}" > "$tunnel_log" 2>&1 &
   tunnel_pid=$!

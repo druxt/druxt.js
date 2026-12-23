@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { parse as parseComponent } from 'vue/compiler-sfc'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -26,11 +27,12 @@ interface Loaded { from: string, names: string[], typeOnly: boolean }
 /**
  * Every module a source loads, read from its syntax tree: an import, a re-export, a dynamic `import()` and a
  * `require()`. Read that way, a comment is no part of a name, and a comment or a string that only looks like an
- * import is none. For a `.vue` file the source is its script blocks.
+ * import is none. For a `.vue` file the source is its script blocks, as Vue's own parser reads them.
  */
 const loaded = (source: string, file = 'source.ts'): Loaded[] => {
   const vue = file.endsWith('.vue')
-  const script = vue ? [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((block) => block[1]).join('\n') : source
+  const blocks = vue ? parseComponent(source).descriptor : undefined
+  const script = blocks ? [blocks.script, blocks.scriptSetup].map((block) => block?.content ?? '').join('\n') : source
   const found: Loaded[] = []
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -118,6 +120,12 @@ describe('runtime imports', () => {
 
   it('finds a builtin imported for its side effects alone', () => {
     expect(nodeBuiltins("import 'node:fs'\nimport \"path\"")).toEqual(['node:fs', 'path'])
+  })
+
+  it('reads the script blocks of a single-file component, and not its template', () => {
+    const component = "<script setup lang=\"ts\">\nimport { readFileSync } from 'node:fs'\nimport { $fetch } from '#imports'\n</script>\n\n<template>\n  <p>import os from 'node:os'</p>\n</template>\n\n<script lang=\"ts\">\nimport 'node:path'\n</script>\n"
+    expect(nodeBuiltins(component, 'Component.vue')).toEqual(['node:path', 'node:fs'])
+    expect(fromImports(component, 'Component.vue')).toEqual(['$fetch'])
   })
 
   it('leaves out a builtin named only in a comment or a string', () => {

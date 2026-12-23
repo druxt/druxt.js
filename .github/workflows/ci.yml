@@ -8,7 +8,7 @@
 # line's steps, and every job in this line's copies of them is off.
 #
 # It mirrors the GitLab jobs of the same names in .gitlab-ci.yml that apply on
-# GitHub: lint:js, lint:markdown, lint:cspell, lint:knip,
+# GitHub: lint:js, lint:skills, lint:markdown, lint:cspell, lint:knip,
 # lint:dependency-audit, lint:commits, test:unit, test:typecheck and
 # test:release. Secret detection and the preview jobs stay on GitLab. Only the
 # release script tests of test:release run here; its rehearsal half (snapshot
@@ -57,6 +57,25 @@ jobs:
           cache-dependency-path: yarn.lock
       - run: yarn install --immutable
       - run: yarn lint
+
+  # The contributor skills, AGENTS.md and the agent configuration, checked by
+  # agnix and by the "Use when" check, as the 1.x workflow's lint job checks
+  # them. The skill evals spend model tokens, so they run locally only.
+  lint-skills:
+    name: Lint (skills)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: yarn.lock
+      - run: yarn install --immutable
+      - run: yarn lint:skills
 
   lint-markdown:
     name: Lint (Markdown)

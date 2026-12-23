@@ -110,12 +110,95 @@ export const currentMilestone = (openTitles, branch) => {
 }
 
 /**
+ * A description without what its reader never sees as prose: HTML comments,
+ * fenced code and code spans. The host reads a closing keyword in none of
+ * them, and the pull request template's own example sits in a comment.
+ *
+ * Read from left to right, as Markdown reads them, so a backtick in a comment
+ * opens no span and a comment mark in a span opens no comment. It is scanned
+ * by hand: this script runs before the project's packages are installed, and
+ * a pattern for an HTML comment misses endings a browser accepts.
+ *
+ * @param {string} body - The description, as Markdown.
+ * @returns {string} The description with a space where each was.
+ */
+const proseOf = (body) => {
+  const source = String(body ?? '')
+  const fenceAt = /[ ]{0,3}(`{3,}|~{3,})([^\n]*)/y
+  let prose = ''
+  let at = 0
+  while (at < source.length) {
+    if (at === 0 || source[at - 1] === '\n') {
+      fenceAt.lastIndex = at
+      const open = fenceAt.exec(source)
+      // A backtick fence has no backtick in the rest of its line: that is a code span.
+      if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
+        at = afterFence(source, fenceAt.lastIndex, open[1])
+        prose += ' '
+        continue
+      }
+    }
+    if (source.startsWith('<!--', at)) {
+      at = afterComment(source, at + 4)
+      prose += ' '
+      continue
+    }
+    if (source[at] === '`') {
+      let length = 1
+      while (source[at + length] === '`') length += 1
+      const close = closingRun(source, at + length, length)
+      // A run with no run of its own length after it is so many backticks, and no span.
+      prose += close < 0 ? source.slice(at, at + length) : ' '
+      at = close < 0 ? at + length : close + length
+      continue
+    }
+    prose += source[at]
+    at += 1
+  }
+  return prose
+}
+
+/** Where the text goes on after a fenced block: past its closing fence, or at the end when it has none. */
+const afterFence = (source, from, fence) => {
+  const closing = /[ ]{0,3}(`{3,}|~{3,})[ \t]*(?:\n|$)/y
+  for (let line = source.indexOf('\n', from); line >= 0; line = source.indexOf('\n', line + 1)) {
+    closing.lastIndex = line + 1
+    const close = closing.exec(source)
+    if (close && close[1][0] === fence[0] && close[1].length >= fence.length) return closing.lastIndex
+  }
+  return source.length
+}
+
+/** Where the text goes on after an HTML comment: past `-->` or `--!>`, or at the end when it has neither. */
+const afterComment = (source, from) => {
+  // `<!-->` and `<!--->` are whole comments.
+  if (source.startsWith('>', from)) return from + 1
+  if (source.startsWith('->', from)) return from + 2
+  const ends = ['-->', '--!>'].map((end) => [source.indexOf(end, from), end.length]).filter(([index]) => index >= 0)
+  if (ends.length === 0) return source.length
+  const [index, length] = ends.reduce((first, end) => (end[0] < first[0] ? end : first))
+  return index + length
+}
+
+/** The start of the next run of exactly `length` backticks, or -1. */
+const closingRun = (source, from, length) => {
+  for (let at = source.indexOf('`', from); at >= 0; at = source.indexOf('`', at)) {
+    let run = 1
+    while (source[at + run] === '`') run += 1
+    if (run === length) return at
+    at += run
+  }
+  return -1
+}
+
+/**
  * The issues a description closes with a keyword, such as `Closes #123`, once
- * each. A bare mention such as `Part of #123` closes nothing.
+ * each. A bare mention such as `Part of #123` closes nothing, and neither
+ * does a keyword in a comment or in code.
  */
 export const closingKeywords = (body) => {
   const pattern = /(?<![\w-])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:[\w.-]+\/[\w.-]+)?#(\d+)/gi
-  return [...new Set([...String(body ?? '').matchAll(pattern)].map((match) => Number(match[1])))]
+  return [...new Set([...proseOf(body).matchAll(pattern)].map((match) => Number(match[1])))]
 }
 
 /**
