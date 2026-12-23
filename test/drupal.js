@@ -43,7 +43,7 @@ const recipesQueries = new Map(
     ),
   )
     .filter(({ request }) =>
-      /^(\/en)?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request),
+      /^(\/(en|es))?\/jsonapi\/views\/recipes\/[^/?]+\?/.test(request),
     )
     .map((entry) => [entry.request, entry]),
 )
