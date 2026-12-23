@@ -74,9 +74,9 @@ The full local verification gate, in order:
 yarn lint && yarn build && yarn typecheck && yarn test
 ```
 
-- `yarn build`: every `@druxt/*` workspace, topologically. With no workspace
-  yet it builds nothing.
-- `yarn typecheck`: vue-tsc over the sources, strict
+- `yarn build`: every `@druxt/*` workspace, topologically
+- `yarn typecheck`: vue-tsc over the sources and the unit and component
+  tests (`test/unit` and `test/nuxt`), strict
 - `yarn test`: vitest's unit and component tests. It doesn't need a backend
 - `yarn test:standalone`: the standalone tests, against a Drupal at
   `DRUXT_BASE_URL`, such as `examples/drupal`
@@ -131,7 +131,10 @@ A `@param` that exists but says nothing is strictly worse than a missing
 one - it looks intentional and finished when it isn't.
 
 If a param is legitimately hard to give a real one-line description, prefer a
-type alias or interface over a half-documented inline breakdown. Consistency matters here more than most repos: the docs
+type alias or interface over a half-documented inline breakdown. See
+`DruxtModuleSettings` and siblings in
+`packages/core/src/runtime/types.ts`) over a half-documented
+Consistency matters here more than most repos: the docs
 site is the entire public-facing reference for the framework.
 
 ### Deprecating something
@@ -264,9 +267,11 @@ stays as this repo's convention.) This is unrelated to commit-message
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x, and on a pull request based on 2.0.x or on a 2.0.x feature branch. Its jobs are `lint`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-changesets`, `lint-commits`, `test`, `typecheck` and `release-check`:
+GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x, and on a pull request based on 2.0.x or on a 2.0.x feature branch. Its jobs are `lint`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-changesets`, `lint-commits`, `test`, `nuxt-floor`, `typecheck` and `release-check`:
 
 - `test` runs the unit and component tests, after `yarn build`.
+- `nuxt-floor` runs the same tests on the lowest Nuxt the packages declare.
+- `typecheck` checks the sources, then the built packages' declarations with `yarn typecheck:dist`.
 - `release-check` runs the release script tests.
 
 GitLab CI (`.gitlab-ci.yml`) runs the same checks under its own job names. It adds:
