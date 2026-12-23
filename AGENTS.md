@@ -10,7 +10,7 @@ Druxt welcomes AI-assisted contributions. They meet the same standards as any
 other change: linted, tested, documented, reviewed, and merged through a pull
 request. CI is the gate, and a person is accountable for every change.
 
-- Work on a fork. Branch from the release line you are targeting, 0.x today,
+- Work on a fork. Branch from the release line you are targeting, 2.0.x here,
   push to your fork, and open a pull request against that line on
   [druxt/druxt.js](https://github.com/druxt/druxt.js). The `start-work` and `open-pr`
   skills walk through it.
@@ -90,7 +90,8 @@ yarn lint && yarn build && yarn typecheck && yarn test
   dependencies.
 
 Before running an unfamiliar script, read it in `package.json`. Releases are
-cut by CI, so leave the `version`, `changeset` and `release:*` scripts to it.
+cut by CI, so leave the `version` and `changeset` scripts to it. `yarn
+release:check` and `yarn release:check:test` only check, and are safe to run.
 A hosted session may start from a shallow clone: run `git fetch --unshallow`
 before drawing conclusions from the history, such as a merge base or the
 commit that added a file.
@@ -98,7 +99,7 @@ commit that added a file.
 ## Inline documentation (JSDoc) → API docs
 
 Every TypeScript and Vue source file's JSDoc is rendered by the docs generator (TypeDoc and
-vue-component-meta, not on this line yet) into
+vue-component-meta, not on this line yet) into Markdown. The API reference on
 [druxtjs.org](https://druxtjs.org) renders that Markdown. The site itself is
 now in [druxt/druxtjs.org](https://github.com/druxt/druxtjs.org), and this
 repo provides the generators. **The JSDoc you write is the public
@@ -136,13 +137,6 @@ type alias or interface over a half-documented inline breakdown. See
 `packages/core/src/runtime/types.ts`) over a half-documented
 Consistency matters here more than most repos: the docs
 site is the entire public-facing reference for the framework.
-
-### Deprecating something
-
-A deprecation has one record in its package, which the console warning, the
-`@deprecated` tag and the generated deprecations page all come from. Follow the
-steps in `packages/docgen/README.md` under "Deprecations", and run
-`test/deprecations.test.js`, which fails when the three disagree.
 
 ## Skills
 
@@ -185,13 +179,19 @@ Skills are tested like code, with community tools:
   `.agents/evals/promptfooconfig.yaml`.
 
 Public Vue and Nuxt skills target Vue 3 and Nuxt 3/4 (Composition API,
-`<script setup>`, Nitro). Druxt is Vue 2.7 and Nuxt 2 with the Options API, so
-follow the patterns in the existing packages instead.
+`<script setup>`, Nitro), which Druxt 2 runs on. Most Druxt components are a
+`defineComponent()` in TypeScript with a render function, so follow the
+patterns of the `@druxt/*` packages on this branch. The 1.x packages that wait
+for their port are Vue 2.7 and Nuxt 2 with the Options API: don't copy theirs.
 
 ## Package layout
 
 On 2.0.x every package is `@druxt/*`. The unscoped 1.x names stay with
 the 1.x line, so the two never share an npm package.
+
+The table is the layout once every package is ported. Until a package is
+ported, its directory has the 1.x package under its `druxt-*` name, or does
+not exist yet.
 
 | Path                  | npm name            | Role                                                                  |
 | --------------------- | ------------------- | --------------------------------------------------------------------- |
@@ -243,8 +243,8 @@ Each release line has its own branch, named for the minor it works towards:
   (`baseBranches: ["/^\\d+(\\.\\d+)?\\.x$/"]`). Changesets cannot. Its
   `baseBranch` in `.changeset/config.json` reaches `git merge-base`, which
   wants one ref, so a glob is rejected and both \*.x and 0.\* fail. Each
-  release line sets its own. Here the remote-tracking ref origin/0.x is the
-  value, because a bare 0.x branch name does not resolve. Branching straight
+  release line sets its own. Here the remote-tracking ref origin/2.0.x is the
+  value, because a bare 2.0.x branch name does not resolve. Branching straight
   off the remote ref doesn't create a local branch. A line still naming another branch fails on `changeset status` and
   on the interactive `yarn changeset` alike, with "Failed to find where HEAD
   diverged".
@@ -256,8 +256,11 @@ of under 100 files each. At that size, a review tool sees every file.
 When starting work, branch from the line you are targeting:
 
 ```bash
-git checkout 0.x && git pull && git checkout -b feature/<issue>-<short-desc>
+git fetch upstream 2.0.x && git checkout -b feature/<issue>-<short-desc> upstream/2.0.x
 ```
+
+`upstream` is druxt/druxt.js, and a fork need not have the line's branch. The
+`start-work` skill has the whole procedure.
 
 Branch prefix is `feature/`, not `feat/`. (The docs site's Lagoon project
 keyed its branch previews on that prefix. The site now deploys from
@@ -267,18 +270,18 @@ stays as this repo's convention.) This is unrelated to commit-message
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x, and on a pull request based on 2.0.x or on a 2.0.x feature branch. Its jobs are `lint`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-changesets`, `lint-commits`, `test`, `nuxt-floor`, `typecheck` and `release-check`:
+GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x and on every pull request, whatever its base. Its jobs are `lint`, `lint-skills`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-audit`, `lint-changesets`, `lint-commits`, `test`, `nuxt-floor`, `typecheck` and `release-check`:
 
 - `test` runs the unit and component tests, after `yarn build`.
 - `nuxt-floor` runs the same tests on the lowest Nuxt the packages declare.
 - `typecheck` checks the sources, then the built packages' declarations with `yarn typecheck:dist`.
+- `lint-audit` runs the dependency audit, `yarn npm audit`. It is blocking for production dependencies and reporting only for the full tree, for the reason given above `lint:dependency-audit` in `.gitlab-ci.yml`.
 - `release-check` runs the release script tests.
 
 GitLab CI (`.gitlab-ci.yml`) runs the same checks under its own job names. It adds:
 
 - The standalone tests against the example Drupal backend.
-- The JSON, shell, YAML, prose and skills lints.
-- The dependency audit, `yarn npm audit`. It is blocking for production dependencies and reporting only for the full tree, for the reason given above `lint:dependency-audit`.
+- The JSON, shell, YAML and prose lints.
 - gitleaks secret detection.
 - The manual `vscode:tunnel` job.
 

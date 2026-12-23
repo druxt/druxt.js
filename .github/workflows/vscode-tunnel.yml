@@ -4,7 +4,9 @@
 # Forks only, and manual only. The `if` on the job means this never runs on
 # druxt/druxt.js itself, so it costs the main repository no minutes and cannot
 # be triggered by a pull request. A fork owner enables Actions on their fork
-# and runs it from the Actions tab, on their own minutes.
+# and runs it from the Actions tab, on their own minutes. GitHub shows the Run
+# workflow button only for a workflow on the fork's default branch: set the
+# default branch to 2.0.x, or merge this file to the default branch first.
 #
 # Required before it will start: a VSCODE_TUNNEL_PASSWORD secret on the fork.
 # A fork of a public repository has public job logs, so the generated-password
@@ -17,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       minutes:
-        description: How long to hold the tunnel open, in minutes
+        description: How long to hold the tunnel open, in minutes (60 at most)
         required: false
         default: '55'
 
@@ -30,8 +32,9 @@ jobs:
     # this is false there and the job is skipped before it consumes anything.
     if: github.repository != 'druxt/druxt.js'
     runs-on: ubuntu-latest
-    # Above the 55 minute default hold, so the tunnel closes on its own terms
-    # and the cleanup runs rather than being killed by the runner.
+    # Above the longest hold the job accepts, 60 minutes, with room to start
+    # the editor first. The tunnel then closes on its own terms and the cleanup
+    # runs, rather than being killed by the runner.
     timeout-minutes: 70
 
     steps:
@@ -66,6 +69,12 @@ jobs:
               exit 1
               ;;
           esac
+          # The job stops at 70 minutes, and the editor takes a few of them to
+          # start. A longer hold would be promised in the banner and then cut.
+          if [ "${#MINUTES}" -gt 2 ] || [ "${MINUTES}" -gt 60 ]; then
+            echo "::error::minutes can be 60 at most, not '${MINUTES}': the job stops at 70."
+            exit 1
+          fi
 
       - name: Open the tunnel
         env:

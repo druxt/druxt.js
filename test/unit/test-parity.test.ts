@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 // The 1.x test cases of each ported package, mapped to the 2.x tests that cover them in test/parity/<package>.json.
@@ -13,13 +14,51 @@ import { describe, expect, it } from 'vitest'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const dir = join(root, 'test/parity')
 
-/** The case titles a test file declares, as written, with escaped quotes read as quotes. */
 const sources = new Map<string, string>()
 const source = (file: string): string | undefined => {
   if (!sources.has(file)) sources.set(file, existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : '')
   return sources.get(file) || undefined
 }
-const titles = (file: string): string[] => [...(source(file) || '').matchAll(/\b(?:it|test)(?:\.each\([^)]*\))?\(\s*'((?:\\.|[^'\\])*)'/g)].map((match) => match[1]!.replace(/\\'/g, '\''))
+
+/**
+ * The titles of the tests a source declares, read from its syntax tree: `it('…')`, `test('…')`, and either with
+ * `.each(…)`, `.skip` and the like before the title. A test in a comment is not declared, and a title in a string
+ * is no test.
+ */
+const declaredIn = (text: string, name = 'source.test.ts'): string[] => {
+  const found: string[] = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      let callee: ts.Expression = node.expression
+      while (ts.isCallExpression(callee) || ts.isPropertyAccessExpression(callee)) callee = callee.expression
+      const [title] = node.arguments
+      if (ts.isIdentifier(callee) && (callee.text === 'it' || callee.text === 'test') && title && ts.isStringLiteralLike(title)) found.push(title.text)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true))
+  return found
+}
+const declared = new Map<string, string[]>()
+const titles = (file: string): string[] => {
+  if (!declared.has(file)) declared.set(file, declaredIn(source(file) || '', file))
+  return declared.get(file)!
+}
+
+describe('the titles a parity mapping is checked against', () => {
+  it('are those of declared tests, not of a test in a comment or a title in a string', () => {
+    const text = [
+      'it(\'covers the old case\', () => {})',
+      '// it(\'was removed\', () => {})',
+      '/* test(\'was removed too\', () => {}) */',
+      'it.each([1, 2])(\'covers case %s\', () => {})',
+      'test.skip(\'is skipped, and still declared\', () => {})',
+      'const note = "it(\'is only text\', () => {})"',
+      'it(\'has a quote\\\'s escape\', () => {})',
+    ].join('\n')
+    expect(declaredIn(text)).toEqual(['covers the old case', 'covers case %s', 'is skipped, and still declared', 'has a quote\'s escape'])
+  })
+})
 
 // The 1.x cases of each navigation package's tests, by file, as its last 1.x release had them.
 // Empty until the first navigation package is ported; each port adds its own count.
@@ -77,7 +116,8 @@ describe.each(listed)('test parity: %s', (name) => {
       for (const covered of [...(item.to || []), ...(item.see || [])]) {
         const text = source(covered.file)
         expect(text, `${label}: ${covered.file} does not exist`).toBeDefined()
-        expect(text!.includes(covered.test), `${label}: ${covered.file} has no test "${covered.test}"`).toBe(true)
+        // The list writes a title as its source does, with a backslash before a quote.
+        expect(titles(covered.file), `${label}: ${covered.file} has no test "${covered.test}"`).toContain(covered.test.replace(/\\'/g, '\''))
       }
     }
   })

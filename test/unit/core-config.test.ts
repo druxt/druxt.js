@@ -3,7 +3,7 @@ import type { H3Event } from 'h3'
 import { hidesBaseUrl, splitDruxtConfig } from '../../packages/core/src/utils/config'
 import { browserBaseUrl, hiddenBaseUrl, stripBaseUrl } from '../../packages/core/src/runtime/utils/origin'
 import type { DruxtOptions } from '../../packages/core/src/module'
-import { druxtClientOptions } from '../../packages/core/src/runtime/utils/client-options'
+import { druxtClientOptions, languagePrefixes } from '../../packages/core/src/runtime/utils/client-options'
 import { DRUXT_SETTINGS_DRUPAL_KEY, configSource, connectionName, settingsOnly, writeRequestTiers } from '../../packages/core/src/runtime/utils/drupal-settings'
 import type { DruxtPublicConfig } from '../../packages/core/src/runtime/types'
 
@@ -178,8 +178,38 @@ describe('druxtClientOptions()', () => {
     },
   )
 
+  // The site's server answers its own routes under the app's base URL.
+  it.each([
+    ['/portal/', 'https://site.test/portal'],
+    ['/portal', 'https://site.test/portal'],
+    ['/', 'https://site.test'],
+    [undefined, 'https://site.test'],
+  ])('asks for the token and sign-out routes under the app base %j', (base, site) => {
+    const held = druxtClientOptions({ ...config, auth: { ...config.auth!, session: true } } as DruxtPublicConfig, { server: false, origin: 'https://site.test', base })
+    expect(held.auth).toMatchObject({ tokenUrl: `${site}/api/_druxt/auth/token`, passwordTokenUrl: `${site}/api/_druxt/auth/token`, logoutUrl: `${site}/api/_druxt/auth/logout` })
+    const password = druxtClientOptions({ ...config, auth: { ...config.auth!, session: false, password: true } } as DruxtPublicConfig, { server: false, origin: 'https://site.test', base })
+    expect(password.auth).toMatchObject({ passwordTokenUrl: `${site}/api/_druxt/auth/token` })
+    // The proxied JSON:API is under the base too. With the base `/`, the proxy option is as the config has it.
+    expect(held.proxy).toEqual(site.endsWith('/portal') ? { api: true, base: '/portal' } : { api: true })
+    expect(druxtClientOptions(config, { server: true })).toMatchObject({ proxy: { api: false } })
+  })
+
   it('carries no module settings', () => {
     expect(druxtClientOptions(config, { server: true })).not.toHaveProperty('router')
+  })
+})
+
+describe('languagePrefixes()', () => {
+  const read = [{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'es' }, { langcode: 'de', prefix: 'german' }]
+
+  it('gives a client each langcode\'s prefix as the build read it', () => {
+    expect(languagePrefixes(read)).toEqual({ en: '', es: 'es', de: 'german' })
+  })
+
+  // The option names only the languages it corrects. The others keep the prefix the build read.
+  it('puts the site\'s prefixes option over them, language by language', () => {
+    expect(languagePrefixes(read, { es: 'spanish' })).toEqual({ en: '', es: 'spanish', de: 'german' })
+    expect(languagePrefixes([], { es: 'spanish' })).toEqual({ es: 'spanish' })
   })
 })
 

@@ -1,37 +1,37 @@
 # GitHub CI for the 2.0.x line.
 #
-# The workflows split the repository by line. The 1.x workflows run on the
-# 0.x and *.x release lines, and this file runs on the 2.0.x line and on pull
-# requests based on it or on a stacked 2.0.x feature branch. Two others still
-# run on this line: codeql-analysis.yml, since CodeQL reads the tree rather
-# than the toolchain, and release.yml, whose triggers keep it off 2.0.x until
-# the 2.x release flow returns.
+# Each line has its own copy of the workflows, and a workflow runs from the
+# ref it is on. This file runs on a push to 2.0.x and on every pull request
+# that carries it, whatever the pull request's base is called.
+# codeql-analysis.yml runs on this line too, since CodeQL reads the tree
+# rather than the toolchain. release.yml and perf-audit.yml hold the 1.x
+# line's steps, and every job in this line's copies of them is off.
 #
 # It mirrors the GitLab jobs of the same names in .gitlab-ci.yml that apply on
-# GitHub: lint:js, lint:markdown, lint:cspell, lint:knip, lint:commits,
-# test:unit, test:nuxt-floor, test:typecheck and test:release. Secret
-# detection, the dependency audit and the preview jobs stay on GitLab. Only the
-# release script tests of test:release run here; its rehearsal half (snapshot
-# version, build, release:check) returns with the packages. test:standalone
-# waits for a backend this workflow can start, the mock-backed standalone
-# suite. Later changes on this line add the jobs for tools this tree does not
-# have yet.
+# GitHub: lint:js, lint:skills, lint:markdown, lint:cspell, lint:knip,
+# lint:dependency-audit, lint:commits, test:unit, test:nuxt-floor,
+# test:typecheck and test:release. Secret detection and the preview jobs stay
+# on GitLab. Only the release script tests of test:release run here; its
+# rehearsal half (snapshot version, build, release:check) returns with the
+# packages. test:standalone waits for a backend this workflow can start, the
+# mock-backed standalone suite. Later changes on this line add the jobs for
+# tools this tree does not have yet.
 #
 # lint-commits runs the GitLab job's commands: the identity check, and
-# commitlint under the base tip's commitlint.config.js, so a pull request
-# cannot loosen the policy that checks it. The commitlint packages and plugins
-# that config loads are still the head's, installed from its lockfile; GitLab
-# installs the base tip's in a worktree.
+# commitlint from a worktree of the base tip, with the base's package.json,
+# lockfile and commitlint.config.js, so a pull request cannot loosen the
+# policy that checks it. The job installs and runs nothing from the pull
+# request's own checkout.
 
 name: CI
 
 on:
   push:
     branches: ['2.0.x']
+  # No branch filter. It would match the pull request's base, and pull
+  # requests on this line are stacked on feature branches of any name, so a
+  # filter left a stacked one with no jobs.
   pull_request:
-    # The filter matches the pull request's base, and pull requests on this
-    # line are stacked on each other, so the feature branches are listed too.
-    branches: ['2.0.x', 'feature/2.0.x-**']
   workflow_dispatch:
 
 permissions:
@@ -57,6 +57,25 @@ jobs:
           cache-dependency-path: yarn.lock
       - run: yarn install --immutable
       - run: yarn lint
+
+  # The contributor skills, AGENTS.md and the agent configuration, checked by
+  # agnix and by the "Use when" check, as the 1.x workflow's lint job checks
+  # them. The skill evals spend model tokens, so they run locally only.
+  lint-skills:
+    name: Lint (skills)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: yarn.lock
+      - run: yarn install --immutable
+      - run: yarn lint:skills
 
   lint-markdown:
     name: Lint (Markdown)
@@ -89,6 +108,42 @@ jobs:
           cache-dependency-path: yarn.lock
       - run: yarn install --immutable
       - run: yarn lint:cspell
+
+  # GitHub's own run of the dependency audit, as on the 1.x line: pull requests
+  # are merged here, and GitLab's result for the same commit is no condition
+  # of that. The production audit decides. The full one, with the development
+  # dependencies, only reports. The registry's audit endpoint times out often
+  # enough to matter, so the blocking pass tries three times.
+  lint-audit:
+    name: Lint (dependency audit)
+    runs-on: ubuntu-latest
+    env:
+      YARN_HTTP_TIMEOUT: '180000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: yarn.lock
+      - run: yarn install --immutable
+      - name: Full audit (reporting only)
+        run: yarn lint:audit:full
+        continue-on-error: true
+      - name: Production audit (blocking)
+        run: |
+          for attempt in 1 2 3; do
+            yarn lint:audit && exit 0
+            status=$?
+            if [ "$attempt" -lt 3 ]; then
+              echo "audit attempt $attempt failed (exit $status); retrying in 30s" >&2
+              sleep 30
+            fi
+          done
+          exit "$status"
 
   lint-knip:
     name: Lint (knip)
@@ -130,48 +185,72 @@ jobs:
   lint-commits:
     name: Lint (commit messages)
     runs-on: ubuntu-latest
+    env:
+      # The commit whose script, packages and rules check the commits: the
+      # base tip for a pull request, and the pushed commit otherwise.
+      POLICY_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: corepack enable
+      # Nothing below installs or runs anything from the checkout above, which
+      # on a pull request is the pull request's. Git reads its commits. Node's
+      # version, Yarn, the packages and the lint come from a worktree of the
+      # policy commit. The worktree is outside the checkout, because Yarn
+      # reads a .yarnrc.yml in every directory above the one it runs in. An
+      # install script or a Yarn setting of the pull request's could
+      # otherwise change the job around the checks.
+      - name: Check out the commit policy
+        id: policy
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/policy" "$POLICY_SHA"
+          echo "node=$(cat "$RUNNER_TEMP/policy/.nvmrc")" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
-          cache: yarn
-          cache-dependency-path: yarn.lock
+          node-version: ${{ steps.policy.outputs.node }}
+      - run: corepack enable
       - run: yarn install --immutable
+        working-directory: ${{ runner.temp }}/policy
       - name: Commit identity
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # From the base tip, as the commitlint config below: a pull request
-          # must not loosen the policy that checks it. A base tip without the
-          # list fails here rather than passing as "no identities found".
-          git show "$BASE_SHA:.husky/agent-identities" > .agent-identities
-          if git log --format='%an <%ae>%n%cn <%ce>' "$BASE_SHA..$HEAD_SHA" \
-            | grep -iEf .agent-identities; then
-            echo "::error::A commit above is made under an AI agent's identity. See AGENTS.md."
+          # The base tip's list, as the commitlint config below: a pull
+          # request must not loosen the policy that checks it. It is read
+          # where the policy worktree has it. A copy written into the
+          # checkout could land on a link of the pull request's own. A base
+          # tip without the list fails here rather than passing as "no
+          # identities found", and so does a list grep could not read: its
+          # status tells a match (0) from no match (1) from an error.
+          identities="$RUNNER_TEMP/policy/.husky/agent-identities"
+          if [ ! -s "$identities" ]; then
+            echo "::error::The base has no list of agent identities at .husky/agent-identities."
             exit 1
           fi
+          authors="$(git log --format='%an <%ae>%n%cn <%ce>' "$BASE_SHA..$HEAD_SHA")"
+          status=0
+          printf '%s\n' "$authors" | grep -iEf "$identities" || status=$?
+          case "$status" in
+            0) echo "::error::A commit above is made under an AI agent's identity. See AGENTS.md."; exit 1 ;;
+            1) ;;
+            *) echo "::error::The identity check could not run: grep ended with $status."; exit 1 ;;
+          esac
       - name: Lint the pull request's commits
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # Written into the checkout, not a temporary directory, so the
-          # modules it requires resolve from this node_modules.
-          git show "$BASE_SHA:commitlint.config.js" > .commitlint-base.config.js
-          yarn lint:commit --config .commitlint-base.config.js --from "$BASE_SHA" --to "$HEAD_SHA"
+        working-directory: ${{ runner.temp }}/policy
+        run: yarn lint:commit --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: Lint the pushed commits
         if: github.event_name != 'pull_request'
         env:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
+        working-directory: ${{ runner.temp }}/policy
         run: |
           # A new branch, or a manual run, has no previous tip to start from.
           case "$BEFORE" in

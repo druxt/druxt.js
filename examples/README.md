@@ -51,10 +51,13 @@ scripts that ran them are gone. They return with the examples' port.
 # From the monorepo root:
 yarn install
 yarn build
-
-# The CLI (no dev server):
-cd examples/node-client && node bin/druxt-inspect.js --help
 ```
+
+The `node-client` CLI loads the 1.x `druxt` and `druxt-schema` packages, which
+this line doesn't build. It runs again once it is ported.
+
+The `node-client` CLI loads the 1.x `druxt` and `druxt-schema` packages, which
+this line doesn't build. It runs again once it is ported.
 
 ## Tests
 

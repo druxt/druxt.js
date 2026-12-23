@@ -14,7 +14,7 @@ const PUBLIC_CONFIG_ALLOWED: Record<string, string> = {
   'packages/core/src/runtime/server/routes/token.ts': 'reads the client options to sign in',
   'packages/core/src/runtime/server/routes/proxy.ts': 'reads the base URL to proxy to, for each request',
   'packages/core/src/runtime/server/utils/session.ts': 'reads whether the server holds the session, and the site URL its cookies follow',
-  'packages/core/src/runtime/files.ts': 'reads the base URL, the files URL and the files proxy, to resolve file URLs',
+  'packages/core/src/runtime/files.ts': 'reads the base URL, the files URL and the files proxy, to resolve file URLs and the links to the site\'s own hosts',
   'packages/core/src/runtime/plugins/origin.server.ts': 'reads the base URL to leave it out of a rendered page',
   'packages/core/src/runtime/server/plugins/origin.ts': 'reads the base URL to take it out of a page with no server render',
   'packages/core/src/runtime/server/plugins/decoupledSettings.ts': 'reads the base URL, the endpoint, the static flag and its own options, to read Drupal\'s decoupled settings',

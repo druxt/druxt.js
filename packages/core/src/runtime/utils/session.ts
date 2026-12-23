@@ -1,4 +1,6 @@
 // This file imports nothing from `#imports`, because the app plugin and the server routes both use it.
+import { AUTH_STORAGE_KEYS } from '@druxt/client'
+import type { AuthStorage } from '@druxt/client'
 
 /**
  * Whether the session's cookies are `Secure`.
@@ -75,3 +77,36 @@ export const readDocumentCookie = (cookies: string, key: string): string | undef
   const entry = cookies.split('; ').find((part) => part.startsWith(`${encodeURIComponent(key)}=`))
   return entry ? decodeCookie(entry.slice(entry.indexOf('=') + 1)) : undefined
 }
+
+/**
+ * The browser's token storage when the server holds the session: the marker cookie, read and never written.
+ *
+ * The document's cookies are not reactive, and only the server's answers change them. So a read also reads `seen`,
+ * the marker as the storage last saw it. `sync()` sees it again. With a Vue ref as `seen`, a computed that reads
+ * the marker follows it from then on.
+ *
+ * @param cookies - Gives the document's cookies, as `document.cookie` does.
+ * @param seen - Holds the marker as last seen. A Vue ref makes the reads reactive.
+ * @param seen.value - The marker's value.
+ * @returns The storage, with `sync()`.
+ *
+ * @example @lang ts
+ * const storage = sessionMarkerStorage(() => document.cookie, ref())
+ */
+export const sessionMarkerStorage = (cookies: () => string, seen: { value: string | undefined }): AuthStorage & { sync: () => void } => {
+  const read = () => readDocumentCookie(cookies(), AUTH_STORAGE_KEYS.session)
+  seen.value = read()
+  return {
+    get: (key) => {
+      if (key !== AUTH_STORAGE_KEYS.session) return undefined
+      void seen.value
+      return read()
+    },
+    set: () => {},
+    remove: () => {},
+    sync: () => {
+      seen.value = read()
+    },
+  }
+}
+

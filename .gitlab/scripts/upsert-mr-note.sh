@@ -27,12 +27,21 @@ if [ ! -f "$body_file" ]; then
 fi
 
 url="$(notes_url)"
-existing_id="$(api_curl "${url}?per_page=100" | note_id_for "$marker")"
+existing_id="$(own_note_id "$marker")"
 
 if [ -n "$existing_id" ]; then
   api_curl --request PUT --form "body=<${body_file}" "${url}/${existing_id}" > /dev/null
   echo "Updated merge-request note ${existing_id}"
 else
-  api_curl --request POST --form "body=<${body_file}" "${url}" > /dev/null
+  # Sent once, and looked for before it is sent again. A create whose answer
+  # was lost may have been recorded, and a second one would leave two notes.
+  if ! api_curl_once --request POST --form "body=<${body_file}" "${url}" > /dev/null; then
+    existing_id="$(own_note_id "$marker")"
+    if [ -n "$existing_id" ]; then
+      echo "The answer to the create was lost, and the note is there: ${existing_id}"
+      exit 0
+    fi
+    api_curl_once --request POST --form "body=<${body_file}" "${url}" > /dev/null
+  fi
   echo "Created merge-request note"
 fi
