@@ -28,7 +28,13 @@ name: Release
 # no token. It stays off until the repository variable NPM_PUBLISH is `true`,
 # which is set once each package names this file as its trusted publisher on
 # npmjs.com. Until then the packed tarballs are the dry run.
-# Kept off 2.0.x, whose 2.x release flow returns before alpha.1.
+#
+# This copy of the workflow is the 2.x line's, and it is off: every job has
+# `if: false`. A workflow runs from the ref it is on, so this copy only ever
+# has a 2.x checkout, whatever the branch is called, and the steps below are
+# the 1.x line's. The 2.x release flow replaces them before alpha.1. The 1.x
+# line runs its own copy of this file. The branch filters below only keep
+# the skipped runs out of the list.
 on:
   push:
     branches: ['*.x', '!2.0.x']
@@ -62,7 +68,7 @@ jobs:
   # Runs on pull requests too, as a rehearsal. No id-token here: a lifecycle
   # script in a pull request must not be able to reach npm.
   snapshot:
-    if: github.repository == 'druxt/druxt.js' && github.ref != 'refs/heads/2.0.x'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -149,17 +155,7 @@ jobs:
   # a newer Node than the one the packages build on.
   dev:
     needs: snapshot
-    # workflow_dispatch takes no branch filter and can target a tag, so a tag
-    # named like a release line would otherwise pass the suffix test.
-    # The ref test here and on snapshot keeps a manual run off 2.0.x, as the
-    # triggers keep pushes off.
-    if: >-
-      github.event_name != 'pull_request' &&
-      github.ref != 'refs/heads/2.0.x' &&
-      startsWith(github.ref, 'refs/heads/') &&
-      endsWith(github.ref, '.x') &&
-      vars.NPM_PUBLISH == 'true' &&
-      needs.snapshot.outputs.count != '0'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -196,16 +192,9 @@ jobs:
   # A manual run on a release line does the same, to write the pull request
   # again after a change the push trigger doesn't watch, such as the changelog
   # format in .changeset/changelog.cjs. The branch test is the dev job's: a
-  # manual run can target a tag named like a release line. So is the ref test,
-  # which keeps a manual run off 2.0.x.
+  # manual run can target a tag named like a release line.
   version:
-    if: >-
-      github.repository == 'druxt/druxt.js' &&
-      github.ref != 'refs/heads/2.0.x' &&
-      (github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' &&
-      startsWith(github.ref, 'refs/heads/') &&
-      endsWith(github.ref, '.x')))
+    if: ${{ false }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -338,9 +327,7 @@ jobs:
   # OIDC permission. A rerun skips whatever an earlier attempt published.
   release:
     needs: version
-    # The ref test again, so the hold on 2.0.x does not rest on the version
-    # job having been skipped.
-    if: github.ref != 'refs/heads/2.0.x' && needs.version.outputs.unpublished != '' && vars.NPM_PUBLISH == 'true'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     # Pauses for a required reviewer before anything reaches npm. Only this
     # job: the dev channel publishes snapshots on every changeset push and

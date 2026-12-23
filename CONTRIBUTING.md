@@ -53,7 +53,7 @@ To resolve an issue or propose an improvement, use the following process to crea
 1. If this a new issue, make sure to open a bug report or feature request.
 2. Fork the repository.
 3. Setup a development environment (see [steps above](#development-environment-setup)).
-4. Make a `feature/#` branch from the `0.x` branch.
+4. Make a `feature/#` branch from the `2.0.x` branch.
 5. Make and commit your changes.
 6. Create a Pull request: https://github.com/druxt/druxt.js/compare
 
@@ -63,7 +63,7 @@ Keep a pull request, issue or comment about the change itself. Maintainers decli
 
 ## AI-assisted contributions
 
-Druxt welcomes contributions written with AI coding agents. They go through the same process as any other change: an issue, a branch from `0.x`, linting, tests, documentation, a pull request and review. CI checks every pull request the same way, and the person who opens the pull request is accountable for it.
+Druxt welcomes contributions written with AI coding agents. They go through the same process as any other change: an issue, a branch from `2.0.x`, linting, tests, documentation, a pull request and review. CI checks every pull request the same way, and the person who opens the pull request is accountable for it.
 
 The repository is set up for agents:
 

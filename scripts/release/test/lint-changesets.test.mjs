@@ -68,6 +68,8 @@ test('a breaking change is a major, and a major is a breaking change', () => {
   // A footer in a fenced block is an example too, whatever its indent.
   assert.deepEqual(lint('fix(#1): the store renames `get`.\n\n```text\n  BREAKING CHANGE: an example of a footer.\n```'), [])
   assert.deepEqual(lint('fix(#1): the store renames `get`.\n\n~~~text\nBREAKING CHANGE: an example of a footer.\n~~~'), [])
+  // So is one in an HTML block, which the changelog leaves out as it leaves out a fence.
+  assert.deepEqual(lint('fix(#1): the store renames `get`.\n\n<details>\n  BREAKING CHANGE: an example of a footer.\n</details>'), [])
   // After the block ends, a footer counts again.
   assert.match(lint('fix(#1): the store renames `get`.\n\n```text\nan example\n```\n\n  BREAKING CHANGE: rename the call.').join('\n'), /breaking but releases a patch/)
   assert.deepEqual(lint('fix(#1)!: the store renames `get`.', "'@druxt/core': major"), [])

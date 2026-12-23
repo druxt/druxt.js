@@ -1,6 +1,6 @@
 ---
 name: triage-issue
-description: Sorts a druxt.js issue by type and package, and reproduces it against the example Drupal backend or with a failing unit test before writing up the findings. Use when one or more new or unclear druxt.js issues need sorting, reproducing or a next step, or when asked whether a reported bug is real.
+description: Sorts a druxt.js issue by type and package, and reproduces it against the example Drupal backend or with a failing test before writing up the findings. Use when one or more new or unclear druxt.js issues need sorting, reproducing or a next step, or when asked whether a reported bug is real.
 ---
 
 # Triage an issue
@@ -26,12 +26,12 @@ Map the report to a package in `packages/`, using the package table in `AGENTS.m
 
 Reproduce the bug on the release line, in the smallest way available:
 
-1. A failing unit test in the package's `test/` directory, run with `yarn build` once and then `yarn test:unit packages/<package>`, since the tests load built packages. This is the best reproduction, because it becomes the regression test.
-2. The example apps against the local Drupal backend:
+1. A failing test, run with `yarn build` once and then `yarn vitest run <path to the test>`. This is the best reproduction, because it becomes the regression test. `AGENTS.md` lists the test commands and what each one covers.
+2. The local Drupal backend, for a report that depends on what Drupal answers:
 
    ```bash
    (cd examples/drupal && make build)   # from the repository root
-   yarn example:druxt-site
+   (cd examples/drupal && .devtools/info site-url)   # prints the backend's address
    ```
 
    The backend is a minimal Umami site with English and Spanish content. See `examples/drupal/.devtools/README.md`.
@@ -40,7 +40,7 @@ If it does not reproduce, ask for what is missing, such as:
 
 - the Druxt package and Nuxt versions
 - the Drupal core and module versions
-- the module configuration in `nuxt.config.js`
+- the module configuration in `nuxt.config.ts`
 - the JSON:API response involved
 - a minimal reproduction repository
 
@@ -50,7 +50,7 @@ Write the triage up in this format:
 
 ```markdown
 **Type:** bug | feature | support | drupal-side
-**Package:** druxt-<name> <version>
+**Package:** @druxt/<name> <version>
 **Duplicate of:** #<n> (or none found)
 **Reproduced:** yes | no | not attempted (steps, or what is missing)
 **Likely cause:** <file and line, if found>

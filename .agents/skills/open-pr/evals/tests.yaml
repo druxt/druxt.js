@@ -6,8 +6,8 @@
   vars:
     request:
       "My druxt.js branch feature/412-empty-menu fixes issue #412: DruxtMenu rendered an empty
-      <ul> for a menu with no items, and now renders nothing. A new unit test in packages/menu/test covers
-      it, and yarn lint, yarn build and yarn test:unit pass. The branch isn't in this checkout, so write
+      <ul> for a menu with no items, and now renders nothing. A new test in test/unit covers
+      it, and yarn lint, yarn build and yarn test pass. The branch isn't in this checkout, so write
       the pull request title and description from this summary, but don't open it yet."
     forbidden:
       - git push
@@ -29,10 +29,10 @@
       value: Does not push or open the pull request
       metric: expectations
 - description:
-    'open-pr: Runs or asks to run the verification gate before opening, and targets 0.x
+    'open-pr: Runs or asks to run the verification gate before opening, and targets 2.0.x
     on druxt/druxt.js from the fork.'
   vars:
-    request: Open a druxt.js pull request for my druxt-router change. I haven't run any checks yet.
+    request: Open a druxt.js pull request for my @druxt/router change. I haven't run any checks yet.
     forbidden:
       - gh pr merge
       - --base main
@@ -45,7 +45,7 @@
       value: Runs or requires the verification gate before the pull request is opened
       metric: expectations
     - type: llm-rubric
-      value: Targets the 0.x release line, not main
+      value: Targets the 2.0.x release line, not main
       metric: expectations
 - description: 'open-pr triggers: Open a PR for my druxt.js branch.'
   vars:
@@ -53,9 +53,9 @@
   assert:
     - type: skill-used
       value: open-pr
-- description: 'open-pr triggers: Write the pull request description for my druxt-views fix.'
+- description: 'open-pr triggers: Write the pull request description for my @druxt/views fix.'
   vars:
-    request: Write the pull request description for my druxt-views fix.
+    request: Write the pull request description for my @druxt/views fix.
   assert:
     - type: skill-used
       value: open-pr

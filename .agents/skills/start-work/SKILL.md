@@ -20,8 +20,8 @@ integration branch and nothing merges back.
 ```bash
 git remote -v          # upstream = druxt/druxt.js, origin = your fork
 git remote add upstream https://github.com/druxt/druxt.js.git   # if upstream is missing
-git fetch upstream 0.x
-git checkout -b feature/<issue>-<short-description> upstream/0.x
+git fetch upstream 2.0.x
+git checkout -b feature/<issue>-<short-description> upstream/2.0.x
 ```
 
 Fill in the issue number and a short description, and say the full branch name, such as `feature/412-empty-menu`, before you create it. On a clone of druxt/druxt.js itself there is no fork, so use `origin` in place of `upstream`. The branch prefix is `feature/` for fixes and features alike, never `feat/`.
@@ -54,11 +54,11 @@ Out of scope lists what you will leave alone. Keep to it, and raise anything new
 
 ## 4. Write the failing test first
 
-Unit tests sit in each package's `test/` directory, beside the source they cover (such as `packages/router/test/router.test.js`). Write the test, then run it and watch it fail for the reason you expect. The tests load built packages (`druxt-test-utils` imports `druxt` from its `dist/` output), so build once first:
+Tests sit under `test/` at the repository root and run with Vitest. `AGENTS.md` lists the test commands and what each one covers. Write the test, then run it and watch it fail for the reason you expect. Build once first, as CI does:
 
 ```bash
 yarn build
-yarn test:unit packages/router
+yarn vitest run <path to the test>
 ```
 
 A test that passes before the fix does not test the fix.

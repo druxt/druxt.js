@@ -10,7 +10,7 @@ Druxt welcomes AI-assisted contributions. They meet the same standards as any
 other change: linted, tested, documented, reviewed, and merged through a pull
 request. CI is the gate, and a person is accountable for every change.
 
-- Work on a fork. Branch from the release line you are targeting, 0.x today,
+- Work on a fork. Branch from the release line you are targeting, 2.0.x here,
   push to your fork, and open a pull request against that line on
   [druxt/druxt.js](https://github.com/druxt/druxt.js). The `start-work` and `open-pr`
   skills walk through it.
@@ -90,7 +90,8 @@ yarn lint && yarn build && yarn typecheck && yarn test
   dependencies.
 
 Before running an unfamiliar script, read it in `package.json`. Releases are
-cut by CI, so leave the `version`, `changeset` and `release:*` scripts to it.
+cut by CI, so leave the `version` and `changeset` scripts to it. `yarn
+release:check` and `yarn release:check:test` only check, and are safe to run.
 A hosted session may start from a shallow clone: run `git fetch --unshallow`
 before drawing conclusions from the history, such as a merge base or the
 commit that added a file.
@@ -216,8 +217,8 @@ Each release line has its own branch, named for the minor it works towards:
   (`baseBranches: ["/^\\d+(\\.\\d+)?\\.x$/"]`). Changesets cannot. Its
   `baseBranch` in `.changeset/config.json` reaches `git merge-base`, which
   wants one ref, so a glob is rejected and both \*.x and 0.\* fail. Each
-  release line sets its own. Here the remote-tracking ref origin/0.x is the
-  value, because a bare 0.x branch name does not resolve. Branching straight
+  release line sets its own. Here the remote-tracking ref origin/2.0.x is the
+  value, because a bare 2.0.x branch name does not resolve. Branching straight
   off the remote ref doesn't create a local branch. A line still naming another branch fails on `changeset status` and
   on the interactive `yarn changeset` alike, with "Failed to find where HEAD
   diverged".
@@ -229,7 +230,7 @@ of under 100 files each. At that size, a review tool sees every file.
 When starting work, branch from the line you are targeting:
 
 ```bash
-git checkout 0.x && git pull && git checkout -b feature/<issue>-<short-desc>
+git checkout 2.0.x && git pull && git checkout -b feature/<issue>-<short-desc>
 ```
 
 Branch prefix is `feature/`, not `feat/`. (The docs site's Lagoon project
@@ -240,7 +241,7 @@ stays as this repo's convention.) This is unrelated to commit-message
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x, and on a pull request based on 2.0.x or on a 2.0.x feature branch. Its jobs are `lint`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-changesets`, `lint-commits`, `test`, `typecheck` and `release-check`:
+GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x and on every pull request, whatever its base. Its jobs are `lint`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-changesets`, `lint-commits`, `test`, `typecheck` and `release-check`:
 
 - `test` runs the unit and component tests, after `yarn build`.
 - `release-check` runs the release script tests.
