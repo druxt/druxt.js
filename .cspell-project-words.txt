@@ -12,6 +12,7 @@ authorisation
 autobuild
 Autobuild
 automerge
+Autopurge
 autoupdate
 axios
 behaviour
@@ -178,6 +179,7 @@ nuxtjs
 octref
 ohash
 olivero
+oneof
 opcache
 openspec
 pbody
