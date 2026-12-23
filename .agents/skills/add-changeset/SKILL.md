@@ -33,7 +33,7 @@ fix(#412): a path with a trailing slash resolves to the same route as the path w
 Sites that added a redirect to strip the slash can remove it.
 ```
 
-- Use `patch` for a fix and `minor` for a feature. Every package is still `0.x`. For a breaking change, ask a maintainer which level to use and add a `BREAKING CHANGE:` line, which the changelog marks as breaking.
+- Use `patch` for a fix and `minor` for a feature. A breaking change does not go on `1.0.x`. It is a major release, which the next release line takes. `yarn lint:changesets` refuses it here, so ask a maintainer where it belongs.
 - List each published package whose behaviour changes, including a package that only changes because a dependency it uses did. Changesets does not always release dependents on its own.
 - The first line becomes the changelog bullet. Start it with `type(#N):`, where `#N` is the GitHub issue, or the pull request when there is no issue. The changelog links it (`.changeset/changelog.cjs`). The type is `fix`, `feat`, `perf`, `refactor`, `docs` or `revert`, and `type(#N)!:` marks a breaking change, which is a `minor` on `0.x`.
 - After the colon, write the sentence lowercase, or open with code in backticks. The changelog adds the capital.

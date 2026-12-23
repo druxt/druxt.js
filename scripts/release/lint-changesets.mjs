@@ -145,7 +145,9 @@ export function lintChangeset(source, packages, line) {
       // worked out as changesets does it: a major from a candidate such as
       // 1.0.0-rc.0 is 1.0.0, which is the case after `changeset pre exit`.
       const next = semver.inc(manifest.version, 'major')
-      problems.push(`gives ${name} a major bump, which publishes ${next}. This line releases ${line}.x, so a breaking change here is a minor.`)
+      // On 0.x a breaking change is a minor. From 1.0.0 it is a major release, which the next line takes.
+      const direction = line === 0 ? 'so a breaking change here is a minor' : 'so a breaking change goes to the next line'
+      problems.push(`gives ${name} a major bump, which publishes ${next}. This line releases ${line}.x, ${direction}.`)
     }
   }
 
@@ -163,7 +165,12 @@ export function lintChangeset(source, packages, line) {
       problems.push('opens with "fix", which the changelog renders as "Fixed …". Say what is true for the site now, such as "`getSchema()` resolves `false` …".')
     }
     const breaking = Boolean(bang) || BREAKING_FOOTER.test(body)
-    if (breaking && names.some((name) => releases[name] === 'patch')) {
+    if (breaking && line > 0 && names.some((name) => releases[name] !== 'major')) {
+      // A stable line's ranges promise no breaking change, so it can't be a
+      // minor or a patch. As a major, the check above says whether the line
+      // takes it: only the one that reaches the line's own first version.
+      problems.push(`is breaking. This line releases ${line}.x, and a breaking change is a major release, which the next line takes.`)
+    } else if (breaking && names.some((name) => releases[name] === 'patch')) {
       problems.push('is breaking but releases a patch. A breaking change is a minor on 0.x.')
     }
   }
