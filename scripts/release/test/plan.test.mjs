@@ -355,6 +355,30 @@ describe('closingKeywords', () => {
     assert.deepEqual(closingKeywords('A lone backtick ` and closes #7'), [7])
     assert.deepEqual(closingKeywords('```js\nconst a = 1\n```\n\nCloses #8'), [8])
   })
+
+  // A backslash before a backtick or a `<` makes it a character of the prose, and no start of a span or a comment.
+  it('reads a keyword beside an escaped backtick or an escaped comment mark', () => {
+    assert.deepEqual(closingKeywords('A literal \\` character. Closes #979. Another \\` character.'), [979])
+    assert.deepEqual(closingKeywords('An escaped \\<!-- opens no comment. Closes #5 -->'), [5])
+    // In a span a backslash is a backslash: the span ends at its backtick.
+    assert.deepEqual(closingKeywords('A span that ends in a backslash `\\` and closes #6'), [6])
+  })
+
+  it('reads a description with Windows line endings as it reads one without', () => {
+    assert.deepEqual(closingKeywords('~~~\r\nexample\r\n~~~\r\n\r\nCloses #979'), [979])
+    assert.deepEqual(closingKeywords('~~~\r\nCloses #1\r\n~~~\r\n\r\n<!--\r\nCloses #2\r\n-->\r\n'), [])
+  })
+
+  // Four spaces after a blank line are a code block, unless the text above is a list item, whose second
+  // paragraph is written the same way. A paragraph's own next line can be indented too.
+  it('reads no keyword in an indented code block, and reads one in a list item or a wrapped paragraph', () => {
+    assert.deepEqual(closingKeywords('An example:\n\n    Closes #5\n    Closes #50\n\nCloses #6'), [6])
+    assert.deepEqual(closingKeywords('    Closes #5\n\nCloses #6'), [6])
+    assert.deepEqual(closingKeywords('An example:\n\n\tCloses #5\n\nCloses #6'), [6])
+    assert.deepEqual(closingKeywords('- A list item.\n\n    Closes #7'), [7])
+    assert.deepEqual(closingKeywords('1. A list item.\n\n    Closes #7'), [7])
+    assert.deepEqual(closingKeywords('A paragraph that goes on\n    and closes #8'), [8])
+  })
 })
 
 describe('checkPlan, for a base that is not the default branch', () => {

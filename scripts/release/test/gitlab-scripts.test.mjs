@@ -259,11 +259,12 @@ esac
 dir="\${!#}"
 bin="$(ls -d "$dir" >/dev/null && echo "$dir")/code-server-\${CODE_SERVER_VERSION}-linux-$(case "$(uname -m)" in aarch64 | arm64) echo arm64 ;; *) echo amd64 ;; esac)/bin"
 mkdir -p "$bin"
-printf '#!/usr/bin/env bash\\nprintf "%%s" "\${GITLAB_API_TOKEN:-absent}" > "$STUB/editor-token.txt"\\nexec "$REAL_SLEEP" 30\\n' > "$bin/code-server"
+printf '#!/usr/bin/env bash\\nprintf "%%s" "\${GITLAB_API_TOKEN:-absent}" > "$STUB/editor-token.txt"\\nprintf "%%s %%s" "\${CLOUDFLARE_TUNNEL_TOKEN:-absent}" "\${VSCODE_TUNNEL_PASSWORD:-absent}" > "$STUB/editor-secrets.txt"\\nexec "$REAL_SLEEP" 30\\n' > "$bin/code-server"
 chmod +x "$bin/code-server"
 `
   const CLOUDFLARED = `#!/usr/bin/env bash
 printf '%s' "\${CLOUDFLARE_TUNNEL_TOKEN:-absent}" > "$STUB/tunnel-token.txt"
+printf '%s' "\${VSCODE_TUNNEL_PASSWORD:-absent}" > "$STUB/tunnel-password.txt"
 echo $$ > "$STUB/tunnel.pid"
 # \`early\`: the URL arrives after the script's first look for it, and the tunnel is gone before its second.
 [ "\${TUNNEL_DIES:-}" != early ] || "$REAL_SLEEP" 0.3
@@ -335,7 +336,7 @@ exec "$REAL_SLEEP" 0.1
       const calls = fs.readFileSync(path.join(stub, 'curl.log'), 'utf8').trim().split('\n').filter(Boolean)
       const read = (name) => (fs.existsSync(path.join(stub, name)) ? fs.readFileSync(path.join(stub, name), 'utf8') : undefined)
       const sleeps = (read('sleeps.log') ?? '').split('\n').filter(Boolean).map(Number)
-      return { ...result, calls, sleeps, note: read('note.md'), editorToken: read('editor-token.txt'), tunnelToken: read('tunnel-token.txt'), checksums: read('sha256.log') }
+      return { ...result, calls, sleeps, note: read('note.md'), editorToken: read('editor-token.txt'), tunnelToken: read('tunnel-token.txt'), tunnelPassword: read('tunnel-password.txt'), editorSecrets: read('editor-secrets.txt'), checksums: read('sha256.log') }
     } finally {
       fs.rmSync(stub, { recursive: true, force: true })
     }
@@ -414,6 +415,19 @@ exec "$REAL_SLEEP" 0.1
     assert.equal(result.status, 0, result.stderr)
     assert.equal(result.tunnelToken, 'absent')
     assert.match(result.stdout, /URL: +https:\/\/editor\.example/)
+  })
+
+  // The editor is a shell for whoever signs in, and the tunnel writes a log the job prints. Neither is started
+  // with the tunnel's own token or the editor's password in its environment.
+  it('starts the editor and the tunnel without the tunnel token and the password in their environment', () => {
+    const named = tunnel({ TUNNEL_REGISTERS: '1', CLOUDFLARE_TUNNEL_TOKEN: 'the-tunnel-token', VSCODE_TUNNEL_HOSTNAME: 'editor.example' })
+    assert.equal(named.status, 0, named.stderr)
+    assert.equal(named.editorSecrets, 'absent absent')
+    assert.equal(named.tunnelPassword, 'absent')
+    const quick = tunnel({ TUNNEL_REGISTERS: '1' })
+    assert.equal(quick.status, 0, quick.stderr)
+    assert.equal(quick.editorSecrets, 'absent absent')
+    assert.equal(quick.tunnelPassword, 'absent')
   })
 
   // The pinned checksums are those of the pinned releases, so another release comes with its own.

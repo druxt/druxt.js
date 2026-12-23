@@ -11,7 +11,8 @@ trap 'rm -rf "$scratch"' EXIT
 # The tracked files and the new ones git does not ignore, copied by Node from
 # git's NUL-separated list. A name is then only ever a name: git quotes none
 # of them, and none can be read as an option. A file deleted here is still in
-# the index, and a submodule is a directory: both are left out.
+# the index, and a submodule is a directory: both are left out. So is a file
+# whose directory is now a file, which git lists until the change is staged.
 (cd "$root" && git ls-files -z --cached --others --exclude-standard) | node -e '
 const fs = require("node:fs")
 const path = require("node:path")
@@ -19,7 +20,12 @@ const [root, scratch] = process.argv.slice(1)
 for (const name of fs.readFileSync(0, "utf8").split("\0")) {
   if (!name) continue
   const from = path.join(root, name)
-  const stat = fs.lstatSync(from, { throwIfNoEntry: false })
+  let stat
+  try {
+    stat = fs.lstatSync(from, { throwIfNoEntry: false })
+  } catch (error) {
+    if (error.code !== "ENOTDIR") throw error
+  }
   if (!stat || !(stat.isFile() || stat.isSymbolicLink())) continue
   const to = path.join(scratch, name)
   fs.mkdirSync(path.dirname(to), { recursive: true })
