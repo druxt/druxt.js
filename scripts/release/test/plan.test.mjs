@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { describe, it } from 'node:test'
 import { altersPublished, checkPlan, closingKeywords, currentMilestone, hasChangeset, shippedDepChanges } from '../plan.mjs'
 import { helpFor } from '../plan-help.mjs'
@@ -334,6 +335,25 @@ describe('closingKeywords', () => {
     assert.deepEqual(closingKeywords('Part of #693. Closes #979.\n\nFixes: #12, resolved #979 and closes druxt/druxt.js#40. See #7.'), [979, 12, 40])
     assert.deepEqual(closingKeywords('Part of #693 and #979. Discloses #5.'), [])
     assert.deepEqual(closingKeywords(undefined), [])
+  })
+
+  // The host reads a keyword in none of these: the pull request template's own example sits in a comment.
+  it('reads no keyword in a comment or in code', () => {
+    const template = fs.readFileSync(new URL('../../../.github/PULL_REQUEST_TEMPLATE.md', import.meta.url), 'utf8')
+    assert.match(template, /Resolves: #1337/)
+    assert.deepEqual(closingKeywords(template), [])
+    assert.deepEqual(closingKeywords('Text <!-- Closes #5 --> and `Fixes #6`.\n\n```\nResolves #7\n```\n\nCloses #9'), [9])
+    assert.deepEqual(closingKeywords('<!--\nResolves: #1\n-->\n\nResolves: #2'), [2])
+    assert.deepEqual(closingKeywords('~~~text\nCloses #3\n~~~\nFixes #4'), [4])
+    assert.deepEqual(closingKeywords('A comment that ends the other way <!-- Closes #5 --!> Closes #6'), [6])
+    assert.deepEqual(closingKeywords('A comment that never ends <!-- Closes #5'), [])
+    assert.deepEqual(closingKeywords('A span of two backticks ``Closes #5 ` `` and closes #6'), [6])
+  })
+
+  // What only looks like code is prose.
+  it('reads a keyword beside a lone backtick, and after a fence that has closed', () => {
+    assert.deepEqual(closingKeywords('A lone backtick ` and closes #7'), [7])
+    assert.deepEqual(closingKeywords('```js\nconst a = 1\n```\n\nCloses #8'), [8])
   })
 })
 

@@ -17,6 +17,9 @@
 #                          tests can exercise both branches.
 #   MR_NOTE_MAX_PAGES      optional. How many pages of 100 notes to search
 #                          before giving up. Default: 100.
+#   GITLAB_API_ALLOW_HTTP  optional. Set to 1 for a GitLab that is served
+#                          over plain HTTP on a network you trust. Without
+#                          it the token is sent to an https API URL alone.
 #
 # Why two interpreters: these scripts run in two different images. The visual
 # and preview jobs need node, because Playwright and the application build do.
@@ -189,7 +192,37 @@ notes_url() {
 # land in a log line that echoes the request target. --fail makes an HTTP
 # error, such as a 401 on an expired token, fail the call rather than hand
 # its error body on as if it were the answer, and -S prints curl's reason.
+#
+# The token is sent over HTTPS alone. Over plain HTTP anyone on the path can
+# read it, so an API URL that is not https is refused before curl runs,
+# unless GITLAB_API_ALLOW_HTTP=1 says the instance is served that way.
 api_curl() {
-  curl -sS --fail --retry 3 --retry-delay 2 --max-time 30 \
+  api_protocols || return 1
+  curl -sS --fail --retry 3 --retry-delay 2 --max-time 30 --proto "$api_proto" \
     --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" "$@"
+}
+
+# The same, sent once. curl repeats a request whose answer was lost, and a
+# create that the server had recorded would then be recorded twice. The
+# caller looks for the note before it sends a create again.
+api_curl_once() {
+  api_protocols || return 1
+  curl -sS --fail --max-time 30 --proto "$api_proto" \
+    --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" "$@"
+}
+
+# Set api_proto to the protocols curl may use, or fail when the API URL would
+# send the token in the clear.
+api_protocols() {
+  api_proto="=https"
+  case "${CI_API_V4_URL:-}" in
+    https://*) return 0 ;;
+  esac
+  if [ "${GITLAB_API_ALLOW_HTTP:-}" = "1" ]; then
+    api_proto="=http,https"
+    return 0
+  fi
+  echo "CI_API_V4_URL is not an https URL, so the API token would travel in the clear. Nothing was sent." >&2
+  echo "For a GitLab served over plain HTTP on a network you trust, set GITLAB_API_ALLOW_HTTP=1." >&2
+  return 1
 }
