@@ -38,8 +38,13 @@
 #                                Keep it under the job timeout.
 #   VSCODE_TUNNEL_POLL_SECONDS   how often the hold checks that the editor
 #                                and the tunnel are still up. Default: 5
-#   CODE_SERVER_VERSION          pinned release. Default below.
-#   CLOUDFLARED_VERSION          pinned release. Default below.
+#   CODE_SERVER_VERSION          another release than the pinned one below.
+#   CODE_SERVER_SHA256           The SHA-256 of that release's archive for the
+#                                runner's architecture. A version without it
+#                                is refused: the pinned checksums are those of
+#                                the pinned releases.
+#   CLOUDFLARED_VERSION          the same for cloudflared, with the SHA-256 of
+#   CLOUDFLARED_SHA256           that release's binary.
 #   GITLAB_API_TOKEN et al       as required by post-vscode-tunnel-comment.sh.
 #                                Absent, the URL is printed and not posted, so
 #                                this works outside a merge-request pipeline.
@@ -50,6 +55,10 @@
 #                                job's other variables. Give the token the
 #                                least role that can write a note, and let
 #                                only people who may hold it run this job.
+#                                A run finds only the notes of the token's
+#                                own user. After a change to another user's
+#                                token, delete a note the first user left
+#                                behind by hand: no later run replaces it.
 #
 # code-server binds to 127.0.0.1, never 0.0.0.0: the tunnel is the only route
 # in. The password is written to a config file read only by its owner, not
@@ -68,8 +77,20 @@ tunnel_port="${VSCODE_TUNNEL_PORT:-8443}"
 keep_alive_minutes="${VSCODE_TUNNEL_KEEP_ALIVE_MINUTES:-55}"
 # How often the hold checks that the editor and the tunnel are still up.
 poll_seconds="${VSCODE_TUNNEL_POLL_SECONDS:-5}"
-code_server_version="${CODE_SERVER_VERSION:-4.140.0}"
-cloudflared_version="${CLOUDFLARED_VERSION:-2026.7.3}"
+pinned_code_server_version="4.140.0"
+pinned_cloudflared_version="2026.7.3"
+code_server_version="${CODE_SERVER_VERSION:-$pinned_code_server_version}"
+cloudflared_version="${CLOUDFLARED_VERSION:-$pinned_cloudflared_version}"
+# The checksums further down are those of the two pinned releases. Another
+# release comes with its own, or its download could never pass the check.
+if [ "$code_server_version" != "$pinned_code_server_version" ] && [ -z "${CODE_SERVER_SHA256:-}" ]; then
+  echo "CODE_SERVER_VERSION=${code_server_version} needs CODE_SERVER_SHA256: the SHA-256 of that release's archive for this architecture." >&2
+  exit 1
+fi
+if [ "$cloudflared_version" != "$pinned_cloudflared_version" ] && [ -z "${CLOUDFLARED_SHA256:-}" ]; then
+  echo "CLOUDFLARED_VERSION=${cloudflared_version} needs CLOUDFLARED_SHA256: the SHA-256 of that release's binary for this architecture." >&2
+  exit 1
+fi
 
 marker="<!-- vscode-tunnel -->"
 server_pid=""
@@ -90,7 +111,7 @@ cleanup() {
     if ! bash "$script_dir/delete-mr-note.sh" "$marker"; then
       note_left=1
       echo "Could not delete the merge request note. It still shows an editor that has closed." >&2
-      echo "Delete the note on the merge request, or re-run this job: the next run replaces it." >&2
+      echo "Delete the note on the merge request. A re-run replaces it only when it runs as the same GitLab user." >&2
     fi
   fi
   [ -n "$work_dir" ] && rm -rf "$work_dir" 2>/dev/null || true
@@ -189,6 +210,9 @@ case "$(uname -m)" in
     ;;
 esac
 
+[ "$code_server_version" = "$pinned_code_server_version" ] || cs_sha256="$CODE_SERVER_SHA256"
+[ "$cloudflared_version" = "$pinned_cloudflared_version" ] || cf_sha256="$CLOUDFLARED_SHA256"
+
 work_dir="$(mktemp -d)"
 
 echo "Fetching cloudflared ${cloudflared_version} (${arch})"
@@ -264,10 +288,15 @@ tunnel_log="${work_dir}/tunnel.log"
 # unreachable edge or a cloudflared that died would otherwise post a note
 # pointing at nothing, and hold the runner for the whole session.
 wait_for_connection() {
-  local _
+  local _ alive
   for _ in $(seq 1 60); do
+    # The process is looked at before its log. Looked at after, a tunnel that
+    # registered and ended between the two looks would read as never
+    # registered.
+    alive=1
+    kill -0 "$tunnel_pid" 2>/dev/null || alive=""
     grep -q 'Registered tunnel connection' "$tunnel_log" && return 0
-    kill -0 "$tunnel_pid" 2>/dev/null || break
+    [ -n "$alive" ] || break
     sleep 2
   done
   echo "The tunnel did not register a connection; its log follows." >&2
@@ -288,11 +317,15 @@ else
   tunnel_pid=$!
   url=""
   for _ in $(seq 1 60); do
+    # The process before its log, as in wait_for_connection: a URL printed
+    # just before the tunnel ended is still read.
+    tunnel_alive=1
+    kill -0 "$tunnel_pid" 2>/dev/null || tunnel_alive=""
     # cloudflared also logs its own API host, which is not the tunnel.
     url="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$tunnel_log" \
       | grep -vx 'https://api\.trycloudflare\.com' | head -n1 || true)"
     [ -n "$url" ] && break
-    kill -0 "$tunnel_pid" 2>/dev/null || break
+    [ -n "$tunnel_alive" ] || break
     sleep 2
   done
   if [ -z "$url" ]; then
@@ -334,17 +367,23 @@ echo
 # success. The services are checked every few seconds rather than waited for:
 # `wait -n` can miss a process that ended just before it was called.
 #
+# The check comes first in each round, the last one included, so a service
+# that stops during the last sleep still fails the job. That sleep is cut to
+# the time left.
+#
 # Each sleep is in the background, so a cancel runs the INT TERM trap at once:
 # bash runs a trap only after the foreground command ends, and the runner may
 # kill the job before a long sleep does.
 hold_until=$(( $(date +%s) + keep_alive_minutes * 60 ))
-while [ "$(date +%s)" -lt "$hold_until" ]; do
+while :; do
   if ! kill -0 "$server_pid" 2>/dev/null || ! kill -0 "$tunnel_pid" 2>/dev/null; then
     echo "The editor or the tunnel stopped before the session's time was up; their logs follow." >&2
     tail -n 20 "${work_dir}/code-server.log" >&2 || true
     tail -n 20 "$tunnel_log" >&2 || true
     exit 1
   fi
-  sleep "$poll_seconds" &
+  time_left=$(( hold_until - $(date +%s) ))
+  [ "$time_left" -gt 0 ] || break
+  sleep "$(( time_left < poll_seconds ? time_left : poll_seconds ))" &
   wait $!
 done

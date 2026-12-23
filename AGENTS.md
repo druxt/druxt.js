@@ -238,15 +238,15 @@ stays as this repo's convention.) This is unrelated to commit-message
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x and on every pull request, whatever its base. Its jobs are `lint`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-changesets`, `lint-commits`, `test` and `release-check`:
+GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x and on every pull request, whatever its base. Its jobs are `lint`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-audit`, `lint-changesets`, `lint-commits`, `test` and `release-check`:
 
 - `test` runs the unit tests, after `yarn build`.
+- `lint-audit` runs the dependency audit, `yarn npm audit`. It is blocking for production dependencies and reporting only for the full tree, for the reason given above `lint:dependency-audit` in `.gitlab-ci.yml`.
 - `release-check` runs the release script tests.
 
 GitLab CI (`.gitlab-ci.yml`) runs the same checks under its own job names. It adds:
 
 - The JSON, shell, YAML, prose and skills lints.
-- The dependency audit, `yarn npm audit`. It is blocking for production dependencies and reporting only for the full tree, for the reason given above `lint:dependency-audit`.
 - gitleaks secret detection.
 - The manual `vscode:tunnel` job.
 

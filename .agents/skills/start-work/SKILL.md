@@ -13,9 +13,9 @@ Search the open and closed issues on [druxt/druxt.js](https://github.com/druxt/d
 
 ## 2. Branch from the release line
 
-Each release line has its own branch, named for the minor it works towards, and
-0.x is the current one. A release is a tag on its line, so there is no
-integration branch and nothing merges back.
+Each release line has its own branch. This one, 2.0.x, is Druxt 2's. Druxt 1 is
+on the 0.x branch. A release is a tag on its line, so there is no integration
+branch and nothing merges back.
 
 ```bash
 git remote -v          # upstream = druxt/druxt.js, origin = your fork
@@ -65,9 +65,9 @@ A test that passes before the fix does not test the fix.
 
 ## Ground rules
 
-- The toolchain is pinned to Node 16, Yarn 3, Vue 2.7, Nuxt 2, jest 29 and eslint 7. Leave it alone unless the issue is the upgrade itself.
-- Druxt components use the Vue 2 Options API. Advice written for Vue 3 or Nuxt 3/4 (`<script setup>`, composables, Nitro) does not apply here.
+- The toolchain is pinned: `AGENTS.md` gives the versions and where they are set. Leave it alone unless the issue is the upgrade itself.
+- Druxt 2 runs on Nuxt 4 and Vue 3, in TypeScript, and `AGENTS.md` says which patterns its components follow. Advice written for Druxt 1 (Vue 2, Nuxt 2, the Options API, Vuex) does not apply here.
 - Commits follow Conventional Commits. The scope is the issue number when there is one (`fix(#412): …`, `feat(#412): …`), and otherwise the package name (`fix(router): …`).
-- Every `@param` in JSDoc needs a `{type}` and a `- description`. The JSDoc is the published API reference.
+- Every `@param` in JSDoc needs a `- description`. The JSDoc is the published API reference, and `AGENTS.md` has its rules.
 
 Next, write the change, then use the `add-changeset` skill if a published package changed, and the `verify-change` skill before opening a pull request.

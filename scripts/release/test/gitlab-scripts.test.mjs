@@ -1,6 +1,6 @@
 // cspell:ignore healthz trycloudflare
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -183,6 +183,7 @@ chmod +x "$bin/code-server"
   const CLOUDFLARED = `#!/usr/bin/env bash
 # \`early\`: the URL arrives after the script's first look for it, and the tunnel is gone before its second.
 [ "\${TUNNEL_DIES:-}" != early ] || sleep 0.3
+sleep "\${TUNNEL_URL_AFTER:-0}"
 echo "INF |  https://fake-quick-tunnel.trycloudflare.com  |"
 [ -n "\${TUNNEL_REGISTERS:-}" ] || exit 1
 echo "INF Registered tunnel connection connIndex=0"
@@ -191,6 +192,7 @@ case "\${TUNNEL_DIES:-}" in now | early) exit 1 ;; esac
 exec sleep 30
 `
 
+  const GREP = execFileSync('bash', ['-c', 'command -v grep'], { encoding: 'utf8' }).trim()
   /** Runs the script in an empty directory, and returns what it printed and the calls it made. */
   const tunnel = (env) => {
     const stub = fs.mkdtempSync(path.join(os.tmpdir(), 'druxt-tunnel-'))
@@ -199,8 +201,10 @@ exec sleep 30
       fs.mkdirSync(path.join(stub, 'checkout'))
       fs.writeFileSync(path.join(stub, 'bin/curl'), TUNNEL_CURL, { mode: 0o755 })
       fs.writeFileSync(path.join(stub, 'bin/tar'), TAR, { mode: 0o755 })
-      fs.writeFileSync(path.join(stub, 'bin/sha256sum'), '#!/usr/bin/env bash\ncat > /dev/null\n', { mode: 0o755 })
+      fs.writeFileSync(path.join(stub, 'bin/sha256sum'), '#!/usr/bin/env bash\ncat >> "$STUB/sha256.log"\n', { mode: 0o755 })
       fs.writeFileSync(path.join(stub, 'cloudflared'), CLOUDFLARED, { mode: 0o755 })
+      // The real grep, then a pause. What the tunnel does in the pause happens between two looks of the script.
+      if (env.SLOW_GREP) fs.writeFileSync(path.join(stub, 'bin/grep'), `#!/usr/bin/env bash\nstatus=0\n${GREP} "$@" || status=$?\nsleep ${env.SLOW_GREP}\nexit $status\n`, { mode: 0o755 })
       fs.writeFileSync(path.join(stub, 'curl.log'), '')
       const result = spawnSync('bash', [path.join(scripts, 'run-vscode-tunnel.sh')], {
         encoding: 'utf8',
@@ -212,12 +216,13 @@ exec sleep 30
           VSCODE_TUNNEL_POLL_SECONDS: '1',
           VSCODE_TUNNEL_PASSWORD: 'a password',
           CODE_SERVER_VERSION: '0.0.0',
+          CODE_SERVER_SHA256: 'the-stand-in-editor-checksum',
           ...env,
         },
       })
       const calls = fs.readFileSync(path.join(stub, 'curl.log'), 'utf8').trim().split('\n').filter(Boolean)
       const read = (name) => (fs.existsSync(path.join(stub, name)) ? fs.readFileSync(path.join(stub, name), 'utf8') : undefined)
-      return { ...result, calls, note: read('note.md'), editorToken: read('editor-token.txt') }
+      return { ...result, calls, note: read('note.md'), editorToken: read('editor-token.txt'), checksums: read('sha256.log') }
     } finally {
       fs.rmSync(stub, { recursive: true, force: true })
     }
@@ -247,6 +252,15 @@ exec sleep 30
     assert.deepEqual(result.calls.filter((call) => /--request (PUT|POST)/.test(call)), [])
   })
 
+  // The tunnel prints its URL and ends while the script is between its look at the log and its look at the process.
+  // Looked at in that order, the URL was never read, and the script said the tunnel had reported none.
+  it('reads a URL the tunnel printed just before it ended', () => {
+    const result = tunnel({ TUNNEL_URL_AFTER: '0.15', SLOW_GREP: '0.4' })
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /did not register a connection/)
+    assert.doesNotMatch(result.stderr, /did not report a URL/)
+  })
+
   it('ends the session, and fails, when the tunnel stops before its time is up', () => {
     // `early` and `now` stop the tunnel as soon as it has registered, before the script starts to hold the session.
     // With `early` the script is asleep at that moment, and has long since seen the process end by the time it
@@ -259,6 +273,34 @@ exec sleep 30
       // It does not wait out the minute for a tunnel that has gone.
       assert.ok(Date.now() - started < 30_000, `${dies}: ${Date.now() - started} ms`)
     }
+  })
+
+  // The session's time can run out with a service gone: the last look is after the last sleep, not before it.
+  it('looks at the editor and the tunnel once more when the session\'s time is up', () => {
+    const result = tunnel({ TUNNEL_REGISTERS: '1', TUNNEL_DIES: 'early', VSCODE_TUNNEL_KEEP_ALIVE_MINUTES: '0' })
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /stopped before the session's time was up/)
+  })
+
+  // The pinned checksums are those of the pinned releases, so another release comes with its own.
+  it('refuses another release that comes without its checksum, before it fetches anything', () => {
+    for (const [env, name] of [[{ CLOUDFLARED_VERSION: '2030.1.1' }, 'CLOUDFLARED_SHA256'], [{ CODE_SERVER_SHA256: '' }, 'CODE_SERVER_SHA256']]) {
+      const result = tunnel({ TUNNEL_REGISTERS: '1', ...env })
+      assert.equal(result.status, 1, name)
+      assert.match(result.stderr, new RegExp(name))
+      assert.deepEqual(result.calls, [])
+    }
+  })
+
+  it('checks another release against the checksum given with it, and a pinned release against its own', () => {
+    const pinned = tunnel({ TUNNEL_REGISTERS: '1' })
+    assert.equal(pinned.status, 0, pinned.stderr)
+    assert.match(pinned.checksums, /^[0-9a-f]{64} {2}\S+\/cloudflared$/m)
+    assert.match(pinned.checksums, /^the-stand-in-editor-checksum {2}\S+\/code-server\.tar\.gz$/m)
+    const other = tunnel({ TUNNEL_REGISTERS: '1', CLOUDFLARED_VERSION: '2030.1.1', CLOUDFLARED_SHA256: 'the-other-tunnel-checksum' })
+    assert.equal(other.status, 0, other.stderr)
+    assert.match(other.checksums, /^the-other-tunnel-checksum {2}\S+\/cloudflared$/m)
+    assert.ok(other.calls.some((call) => call.includes('/download/2030.1.1/cloudflared-linux-')), other.calls.join('\n'))
   })
 
   it('starts the editor without the token that writes the notes', () => {

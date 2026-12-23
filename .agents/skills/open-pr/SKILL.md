@@ -26,7 +26,7 @@ fix(#412): render nothing for a menu with no items
 feat(router): resolve paths with a trailing slash
 ```
 
-The scope is the issue number when there is one (`fix(#412): …`), and otherwise the package directory name (`menu`, `router`, `druxt`). Leave the scope out for a change across several packages with no issue.
+The scope is the issue number when there is one (`fix(#412): …`), and otherwise the package directory name (`menu`, `router`, `core`). Leave the scope out for a change across several packages with no issue.
 
 ## Description
 
@@ -37,7 +37,7 @@ Fill in every section of `.github/PULL_REQUEST_TEMPLATE.md`:
 - **Checklist**: tick only what is true. If a box does not apply, say why.
 - **Screenshots/Media**: add these for anything visible in a browser.
 
-Ask a maintainer for the `perf-audit` label when the change touches a store, the Druxt client, a Nuxt module or how components fetch data. The audit then posts its numbers on the pull request.
+The performance audit does not run on this line yet, and the `perf-audit` label starts nothing here. `CONTRIBUTING.md` says where it runs.
 
 ## Open it
 
