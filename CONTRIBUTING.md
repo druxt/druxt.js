@@ -36,7 +36,7 @@ The container covers package development, unit tests and linting. It does not pr
 2. Set up the development environment: `make setup` (enables corepack and installs dependencies)
 3. Build packages: `yarn build`
 4. Optional: start a Drupal backend (PHP 8.3 + SQLite, no Docker), from the repository root: `(cd examples/drupal && make build)`. `yarn test` doesn't need one, so skip this step unless you work on the backend or run tests against it. The brackets keep your shell at the root for the next step. `make build` runs `.devtools/assemble`, `.devtools/provision` and `.devtools/start`.
-5. Run the tests: `yarn test`. The 2.x tests arrive with the test harness, so it runs none yet and doesn't need a backend.
+5. Run the tests: `yarn test` doesn't need a backend, and the standalone tests run against it: `DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone`. The backend takes port 8888, or the next free port when 8888 is taken, and `.devtools/info site-url` prints its URL. A `WEBSERVER_HOST` or `WEBSERVER_PORT` set for `make build` alone is not kept, so set it for `.devtools/info` too.
 
 > If `make` is not available, run `corepack enable && yarn install` manually instead of `make setup`. This project uses [Yarn](https://yarnpkg.com/) 4 via [corepack](https://nodejs.org/api/corepack.html), on Node 24.
 
@@ -198,6 +198,14 @@ In the comment, a lower number is an improvement. The counts are the same on eve
 
 ### Vitest
 
-The 2.x tests arrive with the test harness. Until then `yarn test` passes without running a test.
+`yarn test` runs the unit and component tests, against a fake Drupal. It doesn't need a backend.
+
+Each module also has a standalone test. It builds a real Nuxt 4 app with that module alone and renders Drupal content through it. A module that only works when another installs it fails that test. The standalone tests need a Drupal backend, such as `examples/drupal`:
+
+```sh
+DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone
+```
+
+On this branch `yarn test:standalone` runs only the backend's `/jsonapi` check. A pass means the backend answers JSON:API. It doesn't mean a module works alone. The module tests arrive with the packages.
 
 - For more details, refer to the [Vitest documentation](https://vitest.dev/guide/) and [Nuxt's testing guide](https://nuxt.com/docs/getting-started/testing).

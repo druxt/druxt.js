@@ -71,11 +71,9 @@ jobs:
                 exit 1
                 ;;
             esac
-            echo "==> Build the packages and run the tests"
-            # This line has no test yet. Its first, with the test harness,
-            # is the one this step then runs.
+            echo "==> Build the packages and run a test"
             yarn build
-            yarn test
+            yarn vitest run --project nuxt test/nuxt/smoke.test.ts
             echo "==> Install and start the example backend, and ask it for the JSON:API index"
             (cd examples/drupal && make build)
             curl --silent --show-error --fail --output /dev/null http://127.0.0.1:8888/jsonapi

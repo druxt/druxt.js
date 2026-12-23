@@ -1,6 +1,6 @@
 ---
 name: verify-change
-description: Runs the druxt.js verification gate (lint, build, unit tests and the checks for whatever else changed) and reports the real results. Use when a druxt.js lint, build or test check fails or when asked what to check after a change. Also use it before a commit, before opening or updating a pull request, and before saying a change is done. For a failing skill check, use write-skill.
+description: Runs the druxt.js verification gate (lint, build, typecheck, tests and the checks for whatever else changed) and reports the real results. Use when a druxt.js lint, build or test check fails or when asked what to check after a change. Also use it before a commit, before opening or updating a pull request, and before saying a change is done. For a failing skill check, use write-skill.
 ---
 
 # Verify a change
@@ -12,22 +12,25 @@ A change is done when the checks CI runs have passed on your machine, in this se
 Run it from the repository root, in this order, for every change:
 
 ```bash
-yarn lint && yarn build && yarn test
+yarn lint && yarn build && yarn typecheck && yarn test
 ```
 
 `yarn build` must produce `dist/` output for every package this line has. It has none yet, and the build then passes with no output. CI builds before it runs the tests, so do the same.
 
 ## Checks for what changed
 
-| What changed                       | Also run                                                        |
-| ---------------------------------- | --------------------------------------------------------------- |
-| Any Markdown, including changesets | `yarn lint:md`, `yarn lint:prose`, `yarn lint:cspell`           |
-| Source comments or JSDoc           | `yarn lint:prose`, `yarn lint:cspell`                           |
-| `package.json` or `yarn.lock`      | `yarn install --immutable`, `yarn lint:knip`, `yarn lint:audit` |
-| `renovate.json`                    | `yarn lint:renovate`                                            |
-| `.agents/skills/` or `AGENTS.md`   | `yarn lint:skills`                                              |
-| `scripts/release`                  | `yarn release:check:test`                                       |
-| `scripts/perf-audit`               | `(cd scripts/perf-audit && node --test test/*.test.mjs)`        |
+| What changed                                                                                                       | Also run                                                        |
+| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Any Markdown, including changesets                                                                                 | `yarn lint:md`, `yarn lint:prose`, `yarn lint:cspell`           |
+| Source comments or JSDoc                                                                                           | `yarn lint:prose`, `yarn lint:cspell`                           |
+| `package.json` or `yarn.lock`                                                                                      | `yarn install --immutable`, `yarn lint:knip`, `yarn lint:audit` |
+| `renovate.json`                                                                                                    | `yarn lint:renovate`                                            |
+| `.agents/skills/` or `AGENTS.md`                                                                                   | `yarn lint:skills`                                              |
+| `scripts/release`                                                                                                  | `yarn release:check:test`                                       |
+| `scripts/perf-audit`                                                                                               | `(cd scripts/perf-audit && node --test test/*.test.mjs)`        |
+| `examples/drupal`, `test/standalone`, the standalone project in `vitest.config.ts` or the `test:standalone` script | `yarn test:standalone`, against a backend (see below)           |
+
+The standalone tests need a Drupal backend. Start the example one with `(cd examples/drupal && make build)`, then run `DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone`. CI runs them in a job of its own, so the gate above doesn't cover them. If you can't start a backend, say in your report that the standalone tests were not run.
 
 The examples are not ported to the 2.x line yet, so no end-to-end test runs, in CI or locally, until they are.
 
