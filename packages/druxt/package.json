@@ -1,6 +1,6 @@
 {
   "name": "druxt",
-  "version": "0.26.0",
+  "version": "1.0.0-rc.0",
   "description": "The Fully Decoupled Drupal Framework for Nuxt.js.",
   "keywords": [
     "cms",
@@ -65,7 +65,7 @@
   "devDependencies": {
     "@storybook/addon-docs": "^6.5.16",
     "axios-1": "npm:axios@1.18.1",
-    "druxt-test-utils": "^0.2.16"
+    "druxt-test-utils": "^1.0.0-rc.0"
   },
   "peerDependencies": {
     "axios": ">=0.35.0",
