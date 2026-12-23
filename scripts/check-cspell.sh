@@ -12,13 +12,26 @@ trap 'rm -rf "$scratch"' EXIT
 # git's NUL-separated list. A name is then only ever a name: git quotes none
 # of them, and none can be read as an option. A file deleted here is still in
 # the index, and a submodule is a directory: both are left out. So is a file
-# whose directory is now a file, which git lists until the change is staged.
+# whose directory is now a file, or a link to another directory, which git
+# lists until the change is staged.
 (cd "$root" && git ls-files -z --cached --others --exclude-standard) | node -e '
 const fs = require("node:fs")
 const path = require("node:path")
 const [root, scratch] = process.argv.slice(1)
+// Whether a directory above the file is now a link: the file git lists is then
+// one of another directory, read where that directory is.
+const links = new Map()
+const linked = (dir) => {
+  if (dir === "." || dir === "") return false
+  if (!links.has(dir)) {
+    const stat = fs.lstatSync(path.join(root, dir), { throwIfNoEntry: false })
+    links.set(dir, Boolean(stat && stat.isSymbolicLink()) || linked(path.dirname(dir)))
+  }
+  return links.get(dir)
+}
 for (const name of fs.readFileSync(0, "utf8").split("\0")) {
   if (!name) continue
+  if (linked(path.dirname(name))) continue
   const from = path.join(root, name)
   let stat
   try {

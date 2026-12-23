@@ -259,7 +259,7 @@ esac
 dir="\${!#}"
 bin="$(ls -d "$dir" >/dev/null && echo "$dir")/code-server-\${CODE_SERVER_VERSION}-linux-$(case "$(uname -m)" in aarch64 | arm64) echo arm64 ;; *) echo amd64 ;; esac)/bin"
 mkdir -p "$bin"
-printf '#!/usr/bin/env bash\\nprintf "%%s" "\${GITLAB_API_TOKEN:-absent}" > "$STUB/editor-token.txt"\\nprintf "%%s %%s" "\${CLOUDFLARE_TUNNEL_TOKEN:-absent}" "\${VSCODE_TUNNEL_PASSWORD:-absent}" > "$STUB/editor-secrets.txt"\\nexec "$REAL_SLEEP" 30\\n' > "$bin/code-server"
+printf '#!/usr/bin/env bash\\nprintf "%%s" "\${GITLAB_API_TOKEN:-absent}" > "$STUB/editor-token.txt"\\nprintf "%%s %%s %%s %%s %%s" "\${CLOUDFLARE_TUNNEL_TOKEN:-absent}" "\${VSCODE_TUNNEL_PASSWORD:-absent}" "\${PASSWORD:-absent}" "\${HASHED_PASSWORD:-absent}" "\${PORT:-absent}" > "$STUB/editor-secrets.txt"\\nexec "$REAL_SLEEP" 30\\n' > "$bin/code-server"
 chmod +x "$bin/code-server"
 `
   const CLOUDFLARED = `#!/usr/bin/env bash
@@ -352,6 +352,19 @@ exec "$REAL_SLEEP" 0.1
     }
   })
 
+  // The sign-in form's password is trimmed before it is compared, so one that starts or ends with a space or a
+  // tab could never be typed.
+  it('refuses a password that starts or ends with a space, before it fetches anything', () => {
+    for (const password of [' a password', 'a password ', '\ta password', 'a password\t']) {
+      const result = tunnel({ VSCODE_TUNNEL_PASSWORD: password })
+      assert.equal(result.status, 1, JSON.stringify(password))
+      assert.match(result.stderr, /starts or ends with a space/)
+      assert.deepEqual(result.calls, [])
+    }
+    // A space inside it is part of the password.
+    assert.equal(tunnel({ TUNNEL_REGISTERS: '1', VSCODE_TUNNEL_PASSWORD: 'a password' }).status, 0)
+  })
+
   it('opens a Quick Tunnel once cloudflared registers a connection', () => {
     const result = tunnel({ TUNNEL_REGISTERS: '1' })
     assert.equal(result.status, 0, result.stderr)
@@ -422,12 +435,20 @@ exec "$REAL_SLEEP" 0.1
   it('starts the editor and the tunnel without the tunnel token and the password in their environment', () => {
     const named = tunnel({ TUNNEL_REGISTERS: '1', CLOUDFLARE_TUNNEL_TOKEN: 'the-tunnel-token', VSCODE_TUNNEL_HOSTNAME: 'editor.example' })
     assert.equal(named.status, 0, named.stderr)
-    assert.equal(named.editorSecrets, 'absent absent')
+    assert.equal(named.editorSecrets, 'absent absent absent absent absent')
     assert.equal(named.tunnelPassword, 'absent')
     const quick = tunnel({ TUNNEL_REGISTERS: '1' })
     assert.equal(quick.status, 0, quick.stderr)
-    assert.equal(quick.editorSecrets, 'absent absent')
+    assert.equal(quick.editorSecrets, 'absent absent absent absent absent')
     assert.equal(quick.tunnelPassword, 'absent')
+  })
+
+  // code-server reads PASSWORD, HASHED_PASSWORD and PORT from its environment before its config file. Left in,
+  // a variable of the job's would replace the password or the port this script set.
+  it('starts the editor without a password or a port from the job\'s own variables', () => {
+    const result = tunnel({ TUNNEL_REGISTERS: '1', PASSWORD: 'another password', HASHED_PASSWORD: 'a hash', PORT: '3000' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.editorSecrets, 'absent absent absent absent absent')
   })
 
   // The pinned checksums are those of the pinned releases, so another release comes with its own.

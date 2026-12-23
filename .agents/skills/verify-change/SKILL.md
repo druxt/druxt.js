@@ -19,16 +19,16 @@ yarn lint && yarn build && yarn typecheck && yarn test
 
 ## Checks for what changed
 
-| What changed                           | Also run                                                        |
-| -------------------------------------- | --------------------------------------------------------------- |
-| Any Markdown, including changesets     | `yarn lint:md`, `yarn lint:prose`, `yarn lint:cspell`           |
-| Source comments or JSDoc               | `yarn lint:prose`, `yarn lint:cspell`                           |
-| `package.json` or `yarn.lock`          | `yarn install --immutable`, `yarn lint:knip`, `yarn lint:audit` |
-| `renovate.json`                        | `yarn lint:renovate`                                            |
-| `.agents/skills/` or `AGENTS.md`       | `yarn lint:skills`                                              |
-| `scripts/release`                      | `yarn release:check:test`                                       |
-| `scripts/perf-audit`                   | `(cd scripts/perf-audit && node --test test/*.test.mjs)`        |
-| `examples/drupal` or `test/standalone` | `yarn test:standalone`, against a backend (see below)           |
+| What changed                                                                                                       | Also run                                                        |
+| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Any Markdown, including changesets                                                                                 | `yarn lint:md`, `yarn lint:prose`, `yarn lint:cspell`           |
+| Source comments or JSDoc                                                                                           | `yarn lint:prose`, `yarn lint:cspell`                           |
+| `package.json` or `yarn.lock`                                                                                      | `yarn install --immutable`, `yarn lint:knip`, `yarn lint:audit` |
+| `renovate.json`                                                                                                    | `yarn lint:renovate`                                            |
+| `.agents/skills/` or `AGENTS.md`                                                                                   | `yarn lint:skills`                                              |
+| `scripts/release`                                                                                                  | `yarn release:check:test`                                       |
+| `scripts/perf-audit`                                                                                               | `(cd scripts/perf-audit && node --test test/*.test.mjs)`        |
+| `examples/drupal`, `test/standalone`, the standalone project in `vitest.config.ts` or the `test:standalone` script | `yarn test:standalone`, against a backend (see below)           |
 
 The standalone tests need a Drupal backend. Start the example one with `(cd examples/drupal && make build)`, then run `DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone`. CI runs them in a job of its own, so the gate above doesn't cover them. If you can't start a backend, say in your report that the standalone tests were not run.
 

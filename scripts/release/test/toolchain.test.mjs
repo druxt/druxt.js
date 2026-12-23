@@ -82,6 +82,31 @@ describe('the worktree spelling check', () => {
     }
   })
 
+  // A directory replaced by a link to another, not staged yet: git still lists the files that were in it, and
+  // through the link they are the other directory's files.
+  it('passes over the files git lists under a directory that is now a link', () => {
+    const dir = repository()
+    try {
+      fs.mkdirSync(path.join(dir, 'guide'))
+      fs.writeFileSync(path.join(dir, 'guide/page.md'), 'A page.\n')
+      fs.mkdirSync(path.join(dir, 'manual'))
+      fs.writeFileSync(path.join(dir, 'manual/page.md'), 'The manual.\n')
+      git(dir, 'add', 'guide/page.md', 'manual/page.md')
+      git(dir, 'commit', '--quiet', '--no-verify', '-m', 'docs: a guide and a manual')
+      fs.rmSync(path.join(dir, 'guide'), { recursive: true })
+      fs.symlinkSync('manual', path.join(dir, 'guide'))
+      const clean = check(dir)
+      assert.equal(clean.status, 0, clean.stderr)
+      // What is behind the link is read once, where it is.
+      fs.appendFileSync(path.join(dir, 'manual/page.md'), 'An edit with a mispeling.\n')
+      const result = check(dir)
+      assert.notEqual(result.status, 0)
+      assert.equal(result.stderr.match(/mispeling/g).length, 1, result.stderr)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('reads an edit that is not committed, a staged file and a new file', () => {
     const cases = {
       'an edit to a committed file': (dir) => fs.appendFileSync(path.join(dir, 'README.md'), 'An edit with a mispeling.\n'),

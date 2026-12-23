@@ -5,8 +5,10 @@ import { useNuxtApp, useRouter } from '#imports'
 /**
  * Waits for the module's async pipeline, and any lazily-registered global
  * component's async loader, to settle before an assertion reads the render.
- * With a predicate, waits for it to pass (via `vi.waitFor`) instead of
- * running a fixed number of ticks.
+ * With a callback, waits until it stops throwing (via `vi.waitFor`) instead
+ * of running a fixed number of ticks. The callback is an assertion, such as
+ * `() => expect(wrapper.find('nav').exists()).toBe(true)`. One that returns
+ * `false` has not thrown, and is taken as passed at once.
  *
  * The "Your Vite config uses features that are unsupported by
  * `configLoader: 'native'`" warning this suite prints at the start of a run

@@ -364,6 +364,14 @@ describe('closingKeywords', () => {
     assert.deepEqual(closingKeywords('A span that ends in a backslash `\\` and closes #6'), [6])
   })
 
+  // A code span ends in its own paragraph. A backtick with none after it there is a character.
+  it('ends a code span at the end of its paragraph', () => {
+    assert.deepEqual(closingKeywords('A lone ` backtick.\n\nCloses #979, and run `yarn` after.'), [979])
+    assert.deepEqual(closingKeywords('A lone ` backtick.\n  \nCloses #979, and run `yarn` after.'), [979])
+    // One line ending is no end of a paragraph: the span goes on over it.
+    assert.deepEqual(closingKeywords('A span `that goes\nCloses #5 on` and closes #6'), [6])
+  })
+
   it('reads a description with Windows line endings as it reads one without', () => {
     assert.deepEqual(closingKeywords('~~~\r\nexample\r\n~~~\r\n\r\nCloses #979'), [979])
     assert.deepEqual(closingKeywords('~~~\r\nCloses #1\r\n~~~\r\n\r\n<!--\r\nCloses #2\r\n-->\r\n'), [])

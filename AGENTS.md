@@ -186,6 +186,10 @@ for their port are Vue 2.7 and Nuxt 2 with the Options API: don't copy theirs.
 On 2.0.x every package is `@druxt/*`. The unscoped 1.x names stay with
 the 1.x line, so the two never share an npm package.
 
+The table is the layout once every package is ported. Until a package is
+ported, its directory has the 1.x package under its `druxt-*` name, or does
+not exist yet.
+
 | Path                  | npm name            | Role                                                                  |
 | --------------------- | ------------------- | --------------------------------------------------------------------- |
 | `packages/client`     | `@druxt/client`     | JSON:API client and auth, no framework                                |
@@ -230,8 +234,11 @@ of under 100 files each. At that size, a review tool sees every file.
 When starting work, branch from the line you are targeting:
 
 ```bash
-git checkout 2.0.x && git pull && git checkout -b feature/<issue>-<short-desc>
+git fetch upstream 2.0.x && git checkout -b feature/<issue>-<short-desc> upstream/2.0.x
 ```
+
+`upstream` is druxt/druxt.js, and a fork need not have the line's branch. The
+`start-work` skill has the whole procedure.
 
 Branch prefix is `feature/`, not `feat/`. (The docs site's Lagoon project
 keyed its branch previews on that prefix. The site now deploys from
