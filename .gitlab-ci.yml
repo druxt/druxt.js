@@ -594,6 +594,18 @@ vscode:tunnel:
   # The install and build count against the timeout too, so it leaves room
   # above the 55 minute hold for them and for the cleanup that deletes the note.
   timeout: 90m
+  # The template's cache, read and never written. Someone has a shell in this
+  # job, and a cache it wrote would be restored by every later lint and test
+  # job with the same lockfile.
+  cache:
+    - key:
+        files:
+          - yarn.lock
+        prefix: node-24.18.0
+      paths:
+        - .yarn/cache/
+        - node_modules/
+      policy: pull
   variables:
     GIT_DEPTH: '0'
     VSCODE_TUNNEL_KEEP_ALIVE_MINUTES: '55'

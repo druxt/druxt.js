@@ -16,10 +16,9 @@
 # tree does not have yet.
 #
 # lint-commits runs the GitLab job's commands: the identity check, and
-# commitlint under the base tip's commitlint.config.js, so a pull request
-# cannot loosen the policy that checks it. The commitlint packages and plugins
-# that config loads are still the head's, installed from its lockfile; GitLab
-# installs the base tip's in a worktree.
+# commitlint from a worktree of the base tip, with the base's package.json,
+# lockfile and commitlint.config.js, so a pull request cannot loosen the
+# policy that checks it.
 
 name: CI
 
@@ -159,10 +158,13 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Written into the checkout, not a temporary directory, so the
-          # modules it requires resolve from this node_modules.
-          git show "$BASE_SHA:commitlint.config.js" > .commitlint-base.config.js
-          yarn lint:commit --config .commitlint-base.config.js --from "$BASE_SHA" --to "$HEAD_SHA"
+          # The script, the packages and the rules all come from the base
+          # tip. A pull request that rewrote one of them in its own checkout
+          # would otherwise be checked by what it rewrote.
+          git worktree add --detach .policy "$BASE_SHA"
+          cd .policy
+          yarn install --immutable
+          yarn lint:commit --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: Lint the pushed commits
         if: github.event_name != 'pull_request'
         env:

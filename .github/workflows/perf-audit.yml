@@ -34,10 +34,15 @@ jobs:
   perf-audit:
     # A push carrying a baseline refresh of its own is the previous run's PR landing; skip it so merging
     # that PR does not queue another audit against numbers that have not moved since.
+    #
+    # The ref tests keep a manual run off the 2.x line too: workflow_dispatch
+    # takes no branch filter, and this job's Node 16 cannot install here.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.ref != 'refs/heads/2.0.x' &&
+      !startsWith(github.ref, 'refs/heads/feature/2.0.x-') &&
+      (github.event_name == 'workflow_dispatch' ||
       github.event.label.name == 'perf-audit' ||
-      (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(perf-audit)'))
+      (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(perf-audit)')))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

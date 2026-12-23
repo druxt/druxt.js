@@ -52,20 +52,25 @@ json_interpreter() {
   return 1
 }
 
-# The id of the note carrying $1, read from JSON on stdin. Empty when none.
+# One page of notes, read from JSON on stdin, searched for the note that
+# carries the marker $1 and that the user $2 wrote. Prints the note's id. With
+# no such note it prints `more` when the page is full, so another may follow,
+# and nothing when it is the last.
 #
 # Matching on the marker rather than the body means another job's note is
-# never hijacked. An unparseable body yields no id, which makes the caller
-# create a note rather than update an unknown one.
+# never taken. Matching on the author means another person's note is never
+# taken either: a reply that quotes the marker is theirs to keep. An
+# unparseable body yields no id, which makes the caller create a note rather
+# than update an unknown one.
 note_id_for() {
-  local marker="$1" interpreter
+  local marker="$1" author="$2" interpreter
   interpreter="$(json_interpreter)" || return 1
 
   if [ "$interpreter" = "python3" ]; then
     python3 -c '
 import json, sys
 
-marker = sys.argv[1]
+marker, author = sys.argv[1], sys.argv[2]
 try:
     notes = json.load(sys.stdin)
 except Exception:
@@ -73,23 +78,83 @@ except Exception:
 if not isinstance(notes, list):
     notes = []
 for note in notes:
-    if isinstance(note, dict) and marker in (note.get("body") or ""):
+    if not isinstance(note, dict) or note.get("system"):
+        continue
+    if str((note.get("author") or {}).get("id", "")) != author:
+        continue
+    if marker in (note.get("body") or ""):
         sys.stdout.write(str(note.get("id", "")))
         break
-' "$marker"
+else:
+    if len(notes) >= 100:
+        sys.stdout.write("more")
+' "$marker" "$author"
   else
     node -e '
 const fs = require("fs");
-const marker = process.argv[1];
+const [marker, author] = process.argv.slice(1);
 let notes = [];
 try {
   const parsed = JSON.parse(fs.readFileSync(0, "utf8"));
   if (Array.isArray(parsed)) notes = parsed;
 } catch { /* an unparseable body means no note to match */ }
-const match = notes.find((n) => n && n.body && n.body.includes(marker));
-process.stdout.write(match ? String(match.id) : "");
-' "$marker"
+const match = notes.find((n) => n && !n.system && n.author && String(n.author.id) === author && n.body && n.body.includes(marker));
+process.stdout.write(match ? String(match.id) : notes.length >= 100 ? "more" : "");
+' "$marker" "$author"
   fi
+}
+
+# The id of the user the token belongs to, read from JSON on stdin.
+user_id() {
+  local interpreter
+  interpreter="$(json_interpreter)" || return 1
+
+  if [ "$interpreter" = "python3" ]; then
+    python3 -c '
+import json, sys
+
+try:
+    user = json.load(sys.stdin)
+except Exception:
+    user = {}
+sys.stdout.write(str(user.get("id", "")) if isinstance(user, dict) else "")
+'
+  else
+    node -e '
+const fs = require("fs");
+let user = {};
+try { user = JSON.parse(fs.readFileSync(0, "utf8")) || {}; } catch { /* no user */ }
+process.stdout.write(user.id === undefined ? "" : String(user.id));
+'
+  fi
+}
+
+# Echo the id of the note that carries the marker $1 and that this token's
+# user wrote. Empty when there is none.
+#
+# GitLab answers the newest 100 notes at a time, so every page is read until
+# the note is found or a page is short. A busy merge request otherwise hides
+# the note, and each run adds another.
+own_note_id() {
+  local marker="$1" url author found page=1
+  url="$(notes_url)" || return 1
+  author="$(api_curl "${CI_API_V4_URL:?CI_API_V4_URL is not set}/user" | user_id)" || return 1
+  if [ -z "$author" ]; then
+    echo "The API did not say which user the token belongs to." >&2
+    return 1
+  fi
+  # 100 pages is 10,000 notes: a bound, so a server that always answers a
+  # full page cannot hold the job.
+  while [ "$page" -le 100 ]; do
+    found="$(api_curl "${url}?per_page=100&page=${page}" | note_id_for "$marker" "$author")" || return 1
+    case "$found" in
+      more) page=$((page + 1)) ;;
+      *)
+        printf '%s' "$found"
+        return 0
+        ;;
+    esac
+  done
 }
 
 # Echo the notes endpoint for this merge request.
