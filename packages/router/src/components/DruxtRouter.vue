@@ -1,6 +1,12 @@
 <script>
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
+// Whether the DruxtRouter page middleware is turned off in Nuxt config.
+const isMiddlewareDisabled = ($druxt) => {
+  const { middleware } = (($druxt || {}).settings || {}).router || {}
+  return typeof middleware !== 'undefined' && !middleware
+}
+
 /**
  * The DruxtRouter component renders a Drupal decoupled route, or path, using
  * the appropriate Druxt component.
@@ -69,10 +75,7 @@ export default {
    */
   async middleware({ $druxt, error, redirect, route, store }) {
     // Ensure Router middleware is enabled.
-    if (
-      typeof ($druxt.settings.router || {}).middleware !== 'undefined' &&
-      !$druxt.settings.router.middleware
-    ) {
+    if (isMiddlewareDisabled($druxt)) {
       return
     }
 
@@ -127,6 +130,33 @@ export default {
       type: Object,
       default: () => undefined,
     },
+  },
+
+  /**
+   * Nuxt asyncData; reports route errors to Nuxt before the server renders
+   * when the router middleware is disabled.
+   *
+   * Nuxt runs `asyncData` for the route's page component only, so an embedded
+   * `<DruxtRouter />` continues rendering errors inline.
+   *
+   * @param {object} context - The Nuxt context.
+   * @param {object} context.$druxt - The Druxt Nuxt context plugin instance.
+   * @param {Function} context.error - The Nuxt error method.
+   * @param {object} context.route - The current route.
+   * @param {object} context.store - The Vuex store.
+   * @returns {Promise<object>}
+   */
+  async asyncData({ $druxt, error, route, store }) {
+    if (!isMiddlewareDisabled($druxt)) return {}
+
+    const resolved = await store.dispatch(
+      'druxtRouter/getRoute',
+      route.fullPath,
+    )
+    if (resolved.error && typeof resolved.error.statusCode !== 'undefined') {
+      error(resolved.error)
+    }
+    return {}
   },
 
   /**
