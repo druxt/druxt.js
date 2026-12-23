@@ -36,7 +36,7 @@ cat <<SUMMARY
 
 druxt.js
   yarn build            Build all packages
-  yarn test:unit        Unit tests
+  yarn test             Unit and component tests
   yarn lint             Lint
 
 Umami example backend: ${backend}

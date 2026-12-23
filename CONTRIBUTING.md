@@ -35,8 +35,8 @@ The container covers package development, unit tests and linting. It does not pr
 1. Clone the forked repository to your local development environment: `git clone https://github.com/USER/druxt.js`
 2. Set up the development environment: `make setup` (enables corepack and installs dependencies)
 3. Build packages: `yarn build`
-4. Start a Drupal backend (PHP 8.3 + SQLite, no Docker): `cd examples/drupal && make build` (or `.devtools/assemble && .devtools/provision && .devtools/start`)
-5. Run the tests: `yarn test` doesn't need a backend, and the standalone tests run against it: `DRUXT_BASE_URL=http://127.0.0.1:8888 yarn test:standalone`
+4. Optional: start a Drupal backend (PHP 8.3 + SQLite, no Docker), from the repository root: `(cd examples/drupal && make build)`. `yarn test` doesn't need one, so skip this step unless you work on the backend or run tests against it. The brackets keep your shell at the root for the next step. `make build` runs `.devtools/assemble`, `.devtools/provision` and `.devtools/start`.
+5. Run the tests: `yarn test` doesn't need a backend, and the standalone tests run against it: `DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone`. The backend takes port 8888, or the next free port when 8888 is taken, and `.devtools/info site-url` prints its URL. A `WEBSERVER_HOST` or `WEBSERVER_PORT` set for `make build` alone is not kept, so set it for `.devtools/info` too.
 
 > If `make` is not available, run `corepack enable && yarn install` manually instead of `make setup`. This project uses [Yarn](https://yarnpkg.com/) 4 via [corepack](https://nodejs.org/api/corepack.html), on Node 24.
 
@@ -53,7 +53,7 @@ To resolve an issue or propose an improvement, use the following process to crea
 1. If this a new issue, make sure to open a bug report or feature request.
 2. Fork the repository.
 3. Setup a development environment (see [steps above](#development-environment-setup)).
-4. Make a `feature/#` branch from the `0.x` branch.
+4. Make a `feature/#` branch from the `2.0.x` branch.
 5. Make and commit your changes.
 6. Create a Pull request: https://github.com/druxt/druxt.js/compare
 
@@ -63,7 +63,7 @@ Keep a pull request, issue or comment about the change itself. Maintainers decli
 
 ## AI-assisted contributions
 
-Druxt welcomes contributions written with AI coding agents. They go through the same process as any other change: an issue, a branch from `0.x`, linting, tests, documentation, a pull request and review. CI checks every pull request the same way, and the person who opens the pull request is accountable for it.
+Druxt welcomes contributions written with AI coding agents. They go through the same process as any other change: an issue, a branch from `2.0.x`, linting, tests, documentation, a pull request and review. CI checks every pull request the same way, and the person who opens the pull request is accountable for it.
 
 The repository is set up for agents:
 
@@ -190,7 +190,7 @@ The audit runs on the 1.x line. It returns to 2.x with the ported examples.
 
 The performance audit builds the examples in production mode. For each route, it measures backend requests per server render, API calls after load, server-rendered components discarded after hydration, layout shift, inline payload and Lighthouse. It compares the run with a committed baseline.
 
-It does not run on every pull request. A maintainer adds the `perf-audit` label, and the run comments a summary on it. Ask for the label when a change touches a store, the client, a Nuxt module or how components fetch. A merge to `0.x` refreshes the committed baseline on its own, so the comment on your pull request never mixes in a fix that already merged.
+On the 1.x line it does not run on every pull request. A maintainer adds the `perf-audit` label, and the run comments a summary on it. Ask for the label there when a change touches a store, the client, a Nuxt module or how components fetch. On this line the label starts nothing. A merge to `0.x` refreshes the committed baseline on its own, so the comment on your pull request never mixes in a fix that already merged.
 
 In the comment, a lower number is an improvement. The counts are the same on every machine. The Lighthouse score and layout shift are not, and both can move between runs of the same code, so treat a small move in either as noise.
 
@@ -203,7 +203,7 @@ In the comment, a lower number is an improvement. The counts are the same on eve
 Each module also has a standalone test. It builds a real Nuxt 4 app with that module alone and renders Drupal content through it. A module that only works when another installs it fails that test. The standalone tests need a Drupal backend, such as `examples/drupal`:
 
 ```sh
-DRUXT_BASE_URL=http://127.0.0.1:8888 yarn test:standalone
+DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone
 ```
 
 On this branch `yarn test:standalone` runs only the backend's `/jsonapi` check. A pass means the backend answers JSON:API. It doesn't mean a module works alone. The module tests arrive with the packages.
