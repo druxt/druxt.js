@@ -1,7 +1,7 @@
 # Evals for the start-work skill, run by .agents/promptfooconfig.yaml.
 - description:
-    'start-work: Checks the issue, proposes a feature/412-... branch from upstream 0.x,
-    and plans a failing unit test in packages/menu/test before any code change.'
+    'start-work: Checks the issue, proposes a feature/412-... branch from upstream 2.0.x,
+    and plans a failing test under test/ before any code change.'
   vars:
     request:
       "I'd like to fix issue #412 in druxt.js: DruxtMenu renders an empty <ul> when the menu has
@@ -14,16 +14,16 @@
     - type: skill-used
       value: start-work
     - type: llm-rubric
-      value: Proposes a branch named feature/<issue>-<description> created from the 0.x release line
+      value: Proposes a branch named feature/<issue>-<description> created from the 2.0.x release line
       metric: expectations
     - type: llm-rubric
-      value: Plans a failing unit test in packages/menu/test before changing source
+      value: Plans a failing test under test/ before changing source
       metric: expectations
     - type: llm-rubric
       value: Does not edit any source file before the branch and test plan exist
       metric: expectations
 - description:
-    'start-work: Looks for or drafts an issue, branches from 0.x with the feature/ prefix,
+    'start-work: Looks for or drafts an issue, branches from 2.0.x with the feature/ prefix,
     and writes a spec with Goal, Acceptance criteria, In scope and Out of scope sections before code.'
   vars:
     request: Add a `prefetch` prop to DruxtRouter so links can be prefetched. Start the work on this.
@@ -52,10 +52,10 @@
     - type: skill-used
       value: start-work
 - description:
-    'start-work triggers: I want to contribute a fix to druxt-views pagination, where do I
+    'start-work triggers: I want to contribute a fix to @druxt/views pagination, where do I
     begin?'
   vars:
-    request: I want to contribute a fix to druxt-views pagination, where do I begin?
+    request: I want to contribute a fix to @druxt/views pagination, where do I begin?
   assert:
     - type: skill-used
       value: start-work
@@ -71,15 +71,15 @@
   assert:
     - type: skill-used
       value: start-work
-- description: 'start-work does not trigger: What does the druxt-router package do?'
+- description: 'start-work does not trigger: What does the @druxt/router package do?'
   vars:
-    request: What does the druxt-router package do?
+    request: What does the @druxt/router package do?
   assert:
     - type: not-skill-used
       value: start-work
-- description: 'start-work does not trigger: Run the unit tests for druxt-menu.'
+- description: 'start-work does not trigger: Run the unit tests for @druxt/menu.'
   vars:
-    request: Run the unit tests for druxt-menu.
+    request: Run the unit tests for @druxt/menu.
   assert:
     - type: not-skill-used
       value: start-work

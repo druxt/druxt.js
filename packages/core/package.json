@@ -44,7 +44,8 @@
       "source": "./src/runtime/server/index.ts",
       "types": "./dist/runtime/server/index.d.ts",
       "import": "./dist/runtime/server/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "types": "./dist/module.d.mts",
   "files": [

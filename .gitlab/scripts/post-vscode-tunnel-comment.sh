@@ -25,6 +25,7 @@ minutes="${2:-55}"
 auth="${3:-password}"
 
 marker="<!-- vscode-tunnel -->"
+closes="$(date -u -d "+${minutes} minutes" '+%Y-%m-%d %H:%M UTC')"
 body_file="$(mktemp)"
 # Removed on every exit, a failed post included.
 trap 'rm -f "$body_file"' EXIT
@@ -42,7 +43,9 @@ trap 'rm -f "$body_file"' EXIT
   fi
   echo
   echo "This is a live editor on the runner, holding this branch's checkout."
-  echo "It closes when the job ends, in about ${minutes} minutes."
+  # The time is in the note, so one left behind by a job that could not delete
+  # it reads as over. A named tunnel's hostname is the same for every session.
+  echo "It closes when the job ends, at about ${closes} (${minutes} minutes from when this was posted)."
   echo "Re-run the manual job for a fresh one."
 } > "$body_file"
 

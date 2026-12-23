@@ -106,4 +106,11 @@ id = "generic-api-key"
   # reported, and so is a credential that starts with the ID.
   regexes = [
     '^c6e3275c-05cb-45f0-a3c3-c037bf730963$',
+    # The druxt-site example's OAuth client ID, also a PKCE client ID and so
+    # public: the frontend puts it in the authorize URL. It has been in the
+    # example's nuxt.config.js since 2022 and is in every release since. The
+    # rule fires on it only in the `process.env.X || '<id>'` shape, which two
+    # commits outside this branch's history have, and the scan reads every
+    # commit the runner holds.
+    '^1a6b8816-26de-4b70-bcdf-919600542f03$',
   ]
