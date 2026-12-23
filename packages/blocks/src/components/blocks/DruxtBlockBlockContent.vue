@@ -1,6 +1,6 @@
 <template>
   <div>
-    <DruxtEntity v-if="!$fetchState.pending && propsData" v-bind="propsData" />
+    <DruxtEntity v-if="propsData" v-bind="propsData" />
   </div>
 </template>
 
@@ -33,6 +33,11 @@ export default {
    */
   mixins: [DruxtBlocksBlockMixin],
 
+  data: () => ({
+    shownPropsData: false,
+    shownBlockId: null,
+  }),
+
   async fetch() {
     await this.$store.dispatch('druxt/getResource', {
       prefix: this.langcode,
@@ -49,15 +54,11 @@ export default {
    */
   computed: {
     /**
-     * Properties to pass through to Druxt for the Entity module.
+     * Properties for the block's content in the current language.
      *
-     * @type {object}
-     *
-     * @see {@link /api/packages/entity/components/DruxtEntity|DruxtEntity}
+     * @type {object|boolean}
      */
-    propsData: ({ $fetchState, $store, block, langcode }) => {
-      if ($fetchState.pending) return false
-
+    storedPropsData: ({ $store, block, langcode }) => {
       // The store may not hold the resource yet, or hold it no longer.
       const stored = ((($store.state.druxt.resources || {})[block.type] || {})[
         block.id
@@ -74,12 +75,40 @@ export default {
         uuid: parts[2],
       }
     },
+
+    /**
+     * Properties to pass through to Druxt for the Entity module.
+     *
+     * The block shows its last resolved language until the new copy is in the
+     * store, then changes to it. Retained props are only used for the block
+     * they belong to.
+     *
+     * @type {object|boolean}
+     *
+     * @see {@link /api/packages/entity/components/DruxtEntity|DruxtEntity}
+     */
+    propsData: (vm) => {
+      if (vm.storedPropsData) return vm.storedPropsData
+      return vm.$fetchState.pending && vm.shownBlockId === vm.block.id
+        ? vm.shownPropsData
+        : false
+    },
   },
 
   /**
    * Vue.js Watch properties.
    */
   watch: {
+    storedPropsData: {
+      immediate: true,
+      handler(value) {
+        if (value) {
+          this.shownPropsData = value
+          this.shownBlockId = this.block.id
+        }
+      },
+    },
+
     /**
      * Fetches the block in the new language. The component is reused when
      * the page changes language, and the store keeps each language's copy
