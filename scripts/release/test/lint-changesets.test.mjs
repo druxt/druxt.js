@@ -22,8 +22,16 @@ test('passes a changeset in the project style', () => {
 })
 
 test('parses quoted and bare frontmatter', () => {
-  assert.deepEqual(parseChangeset("---\n'@druxt/core': patch\n@druxt/router: minor\n---\n\nfix(#1): a.").releases, { '@druxt/core': 'patch', '@druxt/router': 'minor' })
+  assert.deepEqual(parseChangeset("---\n'@druxt/core': patch\n\"@druxt/router\": minor\ndruxt: major\n---\n\nfix(#1): a.").releases, { '@druxt/core': 'patch', '@druxt/router': 'minor', druxt: 'major' })
   assert.equal(parseChangeset('fix(#1): no frontmatter.'), null)
+})
+
+test('a scoped name without quotes is refused, as changesets refuses it', () => {
+  // YAML cannot start a plain name with "@", so `changeset version` fails on the file.
+  const summary = 'fix(#836): `getSchema()` resolves `false` when the bundle has no display.'
+  assert.match(lint(summary, '@druxt/core: patch').join('\n'), /names @druxt\/core without quotes/)
+  assert.deepEqual(lint(summary, '"@druxt/core": patch'), [])
+  assert.deepEqual(lint(summary, "'@druxt/core': patch"), [])
 })
 
 test('needs a type and an issue or pull request in the prefix', () => {
@@ -55,6 +63,8 @@ test('a breaking change is a major, and a major is a breaking change', () => {
   // Indented, or in a list item, the changelog still marks it breaking, so the lint reads it too.
   assert.match(lint('fix(#1): the store renames `get`.\n\n  BREAKING CHANGE: rename the call.').join('\n'), /breaking but releases a patch/)
   assert.deepEqual(lint('fix(#1): the store renames `get`.\n\n  BREAKING CHANGE: rename the call.', "'@druxt/core': major"), [])
+  // Four spaces or more make an indented code block. The changelog reads it as an example, so the lint does too.
+  assert.deepEqual(lint('fix(#1): the store renames `get`.\n\n    BREAKING CHANGE: an example of a footer.'), [])
   assert.deepEqual(lint('fix(#1)!: the store renames `get`.', "'@druxt/core': major"), [])
   assert.deepEqual(lint('fix(#1): the store renames `get`.\n\nBREAKING CHANGE: rename the call.', "'@druxt/core': major"), [])
   assert.match(lint('feat(#1): the store renames `get`.', "'@druxt/core': major").join('\n'), /major without marking it breaking/)

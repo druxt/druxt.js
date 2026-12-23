@@ -1,12 +1,23 @@
 #!/usr/bin/env sh
-# cspell over this checkout. Run from a worktree under .worktrees/ it checks
-# nothing, because the repository's exclude file ignores that directory and
-# cspell honours it, so this copies HEAD to a scratch worktree first.
+# cspell over this checkout as it is now: every file git tracks or would add,
+# edits that are not committed included. Run from a worktree under .worktrees/
+# cspell checks nothing in place, because the repository's exclude file ignores
+# that directory and cspell honours it, so this copies the files to a scratch
+# directory first.
 set -eu
 root="$(git rev-parse --show-toplevel)"
-scratch="$(mktemp -d)/cspell"
-git -C "$root" worktree add -q --detach "$scratch" HEAD
-trap 'git -C "$root" worktree remove --force "$scratch"' EXIT
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+# The tracked files and the new ones git does not ignore. A file deleted here
+# is still in the index, and a submodule is a directory: both are left out.
+(
+  cd "$root"
+  git -c core.quotePath=false ls-files --cached --others --exclude-standard \
+    | while IFS= read -r file; do
+      if [ -f "$file" ] || [ -L "$file" ]; then printf '%s\n' "$file"; fi
+    done \
+    | tar -cf - -T -
+) | (cd "$scratch" && tar -xf -)
 cd "$scratch"
 # Captured first, so set -e sees cspell's own status: a pipe into grep would
 # report grep's, and a run full of spelling errors still prints a file count.

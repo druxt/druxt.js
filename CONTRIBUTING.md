@@ -36,7 +36,7 @@ The container covers package development, unit tests and linting. It does not pr
 2. Set up the development environment: `make setup` (enables corepack and installs dependencies)
 3. Build packages: `yarn build`
 4. Start a Drupal backend (PHP 8.3 + SQLite, no Docker): `cd examples/drupal && make build` (or `.devtools/assemble && .devtools/provision && .devtools/start`)
-5. Run the tests: `yarn test` doesn't need a backend, and the standalone tests run against it: `DRUXT_BASE_URL=http://127.0.0.1:8888 yarn test:standalone`
+5. Run the tests: `yarn test` doesn't need a backend, and the standalone tests run against it: `DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone`. The backend takes port 8888, or the next free port when 8888 is taken, and `.devtools/info site-url` prints its URL.
 
 > If `make` is not available, run `corepack enable && yarn install` manually instead of `make setup`. This project uses [Yarn](https://yarnpkg.com/) 4 via [corepack](https://nodejs.org/api/corepack.html), on Node 24.
 
@@ -203,7 +203,7 @@ In the comment, a lower number is an improvement. The counts are the same on eve
 Each module also has a standalone test. It builds a real Nuxt 4 app with that module alone and renders Drupal content through it. A module that only works when another installs it fails that test. The standalone tests need a Drupal backend, such as `examples/drupal`:
 
 ```sh
-DRUXT_BASE_URL=http://127.0.0.1:8888 yarn test:standalone
+DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone
 ```
 
 On this branch `yarn test:standalone` runs only the backend's `/jsonapi` check. A pass means the backend answers JSON:API. It doesn't mean a module works alone. The module tests arrive with the packages.

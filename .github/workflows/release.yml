@@ -196,10 +196,12 @@ jobs:
   # A manual run on a release line does the same, to write the pull request
   # again after a change the push trigger doesn't watch, such as the changelog
   # format in .changeset/changelog.cjs. The branch test is the dev job's: a
-  # manual run can target a tag named like a release line.
+  # manual run can target a tag named like a release line. So is the ref test,
+  # which keeps a manual run off 2.0.x.
   version:
     if: >-
       github.repository == 'druxt/druxt.js' &&
+      github.ref != 'refs/heads/2.0.x' &&
       (github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' &&
       startsWith(github.ref, 'refs/heads/') &&
@@ -336,7 +338,9 @@ jobs:
   # OIDC permission. A rerun skips whatever an earlier attempt published.
   release:
     needs: version
-    if: needs.version.outputs.unpublished != '' && vars.NPM_PUBLISH == 'true'
+    # The ref test again, so the hold on 2.0.x does not rest on the version
+    # job having been skipped.
+    if: github.ref != 'refs/heads/2.0.x' && needs.version.outputs.unpublished != '' && vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-latest
     # Pauses for a required reviewer before anything reaches npm. Only this
     # job: the dev channel publishes snapshots on every changeset push and

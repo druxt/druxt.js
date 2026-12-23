@@ -175,8 +175,10 @@ Skills are tested like code, with community tools:
   `.agents/evals/promptfooconfig.yaml`.
 
 Public Vue and Nuxt skills target Vue 3 and Nuxt 3/4 (Composition API,
-`<script setup>`, Nitro). Druxt is Vue 2.7 and Nuxt 2 with the Options API, so
-follow the patterns in the existing packages instead.
+`<script setup>`, Nitro), which Druxt 2 runs on. Most Druxt components are a
+`defineComponent()` in TypeScript with a render function, so follow the
+patterns of the `@druxt/*` packages on this branch. The 1.x packages that wait
+for their port are Vue 2.7 and Nuxt 2 with the Options API: don't copy theirs.
 
 ## Package layout
 

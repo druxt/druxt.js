@@ -65,16 +65,33 @@ server_pid=""
 tunnel_pid=""
 work_dir=""
 
+note_retired=""
+note_left=""
+
 cleanup() {
   [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null || true
   [ -n "$tunnel_pid" ] && kill "$tunnel_pid" 2>/dev/null || true
   # The URL stops resolving the moment this job ends, so the note goes with it.
-  if [ -n "${GITLAB_API_TOKEN:-}" ]; then
-    bash "$script_dir/delete-mr-note.sh" "$marker" 2>/dev/null || true
+  # A note that could not be deleted still says the editor is open, so the log
+  # says so and the job fails: nothing else would tell anyone.
+  if [ -z "$note_retired" ] && [ -n "${GITLAB_API_TOKEN:-}" ] && [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
+    note_retired=1
+    if ! bash "$script_dir/delete-mr-note.sh" "$marker"; then
+      note_left=1
+      echo "Could not delete the merge request note. It still shows an editor that has closed." >&2
+      echo "Delete the note on the merge request, or re-run this job: the next run replaces it." >&2
+    fi
   fi
   [ -n "$work_dir" ] && rm -rf "$work_dir" 2>/dev/null || true
 }
-trap cleanup EXIT
+on_exit() {
+  local status=$?
+  cleanup
+  # The session ended as it should, and its note is still up: that is a failure.
+  if [ "$status" -eq 0 ] && [ -n "$note_left" ]; then status=1; fi
+  exit "$status"
+}
+trap on_exit EXIT
 # A cancelled job exits non-zero, not with cleanup's status.
 trap 'cleanup; exit 143' INT TERM
 
@@ -117,6 +134,16 @@ if [ -z "${VSCODE_TUNNEL_PASSWORD:-}" ] && [ "${VSCODE_TUNNEL_AUTH:-}" = "none" 
 fi
 if [ "$auth" = "password" ]; then
   if [ -n "${VSCODE_TUNNEL_PASSWORD:-}" ]; then
+    # The sign-in form sends one line, and the config file below would fold a
+    # line break into a space. Either way the editor would refuse the password
+    # that was set, so it is refused here, before anything starts.
+    case "$VSCODE_TUNNEL_PASSWORD" in
+      *$'\n'* | *$'\r'*)
+        echo "VSCODE_TUNNEL_PASSWORD has a line break in it, often a trailing one" >&2
+        echo "from a pasted value. Set it again as one line." >&2
+        exit 1
+        ;;
+    esac
     password="$VSCODE_TUNNEL_PASSWORD"
     echo "Using the supplied VSCODE_TUNNEL_PASSWORD."
   elif [ "${CI_PROJECT_VISIBILITY:-}" = "public" ]; then
@@ -220,26 +247,30 @@ curl -sf -o /dev/null "http://127.0.0.1:${tunnel_port}/healthz" || {
 export NO_AUTOUPDATE=true
 tunnel_log="${work_dir}/tunnel.log"
 
+# A URL proves nothing: the hostname of a named tunnel is known up front, and a
+# Quick Tunnel prints its URL before it connects. The tunnel is up once
+# cloudflared registers a connection with the edge. A rejected token, an
+# unreachable edge or a cloudflared that died would otherwise post a note
+# pointing at nothing, and hold the runner for the whole session.
+wait_for_connection() {
+  local _
+  for _ in $(seq 1 60); do
+    grep -q 'Registered tunnel connection' "$tunnel_log" && return 0
+    kill -0 "$tunnel_pid" 2>/dev/null || break
+    sleep 2
+  done
+  echo "The tunnel did not register a connection; its log follows." >&2
+  tail -n 50 "$tunnel_log" >&2
+  return 1
+}
+
 if [ "$mode" = "named" ]; then
   "${work_dir}/cloudflared" tunnel --no-autoupdate run \
     --token "$CLOUDFLARE_TUNNEL_TOKEN" \
     --url "http://127.0.0.1:${tunnel_port}" > "$tunnel_log" 2>&1 &
   tunnel_pid=$!
   url="https://${VSCODE_TUNNEL_HOSTNAME}"
-  # The hostname is known up front, so nothing proves the tunnel is up until
-  # cloudflared registers a connection with the edge. A rejected token or an
-  # unreachable edge would otherwise post a note pointing at nothing.
-  connected=""
-  for _ in $(seq 1 60); do
-    grep -q 'Registered tunnel connection' "$tunnel_log" && { connected=1; break; }
-    kill -0 "$tunnel_pid" 2>/dev/null || break
-    sleep 2
-  done
-  if [ -z "$connected" ]; then
-    echo "The tunnel did not register a connection; its log follows." >&2
-    tail -n 50 "$tunnel_log" >&2
-    exit 1
-  fi
+  wait_for_connection || exit 1
 else
   "${work_dir}/cloudflared" tunnel --no-autoupdate \
     --url "http://127.0.0.1:${tunnel_port}" > "$tunnel_log" 2>&1 &
@@ -250,6 +281,7 @@ else
     url="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$tunnel_log" \
       | grep -vx 'https://api\.trycloudflare\.com' | head -n1 || true)"
     [ -n "$url" ] && break
+    kill -0 "$tunnel_pid" 2>/dev/null || break
     sleep 2
   done
   if [ -z "$url" ]; then
@@ -257,6 +289,7 @@ else
     cat "$tunnel_log" >&2
     exit 1
   fi
+  wait_for_connection || exit 1
 fi
 
 # The note carries the URL. The password never leaves this log. A failed
