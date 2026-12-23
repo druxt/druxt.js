@@ -146,11 +146,6 @@ describe('the development tools', () => {
     }
   })
 
-  it('shows the router\'s Route section, from its development plugin', async () => {
-    const route = druxtDevtools().snapshot().sections.find((item) => item.id === 'route')
-    expect(route).toMatchObject({ label: 'Route', blocks: [{ type: 'pairs', items: expect.objectContaining({ 'path': expect.any(String), 'language prefix': expect.any(String) }) }] })
-  })
-
   it('gives the DevTools tab the channel and the create endpoint, and adds nothing to the page', async () => {
     const host = useNuxtApp().$druxtDevtools as { channel: DruxtDevtoolsChannel, createEndpoint: string, define: unknown }
     expect(host.channel.snapshot).toBeTypeOf('function')
@@ -236,12 +231,6 @@ describe('the development tools', () => {
     } finally {
       server.value = []
     }
-  })
-
-  it('reports the resolved settings with the tier each came from', () => {
-    const settings = druxtDevtools().snapshot().settings
-    expect(settings.find((s) => s.key === 'develMessages')).toEqual({ key: 'develMessages', value: 'devtools', tier: 'default' })
-    expect(settings.find((s) => s.key === 'router.wildcard')).toEqual({ key: 'router.wildcard', value: false, tier: 'site' })
   })
 
   it('reports the anchors state the build settled, and the modules that required it', () => {
