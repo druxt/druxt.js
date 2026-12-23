@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest'
+import { resolveFileUrl } from '../../packages/core/src/files'
+import { readBuildDecoupledSettings, staticSettingsAssets } from '../../packages/core/src/module'
+import { readDecoupledSettings } from '../../packages/core/src/runtime/server/utils/decoupledSettings'
+import { druxtSettingsFromDecoupled, settingsAssetName, themeSettingsObject } from '../../packages/core/src/runtime/utils/decoupled-settings'
+import type { DruxtDecoupledSettingsDocument } from '../../packages/core/src/runtime/utils/decoupled-settings'
+
+const BASE = 'https://drupal.test'
+
+/** A document as decoupled_settings answers it for a Consumer, with the theme structure exposed. */
+const document = (overrides: Partial<DruxtDecoupledSettingsDocument> = {}): DruxtDecoupledSettingsDocument => ({
+  consumer: 'partner_frontend',
+  settings: {
+    'system.site': { name: 'Partner Portal', slogan: 'Same code, different consumer', page: { front: '/node', 403: '', 404: '' } },
+    'olivero.settings': { logo: { url: '/sites/default/files/logo.svg', use_default: false }, favicon: { url: 'https://cdn.test/favicon.ico', use_default: true } },
+  },
+  theme: {
+    default: 'olivero',
+    admin: 'claro',
+    settings_object: 'olivero.settings',
+    regions: { header: 'Header', content: 'Content', footer: 'Footer' },
+    regions_hidden: ['page_top', 'page_bottom'],
+  },
+  ...overrides,
+})
+
+describe('druxtSettingsFromDecoupled()', () => {
+  it('fills the site keys from system.site, the theme settings and the theme structure, and proxies the two files', () => {
+    const tiers = druxtSettingsFromDecoupled(document(), { baseUrl: BASE })
+    expect(tiers.public.site).toEqual({
+      name: 'Partner Portal',
+      slogan: 'Same code, different consumer',
+      frontPage: '/node',
+      // Each path keeps the file's extension, so a static host serves a copy of it with the right type.
+      logo: '/api/_druxt/settings/assets/logo.svg',
+      favicon: '/api/_druxt/settings/assets/favicon.ico',
+      theme: 'olivero',
+      regions: ['header', 'content', 'footer'],
+      regionsHidden: ['page_top', 'page_bottom'],
+    })
+    // A relative file URL is made absolute on Drupal, and an absolute one is kept.
+    expect(tiers.assets).toEqual({ logo: 'https://drupal.test/sites/default/files/logo.svg', favicon: 'https://cdn.test/favicon.ico' })
+  })
+
+  // A build that signs in can read settings a visitor may not. Only what the site names reaches the browser.
+  it('keeps the document in the server tier, and publishes only the config objects the site names', () => {
+    const tiers = druxtSettingsFromDecoupled(document(), { baseUrl: BASE })
+    expect(Object.keys(tiers.public)).toEqual(['site'])
+    expect(tiers.server.decoupled).toMatchObject({ consumer: 'partner_frontend', theme: { default: 'olivero' } })
+    expect(tiers.server.decoupled.settings['system.site']).toMatchObject({ name: 'Partner Portal' })
+
+    const named = druxtSettingsFromDecoupled(document(), { baseUrl: BASE, publish: ['system.site', 'not.exposed'] })
+    expect(named.public.decoupled).toEqual({ settings: { 'system.site': document().settings['system.site'] } })
+  })
+
+  it('points the files at Drupal with the proxy off, and serves nothing', () => {
+    const tiers = druxtSettingsFromDecoupled(document(), { baseUrl: `${BASE}/`, proxyAssets: false })
+    expect(tiers.public.site.logo).toBe('https://drupal.test/sites/default/files/logo.svg')
+    expect(tiers.public.site.favicon).toBe('https://cdn.test/favicon.ico')
+    expect(tiers.assets).toEqual({})
+  })
+
+  it('takes the theme from the settings object name when Drupal exposes no theme structure, and lists no regions', () => {
+    const tiers = druxtSettingsFromDecoupled(document({ theme: null }), { baseUrl: BASE })
+    expect(tiers.public.site.theme).toBe('olivero')
+    expect(tiers.public.site.regions).toBeUndefined()
+    expect(tiers.public.site.regionsHidden).toBeUndefined()
+    expect(tiers.server.decoupled.theme).toBeNull()
+  })
+
+  it('leaves out what Drupal does not publish: an empty name, no theme settings, no consumer', () => {
+    const tiers = druxtSettingsFromDecoupled({ consumer: null, settings: { 'system.site': { name: '', slogan: null } } }, { baseUrl: BASE })
+    expect(tiers.public.site).toEqual({})
+    expect(tiers.assets).toEqual({})
+    expect(tiers.server.decoupled.consumer).toBeNull()
+  })
+
+  it('prefers the settings object the structure names over the first settings group', () => {
+    const doc = document({ settings: { 'system.site': { name: 'A' }, 'claro.settings': { logo: { url: '/claro.svg' } }, 'olivero.settings': { logo: { url: '/olivero.svg' } } } })
+    expect(themeSettingsObject(doc)).toBe('olivero.settings')
+    expect(druxtSettingsFromDecoupled(doc, { baseUrl: BASE }).assets.logo).toBe('https://drupal.test/olivero.svg')
+    expect(themeSettingsObject({ settings: { 'system.site': {}, 'claro.settings': {} } })).toBe('claro.settings')
+  })
+
+  // The branding block passes the logo through the file URL helper. A proxied logo is the site's own path, and with
+  // Drupal's origin on it the browser asked Drupal for a file it does not have.
+  it('gives a proxied logo a path the file URL helper leaves on the site', () => {
+    const { logo } = druxtSettingsFromDecoupled(document(), { baseUrl: BASE }).public.site
+    expect(resolveFileUrl(logo!, { baseUrl: BASE })).toEqual({ url: '/api/_druxt/settings/assets/logo.svg', rewritten: false })
+    // Under an app base URL, the site's own path is under it too.
+    expect(resolveFileUrl(logo!, { baseUrl: BASE, appBaseURL: '/docs/' })).toEqual({ url: '/docs/api/_druxt/settings/assets/logo.svg', rewritten: true })
+    expect(resolveFileUrl('/sites/default/files/logo.svg', { baseUrl: BASE }).url).toBe('https://drupal.test/sites/default/files/logo.svg')
+  })
+})
+
+describe('settingsAssetName()', () => {
+  it('reads the asset from a path with or without its extension, and knows no other file', () => {
+    expect(settingsAssetName('logo')).toBe('logo')
+    expect(settingsAssetName('logo.svg')).toBe('logo')
+    expect(settingsAssetName('favicon.ICO')).toBe('favicon')
+    expect(settingsAssetName('settings.php')).toBeUndefined()
+    expect(settingsAssetName('../logo')).toBeUndefined()
+  })
+
+  it('leaves the extension off a file that has none', () => {
+    const doc = document({ settings: { 'system.site': {}, 'olivero.settings': { logo: { url: '/files/logo?itok=abc.def' } } }, theme: null })
+    expect(druxtSettingsFromDecoupled(doc, { baseUrl: BASE }).public.site.logo).toBe('/api/_druxt/settings/assets/logo')
+  })
+})
+
+/** A client whose get() answers as given, or fails as given, and records what it was asked. */
+const client = (answer: unknown, failure?: unknown) => {
+  const calls: Array<[string, unknown]> = []
+  return { calls, get: async (url: string, options?: unknown) => {
+    calls.push([url, options])
+    if (failure) throw failure
+    return { data: answer as { data?: { attributes?: unknown } } }
+  } }
+}
+
+describe('readDecoupledSettings()', () => {
+  it('reads the resource under the endpoint for the Consumer, past the cache', async () => {
+    const drupal = client({ data: { attributes: { consumer: 'frontend', settings: { 'system.site': { name: 'Site' } }, theme: null } } })
+    const answer = await readDecoupledSettings(drupal, { consumerId: 'frontend' })
+    expect(drupal.calls).toEqual([['/jsonapi/decoupled/settings', { headers: { 'X-Consumer-ID': 'frontend' }, bypassCache: true }]])
+    expect(answer).toEqual({ status: 'read', document: { consumer: 'frontend', settings: { 'system.site': { name: 'Site' } }, theme: null } })
+  })
+
+  it('names no Consumer when the site has none, and follows druxt.endpoint', async () => {
+    const drupal = client({ data: { attributes: { settings: {} } } })
+    expect(await readDecoupledSettings(drupal, { endpoint: '/api/' })).toEqual({ status: 'read', document: { consumer: null, settings: {}, theme: null } })
+    expect(drupal.calls[0]).toEqual(['/api/decoupled/settings', { headers: {}, bypassCache: true }])
+  })
+
+  // The Drupal module is optional, so its absence is an answer and never an error.
+  it.each([
+    [404, 'missing'],
+    [410, 'missing'],
+    [401, 'refused'],
+    [403, 'refused'],
+    [500, 'unreachable'],
+  ])('answers a %i from Drupal as %s', async (status, expected) => {
+    const answer = await readDecoupledSettings(client(undefined, { message: 'Request failed', response: { status } }))
+    expect(answer.status).toBe(expected)
+  })
+
+  // A client's error holds the status in one of three places.
+  it('reads the status from the error itself as well as from its response', async () => {
+    expect((await readDecoupledSettings(client(undefined, Object.assign(new Error('refused'), { status: 403 })))).status).toBe('refused')
+    expect((await readDecoupledSettings(client(undefined, Object.assign(new Error('gone'), { statusCode: 404 })))).status).toBe('missing')
+  })
+
+  it('answers a network failure as unreachable, with its message, and a document with no settings as missing', async () => {
+    expect(await readDecoupledSettings(client(undefined, new Error('fetch failed')))).toEqual({ status: 'unreachable', message: 'fetch failed' })
+    expect(await readDecoupledSettings(client({ data: { attributes: {} } }))).toEqual({ status: 'missing' })
+  })
+})
+
+// A static build has no server for the asset route. The build copies the two files to the paths the pages link.
+describe('staticSettingsAssets()', () => {
+  it('lists each file with its URL on Drupal and the path the site serves it at', async () => {
+    const drupal = client({ data: { attributes: document() } })
+    const files = await staticSettingsAssets(drupal as never, { baseUrl: BASE, endpoint: '/jsonapi', decoupledSettings: { consumerId: 'frontend' } } as never)
+    expect(files).toEqual([
+      { request: 'https://drupal.test/sites/default/files/logo.svg', file: '/api/_druxt/settings/assets/logo.svg' },
+      { request: 'https://cdn.test/favicon.ico', file: '/api/_druxt/settings/assets/favicon.ico' },
+    ])
+    expect(drupal.calls[0]?.[1]).toMatchObject({ headers: { 'X-Consumer-ID': 'frontend' } })
+  })
+
+  it('lists none when Drupal publishes no decoupled settings', async () => {
+    expect(await staticSettingsAssets(client(undefined, { response: { status: 404 } }) as never, { baseUrl: BASE } as never)).toEqual([])
+  })
+})
+
+// The site module's check and the static copy both need the settings at build. Drupal is asked once.
+describe('readBuildDecoupledSettings()', () => {
+  it('reads once for a build, however many ask', async () => {
+    const drupal = client({ data: { attributes: document() } })
+    const options = { baseUrl: 'https://once.test', endpoint: '/jsonapi' } as never
+    const [first, second] = await Promise.all([readBuildDecoupledSettings(options, drupal as never), readBuildDecoupledSettings(options, drupal as never)])
+    expect(first).toBe(second)
+    expect(first.status).toBe('read')
+    await staticSettingsAssets(drupal as never, options)
+    expect(drupal.calls).toHaveLength(1)
+  })
+
+  it('answers a client that fails as it would a Drupal that does not answer', async () => {
+    const answer = await readBuildDecoupledSettings({ baseUrl: 'https://down.test' } as never, client(undefined, new Error('fetch failed')) as never)
+    expect(answer).toEqual({ status: 'unreachable', message: 'fetch failed' })
+  })
+})
