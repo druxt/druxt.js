@@ -403,13 +403,12 @@ describe('DruxtRouterComponent', () => {
     })
   })
 
-  describe('Fetch - Route errors when middleware is off', () => {
+  describe('asyncData - Route errors when middleware is off', () => {
     const mountWithErrorMocks = ({
       middleware = false,
       propsData = {},
       fullPath = '/error',
       contextError = jest.fn(),
-      nuxtError = undefined,
     } = {}) => {
       const customMocks = {
         $druxt: {
@@ -423,9 +422,8 @@ describe('DruxtRouterComponent', () => {
         $nuxt: {
           context: {
             isDev: false,
-            ...(contextError ? { error: contextError } : {}),
+            error: contextError,
           },
-          ...(nuxtError ? { error: nuxtError } : {}),
         },
         $redirect: jest.fn(),
       }
@@ -433,19 +431,25 @@ describe('DruxtRouterComponent', () => {
         mocks: customMocks,
       })
       wrapper.vm.$fetch = wrapper.vm.$options.fetch
-      return { wrapper, contextError, nuxtError }
+      return { wrapper, contextError }
     }
 
-    test('reports a 404 route error to Nuxt and does not set the active route', async () => {
-      const { wrapper, contextError } = mountWithErrorMocks()
-      await wrapper.vm.$options.fetch.call(wrapper.vm)
+    test('reports a 404 route error to Nuxt', async () => {
+      const { wrapper } = mountWithErrorMocks()
+      const error = jest.fn()
+      const result = await DruxtRouterComponent.asyncData({
+        $druxt: wrapper.vm.$druxt,
+        error,
+        route: wrapper.vm.$route,
+        store: wrapper.vm.$store,
+      })
 
-      expect(contextError).toHaveBeenCalledTimes(1)
-      expect(contextError).toHaveBeenCalledWith({
+      expect(result).toStrictEqual({})
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(error).toHaveBeenCalledWith({
         message: 'Unable to resolve path /error.',
         statusCode: 404,
       })
-      expect(wrapper.vm.$store.state.druxtRouter.route).toStrictEqual({})
     })
 
     test('reports a 403 route error to Nuxt', async () => {
@@ -456,55 +460,73 @@ describe('DruxtRouterComponent', () => {
         }),
       })
 
-      const { wrapper, contextError } = mountWithErrorMocks({
+      const { wrapper } = mountWithErrorMocks({
         fullPath: '/private',
       })
-      await wrapper.vm.$options.fetch.call(wrapper.vm)
+      const error = jest.fn()
+      const result = await DruxtRouterComponent.asyncData({
+        $druxt: wrapper.vm.$druxt,
+        error,
+        route: wrapper.vm.$route,
+        store: wrapper.vm.$store,
+      })
 
-      expect(contextError).toHaveBeenCalledTimes(1)
-      expect(contextError).toHaveBeenCalledWith({
+      expect(result).toStrictEqual({})
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(error).toHaveBeenCalledWith({
         message: 'Access denied.',
         statusCode: 403,
       })
-      expect(wrapper.vm.$store.state.druxtRouter.route).toStrictEqual({})
     })
 
-    test('falls back to $nuxt.error when $nuxt.context.error is absent', async () => {
-      const nuxtError = jest.fn()
+    test('does not report a route error when the middleware is enabled', async () => {
       const { wrapper } = mountWithErrorMocks({
-        contextError: null,
-        nuxtError,
+        middleware: true,
+      })
+      const error = jest.fn()
+      const result = await DruxtRouterComponent.asyncData({
+        $druxt: wrapper.vm.$druxt,
+        error,
+        route: wrapper.vm.$route,
+        store: wrapper.vm.$store,
+      })
+
+      expect(result).toStrictEqual({})
+      expect(error).not.toHaveBeenCalled()
+      expect(mockAxios.get).not.toHaveBeenCalled()
+    })
+
+    test('does not report an error on a resolved path and reuses the cached route in fetch', async () => {
+      const { wrapper } = mountWithErrorMocks({
+        fullPath: '/',
+      })
+      const error = jest.fn()
+      const result = await DruxtRouterComponent.asyncData({
+        $druxt: wrapper.vm.$druxt,
+        error,
+        route: wrapper.vm.$route,
+        store: wrapper.vm.$store,
       })
       await wrapper.vm.$options.fetch.call(wrapper.vm)
 
-      expect(nuxtError).toHaveBeenCalledTimes(1)
-      expect(nuxtError).toHaveBeenCalledWith({
-        message: 'Unable to resolve path /error.',
-        statusCode: 404,
-      })
+      expect(result).toStrictEqual({})
+      expect(error).not.toHaveBeenCalled()
+      expect(mockAxios.get).toHaveBeenCalledTimes(1)
+      expect(wrapper.vm.$store.state.druxtRouter.route).toBe(wrapper.vm.model)
     })
 
-    test('does not throw when no Nuxt error handler is available', async () => {
-      const { wrapper } = mountWithErrorMocks({
-        contextError: null,
-        nuxtError: null,
+    test('does not report a route error for a pathless router embedded in a page', async () => {
+      const { wrapper, contextError } = mountWithErrorMocks({
+        fullPath: '/error',
       })
+      // Embedded components only run fetch, not page-level asyncData.
       await wrapper.vm.$options.fetch.call(wrapper.vm)
 
+      expect(contextError).not.toHaveBeenCalled()
       expect(wrapper.vm.model.error).toStrictEqual({
         message: 'Unable to resolve path /error.',
         statusCode: 404,
       })
-      expect(wrapper.vm.$store.state.druxtRouter.route).toStrictEqual({})
-    })
-
-    test('does not report a route error when the middleware is enabled', async () => {
-      const { wrapper, contextError } = mountWithErrorMocks({
-        middleware: true,
-      })
-      await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-      expect(contextError).not.toHaveBeenCalled()
     })
 
     test('does not report a route error for an embedded path prop', async () => {
@@ -532,16 +554,6 @@ describe('DruxtRouterComponent', () => {
       expect(wrapper.vm.$store.state.druxtRouter.route).toStrictEqual(
         wrapper.vm.model,
       )
-    })
-
-    test('does not report an error and sets the active route on a resolved path', async () => {
-      const { wrapper, contextError } = mountWithErrorMocks({
-        fullPath: '/',
-      })
-      await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-      expect(contextError).not.toHaveBeenCalled()
-      expect(wrapper.vm.$store.state.druxtRouter.route).toBe(wrapper.vm.model)
     })
   })
 })
