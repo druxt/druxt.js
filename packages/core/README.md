@@ -14,7 +14,7 @@
 
 - **[DruxtClient](#druxtclient)**: the `@druxt/client` JSON:API client, configured from `druxt`. `useDruxtClient()` gives it to components.
 - **[DruxtStore](#druxtstore)**: the Pinia store that caches resources and collections for all modules, from `useDruxtStore()`.
-- **DruxtModule**: `useDruxtModule()`, the contract behind the theme-component suggestion system.
+- **[DruxtModule](#druxtmodule)**: `useDruxtModule()`, the contract behind the theme-component suggestion system.
 
 ## Installation
 
@@ -85,9 +85,9 @@ The options go in the `druxt` block of `nuxt.config.ts`.
 | `proxy.trustForwarded` | `boolean`              | `false`                | Pass on a front proxy's forwarding headers. Server only. See [Proxy](#proxy).                                                                   |
 | `cache`                | `false\|object`        | On in production       | The server cache. `false` turns it off. Development runs without it. See [Server cache](#server-cache).                                         |
 | `auth`                 | `object`               | Off                    | Signs visitors in through Drupal's Simple OAuth module, as Signing in describes.                                                                |
-| `classes`              | `boolean\|object`      | `true`                 | Which of Druxt's classes the default output has. See Classes.                                                                                   |
-| `anchors`              | `boolean\|'dev'`       | `'dev'`                | Whether the default output has its anchors. Read at build. See Anchors.                                                                         |
-| `develMessages`        | `'devtools'\|'inline'` | `'devtools'`           | Where development says a module has no wrapper. See Development tools.                                                                          |
+| `classes`              | `boolean\|object`      | `true`                 | Which of Druxt's classes the default output has. See [Classes](#classes).                                                                       |
+| `anchors`              | `boolean\|'dev'`       | `'dev'`                | Whether the default output has its anchors. Read at build. See [Anchors](#anchors).                                                             |
+| `develMessages`        | `'devtools'\|'inline'` | `'devtools'`           | Where development says a module has no wrapper. See [Development tools](#development-tools).                                                    |
 | `decoupledSettings`    | `boolean\|object`      | `true`                 | Reads Drupal's decoupled settings, as [Settings from Drupal](#settings-from-drupal) describes.                                                  |
 | `static`               | `boolean\|object`      | Follows `nitro.static` | The static mode, for a site served with no Drupal at run time, as Static builds describes.                                                      |
 | `build.auth`           | `object`               |                        | The credentials for build-time requests. See Build credentials.                                                                                 |
@@ -122,6 +122,86 @@ if (settings.develMessages === 'inline') {
 ```
 
 A server route reads the settings with `useDruxtServerSettings(event)`, which adds the settings Drupal marks server only. A route that needs a secret reads the private `runtimeConfig.druxt`.
+
+### Classes
+
+`druxt.classes` decides which of Druxt's classes the default output has:
+
+- `true`, the default, keeps every class.
+- `false` keeps none.
+- An object lists the parts and modifiers to keep, such as `{ items: false, modifiers: ['field'] }`.
+
+A plugin rewrites the classes with `defineDruxtClasses((classes, ctx) => classes)`. The hook runs on the server and in the browser alike, so it must return the same list for the same input.
+
+The entity module's README lists every class and the policy's parts. The naming rules and `resolveDruxtClasses()` are in `@druxt/core/classes`.
+
+`filterFieldMarkup(html)`, from `@druxt/core/markup`, filters the markup a field's settings hold, such as its description. It filters as Drupal's `FieldFilteredMarkup` does:
+
+- It keeps the tags `a abbr b big code del em i ins pre q small span strong sub sup tt ol ul li p br img`.
+- A `<script>` or `<style>` is removed with its content. Any other tag is removed, and its text is left.
+- On a kept tag, only `href`, `title`, `alt`, `src` and `class` stay.
+- `href` and `src` stay only for an `http`, `https` or `mailto` URL, or a path relative to the site. A protocol-relative `//host` URL never stays.
+
+The result is safe to set as `innerHTML`. It does not use a DOM.
+
+### Anchors
+
+The default output identifies the entities and fields it renders with data attributes. An inline editor, a diff view or the site's tests find the elements again by them. `@druxt/core/anchors` holds the contract:
+
+| Attribute             | Holds                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `data-druxt-entity`   | The entity's id, exactly as JSON:API returned it                                            |
+| `data-druxt-type`     | The resource type, such as `node--recipe`                                                   |
+| `data-druxt-langcode` | The entity's language, on an entity's root and a standalone field's, when Drupal returns it |
+| `data-druxt-field`    | The field's public name, on each item                                                       |
+| `data-druxt-delta`    | The item's index, on each item of a multi-value field                                       |
+
+`entityAnchors()` and `fieldAnchors()` write them. `findAnchor()` finds an element again. Where there is nothing to search, it gives `null`, never an error:
+
+```ts
+import { findAnchor } from '@druxt/core/anchors'
+
+const item = findAnchor(document, { entity: uuid, field: 'field_tags', delta: 1 })
+```
+
+`druxt.anchors` has three values:
+
+- `'dev'`, the default: on in development, off in production.
+- `true`: on everywhere.
+- `false`: off everywhere.
+
+A module that needs the anchors, such as an inline editor, turns them on in production with `requireDruxtAnchors()` from `@druxt/core/kit`:
+
+```ts
+import { requireDruxtAnchors } from '@druxt/core/kit'
+
+const anchors = requireDruxtAnchors(nuxt, {
+  module: '@druxt-contrib/fae',
+  reason: 'it finds the fields an editor edits',
+})
+nuxt.hook('modules:done', () => {
+  if (!anchors.enabled) logger.warn('Front-end editing is off: this site turned Druxt anchors off.')
+})
+```
+
+- A site that sets `anchors: false` keeps them off, because explicit config wins over a module. The build then warns once for each requiring module, naming it and its reason.
+- The state settles once every module is installed, whatever order the modules run in. A module reads it in a `modules:done` hook, as above.
+- The `druxt:anchors` build hook receives the state too, as `{ enabled, requiredBy, disabledBy }`.
+- Drupal's settings cannot change it.
+
+In the app, `useDruxtAnchors()` gives the same state, so a module can tell its users:
+
+```vue
+<script setup lang="ts">
+const { enabled } = useDruxtAnchors()
+</script>
+
+<template>
+  <p v-if="!enabled">Front-end editing is off because this site disabled Druxt anchors.</p>
+</template>
+```
+
+The Settings section of the development tools shows the state and the modules that required it.
 
 ### Environment variables
 
@@ -376,6 +456,147 @@ Further reading:
 - [The DruxtStore concept page](https://druxtjs.org/explanation/druxt-store): how it works and why it exists.
 - [DruxtStore API](https://druxtjs.org/api/packages/core/runtime/store): its state and actions.
 - [Deprecations](https://druxtjs.org/modules/druxt/deprecations): retired signatures.
+
+## DruxtModule
+
+A Druxt module turns a contract (wrapper candidates, data, props and slots) into themeable rendering, through `useDruxtModule(props, contract)`.
+
+- The [custom module tutorial](https://druxtjs.org/tutorials/first-custom-module) covers building one.
+- [Component resolution](https://druxtjs.org/explanation/component-resolution) covers the mechanism.
+- [DruxtModule API](https://druxtjs.org/api/packages/core/runtime/useDruxtModule).
+
+## Development tools
+
+Add the tools as a dev dependency:
+
+```sh
+npm install --save-dev @druxt/devtools
+```
+
+With it installed:
+
+- Druxt adds a Druxt tab to Nuxt DevTools. Its sections are Missing wrappers, Quiet errors, Modules, Requests and Settings.
+- A module that rendered Druxt's default output is listed with the wrapper names it looked for. The tab offers to create one, on localhost only.
+- Vue DevTools gets a Druxt inspector of the page's modules, and a Druxt requests timeline layer.
+- The console prints a summary when the page settles.
+- The tools don't add anything to the page, and a production build has none of it.
+
+Without it, development prints one line saying so. That is the only change.
+
+| Package              | Needed for                                                |
+| -------------------- | --------------------------------------------------------- |
+| `@druxt/devtools`    | The tools: the tab, the inspector and the console summary |
+| `@nuxt/devtools-kit` | The Nuxt DevTools tab                                     |
+| `@vue/devtools-api`  | Vue DevTools                                              |
+
+All three are optional peer dependencies of `@druxt/core`. Nuxt and Vue Router install the last two, and development says which is missing when Nuxt DevTools is on. With pnpm's strict layout, core finds one only when the site lists it. Add each to the site's own dev dependencies, and do not rely on another package to bring it.
+
+The Druxt tab is one of Nuxt DevTools' app tabs. When the window is too short for every tab, it moves to the overflow menu at the bottom of the sidebar. Pin it under Nuxt DevTools' Settings > Tabs to keep it at the top, or make the sidebar scrollable under Settings > Appearance.
+
+Set `develMessages: 'inline'` for 1.x's inline messages in the page instead.
+
+The tab is a `<druxt-devtools>` custom element, fed by a model with no Vue or Nuxt dependency. Both are in `@druxt/devtools`.
+
+### Extending the tools from a module
+
+A Druxt module adds its own section, timeline events and actions to the tools with `useDruxtDevtools()`. It calls it from a client plugin that it registers with `addDruxtDevtoolsPlugin()` from `@druxt/core/kit`.
+
+Because the plugin is registered in development only, and every call does nothing without the tools, a module never imports `@druxt/devtools` and never checks for it.
+
+| Method                                    | What it adds                                                                                      |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `section({ id, label }, provider)`        | A tab in Nuxt DevTools, a node in Vue DevTools' Druxt inspector and lines in the console summary. |
+| `event(label, detail)`                    | An event in the timeline, beside the requests.                                                    |
+| `action({ id, label, section }, handler)` | A button whose handler runs in the app.                                                           |
+| `note()`, `removeNote()`                  | A note on a module, added and cleared, as `addModuleNote()` and `removeModuleNote()` do.          |
+
+A section's provider returns data, never markup: `pairs` (keys and values), `table` (columns and rows) and `tree` (any JSON value). It is read again on each page and as modules report, or on `refresh()`.
+
+The router's Route section is built this way:
+
+```ts
+// In the module's setup.
+addDruxtDevtoolsPlugin(nuxt, await resolvePath(resolve('./runtime/plugins/devtools')))
+```
+
+```ts
+// runtime/plugins/devtools.ts
+export default defineNuxtPlugin(() => {
+  const route = useRoute()
+  const store = useDruxtRouterStore()
+  const section = useDruxtDevtools().section({ id: 'route', label: 'Route' }, () => [
+    {
+      type: 'pairs',
+      items: {
+        path: route.path,
+        'entity type': store.route.props?.type ?? '',
+        'entity uuid': store.route.entity?.uuid ?? '',
+        // The URL's language prefix: empty for the unprefixed default language.
+        'language prefix': route.meta.langcode ?? '',
+      },
+    },
+  ])
+  watch(
+    () => [route.path, route.meta.langcode, store.route],
+    () => section.refresh(),
+    { deep: true },
+  )
+})
+```
+
+## Error codes
+
+A development error Druxt reports names its code, `DRUXT_E` and five digits, so it can be found here. Each package has a code space of its own, its first two digits. A deprecation's code, `DRUXT_D` and five digits, uses the same code spaces:
+
+| Package             | Codes |
+| ------------------- | ----- |
+| `@druxt/core`       | 01xxx |
+| `@druxt/schema`     | 02xxx |
+| `@druxt/router`     | 03xxx |
+| `@druxt/entity`     | 04xxx |
+| `@druxt/views`      | 05xxx |
+| Druxt auth          | 06xxx |
+| `@druxt/devtools`   | 07xxx |
+| `@druxt/blocks`     | 08xxx |
+| `@druxt/menu`       | 09xxx |
+| `@druxt/breadcrumb` | 10xxx |
+| `@druxt/site`       | 11xxx |
+| `@druxt/compat`     | 12xxx |
+
+| Code           | Meaning and what to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DRUXT_E01001` | Drupal omitted resources of a type from a response, quoting its reason, such as missing permissions, so what renders from it is incomplete. Read it as a user who may see them, such as through the server client with the build credentials. In development, the Druxt DevTools tab marks the request as partial.                                                                                                                                                                                     |
+| `DRUXT_E01002` | `druxt.proxy.files` is on, but the build is static, as `nuxt generate` makes it, with no server to proxy Drupal's files. File URLs are absolute on `druxt.filesUrl`, or on `druxt.baseUrl`. The browser reads files from there. Set `filesUrl` to serve them from elsewhere, or deploy a server.                                                                                                                                                                                                       |
+| `DRUXT_E01003` | A draft saved to a destination that was not added, so it didn't save. Add the destination with `useDruxtEditStore().addDestination()`, or set `druxt.editing.destination`, or the draft's own, to one that exists.                                                                                                                                                                                                                                                                                     |
+| `DRUXT_E01004` | Browser sign-in is on, with `druxt.auth`, and `druxt.auth.scope` is empty. On Simple OAuth 6 a token has only the roles its scopes name. A signed-in editor then reads less than an anonymous visitor. Set `druxt.auth.scope` to the scopes of the roles your editors need. In development, the Druxt DevTools tab names a read the scope refused.                                                                                                                                                     |
+| `DRUXT_E01005` | A file a prerendered page names, in Drupal's public files, was not copied into the static build, as Drupal did not answer it. The page links to a missing file on the site. The message includes the file and Drupal's answer. Check that the file exists on Drupal and that the build can read it, or set `druxt.filesUrl` to where the files are served from.                                                                                                                                        |
+| `DRUXT_E01006` | The build stopped, as `druxt.endpoint`, with or without a language prefix, is at or under `/api/_druxt`, where Druxt's own server routes are, or `druxt.proxy.files` overlaps it. Set `druxt.endpoint` to the path Drupal serves JSON:API at, such as `/jsonapi` or `/api`, outside `/api/_druxt`.                                                                                                                                                                                                     |
+| `DRUXT_E01007` | The token route refused a sign-in, or ended a session on a refresh, because of the size of Drupal's access or refresh token. The token would make its cookie larger than the 4096 bytes a browser keeps of one cookie, and the browser would drop that cookie. It answers 502, and the browser is signed out. The server's log identifies the token and gives its size, never its value. Give the Simple OAuth token fewer scopes or shorter-lived claims, or sign it with a smaller key, in Drupal.   |
+| `DRUXT_E01008` | Drupal refused a production build's read of the site's languages, so the build stopped: the site would have routed and proxied no language prefix. Check the build's credentials and what their role may read. A Drupal that doesn't answer is a warning, as is any failure in development.                                                                                                                                                                                                            |
+| `DRUXT_E02001` | `druxt.schema.filter` excluded a display Drupal has. The entity doesn't render anything in that mode. It doesn't render the `default` display in its place. Add the display's id, or a pattern matching it, to `druxt.schema.filter`.                                                                                                                                                                                                                                                                  |
+| `DRUXT_E02002` | The build could not read a bundle's base field overrides. Drupal lists `base_field_override` and omits them for the build's reader. A base field then keeps Drupal's default label, Title where the bundle says Recipe Name. Give the build's credentials the `administer <entity type> fields` permission, or the Druxt Drupal module's `access druxt resources` once it grants the overrides.                                                                                                        |
+| `DRUXT_E04001` | A `DruxtEntityForm`'s `v-model` is an entity of another type than its `type` prop, so the form didn't save, as it saves to its type's endpoint. Give the form the model's type, or a model of the form's type.                                                                                                                                                                                                                                                                                         |
+| `DRUXT_E04002` | `DruxtRouterEntity` rendered a route whose `props` don't include an entity type and uuid, so it didn't render anything. A route Decoupled Router resolves to an entity always has them, so check a wrapper that hands it another route.                                                                                                                                                                                                                                                                |
+| `DRUXT_E04003` | A `DruxtEntity` wrapper read an attribute or relationship the request didn't fetch, as `query.schema` limits a view to the display's fields and the fields the build found in the site's wrappers. Write the field's name in the wrapper's source, add it to `query.fields`, or set `query.schema: false`. The Druxt DevTools tab notes the read too.                                                                                                                                                  |
+| `DRUXT_E04004` | Drupal refused an entity's request. A 400 with includes is read again without them. Any other 4xx, or a failed retry, is logged with its status and the request's shape, and the entity doesn't render anything. The request's shape keeps the parameter names and drops the id and the values. It's logged once per shape, on the server in production too. Check each include is a relationship the bundle serves, such as a wrapper's `druxt.query.include`, and the reader's access to the entity. |
+| `DRUXT_E04005` | A `DruxtEntityForm` field uses a widget Druxt renders as the JSON textarea until a later release, such as `file_generic`, or Layout Builder's widget, which doesn't render anything. The Druxt DevTools tab notes the field. A `DruxtField` wrapper component for the widget renders your own control.                                                                                                                                                                                                 |
+| `DRUXT_E04006` | A form display lists a component that doesn't have a widget or a field, such as a module's extra field, so `DruxtEntityForm` skipped it. The Druxt DevTools tab notes it. A `DruxtEntityForm` wrapper component can render it.                                                                                                                                                                                                                                                                         |
+| `DRUXT_E04007` | Neither the form's credentials nor the build could read the workflow that moderates a bundle, so its moderation state widget is a text input. The build logs it once per bundle, and development once per field, with a Druxt DevTools note. Give the role of the build's credentials, `DRUXT_BUILD_AUTH_CLIENT_ID` and `DRUXT_BUILD_AUTH_CLIENT_SECRET` or `druxt.build.auth`, the "administer workflows" permission, and rebuild.                                                                    |
+| `DRUXT_E04008` | A `DruxtEntity` or `DruxtField` has its `editing` prop set. It renders `DruxtEditControls` first, for an editing module's controls, and its output is otherwise the same. The form display in place, and a field's widget that saves the field alone, come in 2.1.0. The Druxt DevTools tab notes it. Edit the entity with `DruxtEntityForm`, which shares its draft with every editor.                                                                                                                |
+| `DRUXT_E04009` | A reference widget's read of its candidates failed for another reason than a refusal, such as a 500 or a Drupal that didn't answer. The widget offers none and keeps the values it has. It reads again the next time it lists or searches. The Druxt DevTools tab notes the field. Check that Drupal is reachable, and its log for the request.                                                                                                                                                        |
+| `DRUXT_E08001` | Drupal refused to list a theme's block placements, at build or on the server, by answering 401 or 403 or by omitting every placement. The build stops, and the placements route answers 502 with this code. Grant the role the build signs in with `access druxt resources`, from the Druxt Drupal module, or `administer blocks`, and set the build credentials in `druxt.build.auth` or the `DRUXT_BUILD_*` variables.                                                                               |
+| `DRUXT_E08002` | A `DruxtBlock` has none of `id`, `uuid` and `block`, so it has no placement to render. It renders this error in development, and nothing in production. Give it one of the three.                                                                                                                                                                                                                                                                                                                      |
+| `DRUXT_E08003` | A block placement has a visibility condition the frontend cannot check, such as `user_role`, `current_theme` or a contributed one, so the block is hidden. The development tools note it on its region. Set `druxt.blocks.visibility.unknown` to `show` to render such blocks anyway.                                                                                                                                                                                                                  |
+| `DRUXT_E08004` | A bundled block wrapper hands off to a module the site does not install, such as a menu block to `DruxtMenu` without `@druxt/menu`. Block content needs `@druxt/entity`, and a Views block needs `@druxt/views`. Without the module, the block doesn't render anything, and the development tools note it on the block. Add the module, or a wrapper of your own for the plugin.                                                                                                                       |
+| `DRUXT_E08005` | A Views block has its own page size, `items_per_page`, which is not sent yet, as Drupal answers a size outside the display's exposed options with no rows. The view shows its own page size. Set the size on the display in Drupal.                                                                                                                                                                                                                                                                    |
+| `DRUXT_E09001` | Drupal answered 403 or 404 for linkset, JSON:API Menu Items and menu link content, so no menu source is readable and menus render empty. Turn on `system.feature_flags:linkset_endpoint` (Drupal 10.1 and later), install JSON:API Menu Items, or let visitors view menu link content. Restart the server, or clear Druxt's cache, to detect the source again.                                                                                                                                         |
+| `DRUXT_E09002` | A menu source failed to answer the detection other than by refusing, such as a 5xx, a timeout or no response. The warning includes the source and the status. That menu renders empty, nothing is held, and the next read detects again. Check the backend's logs for the failing endpoint.                                                                                                                                                                                                            |
+| `DRUXT_E10001` | Decoupled Router failed to answer for the page a `DruxtBreadcrumb` builds its trail for, such as with a 5xx or no response. The breadcrumb renders this error in development, and nothing in production. A path Drupal answers 404 for is not this error: its trail is the home crumb and any pages above it. Check the backend's logs for `/router/translate-path`.                                                                                                                                   |
+| `DRUXT_E11001` | `DruxtSite` has no theme, so it renders the page alone. Set `druxt.site.theme`, give the `theme` prop, or let the build read the block placements.                                                                                                                                                                                                                                                                                                                                                     |
+| `DRUXT_E11002` | The site's build has no default theme for `DruxtSite`, as the block placements could not be read or Drupal doesn't place any. Set `druxt.site.theme`.                                                                                                                                                                                                                                                                                                                                                  |
+| `DRUXT_E11003` | The decoupled settings did not reach the site's build. Drupal publishes none, refused the build's reader or did not answer. The branding comes from `druxt.site` and the theme and regions from the placements. The `decoupled_settings` Drupal module publishes them, and the build's role needs `read decoupled settings`.                                                                                                                                                                           |
+| `DRUXT_E11004` | No region `DruxtSite` renders holds the theme's main block. The page renders after the regions. Place the main block in a rendered region, or render that region with `druxt.site.regions`.                                                                                                                                                                                                                                                                                                            |
+| `DRUXT_E10002` | A `DruxtBreadcrumb` has a `menu` prop, but `@druxt/menu`, which reads the menu, is not installed. The breadcrumb renders this error in development, and nothing in production. Add `@druxt/menu` to your modules, or leave out `menu` to build the trail from the router.                                                                                                                                                                                                                              |
 
 ## Where to go next
 
