@@ -229,6 +229,9 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * A draft that already exists keeps its edits, over the newer pristine resource. So an editor that comes back
    * after a navigation finds them. `reset` drops them and creates the draft again.
    *
+   * A reset does not undo a write in flight. The draft stays `saving` until that write ends, as a discarded one
+   * does, so no second save starts beside it. The write's result then becomes the draft's pristine resource.
+   *
    * @param target - The entity.
    * @param pristine - The entity as loaded, or a blank resource for a new one.
    * @param options - The prefix, the fields a save may send, the destination, and whether to drop any edits.
@@ -238,7 +241,14 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     const key = draftKey({ ...target, id: target.id || pristine.id })
     const existing = drafts[key]
     if (!existing || options.reset) {
-      drafts[key] = createDraft(target, pristine, options)
+      const fresh = createDraft(target, pristine, options)
+      // The write in flight keeps the draft, and the draft stays the same opening, so the write's result settles it.
+      const writing = existing?.status === 'saving' ? existing.pending : null
+      if (existing && writing) {
+        drafts[key] = { ...fresh, status: 'saving', pending: { destination: writing.destination, payload: writing.payload, discarded: true }, revision: existing.revision + 1 }
+        return key
+      }
+      drafts[key] = fresh
       openings.set(key, ++opened)
       return key
     }
@@ -419,8 +429,9 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
       const result = (await destination.save(saving, context)) || {}
       const data = result.data?.type && result.data.id ? result.data : undefined
       // Drupal's answer is published, so every reader of the entity renders it. The core store holds the one copy of
-      // each resource.
-      if (data && since === flushGeneration(store)) store.addResource({ prefix, resource: { data: copy(data) as never } })
+      // each resource. It is stored as newer than every read already started, so a slower one cannot put the old copy
+      // back.
+      if (data && since === flushGeneration(store)) store.storeResource({ prefix, resource: { data: copy(data) as never } })
       // A flush overtook the write, as a sign-out's does, so its answer is not stored. Any copy the store still holds
       // is from before the write, so it goes too.
       else if (data) store.flushResource({ type: data.type, id: data.id, prefix })

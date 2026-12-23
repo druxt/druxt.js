@@ -5,7 +5,7 @@ import { defineAsyncComponent, defineComponent, h, ref, resolveComponent, toRaw,
 import type { Component, VNode } from 'vue'
 import { createError, useNuxtApp, useState } from '#imports'
 import { DRUXT_LANGUAGES_STATE, druxtModuleEmits, druxtModuleProps, useDruxtLanguages, useDruxtModule, useDruxtModuleContext } from '@druxt/core/runtime'
-import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleProps } from '@druxt/core/runtime'
+import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleProps, DruxtModuleRun } from '@druxt/core/runtime'
 import { useDruxtStore } from '@druxt/core/store'
 import { matchAnyPath, nest, payloadKeys, settle } from './helpers'
 import DruxtTestScriptSetup from './components/DruxtTestScriptSetup.vue'
@@ -139,6 +139,14 @@ describe('useDruxtModule()', () => {
     const key = Object.keys(errors).find((k) => k.startsWith('druxt:DruxtTest:') && errors[k])
     expect(errors[key!]?.statusCode).toBe(404)
     expect(errors[key!]?.data).toEqual({ path: '/x' })
+  })
+
+  // Vue reads `''` as `true` for a prop that lists Boolean before String.
+  it('hands the wrapper an empty string as its model, never true', async () => {
+    const Wrapper = defineComponent({ props: { modelValue: { type: null, default: undefined } }, setup: (p) => () => h('p', JSON.stringify(p.modelValue)) })
+    const wrapper = await mountSuspended(testModule(article, { DruxtTestDefault: Wrapper }), { props: { modelValue: '' } })
+    await settle()
+    expect(wrapper.text()).toBe('""')
   })
 
   it('takes the model from a wrapper that declares update:modelValue, and passes it up', async () => {
@@ -298,6 +306,21 @@ describe('useDruxtModule()', () => {
     await settle(() => expect(wrapper.text()).toBe('wrapper'))
     await wrapper.setProps({ wrapper: false })
     await settle(() => expect(wrapper.text()).toBe('module output'))
+  })
+
+  it('resolves the registered wrapper once the parent stops passing a default slot, and renders the slot when it returns', async () => {
+    const Probe = testModule({ ...article, slots: () => ({ default: () => h('p', 'module output') }) }, {
+      DruxtTestDefault: defineComponent({ setup: () => () => h('p', 'wrapper') }),
+    })
+    const custom = ref(true)
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('div', [h(Probe, null, custom.value ? { default: () => h('h1', 'template') } : undefined)]),
+    }))
+    await settle(() => expect(wrapper.find('h1').text()).toBe('template'))
+    custom.value = false
+    await settle(() => expect(wrapper.text()).toBe('wrapper'))
+    custom.value = true
+    await settle(() => expect(wrapper.find('h1').text()).toBe('template'))
   })
 
   it('lets a wrapper without props read the module context', async () => {
@@ -613,6 +636,139 @@ describe('useDruxtModule()', () => {
     } finally {
       nuxtApp.isHydrating = false
     }
+  })
+
+  // 0.26.0's `isFetchCurrent()` rule, for a run of the pipeline itself: an answer that is no longer for what the
+  // module shows does not become its data.
+  it('keeps the current run\'s state when an older run, overtaken by a changed input, ends after it', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const resource = ref<unknown>(null)
+    // Set by `restore()` alone, as an entity's model is: not declared state.
+    const derived = ref('')
+    const fetchData = vi.fn(async (ctx: DruxtModuleContext) => {
+      const input = (ctx.propsData.value as { input?: string }).input
+      if (input === 'first') await held
+      resource.value = { title: input }
+      derived.value = `from ${input}`
+    })
+    const wrapper = await mountSuspended(nest(defineComponent({
+      name: 'DruxtTest',
+      props: { ...druxtModuleProps, input: { type: String, default: 'first' } },
+      emits: [...druxtModuleEmits],
+      components: { DruxtTestDefault: defineComponent({ props: { resource: Object, derived: String }, setup: (p) => () => h('p', `${(p.resource as { title: string } | null)?.title}, ${p.derived}`) }) },
+      setup: (p) => useDruxtModule(p, {
+        ...article,
+        fetchData,
+        restore: () => { derived.value = `from ${(resource.value as { title: string } | null)?.title}` },
+        state: { resource },
+        watch: () => [p.input],
+        propsData: () => ({ resource: resource.value, derived: derived.value, input: p.input }),
+      }),
+    })))
+    await vi.waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+    await wrapper.setProps({ input: 'second' })
+    await settle(() => expect(wrapper.text()).toBe('second, from second'))
+    // The first run ends after the second: what its hook sets is for an input the module has left.
+    release()
+    await settle()
+    expect(wrapper.text()).toBe('second, from second')
+    expect(fetchData).toHaveBeenCalledTimes(2)
+  })
+
+  it('tells a hook whether its run is still the module\'s newest, as 0.x\'s isFetchCurrent() did', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const answered: Array<[string | undefined, boolean]> = []
+    const configured: boolean[] = []
+    const fetchData = vi.fn(async (ctx: DruxtModuleContext, _settings: unknown, run: DruxtModuleRun) => {
+      const input = (ctx.propsData.value as { input?: string }).input
+      if (input === 'first') await held
+      answered.push([input, run.current()])
+    })
+    const wrapper = await mountSuspended(nest(defineComponent({
+      name: 'DruxtTest',
+      props: { ...druxtModuleProps, input: { type: String, default: 'first' } },
+      emits: [...druxtModuleEmits],
+      setup: (p) => useDruxtModule(p, {
+        ...article,
+        fetchConfig: (_ctx, run) => { configured.push(run.current()) },
+        fetchData,
+        watch: () => [p.input],
+        propsData: () => ({ input: p.input }),
+      }),
+    })))
+    await vi.waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+    await wrapper.setProps({ input: 'second' })
+    await settle(() => expect(answered).toEqual([['second', true]]))
+    release()
+    await settle(() => expect(answered).toHaveLength(2))
+    // The first run's answer is for an input the module has left.
+    expect(answered[1]).toEqual(['first', false])
+    expect(configured).toEqual([true, true])
+  })
+
+  // 0.26.0's case for #940: the language changes while the first language's read is out.
+  it('shows the new language\'s data when the language changes during a read, whichever read ends last', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const resource = ref<unknown>(null)
+    const fetchData = vi.fn(async (ctx: DruxtModuleContext) => {
+      const lang = ctx.lang.value
+      if (lang === 'en') await held
+      resource.value = { title: `In ${lang}` }
+    })
+    const wrapper = await mountSuspended(nest(defineComponent({
+      name: 'DruxtTest',
+      props: druxtModuleProps,
+      emits: [...druxtModuleEmits],
+      components: { DruxtTestDefault: defineComponent({ props: { resource: Object }, setup: (p) => () => h('p', (p.resource as { title: string } | null)?.title) }) },
+      setup: (p) => useDruxtModule(p, { ...article, fetchData, state: { resource }, propsData: () => ({ resource: resource.value }) }),
+    })), { props: { langcode: 'en' } })
+    await vi.waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+    await wrapper.setProps({ langcode: 'es' })
+    await settle(() => expect(wrapper.text()).toBe('In es'))
+    release()
+    await settle()
+    expect(wrapper.text()).toBe('In es')
+  })
+
+  // 0.25.0 kept a module's content on the page while it fetched again (#789).
+  it('keeps its content while it reads again, for a changed input and for a refresh', async () => {
+    let open: () => void = () => {}
+    let context: DruxtModuleContext | undefined
+    const resource = ref<unknown>(null)
+    const fetchData = vi.fn(async (ctx: DruxtModuleContext) => {
+      context = ctx
+      const input = (ctx.propsData.value as { input?: string }).input
+      // Every read after the first waits for the test.
+      if (fetchData.mock.calls.length > 1) await new Promise<void>((resolve) => { open = resolve })
+      resource.value = { title: `${input}, read ${fetchData.mock.calls.length}` }
+    })
+    const wrapper = await mountSuspended(nest(defineComponent({
+      name: 'DruxtTest',
+      props: { ...druxtModuleProps, input: { type: String, default: 'first' } },
+      emits: [...druxtModuleEmits],
+      components: { DruxtTestDefault: defineComponent({ props: { resource: Object }, setup: (p) => () => h('p', (p.resource as { title: string } | null)?.title) }) },
+      setup: (p) => useDruxtModule(p, { ...article, fetchData, state: { resource }, watch: () => [p.input], propsData: () => ({ resource: resource.value, input: p.input }) }),
+    })))
+    await settle(() => expect(wrapper.text()).toBe('first, read 1'))
+    const before = wrapper.html()
+
+    await wrapper.setProps({ input: 'second' })
+    await vi.waitFor(() => expect(fetchData).toHaveBeenCalledTimes(2))
+    await settle()
+    expect(wrapper.html()).toBe(before)
+    open()
+    await settle(() => expect(wrapper.text()).toBe('second, read 2'))
+
+    const shown = wrapper.html()
+    void context!.refresh()
+    await vi.waitFor(() => expect(fetchData).toHaveBeenCalledTimes(3))
+    await settle()
+    expect(wrapper.html()).toBe(shown)
+    open()
+    await settle(() => expect(wrapper.text()).toBe('second, read 3'))
   })
 
   // The server's half is test/standalone/shared.test.ts: only a real server render runs no watcher after setup.

@@ -134,6 +134,7 @@ The module auto-imports these in the app:
 | `setDrupalSettings(connection, tiers, options?)` | Nothing. It sets Drupal's settings for one request. See [Settings from Drupal](#settings-from-drupal).                          |
 | `useDruxtLanguages()`                            | `{ languages, defaultLangcode }`. See [Languages](#languages).                                                                  |
 | `useDruxtFileUrl()`                              | A function that resolves a file URL: `(url) => { url, rewritten }`. See [File URLs](#file-urls).                                |
+| `useDruxtSiteLink()`                             | A function that finds a link to a Drupal file or to the site's own hosts. See [Links from Drupal](#links-from-drupal).          |
 | `defineDruxtClasses(hook)`                       | Nothing. It registers a hook that rewrites class lists. See [Classes](#classes).                                                |
 | `useDruxtClasses()`                              | A function that gives the classes for an element: `(ctx) => string[]`.                                                          |
 | `useDruxtAnchors()`                              | The anchors state: `{ enabled, requiredBy, disabledBy }`. See [Anchors](#anchors).                                              |
@@ -170,7 +171,7 @@ These entry points do not import a framework, so they run on the server, in the 
 | `@druxt/core/classes` | The class naming rules and `resolveDruxtClasses()`                            |
 | `@druxt/core/edit`    | The draft model                                                               |
 | `@druxt/core/fields`  | `resolveEntityFields()`, which decides the fields in an entity request        |
-| `@druxt/core/files`   | `resolveFileUrl()` and `resolveFileUrlsInHtml()`                              |
+| `@druxt/core/files`   | `resolveFileUrl()`, `resolveSiteLink()` and the other file and link rules     |
 | `@druxt/core/markup`  | `filterFieldMarkup()`                                                         |
 | `@druxt/core/routes`  | `DRUXT_API_BASE`, the path of Druxt's own server routes                       |
 
@@ -371,6 +372,26 @@ A wrapper resolves a file URL the same way with `useDruxtFileUrl()`, which is au
 
 `resolveFileUrlsInHtml(html, resolve)` resolves each `src` and `href` under `/sites/<site>/files/` or `/system/files/` inside markup, such as an editor's inline image. It leaves the rest byte for byte.
 
+### Links from Drupal
+
+A link field and a menu link both hold a URL an editor entered. `resolveSiteLink()`, from `@druxt/core/files`, finds the URLs that are not what they look like:
+
+- A path to a Drupal file, under `/sites/<site>/files/` or `/system/files/`, is not a page of the site. It is an `href` to the URL `resolveFileUrl()` gives, under no language prefix.
+- An absolute URL on Drupal's host, or on the host the page is served from, is a page of the site. It is a route: its path, with its query and hash.
+
+Any other URL gets `undefined`, and the caller's own rule applies. `DruxtField` and `DruxtMenuItem` call it first, so a link field and a menu link to one place agree.
+
+In a wrapper, `useDruxtSiteLink()` gives the same answer. It is auto-imported:
+
+```ts
+const siteLink = useDruxtSiteLink()
+siteLink('/sites/default/files/guide.pdf') // { href: 'https://drupal.example.com/sites/default/files/guide.pdf' }
+siteLink('https://drupal.example.com/about?tab=1') // { to: '/about?tab=1' }
+siteLink('/about') // undefined
+```
+
+When Drupal's address is left out of the pages, a URL on Drupal's host is not told from any other.
+
 ### Languages
 
 The JSON:API is proxied under each language's URL prefix as Drupal is configured, such as `/english/jsonapi` for `en`. The build reads the prefixes from Drupal:
@@ -389,6 +410,8 @@ When the read fails:
 With no languages read, the proxy serves only the unprefixed endpoint. A request under a language prefix misses it until a build reads them.
 
 The prefixes are read at build, so rebuild after changing them in Drupal. The client gets the same map. It sends a request in a module's language to Drupal under the prefix that language is served at.
+
+Where the build cannot read a prefix, `druxt.prefixes` gives it, as `{ es: 'spanish' }`. The routes, the proxy and the client all use a prefix set there in place of the one read, and the build doesn't probe for it. Any other language keeps the prefix the build read.
 
 In the app, `useDruxtLanguages()`, which is auto-imported, gives the same languages with their prefixes. It also gives `defaultLangcode`, the language served with no prefix. That is `undefined` when every language has a prefix.
 
@@ -841,6 +864,8 @@ A module that has resources from a request of its own seeds the store with `addR
 - The store does not keep Drupal's `links`, on a resource, its relationships or a collection, so the page payload does not contain a backend URL.
 - The store records partial or full when it adds a resource. A hydrated page tells them apart too.
 
+`storeResource({ resource, prefix })` stores Drupal's answer to a save, as 1.x's `druxt/storeResource` did. A read that started before it does not replace it, whether that read asked for the resource, for a collection that holds it or for a resource that includes it. The edit store publishes a saved entity with it.
+
 `clearCache()` empties the client's caches and every Druxt store:
 
 - It also forgets which resources Drupal denied. An include Drupal grants later is then read again.
@@ -901,17 +926,17 @@ edits.edit(key, 'title', 'About us')
 const { ok, errors } = await edits.save(key, { client: useDruxtClient() })
 ```
 
-| Action                          | What it does                                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `open()`                        | Opens a draft. It keeps the draft's edits, over a newer pristine copy, unless `reset` is `true`. |
-| `edit()`, `update()`            | Change a draft.                                                                                  |
-| `discard()`                     | Drops a draft's edits and errors.                                                                |
-| `close()`                       | Forgets a draft.                                                                                 |
-| `save()`                        | Sends one draft, through its destination.                                                        |
-| `saveAll()`                     | Sends every changed draft, one after another, each through its destination.                      |
-| `hold()`, `release()`           | An editor calls `hold()` while it shows a draft, and `release()` when it stops.                  |
-| `fromAnchor()`, `fromElement()` | Find the draft an inline editor opens on.                                                        |
-| `dirty`                         | Lists the changed drafts, for a save-all control or an unsaved-changes prompt.                   |
+| Action                          | What it does                                                                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `open()`                        | Opens a draft. It keeps the draft's edits, over a newer pristine copy, unless `reset` is `true`. A reset does not undo a write in flight. |
+| `edit()`, `update()`            | Change a draft.                                                                                                                           |
+| `discard()`                     | Drops a draft's edits and errors.                                                                                                         |
+| `close()`                       | Forgets a draft.                                                                                                                          |
+| `save()`                        | Sends one draft, through its destination.                                                                                                 |
+| `saveAll()`                     | Sends every changed draft, one after another, each through its destination.                                                               |
+| `hold()`, `release()`           | An editor calls `hold()` while it shows a draft, and `release()` when it stops.                                                           |
+| `fromAnchor()`, `fromElement()` | Find the draft an inline editor opens on.                                                                                                 |
+| `dirty`                         | Lists the changed drafts, for a save-all control or an unsaved-changes prompt.                                                            |
 
 `saveAll()` never sends a new entity's draft that no editor holds.
 
@@ -1111,6 +1136,26 @@ return useDruxtModule(props, {
 ```
 
 During a server render, a parent bound to an empty ref sees the model only after its next render, which never comes on the server. Render the module's data through its wrapper or `ctx`, not the parent's own markup.
+
+### A run that was overtaken
+
+A changed input or language starts a new run of the pipeline. The run before it is not stopped: its hook goes on from its `await`, and what it sets then is for inputs the module has left. `fetchConfig` and `fetchData` are given their run as the last argument, and `run.current()` tells them whether it is still the newest for the inputs and the language the module has now. 1.x's `isFetchCurrent()` answered the same question.
+
+```ts
+return useDruxtModule(props, {
+  async fetchData(ctx, settings, run) {
+    const rows = await load(ctx)
+    // Another run has started, or the inputs moved on, while this read was out.
+    if (!run.current()) return
+    items.value = rows
+    ctx.model.value = rows
+  },
+  state: { items },
+  watch: () => [props.id],
+})
+```
+
+Core also repairs what a hook that does not check has done. Once an overtaken run ends, the module's `state` is put back from the current run's result, and `restore()` runs. A write that `state` and `restore()` do not cover, such as a request the hook sent, is the hook's own to guard.
 
 ## Development tools
 

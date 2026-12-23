@@ -1,4 +1,4 @@
-import { createError, defineEventHandler, getRouterParam, proxyRequest } from 'h3'
+import { createError, defineEventHandler, getRequestHeader, getRouterParam, removeResponseHeader, sendProxy, setResponseHeader } from 'h3'
 import { useStorage } from 'nitropack/runtime'
 import { settingsAssetName } from '../../utils/decoupled-settings'
 import { DRUXT_SETTINGS_ASSETS_KEY } from '../utils/decoupledSettings'
@@ -16,9 +16,14 @@ export default defineEventHandler(async (event) => {
   const targets = (await useStorage('druxt').getItem<Record<string, string>>(DRUXT_SETTINGS_ASSETS_KEY)) || {}
   const target = targets[name]
   if (!target) throw createError({ statusCode: 404, statusMessage: 'Not Found' })
-  // A file answer carries no cookie, and the proxy sends none of the visitor's: the request is the file's URL alone.
-  return proxyRequest(event, target, {
-    headers: { 'cache-control': 'public, max-age=3600' },
-    fetchOptions: { headers: { accept: event.headers.get('accept') || '*/*' } },
+  // The file's host may be Drupal or another host the settings name, such as a CDN. It gets the file's URL and the
+  // Accept header, and nothing else of the visitor's: no cookie and no token. `proxyRequest()` would forward both.
+  return sendProxy(event, target, {
+    headers: { accept: getRequestHeader(event, 'accept') || '*/*' },
+    onResponse: (event) => {
+      // No cookie from the file's host reaches the visitor, and the file is cached for an hour whatever the host says.
+      removeResponseHeader(event, 'set-cookie')
+      setResponseHeader(event, 'cache-control', 'public, max-age=3600')
+    },
   })
 })

@@ -73,6 +73,12 @@ export default defineNuxtPlugin({
       channel.emit({ type: 'request', request: { id: `browser:${++count}`, side: 'browser', start: performance.now() - origin, duration: 0, ...record } })
     })
     captureRequests(client, () => origin)
+    // Where the navigation in flight began, by the count of the browser's requests. A guard's requests end before
+    // the page changes, and are for the page the navigation reaches. Nuxt calls the hook before its route
+    // middleware. A site with no pages has no such hook, and its middleware runs after this guard.
+    let began: number | undefined
+    nuxtApp.hook('page:loading:start', () => { began = count })
+    nuxtApp.$router.beforeEach(() => { began ??= count })
     // A read that the sign-in's scope refused, and that an anonymous visitor may make. It is named once in the
     // console, with the setting that fixes it.
     let scopeNoted = false
@@ -93,13 +99,22 @@ export default defineNuxtPlugin({
     // The page changes once the navigation has gone through. One that a guard refuses, or that fails, shows no page.
     // `failure` is typed here, as a site with no pages has a router whose `afterEach` names two arguments.
     nuxtApp.$router.afterEach((to, _from, failure?: unknown) => {
+      const since = began
+      began = undefined
       if (failure) return
       const path = isNewPage?.(to.fullPath)
       if (!path) return
+      // The requests this navigation's guards made, read before the page event clears the list.
+      const during = since === undefined
+        ? []
+        : channel.snapshot().requests.filter((request) => request.side === 'browser' && Number(request.id.slice('browser:'.length)) > since)
+      const last = origin
       origin = performance.now()
       setDevtoolsOrigin(origin)
       channel.emit({ type: 'page', path })
       replayServerRequests(path)
+      // On the new page's clock, a guard's request began before the page did.
+      for (const request of during) channel.emit({ type: 'request', request: { ...request, start: request.start + last - origin } })
     })
     // Module sections read their data again on each page, and as modules report.
     let pending: ReturnType<typeof setTimeout> | undefined

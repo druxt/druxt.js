@@ -83,6 +83,11 @@ export interface DruxtDraftWrite {
   payload: DruxtDraftPayload
   /** Set when the draft's edits were discarded while the write ran. The write's result then leaves the draft clean. */
   discarded?: true
+  /**
+   * The fields that have held an edit since that discard. The write's result treats each of them as it does with no
+   * discard: one that is set back to its old value by then stays an edit over the saved value.
+   */
+  touched?: string[]
 }
 
 /** One entity's draft. It is plain data, so any framework's store can hold it. */
@@ -242,6 +247,14 @@ const settle = (pristine: DruxtEditResource, edits: DruxtDraftEdits, order: stri
   return { edits: { attributes, relationships }, dirty }
 }
 
+// The pending write of a draft, with the fields that hold an edit now added to those edited since its discard.
+const touch = (draft: DruxtDraft, dirty: string[]): Pick<DruxtDraft, 'pending'> => {
+  const pending = draft.pending
+  if (!pending?.discarded) return { pending }
+  const touched = [...new Set([...(pending.touched || []), ...dirty])]
+  return { pending: touched.length ? { ...pending, touched } : pending }
+}
+
 /**
  * Sets one field of a draft.
  *
@@ -260,7 +273,8 @@ const settle = (pristine: DruxtEditResource, edits: DruxtDraftEdits, order: stri
 export function editDraft(draft: DruxtDraft, field: string, value: unknown, options: { relationship?: boolean, origin?: string } = {}): DruxtDraft {
   const part = options.relationship ? 'relationships' : 'attributes'
   const edits = { ...draft.edits, [part]: { ...draft.edits[part], [field]: options.relationship ? { data: copy(dataOf(value)) } : fieldValue(value) } }
-  return { ...draft, ...settle(draft.pristine, edits, draft.dirty), status: restage(draft.status), revision: draft.revision + 1, origin: options.origin }
+  const next = settle(draft.pristine, edits, draft.dirty)
+  return { ...draft, ...next, ...touch(draft, next.dirty), status: restage(draft.status), revision: draft.revision + 1, origin: options.origin }
 }
 
 /**
@@ -283,7 +297,7 @@ export function updateDraft(draft: DruxtDraft, resource: Pick<DruxtEditResource,
   }
   const next = settle(draft.pristine, edits, draft.dirty)
   if (asJson(next.edits) === asJson(draft.edits) && asJson(next.dirty) === asJson(draft.dirty)) return draft
-  return { ...draft, ...next, status: restage(draft.status), revision: draft.revision + 1, origin }
+  return { ...draft, ...next, ...touch(draft, next.dirty), status: restage(draft.status), revision: draft.revision + 1, origin }
 }
 
 /**
@@ -452,7 +466,7 @@ export function discardDraft(draft: DruxtDraft, origin?: string): DruxtDraft {
     dirty: [],
     errors: {},
     status: writing ? 'saving' : 'idle',
-    pending: writing ? { ...writing, discarded: true } : null,
+    pending: writing ? { destination: writing.destination, payload: writing.payload, discarded: true } : null,
     revision: draft.revision + 1,
     origin,
   }
@@ -506,9 +520,11 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
     return part === 'relationships' ? asJson(dataOf(value)) !== asJson(dataOf(values[field])) : asJson(value ?? null) !== asJson(values[field])
   }))
   // A sent field with no edit now was set back to its old value while the write ran. Drupal no longer holds that
-  // value, so it becomes the edit. A discard dropped every edit on purpose, so it keeps none.
-  const reverted = (part: 'attributes' | 'relationships') => Object.fromEntries(Object.entries(draft.pending?.discarded ? {} : sent[part])
-    .filter(([field]) => !(field in draft.edits[part]))
+  // value, so it becomes the edit. A discard dropped every edit on purpose, so only a field edited since the discard
+  // is kept this way.
+  const kept = draft.pending?.discarded ? new Set(draft.pending.touched || []) : undefined
+  const reverted = (part: 'attributes' | 'relationships') => Object.fromEntries(Object.entries(sent[part])
+    .filter(([field]) => (!kept || kept.has(field)) && !(field in draft.edits[part]))
     .map(([field, value]): [string, unknown, unknown] => (part === 'relationships'
       ? [field, { data: copy(dataOf(draft.pristine.relationships?.[field])) ?? null }, { data: dataOf(value) }]
       : [field, fieldValue(draft.pristine.attributes?.[field]), value]))

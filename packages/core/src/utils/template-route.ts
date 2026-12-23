@@ -51,8 +51,12 @@ export const templateRoute = (componentsDir: string) => defineEventHandler(async
     throw error
   }
   const file = join(componentsDir, templatePath(request))
-  if (existsSync(file)) throw createError({ statusCode: 409, statusMessage: `${file} exists already.` })
+  const exists = () => createError({ statusCode: 409, statusMessage: `${file} exists already.` })
+  if (existsSync(file)) throw exists()
   await mkdir(dirname(file), { recursive: true })
-  await writeFile(file, renderTemplate(request), { flag: 'wx' })
+  // The check is not the write. Another request may make the file in between, and `wx` never writes over it.
+  await writeFile(file, renderTemplate(request), { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'EEXIST' ? exists() : error
+  })
   return { file }
 })

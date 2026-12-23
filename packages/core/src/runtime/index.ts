@@ -2,7 +2,7 @@
 
 // The module composable, its context, and the props and events every module shares.
 export { useDruxtModule } from './useDruxtModule'
-export type { DruxtModuleContract, DruxtModulePayload } from './useDruxtModule'
+export type { DruxtModuleContract, DruxtModulePayload, DruxtModuleRun } from './useDruxtModule'
 export { DRUXT_MODULE, DRUXT_QUIET, useDruxtModuleContext } from './context'
 export type { DruxtModuleContext } from './context'
 export { druxtModuleEmits, druxtModuleProps } from './props'
@@ -19,7 +19,7 @@ export type { DruxtDevtoolsAction, DruxtDevtoolsApi, DruxtDevtoolsBlock, DruxtDe
 // What the default output is rendered with: classes, anchors, file URLs and links.
 export { defineDruxtClasses, useDruxtClasses } from './classes'
 export { useDruxtAnchors } from './anchors'
-export { useDruxtFileUrl } from './files'
+export { useDruxtFileUrl, useDruxtSiteLink } from './files'
 export { druxtLink } from './link'
 
 // The page's title and the site's languages.

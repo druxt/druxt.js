@@ -1,7 +1,7 @@
 // Drupal's decoupled settings, as the `decoupled_settings` module publishes them, and what Druxt's settings take from
 // them. Nothing here imports Vue, Nuxt or h3.
 
-import { DRUXT_API_BASE } from '@druxt/core/routes'
+import { DRUXT_API_BASE, trimEndSlashes } from '@druxt/core/routes'
 
 /** `druxt.decoupledSettings` in nuxt.config. `false` in its place turns the read off. */
 export interface DruxtDecoupledSettingsOptions {
@@ -85,7 +85,7 @@ export interface DruxtSettingsFromDecoupled {
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
 
-const absolute = (url: string, baseUrl: string): string => (/^https?:\/\//.test(url) ? url : `${baseUrl.replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}`)
+const absolute = (url: string, baseUrl: string): string => (/^https?:\/\//.test(url) ? url : `${trimEndSlashes(baseUrl)}${url.startsWith('/') ? '' : '/'}${url}`)
 
 // A file URL's extension, such as `.svg`, or nothing when it has none worth keeping.
 const extensionOf = (url: string): string => {
@@ -108,14 +108,15 @@ export const settingsAssetName = (name: string): (typeof DRUXT_SETTINGS_ASSET_NA
 /**
  * Finds the config object that holds the theme's settings.
  *
- * It is the one the theme structure names. Without a structure, it is the first exposed object named `<theme>.settings`.
+ * It is the one the theme structure names. When that object is not exposed there is none: another theme's settings
+ * are not the site's. Without a structure, it is the first exposed object named `<theme>.settings`.
  *
  * @param document - The decoupled settings document.
  * @returns The object's name, or undefined when none is exposed.
  */
 export const themeSettingsObject = (document: DruxtDecoupledSettingsDocument): string | undefined => {
   const named = document.theme?.settings_object
-  if (named && document.settings[named]) return named
+  if (named) return document.settings[named] ? named : undefined
   return Object.keys(document.settings).find((name) => name !== 'system.site' && name.endsWith('.settings'))
 }
 

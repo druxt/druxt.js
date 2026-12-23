@@ -14,6 +14,9 @@ import { storeDrupalSettings } from '../storage'
  *
  * The `decoupled_settings` Drupal module is optional. Without it there is one info line, and the settings stay as the
  * site's config has them. A refused reader and a Drupal that does not answer are warnings. Nothing stops the server.
+ *
+ * When a later read finds no settings, or is refused, what an earlier read stored is dropped. When Drupal does not
+ * answer, the last values stay.
  */
 export default defineNitroPlugin(async (nitroApp) => {
   const config = useRuntimeConfig()
@@ -27,6 +30,15 @@ export default defineNitroPlugin(async (nitroApp) => {
     console[level](`[druxt] ${message}`)
   }
 
+  // Drops what an earlier read stored: both tiers, then the files' URLs. Every read that stored set the files' key.
+  // Without that key nothing in the tiers is this plugin's, and another fetcher's settings are left alone.
+  const forget = async (): Promise<void> => {
+    const storage = useStorage('druxt')
+    if ((await storage.getItem(DRUXT_SETTINGS_ASSETS_KEY)) === null) return
+    await storeDrupalSettings('default', { public: {}, server: {} })
+    await storage.removeItem(DRUXT_SETTINGS_ASSETS_KEY)
+  }
+
   const read = async (): Promise<void> => {
     try {
       const client = await useDruxtServerClient()
@@ -36,6 +48,8 @@ export default defineNitroPlugin(async (nitroApp) => {
         if (answer.status === 'missing') log('info', 'Drupal publishes no decoupled settings, so the site\'s settings come from nuxt.config alone. The decoupled_settings Drupal module publishes them. Set `druxt.decoupledSettings: false` to skip the read.')
         else if (answer.status === 'refused') log('warn', 'Drupal refused the reader the decoupled settings, so the site\'s settings come from nuxt.config alone. Grant the role of the build\'s credentials, or the anonymous role, the "read decoupled settings" permission.')
         else log('warn', `Drupal did not answer for the decoupled settings, so the settings stay as they were: ${answer.message || 'no answer'}`)
+        // Drupal answered that there are none for this reader. What an earlier read stored is no longer the site's.
+        if (answer.status !== 'unreachable') await forget()
         return
       }
       // A static build has no server for the asset route. With `static.files` the build copies the two files to the

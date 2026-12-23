@@ -53,6 +53,15 @@ describe('druxtSettingsFromDecoupled()', () => {
     expect(named.public.decoupled).toEqual({ settings: { 'system.site': document().settings['system.site'] } })
   })
 
+  it('joins a file to a base URL that ends in slashes, in linear time', () => {
+    expect(druxtSettingsFromDecoupled(document(), { baseUrl: `${BASE}///`, proxyAssets: false }).public.site.logo).toBe('https://drupal.test/sites/default/files/logo.svg')
+    // A run of slashes before another character took seconds to trim with /\/+$/.
+    const base = `${BASE}${'/'.repeat(100_000)}x`
+    const started = performance.now()
+    expect(druxtSettingsFromDecoupled(document(), { baseUrl: base, proxyAssets: false }).public.site.logo).toBe(`${base}/sites/default/files/logo.svg`)
+    expect(performance.now() - started).toBeLessThan(250)
+  })
+
   it('points the files at Drupal with the proxy off, and serves nothing', () => {
     const tiers = druxtSettingsFromDecoupled(document(), { baseUrl: `${BASE}/`, proxyAssets: false })
     expect(tiers.public.site.logo).toBe('https://drupal.test/sites/default/files/logo.svg')
@@ -80,6 +89,15 @@ describe('druxtSettingsFromDecoupled()', () => {
     expect(themeSettingsObject(doc)).toBe('olivero.settings')
     expect(druxtSettingsFromDecoupled(doc, { baseUrl: BASE }).assets.logo).toBe('https://drupal.test/olivero.svg')
     expect(themeSettingsObject({ settings: { 'system.site': {}, 'claro.settings': {} } })).toBe('claro.settings')
+  })
+
+  it('takes no other theme\'s settings when the object the structure names is not exposed', () => {
+    const doc = document({ settings: { 'system.site': { name: 'A' }, 'claro.settings': { logo: { url: '/claro.svg' }, favicon: { url: '/claro.ico' } } } })
+    expect(doc.theme?.settings_object).toBe('olivero.settings')
+    expect(themeSettingsObject(doc)).toBeUndefined()
+    const tiers = druxtSettingsFromDecoupled(doc, { baseUrl: BASE })
+    expect(tiers.assets).toEqual({})
+    expect(tiers.public.site.logo).toBeUndefined()
   })
 
   // The branding block passes the logo through the file URL helper. A proxied logo is the site's own path, and with
