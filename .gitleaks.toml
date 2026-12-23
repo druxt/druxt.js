@@ -8,7 +8,7 @@
 # job asserts this: it plants a private key at a path the generic-api-key
 # allowlist matches and fails if it is not reported.
 #
-# Two of the three entries are false positives. The third is not: the committed
+# Every entry but one is a false positive. The exception: the committed
 # Simple OAuth private key is deliberately allowlisted under the private-key
 # rule, and stays allowlisted until provisioning generates the pair instead of
 # reading a committed one. It is described in full below rather than reduced to
@@ -83,7 +83,7 @@ id = "private-key"
 id = "generic-api-key"
 
   [rules.allowlist]
-  description = "Rendered example code, and vendored Yarn release bundles"
+  description = "Rendered example code, vendored Yarn release bundles, and the examples' public OAuth client IDs"
   paths = [
     # Built documentation HTML from before 2022. See the note above.
     'api/stores/druxt\.html$',
@@ -98,4 +98,15 @@ id = "generic-api-key"
     # Yarn bundle would have gone unreported. The canary in .gitlab-ci.yml now
     # plants exactly that case and asserts it is still found.
     '\.yarn/releases/yarn-[0-9.]+\.cjs$',
+  ]
+  # The examples' OAuth client IDs. A PKCE client ID is public by design: the
+  # frontend puts it in the authorize URL. The rule fires on one only in
+  # `process.env.X || '<id>'`. Matched by exact value, so any other string in
+  # that shape is still reported.
+  regexes = [
+    # The example backend's Consumer, provisioned by
+    # examples/drupal/.devtools/consumer-set-redirect.php.
+    '^c6e3275c-05cb-45f0-a3c3-c037bf730963$',
+    # The druxt-site example's, in its nuxt.config.js since 072a7150.
+    '^1a6b8816-26de-4b70-bcdf-919600542f03$',
   ]
