@@ -37,6 +37,28 @@ describe('the create action', () => {
     expect(path()).toBe('components/druxt/test/Default.vue')
   })
 
+  it('says nothing of a file whose name gave way while it was being created', async () => {
+    let answer: () => void = () => {}
+    registerEndpoint('/api/_druxt/template', {
+      method: 'POST',
+      handler: defineEventHandler(() => new Promise((resolve) => {
+        answer = () => resolve({ file: '/app/components/druxt/test/NodeArticle.vue' })
+      })),
+    })
+    const template = await mountSuspended(DruxtDevelTemplate, { props })
+    await template.find('button').trigger('click')
+    await settle(() => expect(template.attributes('aria-busy')).toBe('true'))
+    // The module's inputs change, and with them its candidates: the chosen name is no longer one.
+    await template.setProps({ options: ['DruxtTestNodePage', 'DruxtTestDefault'] } as Record<string, unknown>)
+    await settle(() => expect(template.find('.druxt-devel-template__path').text()).toBe('components/druxt/test/NodePage.vue'))
+    answer()
+    await settle()
+    // The file made is the first name's. The tool shows the second, and says nothing was created for it.
+    expect(template.find('[role="status"]').exists()).toBe(false)
+    expect(template.attributes('aria-busy')).toBe('false')
+    expect(template.find('.druxt-devel-template__path').text()).toBe('components/druxt/test/NodePage.vue')
+  })
+
   it('is busy while the request is in flight, then announces done as a status', async () => {
     let answer: () => void = () => {}
     registerEndpoint('/api/_druxt/template', {

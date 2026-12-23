@@ -181,6 +181,24 @@ describe('@druxt/core/edit', () => {
     expect(saved).toMatchObject({ status: 'saved', pending: null, dirty: [], pristine: { attributes: { title: 'Sent' } } })
   })
 
+  it('keeps a field changed after a discard and set back to its old value, as an edit over the saved one', () => {
+    const draft = editDraft(editDraft(draftOf(), 'title', 'B'), 'uid', { data: null }, { relationship: true })
+    const sent = draftPayload(draft)
+    const answer = { ...page, attributes: { ...page.attributes, title: 'B' }, relationships: { uid: { data: null } } }
+    const discarded = discardDraft(startSave(draft, 'jsonapi', sent), 'form')
+    // The editor types on after the discard, and ends on the value from before the save.
+    const retyped = editDraft(editDraft(discarded, 'title', 'C'), 'title', 'About')
+    expect(retyped).toMatchObject({ dirty: [], status: 'saving' })
+    const saved = applySaved(retyped, sent, answer)
+    expect(saved).toMatchObject({ pristine: { attributes: { title: 'B' } }, edits: { attributes: { title: 'About' }, relationships: {} }, dirty: ['title'] })
+    // A form sets its whole resource. Only the field that held an edit since the discard is kept.
+    const form = updateDraft(updateDraft(discarded, { attributes: { ...page.attributes, title: 'C' } }), { attributes: { ...page.attributes } })
+    expect(applySaved(form, sent, answer).dirty).toEqual(['title'])
+    // A discard alone, and a second discard after the typing, still end clean.
+    expect(applySaved(discarded, sent, answer).dirty).toEqual([])
+    expect(applySaved(discardDraft(retyped), sent, answer).dirty).toEqual([])
+  })
+
   it('stages a draft only when the destination took what it holds now', () => {
     const draft = editDraft(draftOf(), 'title', 'B')
     const sent = draftPayload(draft)

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -29,5 +30,15 @@ describe('the Node versions each package declares', () => {
       expect(row.match(/\d+\.\d+/g)).toEqual(['22.19', '24.11'])
       expect(row).toMatch(/\b26\b/)
     }
+  })
+})
+
+// A tool reads a dependency's manifest with `require('<name>/package.json')`. Node refuses a path the `exports` map
+// does not list, so each package lists its own manifest (#891).
+describe('the manifest each package exports', () => {
+  const require = createRequire(join(root, 'package.json'))
+
+  it.each(packages)('@druxt/%s exports its own package.json', (name) => {
+    expect((require(`@druxt/${name}/package.json`) as { name: string }).name).toBe(`@druxt/${name}`)
   })
 })

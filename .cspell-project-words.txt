@@ -11,6 +11,7 @@ Artículos
 autobuild
 Autobuild
 automerge
+Autopurge
 autoupdate
 axios
 behaviour
@@ -20,6 +21,7 @@ bootstrapvue
 bradlc
 browsable
 bsdtar
+buildx
 bundlewatch
 canonicalises
 chunkloaderror
@@ -67,10 +69,13 @@ docgen
 doclet
 doclets
 docroot
+domutils
 dragend
 Drupals
 drush
 druxt
+druxtclass
+druxtentitycontextmixin
 druxtjs
 DSCN
 endswith
@@ -83,6 +88,9 @@ freetype
 frontends
 frontpage
 fullpath
+getentity
+getresource
+getresources
 giget
 gruntfuggly
 homepath
@@ -92,7 +100,9 @@ humanises
 hverlin
 iconify
 ignorecase
+imagetools
 Inicio
+inlines
 inspiración
 intelephense
 interruptible
@@ -144,6 +154,7 @@ minimise
 minimised
 minimises
 mise
+mkdist
 namelist
 navegación
 neighbour
@@ -165,6 +176,7 @@ nuxtjs
 octref
 ohash
 olivero
+oneof
 opcache
 openspec
 pbody
@@ -234,8 +246,10 @@ testid
 Themable
 themable
 Tiempo
+timonwong
 toggleable
 topbar
+Transpiles
 Tricolon
 trixie
 ttfb

@@ -1,4 +1,4 @@
-import { camelize, cloneVNode, computed, createCommentVNode, createTextVNode, Fragment, getCurrentInstance, h, inject, isVNode, onBeforeUnmount, onMounted, onServerPrefetch, provide, renderSlot, resolveDynamicComponent, shallowRef, toRaw, useAttrs, useId, useModel, watch } from 'vue'
+import { camelize, cloneVNode, computed, createCommentVNode, createTextVNode, Fragment, getCurrentInstance, h, inject, isVNode, onBeforeUnmount, onBeforeUpdate, onMounted, onServerPrefetch, provide, renderSlot, resolveDynamicComponent, shallowRef, toRaw, useAttrs, useId, useModel, watch } from 'vue'
 import type { Component, ComponentInternalInstance, Ref, Slot, VNode } from 'vue'
 import { createError, isNuxtError, useAsyncData, useNuxtApp, useRoute } from '#imports'
 import type { DruxtComponentOptionSets, DruxtModuleSettings, DruxtSlot, DruxtSlots, DruxtTemplateConfig } from './types'
@@ -27,9 +27,24 @@ import { declaresEmit, declaresRootless, pickProps, propsObject, readWrapper } f
  *
  * Read anything else in `setup()`, before calling `useDruxtModule()`.
  */
+/** One run of a module's pipeline, as its hooks are given it. */
+export interface DruxtModuleRun {
+  /**
+   * Whether this run is still the module's newest, for the inputs and the language the module has now.
+   *
+   * It is `false` once a newer run has started, the inputs or the language have moved on, or the module has left the
+   * page. 1.x's `isFetchCurrent()` answered the same question.
+   */
+  current: () => boolean
+}
+
 export interface DruxtModuleContract {
-  /** Loads what the wrapper candidates are named from, before a wrapper is chosen. */
-  fetchConfig?: (ctx: DruxtModuleContext) => unknown
+  /**
+   * Loads what the wrapper candidates are named from, before a wrapper is chosen.
+   *
+   * It is also given its run, to check after an `await`. See `fetchData`.
+   */
+  fetchConfig?: (ctx: DruxtModuleContext, run: DruxtModuleRun) => unknown
   /** The naming parts of the wrapper candidates, as option sets, most specific first. */
   componentOptions?: (ctx: DruxtModuleContext) => DruxtComponentOptionSets
   /**
@@ -38,8 +53,21 @@ export interface DruxtModuleContract {
    * Without this hook, the wrapper's settings are used as they are.
    */
   settings?: (ctx: DruxtModuleContext, wrapperSettings: Record<string, unknown>) => DruxtModuleSettings
-  /** Loads the module's data, once the wrapper and its settings are known. */
-  fetchData?: (ctx: DruxtModuleContext, settings: DruxtModuleSettings) => unknown
+  /**
+   * Loads the module's data, once the wrapper and its settings are known.
+   *
+   * A changed input or language starts a new run, and the run before it goes on to its end. `run.current()` tells a
+   * hook, after an `await`, whether its run is still the newest for the inputs the module has. A hook that sets the
+   * module's refs or its model checks it first, and returns when it is `false`.
+   *
+   * @example @lang js
+   * async fetchData(ctx, settings, run) {
+   *   const rows = await load(ctx)
+   *   if (!run.current()) return
+   *   items.value = rows
+   * }
+   */
+  fetchData?: (ctx: DruxtModuleContext, settings: DruxtModuleSettings, run: DruxtModuleRun) => unknown
   /** What the module hands its wrapper, besides the language and the model. */
   propsData?: (ctx: DruxtModuleContext) => Record<string, unknown>
   /** The scoped slots the module renders its wrapper with. */
@@ -436,16 +464,20 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   const registered = (component: string): Component | undefined =>
     (instance.type as { components?: Record<string, Component> }).components?.[component] || instance.appContext.components[component]
 
-  // Whether this instance resolves a wrapper. The slot is read once, as the slots keep their identity. The `wrapper`
-  // prop can change, so it is read each time. The payload follows the answer, so the key carries it.
-  const template = !!instance.slots.default
-  const wantsWrapper = computed(() => (!template && props.wrapper !== false) || (template && !!props.wrapper))
+  // Whether this instance resolves a wrapper. A parent can stop passing the default slot, or start to, and Vue's
+  // slots are not reactive. So the slot's presence is read again before each update, by when Vue has updated the
+  // slots. The `wrapper` prop can change too. The payload follows the answer, so the key carries it.
+  const slotted = shallowRef(!!instance.slots.default)
+  onBeforeUpdate(() => {
+    slotted.value = !!instance.slots.default
+  })
+  const wantsWrapper = computed(() => (!slotted.value && props.wrapper !== false) || (slotted.value && !!props.wrapper))
   const variant = (): string => wantsWrapper.value ? 'wrapper' : 'bare'
 
-  // The pipeline: load the config, choose the wrapper, read its settings, load the data, and build the payload.
-  const pipeline = async (): Promise<DruxtModulePayload> => {
+  // One read: load the config, choose the wrapper, read its settings, load the data, and build the payload.
+  const read = async (run: DruxtModuleRun): Promise<DruxtModulePayload> => {
     try {
-      await contract.fetchConfig?.(ctx)
+      await contract.fetchConfig?.(ctx, run)
     } catch (err) {
       throw toError(err)
     }
@@ -456,7 +488,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     const settings = contract.settings ? contract.settings(ctx, wrapper.druxt) : wrapper.druxt as DruxtModuleSettings
 
     try {
-      await contract.fetchData?.(ctx, settings)
+      await contract.fetchData?.(ctx, settings, run)
     } catch (err) {
       throw toError(err)
     }
@@ -475,17 +507,50 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     return result
   }
 
+  // The runs of the pipeline, counted. A newer run, or inputs that moved to another entry, overtake a run.
+  let runs = 0
+  // Whether the newest run is still in its hooks. It sets the state itself, so the state is not put back under it.
+  let busy = false
+  // The newest run's result with its key. Nuxt assigns a result a few microtasks after the run returns it, and until
+  // then the async data still holds the entry before.
+  let owned: { key: string, result: DruxtModulePayload } | undefined
+
+  // The pipeline is one read, and what follows a read that was overtaken.
+  //
+  // A contract's hooks set the module's state themselves, after an await. A hook can ask its run whether it is still
+  // the newest, and one that does not ask sets the state once the current run has. Nuxt drops only that run's result.
+  // The state is then put back from the current entry, as 0.x's `isFetchCurrent()` kept it.
+  const pipeline = async (): Promise<DruxtModulePayload> => {
+    const run = ++runs
+    const key = dataKey()
+    const current = (): boolean => run === runs && dataKey() === key && !instance.isUnmounted
+    busy = true
+    owned = undefined
+    try {
+      const result = await read({ current })
+      if (run === runs && dataKey() === key) owned = { key, result }
+      return result
+    } finally {
+      if (run === runs) busy = false
+      if (run !== runs || dataKey() !== key) revert()
+    }
+  }
+
   // The key names the data: the module, its language, its inputs and its variant.
   //
   // - A position-based id would be the same on every prerendered page, and Nuxt shares prerendered data by key.
   // - The key is a getter, so a run after an input changes writes under the new inputs' key, not the first run's.
   // - The fallback has the path in it, which keeps it apart across pages.
   // - `useId()` must be read here in setup, never inside the getter.
-  const fallback = `druxt:${name}:${route.path}:${useId()}`
+  // - The fallback carries the language and the variant too. Nuxt starts a run for a key that changed, and only
+  //   defers one for a key with a run already out. A language that changed during a read would otherwise never be
+  //   read: 0.x read it again once the first read settled (#940).
+  const id = `druxt:${name}:${route.path}:${useId()}`
+  const fallback = (): string => `${id}${lang.value ? `:${lang.value}` : ''}:${variant()}`
   // The watch source is a getter that joins the inputs into one string, so it compares by content. The array
   // `contract.watch()` builds is new on each run, and Vue compares watch sources by reference. Watching it directly
   // would run the pipeline again on every unrelated change too.
-  const dataKey = (): string => moduleKey(name, lang.value, variant(), contract.key, contract.watch) ?? fallback
+  const dataKey = (): string => moduleKey(name, lang.value, variant(), contract.key, contract.watch) ?? fallback()
   const asyncData = useAsyncData(dataKey, pipeline, { dedupe: 'defer', watch: [lang, wantsWrapper, ...(contract.watch ? [() => JSON.stringify(contract.watch!())] : [])] })
   // The initial run defers, so instances that share a key share a fetch. An explicit refresh cancels, so a cache
   // clear always starts a new run.
@@ -512,23 +577,17 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   // Runs the pipeline for a miss, past Nuxt's cache. A refresh during hydration, or a refresh of shared prerender
   // data, would answer with the very entry that missed.
   //
-  // The run carries its key. A read that ends after the inputs or the language moved on is dropped, and the state
-  // its hooks set is put back from the current entry.
+  // The run carries its key. A read that ends after the inputs or the language moved on is dropped. The pipeline has
+  // by then put the state its hooks set back from the current entry.
   const rerun = async (): Promise<void> => {
     missed = false
     const key = dataKey()
-    const stale = () => {
-      const current = asyncData.data.value ? toRaw(asyncData.data.value) : undefined
-      for (const [stateKey, state] of Object.entries(contract.state || {})) {
-        if (current && stateKey in current.state) state.value = current.state[stateKey]
-      }
-    }
     try {
       const result = await pipeline()
-      if (dataKey() !== key) return stale()
+      if (dataKey() !== key) return
       asyncData.data.value = result
     } catch (err) {
-      if (dataKey() !== key) return stale()
+      if (dataKey() !== key) return
       asyncData.error.value = err as typeof asyncData.error.value
     }
   }
@@ -545,6 +604,17 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     missed = contract.restore?.(ctx) === false && !producedHere().has(raw) && missedKey !== key
     if (missed) missedKey = key
     if (import.meta.dev && import.meta.client) druxtDevtools()?.emit({ type: 'module:restored', id: String(instance.uid), component: name, key: dataKey() })
+  }
+  // Puts the state back from the current entry, after an overtaken run's hooks set it. The entry is restored as a
+  // payload from elsewhere is: the declared state, then the contract's `restore()`, which sets what it derives.
+  const revert = () => {
+    if (busy || instance.isUnmounted) return
+    const raw = owned?.key === dataKey() ? owned.result : asyncData.data.value ? toRaw(asyncData.data.value) : undefined
+    if (!raw) return
+    seen = undefined
+    produced.delete(raw)
+    apply(raw)
+    if (missed && import.meta.client) void rerun()
   }
   // The development tools know this module before any restore. A note that a contract's `restore()` adds then
   // attaches to this module.
@@ -625,7 +695,8 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   const renderSlots = (): DruxtSlots => {
     const given = new Set(Object.keys(instance.vnode.props || {}).map(camelize))
     const required = Object.entries(propsObject(instance.type.props))
-      .filter(([key, option]) => option.required && (!given.has(key) || (instance.props as Record<string, unknown>)[key] == null))
+      // A prop declared as `null`, which Vue reads as any type, has no options to ask.
+      .filter(([key, option]) => option?.required && (!given.has(key) || (instance.props as Record<string, unknown>)[key] == null))
       .map(([key]) => key)
     if (required.length) return { default: () => debug({ summary: `Missing required props: ${required.join(', ')}.`, visible: true }) }
 
@@ -667,9 +738,9 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     // The module has nothing to render: no wrapper and no element, whatever the site bound. A comment root takes no
     // attributes, so a class on the module goes nowhere, and Vue does not warn about it. A site's default slot is
     // the exception: it sees the empty data and renders.
-    if (!instance.slots.default && contract.empty?.(ctx)) return createCommentVNode('druxt')
+    if (!slotted.value && contract.empty?.(ctx)) return createCommentVNode('druxt')
 
-    const ownsWrapper = !(instance.slots.default && !props.wrapper) && props.wrapper !== false
+    const ownsWrapper = wantsWrapper.value
     const is = ownsWrapper ? payload.is : 'DruxtWrapper'
     const delivered = pickProps(ctx.propsData.value, ownsWrapper ? payload.wrapperProps : [])
     // Vue 3 passes undeclared listeners to a root component. So the module listens only when the wrapper declares

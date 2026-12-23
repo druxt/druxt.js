@@ -13,20 +13,20 @@
   ],
   "configurations": [
     {
-      "name": "Jest: debug the open test file",
+      "name": "Vitest: debug the open test file",
       "type": "node",
       "request": "launch",
       "cwd": "${workspaceFolder}",
-      "program": "${workspaceFolder}/node_modules/jest/bin/jest.js",
+      "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
       "args": [
-        "--runInBand",
-        "--coverage=false",
+        "run",
+        "${relativeFile}",
+        "--no-file-parallelism",
         "--testTimeout=3600000",
-        "--runTestsByPath",
-        "${file}",
         "-t",
         "${input:testName}"
       ],
+      "autoAttachChildProcesses": true,
       "console": "integratedTerminal",
       "skipFiles": ["<node_internals>/**", "**/node_modules/**"]
     },

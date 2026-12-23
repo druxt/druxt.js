@@ -90,7 +90,25 @@ describe('getLanguages()', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
+  // 0.26.0 took a language's prefix from the `prefixes` option, over the one it read (#1054). It is the remedy for a
+  // Drupal whose prefix the build cannot read.
+  it('takes a language\'s prefix from the prefixes option, over the one it reads, with no probe and no warning', async () => {
+    // Drupal serves Spanish under `/spanish` and publishes no decoupled settings, so a probe of `/es` finds nothing.
+    const fetchMock = stubDrupal('https://given.test', { prefixed: [] })
+    const given = { ...options('https://given.test'), prefixes: { es: 'spanish' } }
+    expect(await getLanguages(given)).toEqual([{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'spanish' }])
+    expect(await getLanguagePrefixes(given)).toEqual(['/spanish'])
+    expect(fetchMock.mock.calls.map(([input]) => new URL(input).pathname)).not.toContain('/es/jsonapi')
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('takes the option over a prefix Drupal publishes too', async () => {
+    stubDrupal('https://over.test', { prefixed: [], decoupled: { en: '', es: 'spanish' } })
+    expect(await getLanguages({ ...options('https://over.test'), prefixes: { es: 'hispanic' } })).toEqual([{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'hispanic' }])
+  })
+
   it('reads each language\'s label, for a language switcher', async () => {
+
     stubDrupal('https://labels.test', { labels: { en: 'English', es: 'Spanish' } })
     expect(await getLanguages(options('https://labels.test'))).toEqual([{ langcode: 'en', prefix: '', default: true, label: 'English' }, { langcode: 'es', prefix: 'es', label: 'Spanish' }])
   })

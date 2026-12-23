@@ -20,7 +20,7 @@ echo "==> mise $(mise --version)"
 echo "==> Trusting this repo's .mise.toml"
 mise trust
 
-echo "==> Enabling corepack (Yarn 3, pinned by the packageManager field)"
+echo "==> Enabling corepack (Yarn 4, pinned by the packageManager field)"
 corepack enable
 
 echo "==> Installing monorepo dependencies"

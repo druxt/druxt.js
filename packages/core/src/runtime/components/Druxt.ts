@@ -54,8 +54,8 @@ export default defineComponent({
     inner: { type: [Object, Boolean] as PropType<WrapperOption | boolean>, default: undefined },
     /** An element around the module, as `{ component, propsData }`. None by default. */
     wrapper: { type: [Object, Boolean] as PropType<{ component?: string, propsData?: Record<string, unknown> } | boolean>, default: false },
-    /** The module's `v-model`. */
-    modelValue: { type: [Array, Boolean, Date, Number, Object, String] as PropType<unknown>, default: undefined },
+    /** The module's `v-model`. `String` is listed before `Boolean`, or Vue reads an empty string as `true`. */
+    modelValue: { type: [Array, String, Boolean, Date, Number, Object] as PropType<unknown>, default: undefined },
   },
 
   emits: ['update:modelValue'],

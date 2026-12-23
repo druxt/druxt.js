@@ -56,6 +56,18 @@ describe('the files a static build copies', () => {
     ])
   })
 
+  it('keeps a bracket in a file name, and ends a path before a bracket it did not open', () => {
+    const files = fileCollector('/')
+    files.scan('<img src="/sites/default/files/a(1).jpg"><div style="background: url(/sites/default/files/b.png)"></div>')
+    files.scan('["url(/sites/default/files/d(1).png)","(see /sites/default/files/e.pdf)"]')
+    expect(files.files.map((file) => file.file)).toEqual([
+      '/sites/default/files/a(1).jpg',
+      '/sites/default/files/b.png',
+      '/sites/default/files/d(1).png',
+      '/sites/default/files/e.pdf',
+    ])
+  })
+
   it('reads the paths under the app\'s base URL', () => {
     const files = fileCollector('/docs/')
     files.scan('<img src="/docs/sites/default/files/a.jpg"><img src="/sites/default/files/b.jpg">')

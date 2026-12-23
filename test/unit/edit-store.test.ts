@@ -212,6 +212,22 @@ describe('useDruxtEditStore()', () => {
     expect(hooked.at(-1)).toEqual(['druxt:edit:save', expect.objectContaining({ key, destination: 'jsonapi', ok: true, fields: ['title'], errors: [] })])
   })
 
+  // 0.26.0 stored a save's answer with `druxt/storeResource` (#1019), so a slower read could not put the old copy back.
+  it('publishes the saved resource as newer than a read of it that started before the save', async () => {
+    const { edits, store } = setup()
+    const read = deferred<unknown>()
+    ;(store as unknown as { $druxt: Record<string, unknown> }).$druxt.getResource = vi.fn(() => read.promise)
+    const reading = store.getResource({ type: 'node--page', id: ID, prefix: 'en' })
+    const key = edits.open(target, pristine, { prefix: 'en' })
+    edits.edit(key, 'title', 'Saved')
+    await edits.save(key, { client: writer() })
+    expect(store.peekResource({ type: 'node--page', id: ID, prefix: 'en' })?.attributes?.title).toBe('Saved')
+    // The read answers with the copy from before the save.
+    read.settle({ data: pristine })
+    await reading
+    expect(store.peekResource({ type: 'node--page', id: ID, prefix: 'en' })?.attributes?.title).toBe('Saved')
+  })
+
   it('saves to the site\'s default destination when the draft names none', async () => {
     const { edits } = setup({ destination: 'review' })
     const save = vi.fn(async () => {})
@@ -334,6 +350,25 @@ describe('useDruxtEditStore()', () => {
     expect(await saving).toMatchObject({ ok: true })
     expect(client.createResource).toHaveBeenCalledTimes(1)
     // The entity was created, so the draft is its draft, with no edits.
+    expect(edits.get(draftKey({ type: 'node--page', id: 'created' }))).toMatchObject({ status: 'saved', dirty: [], pending: null })
+  })
+
+  it('keeps a write in flight through a reset, so a new entity is never created twice', async () => {
+    const { edits } = setup()
+    const written = deferred<unknown>()
+    const client = writer(() => written.promise)
+    const blank = { type: 'node--page' }
+    const key = edits.open({ type: 'node--page', local: 'form-1' }, blank)
+    edits.hold(key, 'form')
+    edits.edit(key, 'title', 'New')
+    const saving = edits.save(key, { client })
+    expect(edits.open({ type: 'node--page', local: 'form-1' }, blank, { reset: true })).toBe(key)
+    // The edits are gone, and the write still holds the draft.
+    expect(edits.get(key)).toMatchObject({ dirty: [], status: 'saving' })
+    expect(await edits.save(key, { client })).toEqual({ ok: false, key, errors: [], skipped: 'saving' })
+    written.settle({ data: { data: { type: 'node--page', id: 'created', attributes: { title: 'New' } } } })
+    expect(await saving).toMatchObject({ ok: true })
+    expect(client.createResource).toHaveBeenCalledTimes(1)
     expect(edits.get(draftKey({ type: 'node--page', id: 'created' }))).toMatchObject({ status: 'saved', dirty: [], pending: null })
   })
 

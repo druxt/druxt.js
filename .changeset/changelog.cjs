@@ -382,4 +382,10 @@ const getDependencyReleaseLine = async (changesets, dependenciesUpdated) => {
   return `- Updated dependencies: ${list}.`
 }
 
-module.exports = { getReleaseLine, getDependencyReleaseLine, rewrite, github }
+module.exports = {
+  getReleaseLine,
+  getDependencyReleaseLine,
+  rewrite,
+  github,
+  proseLines,
+}

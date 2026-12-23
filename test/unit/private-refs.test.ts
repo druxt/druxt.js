@@ -46,5 +46,6 @@ describe('private references', () => {
     // The scan surface: the root READMEs, the examples and the scripts.
     expect(files).toEqual(expect.arrayContaining(['README.md', 'examples/README.md', 'scripts/release/check.mjs']))
     expect(found(root, files)).toEqual([])
-  })
+    // Every tracked file is read, which takes seconds on a busy machine: the default five were once too few.
+  }, 60_000)
 })

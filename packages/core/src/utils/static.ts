@@ -117,6 +117,17 @@ export interface DruxtStaticFile {
 /** Escapes a text for use in a regular expression. */
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+// A path up to the first `)` that no `(` in it opened. A file name may hold brackets, as `a(1).jpg` does. A path inside
+// CSS `url(...)`, or in brackets in a text, ends before the bracket that closes those.
+const beforeUnopenedBracket = (path: string): string => {
+  let open = 0
+  for (let at = 0; at < path.length; at++) {
+    if (path[at] === '(') open++
+    else if (path[at] === ')' && open-- === 0) return path.slice(0, at)
+  }
+  return path
+}
+
 /**
  * Collects the files the pages name, from what the build wrote.
  *
@@ -130,12 +141,12 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
  */
 export const fileCollector = (appBaseURL = '/') => {
   const base = trimEndSlashes(appBaseURL)
-  const pattern = new RegExp(`(?<=^|["'=,(\\s])${escapeRegExp(base)}(/sites/[^/"'\\s<>]+/files/[^"'\\s<>\\\\)]+)`, 'g')
+  const pattern = new RegExp(`(?<=^|["'=,(\\s])${escapeRegExp(base)}(/sites/[^/"'\\s<>]+/files/[^"'\\s<>\\\\]+)`, 'g')
   const found = new Map<string, string>()
   return {
     scan(text: string): void {
       for (const match of text.matchAll(pattern)) {
-        const request = match[1]!.replace(/&amp;/g, '&')
+        const request = beforeUnopenedBracket(match[1]!).replace(/&amp;/g, '&')
         const file = request.split(/[?#]/)[0]!
         if (!found.has(file)) found.set(file, request)
       }
