@@ -12,10 +12,10 @@ A change is done when the checks CI runs have passed on your machine, in this se
 Run it from the repository root, in this order, for every change:
 
 ```bash
-yarn lint && yarn build && yarn test:unit
+yarn lint && yarn build && yarn test
 ```
 
-`yarn build` must produce `dist/` output for every package. CI builds before it runs the unit tests, so do the same.
+`yarn build` must produce `dist/` output for every package this line has. It has none yet, and the build then passes with no output. CI builds before it runs the tests, so do the same.
 
 ## Checks for what changed
 
@@ -25,13 +25,11 @@ yarn lint && yarn build && yarn test:unit
 | Source comments or JSDoc           | `yarn lint:prose`, `yarn lint:cspell`                           |
 | `package.json` or `yarn.lock`      | `yarn install --immutable`, `yarn lint:knip`, `yarn lint:audit` |
 | `renovate.json`                    | `yarn lint:renovate`                                            |
-| `examples/` manifests              | `yarn lint:examples`                                            |
-| Package output size                | `yarn bundlewatch`, after `yarn build`                          |
 | `.agents/skills/` or `AGENTS.md`   | `yarn lint:skills`                                              |
 | `scripts/release`                  | `yarn release:check:test`                                       |
-| `scripts/perf-audit`               | `yarn perf:audit:test` under Node 22                            |
+| `scripts/perf-audit`               | `(cd scripts/perf-audit && node --test test/*.test.mjs)`        |
 
-The end-to-end tests run in CI against a Drupal backend. To run them locally, start the backend with `(cd examples/drupal && make build)`, then run `yarn example:druxt-site:test` from the repository root. See `examples/drupal/.devtools/README.md`.
+The examples are not ported to the 2.x line yet, so no end-to-end test runs, in CI or locally, until they are.
 
 ## Failing checks
 
@@ -44,7 +42,7 @@ The end-to-end tests run in CI against a Drupal backend. To run them locally, st
 
 ## Commits
 
-The `pre-commit`, `commit-msg` and `pre-push` hooks run a subset of these checks. Let them run. Commit under the git identity of the person you work for. Leave AI attribution out of the message, such as a `Co-Authored-By: Claude` trailer or a session link. `yarn lint:commit --from upstream/0.x --to HEAD` checks the messages on the branch.
+The `pre-commit`, `commit-msg` and `pre-push` hooks run a subset of these checks. Let them run. Commit under the git identity of the person you work for. Leave AI attribution out of the message, such as a `Co-Authored-By: Claude` trailer or a session link. `yarn lint:commit --from upstream/2.0.x --to HEAD` checks the messages on the branch.
 
 ## Report
 

@@ -3,8 +3,12 @@ name: Performance audit
 on:
   pull_request:
     types: [labeled]
+    # The job is off on this line, whatever the branch is called (see its
+    # `if`). The filters here and on push only keep its skipped runs out of
+    # the list.
+    branches-ignore: ['2.0.x', 'feature/2.0.x-**']
   push:
-    branches: ['*.x']
+    branches: ['*.x', '!2.0.x']
   workflow_dispatch:
     inputs:
       examples:
@@ -30,12 +34,11 @@ concurrency:
 
 jobs:
   perf-audit:
-    # A push carrying a baseline refresh of its own is the previous run's PR landing; skip it so merging
-    # that PR does not queue another audit against numbers that have not moved since.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.label.name == 'perf-audit' ||
-      (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(perf-audit)'))
+    # This copy of the workflow is the 2.x line's, and it is off. A workflow
+    # runs from the ref it is on, so this copy only ever has a 2.x checkout,
+    # whatever the branch is called. The audit is of the 1.x examples, on
+    # Node 16. The 1.x line runs its own copy of this file.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

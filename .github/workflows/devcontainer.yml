@@ -124,18 +124,12 @@ jobs:
           push: ${{ needs.target.outputs.publish == 'true' && 'always' || 'never' }}
           runCmd: |
             set -e
-            node --version | grep -q '^v16\.20\.1$'
+            node --version | grep -q '^v24\.18\.0$'
             php -r "exit(extension_loaded('gd') && extension_loaded('pdo_sqlite') && extension_loaded('sodium') ? 0 : 1);"
             composer --version
             mise --version
             gh --version
             locale -a | grep -qi '^en_AU\.utf-\?8$'
-            command -v Xvfb
-            # The real test of the packages Cypress needs: install its binary
-            # and have it start. The version is the one package.json resolves
-            # to today, and only the system libraries are under test here.
-            npx --yes cypress@13.17.0 install
-            npx --yes cypress@13.17.0 verify
 
   # One tag for both architectures, so the dev container names a single image
   # and each machine pulls its own.

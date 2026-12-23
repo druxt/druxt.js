@@ -60,9 +60,22 @@ jobs:
             set -e
             echo "==> The post-create script a second time: it has to be safe to run again"
             bash .devcontainer/post-create.sh
-            echo "==> Build the packages and run a test"
+            echo "==> The Yarn this checkout pins"
+            # A Yarn that refuses the container's Node prints why and exits
+            # 0, so every yarn step below would pass without running.
+            case "$(node -p "require('./package.json').packageManager")" in
+              "yarn@$(yarn --version)"*) ;;
+              *)
+                echo "yarn --version did not answer the version in package.json's packageManager field:"
+                yarn --version
+                exit 1
+                ;;
+            esac
+            echo "==> Build the packages and run the tests"
+            # This line has no test yet. Its first, with the test harness,
+            # is the one this step then runs.
             yarn build
-            node_modules/.bin/jest --coverage=false packages/router/test/router.test.js
+            yarn test
             echo "==> Install and start the example backend, and ask it for the JSON:API index"
             (cd examples/drupal && make build)
             curl --silent --show-error --fail --output /dev/null http://127.0.0.1:8888/jsonapi

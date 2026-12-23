@@ -28,15 +28,21 @@ name: Release
 # no token. It stays off until the repository variable NPM_PUBLISH is `true`,
 # which is set once each package names this file as its trusted publisher on
 # npmjs.com. Until then the packed tarballs are the dry run.
+#
+# This copy of the workflow is the 2.x line's, and it is off: every job has
+# `if: false`. A workflow runs from the ref it is on, so this copy only ever
+# has a 2.x checkout, whatever the branch is called, and the steps below are
+# the 1.x line's. The 2.x release flow replaces them before alpha.1. The 1.x
+# line runs its own copy of this file. The branch filters below only keep
+# the skipped runs out of the list.
 on:
   push:
-    branches: ['*.x']
+    branches: ['*.x', '!2.0.x']
     paths:
       - '.changeset/*.md'
       - '!.changeset/README.md'
   pull_request:
-    # No branch filter, for the reason given in ci.yml: it matches the base,
-    # so a stacked pull request that changes these paths ran no jobs.
+    branches-ignore: ['2.0.x', 'feature/2.0.x-**']
     paths:
       - .github/workflows/release.yml
       - .changeset/config.json
@@ -62,7 +68,7 @@ jobs:
   # Runs on pull requests too, as a rehearsal. No id-token here: a lifecycle
   # script in a pull request must not be able to reach npm.
   snapshot:
-    if: github.repository == 'druxt/druxt.js'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -149,14 +155,7 @@ jobs:
   # a newer Node than the one the packages build on.
   dev:
     needs: snapshot
-    # workflow_dispatch takes no branch filter and can target a tag, so a tag
-    # named like a release line would otherwise pass the suffix test.
-    if: >-
-      github.event_name != 'pull_request' &&
-      startsWith(github.ref, 'refs/heads/') &&
-      endsWith(github.ref, '.x') &&
-      vars.NPM_PUBLISH == 'true' &&
-      needs.snapshot.outputs.count != '0'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -195,12 +194,7 @@ jobs:
   # format in .changeset/changelog.cjs. The branch test is the dev job's: a
   # manual run can target a tag named like a release line.
   version:
-    if: >-
-      github.repository == 'druxt/druxt.js' &&
-      (github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' &&
-      startsWith(github.ref, 'refs/heads/') &&
-      endsWith(github.ref, '.x')))
+    if: ${{ false }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -264,21 +258,6 @@ jobs:
           version: yarn run version
           title: 'chore(release): version packages'
           commit: 'chore(release): version packages'
-
-      # The action writes a body that names each release, but it finds a
-      # release's changelog section by a heading reading exactly the version,
-      # and scripts/changelog-dates.mjs dates every heading. It found none and
-      # left every changelog out. The working tree is the version commit here,
-      # so the body is rebuilt from its changelogs.
-      - name: Put each release's changelog in the version pull request
-        if: steps.changesets.outputs.pullRequestNumber != ''
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR: ${{ steps.changesets.outputs.pullRequestNumber }}
-        run: |
-          node scripts/release/pr-body.mjs "$GITHUB_SHA" > "$RUNNER_TEMP/version-pr.md"
-          gh pr edit "$PR" --body-file "$RUNNER_TEMP/version-pr.md"
 
       # The publish path below runs only once no changesets are pending. That is
       # correct rather than a limitation: a changeset still pending means its
@@ -348,7 +327,7 @@ jobs:
   # OIDC permission. A rerun skips whatever an earlier attempt published.
   release:
     needs: version
-    if: needs.version.outputs.unpublished != '' && vars.NPM_PUBLISH == 'true'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     # Pauses for a required reviewer before anything reaches npm. Only this
     # job: the dev channel publishes snapshots on every changeset push and
