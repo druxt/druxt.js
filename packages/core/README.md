@@ -49,6 +49,28 @@ npm i @druxt/core@dev
 
 These are unreleased builds. See [development releases](https://druxtjs.org/how-to/use-development-releases) before using one.
 
+## Quick start
+
+With the module installed, a page reads Drupal through the client:
+
+```vue
+<!-- pages/index.vue -->
+<script setup lang="ts">
+const druxt = useDruxtClient()
+const { data: recipes } = await useAsyncData('recipes', () =>
+  druxt.getCollection('node--recipe', { 'page[limit]': 3 }),
+)
+</script>
+
+<template>
+  <ul>
+    <li v-for="recipe in recipes?.data" :key="recipe.id">{{ recipe.attributes?.title }}</li>
+  </ul>
+</template>
+```
+
+`getCollection()` returns the JSON:API document, so the resources are in `recipes.data`.
+
 ## Requirements
 
 Nuxt 4.4.4 or later in the 4.x line, and Vue 3.5.
@@ -74,31 +96,85 @@ Translated routes need Decoupled Router 2.1.0 or later. See the [multilingual gu
 
 The options go in the `druxt` block of `nuxt.config.ts`.
 
-| Option                 | Type                   | Default                | Description                                                                                                                                     |
-| ---------------------- | ---------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `baseUrl`              | `string`               |                        | The Drupal backend URL. **Required.**                                                                                                           |
-| `endpoint`             | `string`               | `'/jsonapi'`           | The JSON:API endpoint path. `api`, `/api` and `/api/` are one path.                                                                             |
-| `siteUrl`              | `string`               | `''`                   | The site's public origin, for its canonical link. Unset, the request's origin is used. Set it in production. Also `NUXT_PUBLIC_DRUXT_SITE_URL`. |
-| `filesUrl`             | `string`               | `''`                   | The origin Drupal's files are served from, such as a CDN's. Unset, `baseUrl` is used. See File URLs.                                            |
-| `proxy.api`            | `boolean`              | `false`                | Proxy API requests via Nuxt ([guide](https://druxtjs.org/how-to/proxy)). See [Proxy](#proxy).                                                   |
-| `proxy.files`          | `boolean\|string`      | `false`                | Proxy Drupal files. A string sets the site, for a multi-site's directory.                                                                       |
-| `proxy.trustForwarded` | `boolean`              | `false`                | Pass on a front proxy's forwarding headers. Server only. See [Proxy](#proxy).                                                                   |
-| `cache`                | `false\|object`        | On in production       | The server cache. `false` turns it off. Development runs without it. See [Server cache](#server-cache).                                         |
-| `auth`                 | `object`               | Off                    | Signs visitors in through Drupal's Simple OAuth module, as Signing in describes.                                                                |
-| `classes`              | `boolean\|object`      | `true`                 | Which of Druxt's classes the default output has. See [Classes](#classes).                                                                       |
-| `anchors`              | `boolean\|'dev'`       | `'dev'`                | Whether the default output has its anchors. Read at build. See [Anchors](#anchors).                                                             |
-| `develMessages`        | `'devtools'\|'inline'` | `'devtools'`           | Where development says a module has no wrapper. See [Development tools](#development-tools).                                                    |
-| `decoupledSettings`    | `boolean\|object`      | `true`                 | Reads Drupal's decoupled settings, as [Settings from Drupal](#settings-from-drupal) describes.                                                  |
-| `static`               | `boolean\|object`      | Follows `nitro.static` | The static mode, for a site served with no Drupal at run time, as Static builds describes.                                                      |
-| `build.auth`           | `object`               |                        | The credentials for build-time requests. See Build credentials.                                                                                 |
-| `editing`              | `object`               | See Editing            | Whether the site offers editing, and where a draft saves to.                                                                                    |
-| `connections`          | `object`               |                        | Reserved for a later release. The module warns about each entry and ignores it.                                                                 |
+| Option                 | Type                   | Default                 | Description                                                                                                                                     |
+| ---------------------- | ---------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `baseUrl`              | `string`               |                         | The Drupal backend URL. **Required.**                                                                                                           |
+| `endpoint`             | `string`               | `'/jsonapi'`            | The JSON:API endpoint path. `api`, `/api` and `/api/` are one path.                                                                             |
+| `siteUrl`              | `string`               | `''`                    | The site's public origin, for its canonical link. Unset, the request's origin is used. Set it in production. Also `NUXT_PUBLIC_DRUXT_SITE_URL`. |
+| `filesUrl`             | `string`               | `''`                    | The origin Drupal's files are served from, such as a CDN's. Unset, `baseUrl` is used. See [File URLs](#file-urls).                              |
+| `proxy.api`            | `boolean`              | `false`                 | Proxy API requests via Nuxt ([guide](https://druxtjs.org/how-to/proxy)). See [Proxy](#proxy).                                                   |
+| `proxy.files`          | `boolean\|string`      | `false`                 | Proxy Drupal files. A string sets the site, for a multi-site's directory.                                                                       |
+| `proxy.trustForwarded` | `boolean`              | `false`                 | Pass on a front proxy's forwarding headers. Server only. See [Proxy](#proxy).                                                                   |
+| `cache`                | `false\|object`        | On in production        | The server cache. `false` turns it off. Development runs without it. See [Server cache](#server-cache).                                         |
+| `auth`                 | `object`               | Off                     | Signs visitors in through Drupal's Simple OAuth module, as [Signing in](#signing-in) describes.                                                 |
+| `classes`              | `boolean\|object`      | `true`                  | Which of Druxt's classes the default output has. See [Classes](#classes).                                                                       |
+| `anchors`              | `boolean\|'dev'`       | `'dev'`                 | Whether the default output has its anchors. Read at build. See [Anchors](#anchors).                                                             |
+| `develMessages`        | `'devtools'\|'inline'` | `'devtools'`            | Where development says a module has no wrapper. See [Development tools](#development-tools).                                                    |
+| `decoupledSettings`    | `boolean\|object`      | `true`                  | Reads Drupal's decoupled settings, as [Settings from Drupal](#settings-from-drupal) describes.                                                  |
+| `static`               | `boolean\|object`      | Follows `nitro.static`  | The static mode, for a site served with no Drupal at run time, as [Static builds](#static-builds) describes.                                    |
+| `build.auth`           | `object`               |                         | The credentials for build-time requests. See [Build credentials](#build-credentials).                                                           |
+| `editing`              | `object`               | See [Editing](#editing) | Whether the site offers editing, and where a draft saves to.                                                                                    |
+| `connections`          | `object`               |                         | Reserved for a later release. The module warns about each entry and ignores it.                                                                 |
 
 Each other Druxt module reads its own key, such as `druxt.router`. See the [Nuxt module API](https://druxtjs.org/api/packages/core/module) for the full options list.
 
 The module stops the build when `baseUrl` is empty. It warns about an unknown `develMessages` or `anchors` value, and uses the default.
 
 A page in a build without the Druxt modules gets the client from `useNuxtApp().$druxt`. Auto-imports such as `useDruxtClient()` exist only when the module is registered.
+
+### Composables
+
+The module auto-imports these in the app:
+
+| Composable                                       | What it gives                                                                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `useDruxtClient()`                               | The configured [DruxtClient](#druxtclient).                                                                                     |
+| `useDruxtStore()`                                | The [DruxtStore](#druxtstore).                                                                                                  |
+| `useDruxtSettings(connection?)`                  | The resolved settings. See [Configuration](#configuration).                                                                     |
+| `setDrupalSettings(connection, tiers, options?)` | Nothing. It sets Drupal's settings for one request. See [Settings from Drupal](#settings-from-drupal).                          |
+| `useDruxtLanguages()`                            | `{ languages, defaultLangcode }`. See [Languages](#languages).                                                                  |
+| `useDruxtFileUrl()`                              | A function that resolves a file URL: `(url) => { url, rewritten }`. See [File URLs](#file-urls).                                |
+| `defineDruxtClasses(hook)`                       | Nothing. It registers a hook that rewrites class lists. See [Classes](#classes).                                                |
+| `useDruxtClasses()`                              | A function that gives the classes for an element: `(ctx) => string[]`.                                                          |
+| `useDruxtAnchors()`                              | The anchors state: `{ enabled, requiredBy, disabledBy }`. See [Anchors](#anchors).                                              |
+| `useDruxtEditStore()`                            | The store of drafts. See [The edit store](#the-edit-store).                                                                     |
+| `useDruxtEditing(target?)`                       | `{ enabled, signedIn, permission }`. See [Permission and controls](#permission-and-controls).                                   |
+| `useDruxtModule(props, contract)`                | A module's render function. See [DruxtModule](#druxtmodule).                                                                    |
+| `useDruxtModuleContext()`                        | The context of the module a component renders in, or `undefined` outside one.                                                   |
+| `druxtModuleProps`, `druxtModuleEmits`           | The props and the emits every module declares.                                                                                  |
+| `useDruxtPageTitle()`                            | `{ owner, claim(owner) }`, for the component that renders the page's `h1`.                                                      |
+| `useDruxtDevtools()`                             | `section()`, `event()`, `action()`, `note()` and `removeNote()`. See [Extending the tools](#extending-the-tools-from-a-module). |
+| `useDruxtAuth()`                                 | The sign-in state and actions. Only with `druxt.auth`. See [Signing in](#signing-in).                                           |
+| `DRUXT_AUTH_SIGNED_IN`                           | The `name` of the error a sign-in rejects with while signed in. Only with `druxt.auth`.                                         |
+
+On the server, `useDruxtServerSettings(event)` and `storeDrupalSettings(connection, tiers)` are auto-imported in Nitro. `useDruxtServerClient()` comes from `@druxt/core/server`.
+
+### Components
+
+| Component            | Props                                                | What it renders                                                                                                      |
+| -------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `Druxt`              | `module`, `propsData`, `inner`, `wrapper`, `v-model` | Any Druxt module by name: `module="entity"` renders `DruxtEntity`. No element of its own unless `wrapper` names one. |
+| `DruxtWrapper`       | `moduleAttrs`, `moduleTag`                           | A module's default output, when the site has no wrapper component for it.                                            |
+| `DruxtDebug`         | `json`, `summary`, `visible`, `kind`                 | JSON data, formatted for reading, in development only.                                                               |
+| `DruxtEditControls`  | `type`, `id`, `langcode`, `field`, `delta`           | An editing module's controls. See [Permission and controls](#permission-and-controls).                               |
+| `DruxtAuthLogin`     | `redirect`                                           | The sign-in form. Only with `druxt.auth`. See [The sign-in form](#the-sign-in-form).                                 |
+| `DruxtDevelTemplate` | `component`, `options`, `props`, `slots`, `template` | The development tool that creates a wrapper component. It renders nothing in a production build.                     |
+
+### Entry points
+
+These entry points do not import a framework, so they run on the server, in the browser and outside Nuxt:
+
+| Import                | Holds                                                                         |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `@druxt/core/anchors` | The anchor attributes, `entityAnchors()`, `fieldAnchors()` and `findAnchor()` |
+| `@druxt/core/classes` | The class naming rules and `resolveDruxtClasses()`                            |
+| `@druxt/core/edit`    | The draft model                                                               |
+| `@druxt/core/fields`  | `resolveEntityFields()`, which decides the fields in an entity request        |
+| `@druxt/core/files`   | `resolveFileUrl()` and `resolveFileUrlsInHtml()`                              |
+| `@druxt/core/markup`  | `filterFieldMarkup()`                                                         |
+| `@druxt/core/routes`  | `DRUXT_API_BASE`, the path of Druxt's own server routes                       |
+
+`@druxt/core/kit` has the build-time helpers for Druxt modules, such as `addDruxtDefaults()`, `addDruxtProxy()` and `requireDruxtAnchors()`. `@druxt/core/server` has the server's helpers.
 
 ## Configuration
 
@@ -122,6 +198,24 @@ if (settings.develMessages === 'inline') {
 ```
 
 A server route reads the settings with `useDruxtServerSettings(event)`, which adds the settings Drupal marks server only. A route that needs a secret reads the private `runtimeConfig.druxt`.
+
+### Build credentials
+
+`build.auth` signs the build in to Drupal, so it can read what an anonymous visitor cannot, such as restricted display configuration. It is read at build only.
+
+The build reads the site's languages first, and each request of that read gives up after 30 seconds. A Drupal that takes the connection and never answers then fails the read. The build goes on as it does when it cannot connect to Drupal. The build's other reads, such as the schemas, don't have this limit.
+
+| Option                    | Type     | Falls back to               | Description                                                                      |
+| ------------------------- | -------- | --------------------------- | -------------------------------------------------------------------------------- |
+| `build.auth.clientId`     | `string` | `DRUXT_BUILD_CLIENT_ID`     | The Simple OAuth Consumer the build signs in with.                               |
+| `build.auth.clientSecret` | `string` | `DRUXT_BUILD_CLIENT_SECRET` | The Consumer's secret. With the client id, it is the client credentials grant.   |
+| `build.auth.username`     | `string` | `DRUXT_BUILD_USERNAME`      | A user name. With `password`, the build uses the password grant.                 |
+| `build.auth.password`     | `string` | `DRUXT_BUILD_PASSWORD`      | The user's password.                                                             |
+| `build.auth.scope`        | `string` | `DRUXT_BUILD_SCOPE`         | The scope the build requests. A Simple OAuth token has no roles without a scope. |
+
+`build.auth.clientSecret`, when written in `nuxt.config`, stays in the build-time options for the build client. Other modules can read it at build time, so prefer the environment variable.
+
+The server's own routes do not use the build's credentials. They read theirs at runtime. See [Environment variables](#environment-variables).
 
 ### Classes
 
@@ -246,6 +340,151 @@ The response to the browser:
 - A cookie Drupal sets for its own host is set for the site's host.
 - The response's encoding and length headers are recomputed. The others come back as Drupal sent them.
 
+#### Behind a front proxy
+
+Behind a front proxy, such as a hosting platform's nginx, Drupal sees that proxy as every visitor. Its flood control counts them as one. Set `proxy.trustForwarded`, or `NUXT_DRUXT_PROXY_TRUST_FORWARDED=true` at runtime, to pass the front proxy's headers on:
+
+- The visitor's address is added to the front proxy's `X-Forwarded-For` chain.
+- Its `X-Forwarded-Host`, `X-Forwarded-Proto` and the other forwarding headers pass through.
+
+It is safe only when a front proxy the site trusts sets those headers on every request. Otherwise a browser can forge them. It is server only, in the private runtime config.
+
+#### Druxt's own routes
+
+Druxt's own server routes sit under `/api/_druxt`, such as `/api/_druxt/cache/clear` and `/api/_druxt/auth/token`, in Nitro's `/api` namespace. Modules read the path from `DRUXT_API_BASE`, in `@druxt/core/routes` and `@druxt/core/kit`.
+
+Many Drupal sites serve JSON:API at `/api`. Set `endpoint: '/api'` with `proxy.api` on, and the proxy takes `/api/**`. Druxt's routes and the site's own `server/api` routes answer first, so Drupal never sees them.
+
+- A path under `/api/_druxt` never reaches Drupal. One that no Druxt route takes, such as a `GET` to the `POST` token route, answers 404, where a proxy at `/api/**` would otherwise take it.
+- A route of the site's, or of another module, answers only its own methods. A request to it with another method goes through the proxy to Drupal, such as a `GET` to a `POST`-only `server/api/login.post.ts`. Only Druxt's own paths answer 404 for one.
+- A JSON:API endpoint at or under `/api/_druxt`, with or without a language prefix, fails the build with `DRUXT_E01006`.
+
+### File URLs
+
+Drupal gives a file's URL as a path on its own origin, such as `/sites/default/files/logo.png`. The default output resolves it with `resolveFileUrl()`, from `@druxt/core/files`:
+
+- With `proxy.files` on, a path in the proxied files directory stays on the site.
+- With it off, or for a path outside that directory, the path is made absolute on `druxt.filesUrl`. That is the origin Drupal's files are served from, such as a CDN's. Without it, the path is made absolute on `druxt.baseUrl`. `NUXT_PUBLIC_DRUXT_FILES_URL` sets `filesUrl` at runtime.
+- A static build, as `nuxt generate` makes it, has no server to proxy the files. Its file URLs are absolute, unless `druxt.static.files` keeps a public file on the site. [Static builds](#static-builds) describes that option. With `proxy.files` on and no `static.files`, the build warns once with `DRUXT_E01002`.
+
+A wrapper resolves a file URL the same way with `useDruxtFileUrl()`, which is auto-imported. In development, a field notes a rewritten URL in the Druxt DevTools tab.
+
+`resolveFileUrlsInHtml(html, resolve)` resolves each `src` and `href` under `/sites/<site>/files/` or `/system/files/` inside markup, such as an editor's inline image. It leaves the rest byte for byte.
+
+### Languages
+
+The JSON:API is proxied under each language's URL prefix as Drupal is configured, such as `/english/jsonapi` for `en`. The build reads the prefixes from Drupal:
+
+- The default language's prefix comes from the unprefixed index. A default language with no prefix is served unprefixed.
+- Each other language's prefix comes from a probe at its langcode.
+- When the decoupled_settings module publishes `language.negotiation` to visitors, the build reads every prefix from it. That is the one way to learn a prefix that is neither the langcode nor the default language's.
+- A prefix the build cannot read is taken to be the langcode, with a warning.
+
+When the read fails:
+
+- When Drupal refuses a production build's read of the languages, such as with the wrong build credentials, the build stops with `DRUXT_E01008`. The site would otherwise route and proxy only its default language.
+- When Drupal does not answer, as in a build that cannot connect to it, the build warns once and goes on with no languages.
+- Any failure in development does the same. This lets the site start while Drupal is away.
+
+With no languages read, the proxy serves only the unprefixed endpoint. A request under a language prefix misses it until a build reads them.
+
+The prefixes are read at build, so rebuild after changing them in Drupal. The client gets the same map. It sends a request in a module's language to Drupal under the prefix that language is served at.
+
+In the app, `useDruxtLanguages()`, which is auto-imported, gives the same languages with their prefixes. It also gives `defaultLangcode`, the language served with no prefix. That is `undefined` when every language has a prefix.
+
+```ts
+const { languages, defaultLangcode } = useDruxtLanguages()
+```
+
+### Drupal's address in the pages
+
+Nuxt writes the public runtime config into every page, and `druxt.baseUrl` is in it. When the browser has no use for that address, Druxt leaves it out. The page then contains only the path Drupal is served under, and the browser's client takes the site's own origin. The server still has the whole address.
+
+Druxt leaves it out when all of these hold:
+
+- The browser does not send Drupal a request: the build is static and not `hybrid`, or `proxy.api` is on.
+- The browser does not take a file from it: `druxt.filesUrl` is set, a static build copies its files with `static.files`, or a server proxies them with `proxy.files`.
+- The site does not send a visitor to it to sign in: `druxt.auth` is not set, or on a server `auth.authorizeUrl` is set to an address of your own.
+
+Otherwise the address stays in the pages, because the browser needs it.
+
+With the address left out:
+
+- `useRuntimeConfig().public.druxt.baseUrl` is not Drupal's address in the browser.
+- A file outside Drupal's public files, such as a private file, needs `druxt.filesUrl` for its URL.
+
+### Static builds
+
+`druxt.static` is the static mode, for a site served with no Drupal at run time, as `nuxt generate` makes it.
+
+- Unset, it follows `nitro.static`, which `nuxt generate` sets.
+- `true` turns it on, and `false` turns it off.
+- An object sets the options below, and the mode still follows `nitro.static`. That way, `static: { files: true }` applies to `nuxt generate` and leaves `nuxt build` a server build. Its `enabled` turns the mode on or off.
+
+| Option           | Type                             | Default                | Description                                                                            |
+| ---------------- | -------------------------------- | ---------------------- | -------------------------------------------------------------------------------------- |
+| `static.enabled` | `boolean`                        | Follows `nitro.static` | Turns the static mode on or off, whatever the build.                                   |
+| `static.routes`  | `boolean\|Array<string\|RegExp>` | `true`                 | Prerender Drupal's published pages. A list gives the resource types to prerender.      |
+| `static.files`   | `boolean`                        | `false`                | Keep a public file's URL on the site, and copy each file a page names into the output. |
+| `static.hybrid`  | `boolean`                        | `false`                | With `@druxt/router`, ask Drupal about a page the build did not generate.              |
+
+The mode switches these together:
+
+- File URLs are absolute on `druxt.filesUrl` or `druxt.baseUrl`. See [File URLs](#file-urls).
+- The build prerenders Drupal's published pages.
+- The build writes a prerender manifest, `/api/_druxt/prerender.json` under the app's `baseURL`. It lists the pages the build generated, and the redirect pages it wrote by source, such as the front page's alias.
+- The public config marks the build static, with `files` and `hybrid`. `useDruxtStaticBuild()`, from `@druxt/core/settings`, reads it.
+
+#### The pages a static build prerenders
+
+- Each language's root is a page.
+- So is every published node and taxonomy term of the types the JSON:API index lists. Each is under its language's URL prefix, at its alias when it has one, and otherwise at its system path.
+- The pages are read through the build client. Unpublished content that a signed-in build may see is filtered out by status.
+- A failed read stops the build, because the static site would be missing that type's pages. The error message includes each type and language the build could not list.
+- `routes: false` turns the list off. The build then generates what Nitro's crawler reaches by following links, as a 0.x static build did.
+- A list gives the types to prerender, for a site that renders only some of them: `routes: ['node--article']`, or a RegExp such as `/^node--/`. The build stops on a string that is not one of the site's node or taxonomy term types. A misspelt one would otherwise leave its pages out.
+- The `druxt:prerender` build hook gets the set of paths before Nitro does. A module or the site's `nuxt.config.ts` adds paths to it, or removes them.
+- Nitro's own `nitro.prerender.routes`, and the links it crawls, are added as usual.
+
+A build has no visitor's session, so each page's content is read as an anonymous visitor reads it, whatever credentials the build listed the pages with. Display configuration and block placements are read with the build's credentials.
+
+#### The manifest and the router
+
+Core writes the manifest, and `@druxt/router` reads it. With the router:
+
+- Client navigation reads a generated page's route from its payload, and follows a redirect page from the manifest. It doesn't send Drupal a request.
+- A page the build did not generate answers 404, also with no request to Drupal. The manifest decides, because a static site's visitors may not reach Drupal at all. The build writes the app's `404.html`. Set the static host to serve that file for a path it has no file for. Some hosts do so by default, and others serve a 404 page of their own, which the router never sees. With it, the router gives the 404 on a hard load and on client navigation alike.
+- `hybrid: true` has the router ask Drupal about such a page instead, for a static site beside a live Drupal. It answers 404 when Drupal cannot be reached.
+
+Without the router, the site's own pages decide what an unbuilt path shows, and `hybrid` doesn't change anything.
+
+#### Copying the files
+
+`files: true` copies the files into the build:
+
+- A path in Drupal's public files, under `/sites/<site>/files/`, stays on the site, under the app's `baseURL`.
+- Once the pages are written, the build copies each file a page names, in its HTML or its payload, into the output. It reads the file from `druxt.filesUrl` or `druxt.baseUrl`.
+- An image style's file is made as it is copied.
+- A file Drupal does not answer is left out, with `DRUXT_E01005`.
+- A private file, under `/system/files/`, stays absolute on Drupal.
+
+In development, turn on `proxy.files` so the development server serves the same paths.
+
+```js
+export default defineNuxtConfig({
+  druxt: {
+    baseUrl: 'https://drupal.example.com',
+    static: { files: true },
+  },
+  hooks: {
+    // Leave Drupal's user pages out of the static build.
+    'druxt:prerender'(routes) {
+      for (const route of routes) if (route.startsWith('/user/')) routes.delete(route)
+    },
+  },
+})
+```
+
 ### Settings from Drupal
 
 The [`decoupled_settings`](https://www.drupal.org/project/decoupled_settings) module for Drupal publishes what a frontend's Consumer needs: the site's name, slogan, logo, favicon, theme and regions. Core reads them when Drupal has the module. The module is optional, and without it the settings come from `nuxt.config.ts` alone.
@@ -329,6 +568,163 @@ Core reads Drupal's decoupled settings itself. A module that reads settings from
 - It registers its own option with `addDruxtDefaults()` from `@druxt/core/kit`.
 - For a source that resolves by Consumer, it falls back to the connection's Consumer, which the client exposes as `consumer.id`.
 - The module writes what it reads with `storeDrupalSettings()`, as above.
+
+## Signing in
+
+`druxt.auth` signs visitors in to Drupal through Simple OAuth, with `useDruxtAuth()` and the `DruxtAuthLogin` component:
+
+```ts
+export default defineNuxtConfig({
+  druxt: {
+    baseUrl: 'https://drupal.example',
+    auth: { clientId: 'my-site', password: true },
+  },
+})
+```
+
+| Option                  | Type            | Default                         | Description                                                                                            |
+| ----------------------- | --------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `auth.clientId`         | `string`        |                                 | The Simple OAuth Consumer's client id. **Required** with `auth`.                                       |
+| `auth.clientSecret`     | `string`        |                                 | The Consumer's secret. Prefer `NUXT_DRUXT_AUTH_CLIENT_SECRET` at runtime.                              |
+| `auth.passwordClientId` | `string`        |                                 | The client id of a Consumer of its own for the password grant.                                         |
+| `auth.scope`            | `string`        |                                 | The scopes a signed-in visitor needs, separated by spaces. See [Scope](#scope).                        |
+| `auth.authorizeUrl`     | `string`        | `/oauth/authorize` on `baseUrl` | Where a visitor is sent to sign in on Drupal.                                                          |
+| `auth.login`            | `string\|false` | `'/user/login'`                 | The path of the login page the build adds. `false` adds none. See [Signed-in pages](#signed-in-pages). |
+| `auth.callback`         | `string`        | `'/callback'`                   | The path of the authorization code grant's callback page.                                              |
+| `auth.password`         | `boolean`       | See below                       | Whether the username and password sign-in is offered.                                                  |
+| `auth.exposeToken`      | `boolean`       | `false`                         | Keep the tokens in cookies the page's scripts can read. See [Token cookies](#token-cookies).           |
+
+`password` offers the username and password sign-in, through the `POST /api/_druxt/auth/token` route:
+
+- Left unset, it is on when `auth.clientSecret` or `auth.passwordClientId` is set at build.
+- Set `password: true` when the Consumer's secret arrives only at runtime, in `NUXT_DRUXT_AUTH_CLIENT_SECRET`, or when the Consumer is public and has no secret. The route adds the secret when one is set, and otherwise lets Drupal decide.
+- `password: false` turns the password sign-in off. With `proxy.api` on, the route stays for the authorization code grant and the refresh, and refuses the password grant with a 400.
+
+### Signed-in pages
+
+The build adds two pages. A page the site already has at either path wins.
+
+- A login page at `auth.login`, `/user/login` by default.
+- The authorization code grant's callback page at `auth.callback`, `/callback` by default.
+
+A page that only a signed-in visitor may see names the `druxt-auth` route middleware:
+
+```ts
+definePageMeta({ middleware: 'druxt-auth' })
+```
+
+A signed-out visitor goes to the login page instead, with the page they asked for in the `redirect` query. They come back there once signed in.
+
+- `auth.login: false` leaves the login page out. The middleware then sends a signed-out visitor to `/login`, as druxt-auth 0.x did, so the site's own page there signs them in.
+- For a login page of the site's at another path, set `auth.login` to that path.
+
+### The sign-in form
+
+`DruxtAuthLogin` signs a visitor in with a username and password, when `password` is on, or through Drupal's own sign-in page.
+
+When the visitor is signed in, it shows who is signed in and a **Sign out** button in place of the form. It signs no one in: a visitor signs out before signing in as someone else.
+
+- The server render reads the session's cookies, so a signed-in visitor never sees the form, not even before the page hydrates.
+- Signing out reloads the page the visitor is on, which then shows the form.
+
+```html
+<div class="druxt-auth-login druxt-auth-login--signed-in">
+  <p class="druxt-auth-login__user">Signed in as Editor.</p>
+  <button type="button" class="druxt-auth-login__sign-out">Sign out</button>
+</div>
+```
+
+To replace the markup:
+
+- A `DruxtAuthLoginDefault` wrapper replaces the form, and a `DruxtAuthLoginSignedIn` wrapper replaces the signed-in state.
+- Each takes the props it declares of `busy`, `capabilities`, `credentials`, `error`, `loggedIn`, `user`, `submit`, `signInWithDrupal` and `signOut`.
+- A template in the component's default slot gets them all, and renders both states.
+- `submit()` and `signInWithDrupal()` do nothing while the visitor is signed in, whatever markup calls them.
+
+The pages keep the same rule:
+
+- The login page sends a visitor who is already signed in on to the page in its `redirect` query, from the server.
+- The callback page sends them on to the page the sign-in was for, and exchanges no code.
+
+`useDruxtAuth()` keeps the same rule wherever a site calls it. When the visitor is signed in, `loginWithPassword()` and `loginWithDrupal()` send nothing to the token route or to Drupal, and the session and `user` stay as they are. They reject with an error whose `name` is `DRUXT_AUTH_SIGNED_IN`. The build auto-imports that constant with `useDruxtAuth()`. So a site tells the refusal from a failed sign-in by the name, never by the message:
+
+```ts
+const auth = useDruxtAuth()
+try {
+  await auth.loginWithPassword({ username, password })
+} catch (error) {
+  if ((error as Error).name !== DRUXT_AUTH_SIGNED_IN) throw error
+}
+```
+
+To sign in as someone else, sign out first. `await useDruxtAuth().logout('/user/login')` signs out and reloads the login page, which then shows the form.
+
+### Scope
+
+Set `auth.scope` to the scopes a signed-in visitor needs, separated by spaces.
+
+On Simple OAuth 6, a token has the roles its scopes name, and no others. Each scope grants one role, so the scope list is the role list. A sign-in with no scope gets a token with no roles. Drupal then refuses the signed-in editor what it gives an anonymous visitor, so the site can go blank with a 403.
+
+- The build warns with `DRUXT_E01004` when browser sign-in is on and `auth.scope` is empty.
+- In development, after a sign-in, a read that Drupal refuses the editor and gives an anonymous visitor adds a note to the Druxt DevTools tab. The note names `druxt.auth.scope`.
+
+### Token cookies
+
+With `proxy.api` on and `auth.exposeToken` off, the browser never has a token:
+
+- The token route keeps the access and refresh tokens in `httpOnly` cookies, which no script on the page can read.
+- The proxy turns the access token into the `Authorization` header on each request it sends to Drupal.
+- The browser reads only `druxt.auth.session`, which holds the access token's expiry and no token.
+- `useDruxtAuth()` gives the signed-in state and the user, as before.
+
+The cookies:
+
+- They are on the site's own host, under the app's `baseURL`, with `SameSite=Lax`.
+- They are `Secure` when `druxt.siteUrl` is https, or when the request came over https, which a front proxy names with `proxy.trustForwarded`. A development server on plain http doesn't set `Secure`.
+- A server render reads the same cookies. This lets a signed-in page render signed in.
+- A session cookie that does not decode, such as a bare `%`, counts as none, for the proxy, the token route and the server render alike.
+
+Signing in, refreshing and signing out:
+
+- The password grant, the authorization code grant and the refresh all go through `POST /api/_druxt/auth/token`.
+- A refresh uses the refresh token from its cookie, which only the server reads, and a refused refresh ends the session.
+- A refresh rotates the refresh token, so a test script that keeps a copy of the browser's cookies from before a refresh finds that copy refused.
+- Signing out goes through `POST /api/_druxt/auth/logout`, which clears the cookies.
+- `useDruxtAuth()` does not start a sign-in while the browser has a session.
+- A sign-in through the client itself, `$druxt.auth.loginWithPassword()`, ends the session the browser had as it asks Drupal, as druxt-auth 0.x did. A sign-in that Drupal refuses leaves the browser signed out, never signed in as the user before.
+
+Requests from other sites:
+
+- The token route and the logout route only take requests from the site's own pages.
+- A request whose `Origin` header names another host answers 403. The route doesn't ask Drupal or change a cookie, so another site's form can neither sign a visitor in nor out.
+- With no `Origin`, a `Sec-Fetch-Site` of another site is refused the same way.
+- The site's host is the request's `Host`, or `druxt.siteUrl`'s when set. Behind a front proxy that sends another `Host`, set `druxt.siteUrl`, or `proxy.trustForwarded` for the proxy's `X-Forwarded-Host`. Otherwise every sign-in answers 403.
+
+A token too large for a cookie:
+
+- A browser keeps at most 4096 bytes of one cookie, counting its name, value and attributes. It drops a larger one without a word.
+- When a token would make its cookie larger, the token route sets none of the new session's cookies. A sign-in then leaves the browser signed out.
+- The route answers 502 with `DRUXT_E01007`, which identifies the token and gives its size. It logs the same line on the server.
+- A refresh that answers such a token ends the session.
+- Make Drupal's token smaller: fewer scopes or shorter-lived claims in the Simple OAuth token, or a smaller signing key.
+
+A module that calls Drupal directly from the browser, outside the proxy, needs the token in the browser. `auth.exposeToken: true` keeps the tokens in cookies the page's scripts can read, as druxt-auth 0.x did. It is a weaker setting, because any script on the page can read the tokens. Without `proxy.api`, the browser calls Drupal itself, so the tokens are kept that way too.
+
+### Beside nuxt-auth-utils
+
+A site can sign visitors in with [nuxt-auth-utils](https://github.com/atinux/nuxt-auth-utils) as well as with `druxt.auth`. Each has a separate session. Neither reads the other's cookies, and signing out of one leaves the other signed in.
+
+|               | Druxt                                                                                        | nuxt-auth-utils                                               |
+| ------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Routes        | `POST /api/_druxt/auth/token`, `POST /api/_druxt/auth/logout`, and the rest of `/api/_druxt` | `GET` and `DELETE /api/_auth/session`, and its OAuth handlers |
+| Cookies       | `druxt.auth.*`, with the tokens `httpOnly` and the expiry in `druxt.auth.session`            | `nuxt-session`, sealed with `NUXT_SESSION_PASSWORD`           |
+| In the app    | `useDruxtAuth()`, `DruxtAuthLogin`                                                           | `useUserSession()`, `AuthState`                               |
+| On the server | The proxy adds the `Authorization` header                                                    | `getUserSession()`, `setUserSession()` and the other helpers  |
+
+- The names do not overlap. The build registers both modules' auto-imports.
+- With `proxy.api` on and Drupal's JSON:API at `/api`, both modules' routes answer before the proxy.
+- A request with a method a route does not take, such as a `GET` to a `POST`-only route of the site's, goes through the proxy to Drupal.
+- The proxy sends Drupal only Drupal's own session cookie, so `nuxt-session` never reaches Drupal.
 
 ## Server cache
 
@@ -457,6 +853,151 @@ Further reading:
 - [DruxtStore API](https://druxtjs.org/api/packages/core/runtime/store): its state and actions.
 - [Deprecations](https://druxtjs.org/modules/druxt/deprecations): retired signatures.
 
+## Editing
+
+Editing belongs to core. Every editor of a Drupal entity shares one draft per entity and language, in the edit store. The editors are `DruxtEntityForm` and any inline editor, overlay tool or admin screen. The entity module's README has the design note: what core owns and what a module adds.
+
+| Setting                 | Default     | Description                                                                                                                                                  |
+| ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `editing.enabled`       | `true`      | Whether the site offers editing. `false` makes the permission `denied`.                                                                                      |
+| `editing.destination`   | `'jsonapi'` | The destination a draft saves to when it names none.                                                                                                         |
+| `editing.persistDrafts` | `true`      | Whether a saved entity's draft is kept after its form unmounts. `false` closes it when the form unmounts. `DruxtEntityForm`, from `@druxt/entity`, reads it. |
+
+### The draft model
+
+`@druxt/core/edit` holds the drafts' model. It does not import a framework, so a later adapter for another framework keeps the same drafts. A draft is plain data:
+
+| Key           | Holds                                                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `key`         | `draftKey({ type, id, langcode })`, or a new entity's `local` name in place of its id                                  |
+| `pristine`    | The entity as it was loaded or last saved, field values only                                                           |
+| `edits`       | The changed attributes and relationships, by field, a relationship as `{ data }`                                       |
+| `dirty`       | The changed fields' ids, in the order they changed                                                                     |
+| `errors`      | The last save's or check's JSON:API errors, keyed by `source.pointer`, with `''` for one that doesn't identify a field |
+| `status`      | `idle`, `saving`, `saved`, `failed`, or `staged` when the destination took the change elsewhere                        |
+| `pending`     | The write in flight, its destination and payload, or `null`                                                            |
+| `fields`      | The fields a save may send, such as a form display's, or every field when unset                                        |
+| `destination` | The destination its save goes to, `druxt.editing.destination` when unset                                               |
+
+A draft never contains a token, a credential, Drupal's links or its meta. Pure functions build on it:
+
+| Function                    | What it does                                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `editDraft()`               | Sets a field. A value equal to the pristine one is clean again.                                                                            |
+| `draftPayload()`            | Builds the write: the changed fields of a saved entity, or every field of a new one.                                                       |
+| `applySaved()`              | Takes the saved resource back as pristine. An edit made while the write ran stays.                                                         |
+| `draftField()`              | Gives a field's pristine and edited values, whether it changed, and its errors.                                                            |
+| `findDraft(drafts, anchor)` | Finds the draft an element's anchors name, from `{ entity, type, langcode, field, delta }`.                                                |
+| `anchorOf(element)`         | Reads those anchors from an element and the elements around it. This lets a click inside a rendered field identify its draft and its item. |
+
+### The edit store
+
+`useDruxtEditStore()` is a Pinia store over that model, auto-imported. Drafts live in the browser's app, so they survive navigation. The store keeps them out of its serialized state, so none reaches the payload.
+
+```ts
+const edits = useDruxtEditStore()
+const key = edits.open({ type: 'node--page', id, langcode: 'en' }, entity, { prefix: 'en' })
+edits.edit(key, 'title', 'About us')
+const { ok, errors } = await edits.save(key, { client: useDruxtClient() })
+```
+
+| Action                          | What it does                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `open()`                        | Opens a draft. It keeps the draft's edits, over a newer pristine copy, unless `reset` is `true`. |
+| `edit()`, `update()`            | Change a draft.                                                                                  |
+| `discard()`                     | Drops a draft's edits and errors.                                                                |
+| `close()`                       | Forgets a draft.                                                                                 |
+| `save()`                        | Sends one draft, through its destination.                                                        |
+| `saveAll()`                     | Sends every changed draft, one after another, each through its destination.                      |
+| `hold()`, `release()`           | An editor calls `hold()` while it shows a draft, and `release()` when it stops.                  |
+| `fromAnchor()`, `fromElement()` | Find the draft an inline editor opens on.                                                        |
+| `dirty`                         | Lists the changed drafts, for a save-all control or an unsaved-changes prompt.                   |
+
+`saveAll()` never sends a new entity's draft that no editor holds.
+
+### Destinations
+
+A save goes to a destination. The default is `jsonapi`:
+
+- It POSTs a new entity to Drupal's JSON:API, or PATCHes the changed fields of a saved one.
+- It writes with the client it is given, so Drupal saves as that client's user, through the site's proxy when it has one.
+- The resource Drupal answers becomes the draft's pristine copy and goes into the core store, so every module that reads the entity renders it.
+
+An editing module can add a destination of its own, such as one that opens a change for review:
+
+```ts
+import { defineDruxtEditDestination } from '@druxt/core/edit'
+
+useDruxtEditStore().addDestination(
+  defineDruxtEditDestination({
+    name: 'review',
+    canSave: (draft) => draft.dirty.length > 0,
+    async save(draft, { payload }) {
+      await openChangeRequest(draft.key, payload)
+    },
+  }),
+)
+```
+
+- A destination that answers no resource leaves the draft's edits in place, because Drupal does not hold them. The draft is then `staged`, and `saveAll()` skips it until it changes again. A draft edited while the destination took it is `idle`. The next batch sends it again.
+- A discard while a write runs clears the edits and leaves the draft `saving` until that write ends, so a new entity is never sent twice. The draft is then clean.
+- `saveAll()` sends a new entity's draft only while an editor holds it. One that no editor holds when its turn comes is skipped, with `skipped: 'unheld'`.
+- `canSave()` may answer with a promise.
+- A draft specifies its destination when it is opened. Otherwise `druxt.editing.destination` names the default.
+- A save to a destination that was not added does not run, and development logs `DRUXT_E01003`.
+
+### Hooks
+
+The store fires three app hooks, whichever editor or destination acted:
+
+| Hook                | When                                                                       | Receives                                                                               |
+| ------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `druxt:edit:start`  | A draft's first change, or an editor's `start(key, field)`                 | `{ key, entity: { type, id, langcode }, fields }`                                      |
+| `druxt:edit:save`   | A save ended, through whichever destination ran, or `canSave()` refused it | The same, with `destination`, `payload`, `ok`, `status`, `reason`, `data` and `errors` |
+| `druxt:edit:cancel` | A draft's edits were discarded, as a form's reset does                     | The same as `druxt:edit:start`, its changed fields                                     |
+
+```ts
+export default defineNuxtPlugin((nuxtApp) => {
+  nuxtApp.hook('druxt:edit:save', ({ entity, ok }) => {
+    if (ok) console.log(`Saved ${entity.type} ${entity.id}`)
+  })
+})
+```
+
+`ok` says whether the save went through, and `save()` answers with the same structure.
+
+- A destination that took the change elsewhere and answered no resource is `ok`, with `status: 'staged'`, because Drupal does not hold the change yet. The form's status reads `Staged`.
+- A save whose `canSave()` said no is not `ok`, with `reason: 'refused'`. It didn't send anything.
+
+### Permission and controls
+
+`useDruxtEditing()` says whether the current session can edit:
+
+| Permission | When                                                                                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `denied`   | Editing is turned off, or no user is signed in through the browser's client.                                                                             |
+| `allowed`  | The entity's links include an `update` or `edit-form` relation. A module such as JSON:API Hypermedia adds one only for a user who may update the entity. |
+| `unknown`  | The entity's links don't include such a relation. An editor offers the edit, tries the save and reports Drupal's answer.                                 |
+
+The core store does not keep links. The links come from the editor that read them.
+
+```vue
+<script setup lang="ts">
+const { permission } = useDruxtEditing()
+</script>
+
+<template>
+  <button v-if="permission !== 'denied'" type="button">Edit</button>
+</template>
+```
+
+`DruxtEditControls` is where an editing module renders its controls:
+
+- `DruxtEntity` and `DruxtField` render it first when their `editing` prop is set. Its props are the entity's type, id and language, with the field's id.
+- A wrapper places it with its `editControls` slot.
+- Core's own renders its default slot, with the draft, the field's state in it, whether it changed and the permission. It doesn't render anything without a slot.
+- A module registers its own `DruxtEditControls` with a higher priority to replace it on every entity and field.
+
 ## DruxtModule
 
 A Druxt module turns a contract (wrapper candidates, data, props and slots) into themeable rendering, through `useDruxtModule(props, contract)`.
@@ -464,6 +1005,112 @@ A Druxt module turns a contract (wrapper candidates, data, props and slots) into
 - The [custom module tutorial](https://druxtjs.org/tutorials/first-custom-module) covers building one.
 - [Component resolution](https://druxtjs.org/explanation/component-resolution) covers the mechanism.
 - [DruxtModule API](https://druxtjs.org/api/packages/core/runtime/useDruxtModule).
+
+### Writing a module
+
+A module's name is what its wrapper candidates are built from. In `defineComponent()`, set `name` and return the render function from `setup()`:
+
+```ts
+export default defineComponent({
+  name: 'DruxtRecipes',
+  props: { ...druxtModuleProps, limit: Number },
+  emits: druxtModuleEmits,
+  setup(props) {
+    const recipes = ref([])
+    return useDruxtModule(props, {
+      componentOptions: () => [['default']],
+      async fetchData(ctx) {
+        const query = { 'page[limit]': String(props.limit || 3) }
+        recipes.value = (await ctx.client.getCollection('node--recipe', query, ctx.lang.value)).data
+      },
+      propsData: () => ({ recipes: recipes.value }),
+      state: { recipes },
+      watch: () => [props.limit],
+    })
+  },
+})
+```
+
+In `<script setup>`, the name comes from the file name. Set `defineOptions({ name: 'DruxtRecipes' })` unless the file name is the full module name. Nuxt names `components/druxt/Recipes.vue` `DruxtRecipes`, but the file gives `Recipes`, and development warns about the difference. Render the render function as a component:
+
+```vue
+<script setup lang="ts">
+const props = defineProps(druxtModuleProps)
+defineEmits(druxtModuleEmits)
+const Module = useDruxtModule(props, { componentOptions: () => [['default']] })
+</script>
+
+<template>
+  <Module />
+</template>
+```
+
+A `<script setup>` module passes only `class`, `style` and listeners through to its wrapper. A `defineComponent()` module passes its other attributes too, such as `id` and `data-*`.
+
+### Wrappers
+
+A wrapper is the component a module resolves and hands its data. It is an ordinary component, and `<script setup>` suits it.
+
+- Druxt's bundled block wrappers have no root element of their own. Such a wrapper declares `druxtRootless: true`. The module then renders its element around the wrapper. It puts its classes and anchors, and a class the site sets, on that one element.
+- A contract hook reads the wrapper the module resolved from `ctx.wrapper`.
+- A module renders its default output in place, as `DruxtWrapper` rendered it, when the site gives it neither a wrapper nor attributes and it has no root attributes of its own. The markup is the same either way.
+
+Druxt's components register in two ways. Both resolve by name:
+
+- The components that render on nearly every page register globally and sync: `Druxt`, `DruxtWrapper`, `DruxtRouter`, `DruxtEntity` and `DruxtField`.
+- The rest, such as `DruxtDebug`, `DruxtEntityForm` and `DruxtAuthLogin`, register globally and lazily, as a site's own `Druxt*` components do. Each then loads with the page that uses it.
+
+### The contract's hooks
+
+- The hooks run outside the Nuxt context once they await, so a composable such as `useDruxtClient()` throws there. Use `ctx.client`, `ctx.store` and `ctx.lang`, or read anything else in `setup()` first.
+- Every instance with the same inputs shares one request and one payload entry, and each renders all of it. A hook sets its data on the refs in `state`. An instance that did not fetch gets them restored, and then `restore()` is called.
+- A module's `state` holds references into the stores, such as a menu's store key. It never holds values that depend on the page's route. Under shared prerender data another page reads the same entry, which a server's read again on a miss leaves as it was.
+- A module with nothing to render says so through its contract's `empty()` hook, from its data, such as a menu with no links. While the hook answers `true`, the module renders no wrapper and no element, even for a class the site set on it. A default slot the site passes still renders, with the module's props. An empty state then shows what the slot renders.
+
+### The page title
+
+The page renders one `h1`. A component that renders the page's title calls `useDruxtPageTitle()` in `setup()`, and renders the `h1` only while `claim(owner)` answers `true`.
+
+- The first claim on a page takes the title, so the page title block and the route's full-mode `DruxtEntity` never both render one.
+- When the route identifies an entity, only that entity claims it.
+- On a route with none, the first full `DruxtEntity` does, unless its `page-title` is `false`.
+- A claimant claims for its own page's route. It lets the claim go when it unmounts or is deactivated, so a functional component cannot be one.
+
+### A model from the parent
+
+Core runs `fetchData` whether or not the parent gives a model through `v-model`. Skipping the fetch when the parent gives one is the module's choice. Keep what the module set itself, so its own model is not read back as the parent's:
+
+```ts
+let fetched: unknown
+const given = ref(0)
+watch(
+  () => props.modelValue,
+  (value) => {
+    if (value && toRaw(value) !== toRaw(fetched)) given.value++
+  },
+)
+
+return useDruxtModule(props, {
+  async fetchData(ctx) {
+    const value = ctx.model.value
+    if (value && toRaw(value) !== toRaw(fetched)) {
+      item.value = value // Given by the parent: no request.
+      return
+    }
+    item.value = fetched = await load(ctx)
+    ctx.model.value = item.value
+  },
+  restore(ctx) {
+    const own = !ctx.model.value || toRaw(ctx.model.value) === toRaw(fetched)
+    fetched = item.value
+    if (own) ctx.model.value = item.value
+  },
+  state: { item },
+  watch: () => [props.id, given.value],
+})
+```
+
+During a server render, a parent bound to an empty ref sees the model only after its next render, which never comes on the server. Render the module's data through its wrapper or `ctx`, not the parent's own markup.
 
 ## Development tools
 
