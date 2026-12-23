@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { readPackages } from './check.mjs'
 
 const require = createRequire(import.meta.url)
+const { proseLines } = require('../../.changeset/changelog.cjs')
 
 // The conventional prefix the changelog generator turns into the trailing
 // issue link: `fix(#836): …`, or `feat(#87)!: …` for a breaking change.
@@ -145,9 +146,11 @@ export function lintChangeset(source, packages) {
       problems.push('opens with "fix", which the changelog renders as "Fixed …". Say what is true for the site now, such as "`getSchema()` resolves `false` …".')
     }
     // On 2.x a breaking change is a major, and a major is a breaking change.
-    // A footer inside a fenced block is an example, as the changelog reads it. So is one indented by four spaces
-    // or more, which the pattern leaves out.
-    const breaking = Boolean(bang) || scanFences(body).outside.some((line) => BREAKING_FOOTER.test(line))
+    // A footer in a fenced block, an indented code block or an HTML block is an example. The changelog's own filter
+    // says which lines are prose, so the two never disagree about a footer.
+    const lines = body.split('\n')
+    const isProse = proseLines(lines, {})
+    const breaking = Boolean(bang) || lines.some((line, index) => isProse[index] && BREAKING_FOOTER.test(line))
     for (const bump of ['patch', 'minor']) {
       if (breaking && names.some((name) => releases[name] === bump)) {
         problems.push(`is breaking but releases a ${bump}. A breaking change is a major on 2.x.`)

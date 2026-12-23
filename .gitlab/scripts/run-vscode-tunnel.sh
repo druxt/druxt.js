@@ -36,6 +36,8 @@
 #   VSCODE_TUNNEL_PORT           local port. Default: 8443
 #   VSCODE_TUNNEL_KEEP_ALIVE_MINUTES  how long to hold it. Default: 55
 #                                Keep it under the job timeout.
+#   VSCODE_TUNNEL_POLL_SECONDS   how often the hold checks that the editor
+#                                and the tunnel are still up. Default: 5
 #   CODE_SERVER_VERSION          pinned release. Default below.
 #   CLOUDFLARED_VERSION          pinned release. Default below.
 #   GITLAB_API_TOKEN et al       as required by post-vscode-tunnel-comment.sh.
@@ -64,6 +66,8 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 tunnel_dir="${VSCODE_TUNNEL_DIR:-${CI_PROJECT_DIR:-$PWD}}"
 tunnel_port="${VSCODE_TUNNEL_PORT:-8443}"
 keep_alive_minutes="${VSCODE_TUNNEL_KEEP_ALIVE_MINUTES:-55}"
+# How often the hold checks that the editor and the tunnel are still up.
+poll_seconds="${VSCODE_TUNNEL_POLL_SECONDS:-5}"
 code_server_version="${CODE_SERVER_VERSION:-4.140.0}"
 cloudflared_version="${CLOUDFLARED_VERSION:-2026.7.3}"
 
@@ -325,19 +329,22 @@ echo "  Closes in ${keep_alive_minutes} minutes, or when this job is cancelled."
 echo "================================================"
 echo
 
-# In the background, so a cancel runs the INT TERM trap at once: bash runs a
-# trap only after the foreground command ends, and the runner may kill the
-# job before a long sleep does.
-sleep "$(( keep_alive_minutes * 60 ))" &
-hold_pid=$!
-# The session ends with its timer, or with either service. Waiting for the
-# timer alone would leave a dead URL up until it ran out, and then end the job
-# as a success.
-wait -n "$hold_pid" "$server_pid" "$tunnel_pid" || true
-if kill -0 "$hold_pid" 2>/dev/null; then
-  kill "$hold_pid" 2>/dev/null || true
-  echo "The editor or the tunnel stopped before the session's time was up; their logs follow." >&2
-  tail -n 20 "${work_dir}/code-server.log" >&2 || true
-  tail -n 20 "$tunnel_log" >&2 || true
-  exit 1
-fi
+# The session ends with its time, or with either service. Waiting for the time
+# alone would leave a dead URL up until it ran out, and then end the job as a
+# success. The services are checked every few seconds rather than waited for:
+# `wait -n` can miss a process that ended just before it was called.
+#
+# Each sleep is in the background, so a cancel runs the INT TERM trap at once:
+# bash runs a trap only after the foreground command ends, and the runner may
+# kill the job before a long sleep does.
+hold_until=$(( $(date +%s) + keep_alive_minutes * 60 ))
+while [ "$(date +%s)" -lt "$hold_until" ]; do
+  if ! kill -0 "$server_pid" 2>/dev/null || ! kill -0 "$tunnel_pid" 2>/dev/null; then
+    echo "The editor or the tunnel stopped before the session's time was up; their logs follow." >&2
+    tail -n 20 "${work_dir}/code-server.log" >&2 || true
+    tail -n 20 "$tunnel_log" >&2 || true
+    exit 1
+  fi
+  sleep "$poll_seconds" &
+  wait $!
+done

@@ -1,11 +1,11 @@
 # GitHub CI for the 2.0.x line.
 #
-# The workflows split the repository by line. The 1.x workflows run on the
-# 0.x and *.x release lines, and this file runs on the 2.0.x line and on pull
-# requests based on it or on a stacked 2.0.x feature branch. Two others still
-# run on this line: codeql-analysis.yml, since CodeQL reads the tree rather
-# than the toolchain, and release.yml, whose triggers keep it off 2.0.x until
-# the 2.x release flow returns.
+# Each line has its own copy of the workflows, and a workflow runs from the
+# ref it is on. This file runs on a push to 2.0.x and on every pull request
+# that carries it, whatever the pull request's base is called.
+# codeql-analysis.yml runs on this line too, since CodeQL reads the tree
+# rather than the toolchain. release.yml and perf-audit.yml hold the 1.x
+# line's steps, and every job in this line's copies of them is off.
 #
 # It mirrors the GitLab jobs of the same names in .gitlab-ci.yml that apply on
 # GitHub: lint:js, lint:markdown, lint:cspell, lint:knip, lint:commits,
@@ -26,10 +26,10 @@ name: CI
 on:
   push:
     branches: ['2.0.x']
+  # No branch filter. It would match the pull request's base, and pull
+  # requests on this line are stacked on feature branches of any name, so a
+  # filter left a stacked one with no jobs.
   pull_request:
-    # The filter matches the pull request's base, and pull requests on this
-    # line are stacked on each other, so the feature branches are listed too.
-    branches: ['2.0.x', 'feature/2.0.x-**']
   workflow_dispatch:
 
 permissions:
@@ -136,18 +136,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # Nothing below installs or runs anything from the checkout above, which
-      # on a pull request is the pull request's. Git reads its commits, and
-      # setup-node its .nvmrc. Yarn, the packages and the lint come from a
-      # worktree of the policy commit. An install script of the pull request's
-      # could otherwise change the job around the checks.
+      # on a pull request is the pull request's. Git reads its commits. Node's
+      # version, Yarn, the packages and the lint come from a worktree of the
+      # policy commit. The worktree is outside the checkout, because Yarn
+      # reads a .yarnrc.yml in every directory above the one it runs in. An
+      # install script or a Yarn setting of the pull request's could
+      # otherwise change the job around the checks.
       - name: Check out the commit policy
-        run: git worktree add --detach .policy "$POLICY_SHA"
+        id: policy
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/policy" "$POLICY_SHA"
+          echo "node=$(cat "$RUNNER_TEMP/policy/.nvmrc")" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+          node-version: ${{ steps.policy.outputs.node }}
       - run: corepack enable
       - run: yarn install --immutable
-        working-directory: .policy
+        working-directory: ${{ runner.temp }}/policy
       - name: Commit identity
         if: github.event_name == 'pull_request'
         env:
@@ -168,14 +173,14 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        working-directory: .policy
+        working-directory: ${{ runner.temp }}/policy
         run: yarn lint:commit --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: Lint the pushed commits
         if: github.event_name != 'pull_request'
         env:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
-        working-directory: .policy
+        working-directory: ${{ runner.temp }}/policy
         run: |
           # A new branch, or a manual run, has no previous tip to start from.
           case "$BEFORE" in

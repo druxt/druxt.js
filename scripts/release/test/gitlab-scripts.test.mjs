@@ -181,9 +181,12 @@ printf '#!/usr/bin/env bash\\nprintf "%%s" "\${GITLAB_API_TOKEN:-absent}" > "$ST
 chmod +x "$bin/code-server"
 `
   const CLOUDFLARED = `#!/usr/bin/env bash
+# \`early\`: the URL arrives after the script's first look for it, and the tunnel is gone before its second.
+[ "\${TUNNEL_DIES:-}" != early ] || sleep 0.3
 echo "INF |  https://fake-quick-tunnel.trycloudflare.com  |"
 [ -n "\${TUNNEL_REGISTERS:-}" ] || exit 1
 echo "INF Registered tunnel connection connIndex=0"
+case "\${TUNNEL_DIES:-}" in now | early) exit 1 ;; esac
 [ -z "\${TUNNEL_DIES:-}" ] || { sleep 1; exit 1; }
 exec sleep 30
 `
@@ -206,6 +209,7 @@ exec sleep 30
           STUB: stub,
           VSCODE_TUNNEL_DIR: path.join(stub, 'checkout'),
           VSCODE_TUNNEL_KEEP_ALIVE_MINUTES: '0',
+          VSCODE_TUNNEL_POLL_SECONDS: '1',
           VSCODE_TUNNEL_PASSWORD: 'a password',
           CODE_SERVER_VERSION: '0.0.0',
           ...env,
@@ -244,12 +248,17 @@ exec sleep 30
   })
 
   it('ends the session, and fails, when the tunnel stops before its time is up', () => {
-    const started = Date.now()
-    const result = tunnel({ TUNNEL_REGISTERS: '1', TUNNEL_DIES: '1', VSCODE_TUNNEL_KEEP_ALIVE_MINUTES: '1' })
-    assert.equal(result.status, 1)
-    assert.match(result.stderr, /stopped before the session's time was up/)
-    // It does not wait out the minute for a tunnel that has gone.
-    assert.ok(Date.now() - started < 30_000)
+    // `early` and `now` stop the tunnel as soon as it has registered, before the script starts to hold the session.
+    // With `early` the script is asleep at that moment, and has long since seen the process end by the time it
+    // holds: a wait for the next process to end misses it. `1` stops the tunnel a second later, during the hold.
+    for (const dies of ['early', 'now', '1']) {
+      const started = Date.now()
+      const result = tunnel({ TUNNEL_REGISTERS: '1', TUNNEL_DIES: dies, VSCODE_TUNNEL_KEEP_ALIVE_MINUTES: '1' })
+      assert.equal(result.status, 1, dies)
+      assert.match(result.stderr, /stopped before the session's time was up/, dies)
+      // It does not wait out the minute for a tunnel that has gone.
+      assert.ok(Date.now() - started < 30_000, `${dies}: ${Date.now() - started} ms`)
+    }
   })
 
   it('starts the editor without the token that writes the notes', () => {

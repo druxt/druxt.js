@@ -42,7 +42,7 @@ The examples are not ported to the 2.x line yet, so no end-to-end test runs, in 
 
 ## Commits
 
-The `pre-commit`, `commit-msg` and `pre-push` hooks run a subset of these checks. Let them run. Commit under the git identity of the person you work for. Leave AI attribution out of the message, such as a `Co-Authored-By: Claude` trailer or a session link. `yarn lint:commit --from upstream/0.x --to HEAD` checks the messages on the branch.
+The `pre-commit`, `commit-msg` and `pre-push` hooks run a subset of these checks. Let them run. Commit under the git identity of the person you work for. Leave AI attribution out of the message, such as a `Co-Authored-By: Claude` trailer or a session link. `yarn lint:commit --from upstream/2.0.x --to HEAD` checks the messages on the branch.
 
 ## Report
 

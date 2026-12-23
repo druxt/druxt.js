@@ -374,17 +374,20 @@ lint:commits:
           echo "Could not fetch the target branch; using the diff base's commit policy."
         fi
       fi
+      # The worktree is outside the checkout. Yarn reads a .yarnrc.yml in
+      # every directory above the one it runs in, so inside the checkout the
+      # merge request's own file would configure the install that checks it.
       # A reused runner checkout can still list an earlier run's worktree.
-      git worktree remove --force .policy 2>/dev/null || true
       git worktree prune
-      git worktree add .policy "$POLICY_SHA"
+      POLICY_DIR="$(mktemp -d)/policy"
+      git worktree add "$POLICY_DIR" "$POLICY_SHA"
     - corepack enable
-    - (cd .policy && yarn install --immutable)
-    - (cd .policy && yarn lint:commit --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to "$HEAD_SHA" --verbose)
+    - (cd "$POLICY_DIR" && yarn install --immutable)
+    - (cd "$POLICY_DIR" && yarn lint:commit --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to "$HEAD_SHA" --verbose)
     # The merge request's identity list is used only where the policy commit
     # has none yet.
     - |
-      identities=.policy/.husky/agent-identities
+      identities="$POLICY_DIR/.husky/agent-identities"
       [ -f "$identities" ] || identities=.husky/agent-identities
       if git log --format='%an <%ae>%n%cn <%ce>' "$CI_MERGE_REQUEST_DIFF_BASE_SHA..$HEAD_SHA" | grep -iEf "$identities"; then
         echo "A commit above is made under an AI agent's identity. See AGENTS.md."
