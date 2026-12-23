@@ -1,15 +1,16 @@
 import { AUTH_STORAGE_KEYS, DruxtClient } from '@druxt/client'
 import { consola } from 'consola'
 import { getRequestProtocol } from 'h3'
+import { ref } from 'vue'
 import type { Pinia } from 'pinia'
 import type { AuthStorage } from '@druxt/client'
 import { defineNuxtPlugin, useCookie, useRequestEvent, useRuntimeConfig, useState } from '#app'
 import { languages } from '#druxt/languages'
-import { druxtClientOptions } from '../utils/client-options'
+import { druxtClientOptions, languagePrefixes } from '../utils/client-options'
 import { browserBaseUrl } from '../utils/origin'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '../utils/drupal-settings'
 import { shareRefresh } from '../utils/refresh'
-import { decodeStoredCookie, readDocumentCookie, secureSite } from '../utils/session'
+import { decodeStoredCookie, secureSite, sessionMarkerStorage } from '../utils/session'
 import type { DruxtPrivateConfig, DruxtPublicConfig } from '../types'
 
 /**
@@ -32,7 +33,8 @@ const HIDDEN = new Set<string>([AUTH_STORAGE_KEYS.accessToken, AUTH_STORAGE_KEYS
  * - The server's tokens are httpOnly.
  * - The server keeps the browser's marker, `druxt.auth.session`. It holds the access token's expiry, and no token.
  * - In the browser only the marker is read. It is read from the document's cookies as they stand, because the
- *   server's routes change them.
+ *   server's routes change them. It is read again as each of the client's requests ends, so what depends on it,
+ *   such as `loggedIn` in a computed, follows a session the server ended.
  * - In the browser nothing is written. The server owns every cookie.
  *
  * With `exposeToken`, the tokens are readable by script, as @nuxtjs/auth-next stored them for druxt-auth 0.x.
@@ -43,14 +45,9 @@ const HIDDEN = new Set<string>([AUTH_STORAGE_KEYS.accessToken, AUTH_STORAGE_KEYS
  * @param options.path - The app's base URL.
  * @param options.secure - Whether the cookies are `Secure`.
  */
-const cookieStorage = ({ session, server, path, secure }: { session: boolean, server: boolean, path: string, secure: boolean }): AuthStorage => {
-  if (session && !server) {
-    return {
-      get: (key) => (key === AUTH_STORAGE_KEYS.session ? readDocumentCookie(document.cookie, key) : undefined),
-      set: () => {},
-      remove: () => {},
-    }
-  }
+const cookieStorage = ({ session, server, path, secure }: { session: boolean, server: boolean, path: string, secure: boolean }): AuthStorage & { sync?: () => void } => {
+  // The marker is read through a ref, so `loggedIn` in a computed follows it. `sync()` reads it again.
+  if (session && !server) return sessionMarkerStorage(() => document.cookie, ref<string | undefined>())
   // The cookie refs are created now, in the plugin. A token is read later, in a request interceptor after an await,
   // where Nuxt's context is gone.
   const cookies = Object.fromEntries(Object.values(AUTH_STORAGE_KEYS)
@@ -93,7 +90,7 @@ export default defineNuxtPlugin({
     const browser = import.meta.client && published.baseUrlHidden ? { ...published, baseUrl: browserBaseUrl(published.baseUrl, window.location.origin) } : published
     const options = druxtClientOptions(browser, import.meta.server
       ? { server: true, clientSecret: (config.druxt as Partial<DruxtPrivateConfig> | undefined)?.auth?.clientSecret || process.env.DRUXT_AUTH_CLIENT_SECRET }
-      : { server: false, origin: window.location.origin })
+      : { server: false, origin: window.location.origin, base: config.app.baseURL })
     if (options.auth && 'clientId' in options.auth) {
       const publicConfig = config.public.druxt as unknown as DruxtPublicConfig
       // The private config is read on the server only. The browser has no `druxt` key there, and Nuxt warns when
@@ -117,8 +114,13 @@ export default defineNuxtPlugin({
     options.warnOmitted ??= import.meta.dev
     // Each langcode's URL prefix, as the build read them. A module's language then reaches Drupal under the prefix
     // it is served at, such as `spanish` for `es` on a site that configures one.
-    options.prefixes ??= Object.fromEntries(languages.map((language) => [language.langcode, language.prefix]))
+    options.prefixes = languagePrefixes(languages, options.prefixes)
     const druxt = new DruxtClient(options.baseUrl, options)
+    // Only the server's answers change the session's marker, so the browser reads it again as each request ends.
+    const sync = (options.auth as { storage?: { sync?: () => void } } | undefined)?.storage?.sync
+    if (sync) druxt.onRequest((event) => {
+      if (event.type === 'end') sync()
+    })
 
     if (import.meta.server) {
       const event = useRequestEvent()

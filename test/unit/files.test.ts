@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveFileUrl, resolveFileUrlsInHtml } from '../../packages/core/src/files'
+import { isFilePath, resolveFileUrl, resolveFileUrlsInHtml, resolveSiteLink } from '../../packages/core/src/files'
 
 const baseUrl = 'https://drupal.example.com'
 const path = '/sites/default/files/logo.png'
@@ -8,6 +8,12 @@ describe('resolveFileUrl()', () => {
   it('keeps a path in the proxied files directory on the site, with proxy.files on', () => {
     expect(resolveFileUrl(path, { baseUrl, proxyFiles: true })).toEqual({ url: path, rewritten: false })
     expect(resolveFileUrl('/sites/example/files/a.pdf', { baseUrl, proxyFiles: 'example' })).toEqual({ url: '/sites/example/files/a.pdf', rewritten: false })
+  })
+
+  it('puts a proxied file under the app\'s base URL, where the site serves the proxy', () => {
+    expect(resolveFileUrl(path, { baseUrl, proxyFiles: true, appBaseURL: '/' })).toEqual({ url: path, rewritten: false })
+    expect(resolveFileUrl(path, { baseUrl, proxyFiles: true, appBaseURL: '/docs/' })).toEqual({ url: `/docs${path}`, rewritten: true })
+    expect(resolveFileUrl('/sites/example/files/a.pdf', { baseUrl, proxyFiles: 'example', appBaseURL: '/docs' }).url).toBe('/docs/sites/example/files/a.pdf')
   })
 
   it('makes a path absolute on Drupal\'s base URL with proxy.files off, or outside the proxied directory', () => {
@@ -52,6 +58,24 @@ describe('resolveFileUrlsInHtml()', () => {
     expect(resolveFileUrlsInHtml(body, resolve({ baseUrl, proxyFiles: true, static: true }))).toContain(`src="${baseUrl}/sites/default/files/inline-images/logo.png"`)
   })
 
+  it('reads a value to the quote that opened it, so the other quote may be in a file name', () => {
+    expect(resolveFileUrlsInHtml('<img src="/sites/default/files/Bob\'s.png">', resolve({ baseUrl }))).toBe(`<img src="${baseUrl}/sites/default/files/Bob's.png">`)
+    expect(resolveFileUrlsInHtml('<a href=\'/sites/default/files/a"b.pdf\'>x</a>', resolve({ baseUrl }))).toBe(`<a href='${baseUrl}/sites/default/files/a%22b.pdf'>x</a>`)
+  })
+
+  it('resolves an attribute of a tag only, and leaves the same words in a text alone', () => {
+    const text = '<p>Use src="/sites/default/files/a.png" here.</p><pre>&lt;img src="/sites/default/files/a.png"&gt;</pre>'
+    expect(resolveFileUrlsInHtml(text, resolve({ baseUrl }))).toBe(text)
+    // A `>` inside an earlier attribute's value does not end the tag.
+    expect(resolveFileUrlsInHtml('<img alt="1 > 0" src="/sites/default/files/a.png">', resolve({ baseUrl }))).toBe(`<img alt="1 > 0" src="${baseUrl}/sites/default/files/a.png">`)
+  })
+
+  it('reads long markup with unclosed tags and quotes in a moment', () => {
+    const started = performance.now()
+    for (const part of ['<a "', '<a \'', '<a', '<a src="/sites/default/files/', ' src=']) resolveFileUrlsInHtml(part.repeat(40_000), resolve({ baseUrl }))
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
   it('leaves a path outside the files directories, and an attribute that only ends in src, alone', () => {
     const other = '<img data-src="/sites/default/files/a.png"><a href="/sites/default/about">x</a>'
     expect(resolveFileUrlsInHtml(other, resolve({ baseUrl }))).toBe(other)
@@ -72,3 +96,60 @@ describe('resolveFileUrl() with druxt.static.files', () => {
     expect(resolveFileUrl(path, { baseUrl, proxyFiles: true, staticFiles: true })).toEqual({ url: path, rewritten: false })
   })
 })
+
+// The link rules 0.x gained in 0.26.0 (#1165): Drupal serves its files, and a URL on the site's own hosts is a page.
+describe('isFilePath()', () => {
+  it.each(['/sites/default/files/guide.pdf', '/sites/example.com/files/a/b.png', '/system/files/private.pdf', '/sites/default/files'])('takes %s as a Drupal file', (path) => {
+    expect(isFilePath(path)).toBe(true)
+  })
+
+  it.each(['/sites', '/sites/default', '/files/guide.pdf', '/system/filesystem', '/recipes/sites/default/files/a.pdf', ''])('takes %s as no file', (path) => {
+    expect(isFilePath(path)).toBe(false)
+  })
+
+  it('takes a file below Drupal\'s base path as one', () => {
+    expect(isFilePath('/drupal/sites/default/files/guide.pdf', '/drupal')).toBe(true)
+    expect(isFilePath('/drupal/sites/default/files/guide.pdf', '/drupal/')).toBe(true)
+    expect(isFilePath('/drupal/recipes', '/drupal')).toBe(false)
+    expect(isFilePath('/other/sites/default/files/guide.pdf', '/drupal')).toBe(false)
+  })
+})
+
+describe('resolveSiteLink()', () => {
+  const site = { hosts: ['drupal.example.com', 'www.example.com'], fileUrl: (url: string) => `https://files.example.com${url}` }
+
+  it('links a Drupal file where the site serves Drupal\'s files', () => {
+    expect(resolveSiteLink('/sites/default/files/guide.pdf', site)).toEqual({ href: 'https://files.example.com/sites/default/files/guide.pdf' })
+    expect(resolveSiteLink('/system/files/private.pdf', site)).toEqual({ href: 'https://files.example.com/system/files/private.pdf' })
+    expect(resolveSiteLink('/drupal/sites/default/files/guide.pdf', { ...site, basePath: '/drupal' })).toEqual({ href: 'https://files.example.com/drupal/sites/default/files/guide.pdf' })
+  })
+
+  it('keeps an absolute link to a file as it is', () => {
+    expect(resolveSiteLink('https://drupal.example.com/sites/default/files/guide.pdf', site)).toEqual({ href: 'https://drupal.example.com/sites/default/files/guide.pdf' })
+    expect(resolveSiteLink('https://drupal.example.com/drupal/sites/default/files/guide.pdf', { ...site, basePath: '/drupal' })).toEqual({ href: 'https://drupal.example.com/drupal/sites/default/files/guide.pdf' })
+  })
+
+  it('routes an absolute URL on Drupal\'s host or the site\'s own, with its query and hash', () => {
+    expect(resolveSiteLink('https://drupal.example.com/recipes?tag=12#top', site)).toEqual({ to: '/recipes?tag=12#top' })
+    expect(resolveSiteLink('https://www.example.com/about', site)).toEqual({ to: '/about' })
+    // The scheme is not compared, so an `http:` link to an `https:` site is the site's too.
+    expect(resolveSiteLink('http://drupal.example.com/about', site)).toEqual({ to: '/about' })
+    expect(resolveSiteLink('//www.example.com/about', site)).toEqual({ to: '/about' })
+    expect(resolveSiteLink('https://drupal.example.com', site)).toEqual({ to: '/' })
+  })
+
+  it('leaves every other link to the caller', () => {
+    expect(resolveSiteLink('https://druxtjs.org/guide', site)).toBeUndefined()
+    expect(resolveSiteLink('https://drupal.example.com.evil.test/about', site)).toBeUndefined()
+    expect(resolveSiteLink('ftp://drupal.example.com/file', site)).toBeUndefined()
+    expect(resolveSiteLink('mailto:druxt@example.com', site)).toBeUndefined()
+    expect(resolveSiteLink('/recipes', site)).toBeUndefined()
+    expect(resolveSiteLink('', site)).toBeUndefined()
+    expect(resolveSiteLink('https://drupal.example.com/about', { hosts: [undefined, ''] })).toBeUndefined()
+  })
+
+  it('links a file as it is without a file resolver', () => {
+    expect(resolveSiteLink('/sites/default/files/guide.pdf', {})).toEqual({ href: '/sites/default/files/guide.pdf' })
+  })
+})
+

@@ -71,6 +71,15 @@ describe('Druxt core components', () => {
     expect(wrapper.text()).toBe('m')
   })
 
+  // Vue reads `''` as `true` for a prop that lists Boolean before String.
+  it('<Druxt> hands a module an empty string as its model, never true', async () => {
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(resolveComponent('Druxt'), { module: 'test', modelValue: '' }) }), {
+      global: { components: { DruxtTest: Module, DruxtTestDefault: defineComponent({ props: { modelValue: { type: null, default: undefined } }, setup: (p) => () => h('p', JSON.stringify(p.modelValue)) }) } },
+    })
+    await settle()
+    expect(wrapper.text()).toBe('""')
+  })
+
   // <Druxt> hands its attributes to the module itself, so the element around the module gets none of them: an id
   // appears once, and a click reaches its listener once.
   it('<Druxt> puts its attributes on the module only, not on the element around it', async () => {

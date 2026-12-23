@@ -10,7 +10,7 @@
  * @param key - The module's own key, when its contract gives one.
  * @param inputs - The module's watched inputs, when its contract declares them.
  * @returns The key, or undefined when the module declares neither a key nor inputs. The caller then falls back to a
- * per-instance id.
+ * per-instance id, with the language and the variant.
  */
 export const moduleKey = (name: string, lang: string | undefined, variant: string, key?: () => string, inputs?: () => unknown[]): string | undefined => {
   const suffix = lang ? `:${lang}` : ''

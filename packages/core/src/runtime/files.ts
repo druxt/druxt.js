@@ -1,6 +1,6 @@
-import { useRuntimeConfig } from '#imports'
-import { resolveFileUrl } from '@druxt/core/files'
-import type { DruxtFileUrl } from '@druxt/core/files'
+import { useRequestURL, useRuntimeConfig } from '#imports'
+import { resolveFileUrl, resolveSiteLink } from '@druxt/core/files'
+import type { DruxtFileUrl, DruxtSiteLink } from '@druxt/core/files'
 import type { DruxtPublicConfig } from './types'
 
 /**
@@ -32,4 +32,36 @@ export function useDruxtFileUrl(): (url: string) => DruxtFileUrl {
     appBaseURL: runtimeConfig.app.baseURL,
   }
   return (url) => resolveFileUrl(url, options)
+}
+
+/**
+ * Gets the function that tells a Drupal file, and a URL on one of the site's own hosts, from any other link.
+ *
+ * A link field and a menu link both ask it before their own rules, so the two agree:
+ *
+ * - A path to a Drupal file is an `href` to where the site serves Drupal's files, as `useDruxtFileUrl()` gives it.
+ * - An absolute URL on Drupal's host, or on the host the page is served from, is a route of the site.
+ * - Any other link is `undefined`.
+ *
+ * When Drupal's address is left out of the pages, a URL on Drupal's host is not told from any other.
+ *
+ * Call it in `setup()`.
+ *
+ * @returns The function.
+ *
+ * @example @lang ts
+ * const siteLink = useDruxtSiteLink()
+ * siteLink('/sites/default/files/guide.pdf') // { href: 'https://drupal.example.com/sites/default/files/guide.pdf' }
+ */
+export function useDruxtSiteLink(): (url: string) => DruxtSiteLink | undefined {
+  const config = useRuntimeConfig().public.druxt as unknown as DruxtPublicConfig
+  const fileUrl = useDruxtFileUrl()
+  let drupal: URL | undefined
+  try {
+    drupal = config.baseUrl && !config.baseUrlHidden ? new URL(config.baseUrl) : undefined
+  } catch {
+    drupal = undefined
+  }
+  const options = { hosts: [drupal?.host, useRequestURL().host], basePath: drupal?.pathname, fileUrl: (url: string) => fileUrl(url).url }
+  return (url) => resolveSiteLink(url, options)
 }

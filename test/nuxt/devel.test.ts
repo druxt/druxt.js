@@ -206,6 +206,32 @@ describe('the development tools', () => {
     expect(druxtDevtools().snapshot().requests).toEqual([])
   })
 
+  // A guard's request ends before the page changes, as the router's own read of the route does. It is for the
+  // page the navigation reaches.
+  it('keeps a request a navigation guard made, on the page the navigation reaches', async () => {
+    matchAnyPath()
+    const router = useRouter()
+    const nuxtApp = useNuxtApp()
+    await router.push('/guard-from')
+    await settle()
+    // The page before has a request of its own, which the new page does not show.
+    await nuxtApp.$druxt.request('/jsonapi')
+    expect(druxtDevtools().snapshot().requests).toHaveLength(1)
+    const stop = router.beforeEach(async (to) => {
+      if (to.path === '/guard-to') await nuxtApp.$druxt.request('/jsonapi')
+    })
+    try {
+      await router.push('/guard-to')
+    } finally {
+      stop()
+    }
+    const { page, requests } = druxtDevtools().snapshot()
+    expect(page).toBe('/guard-to')
+    expect(requests.map((request) => request.path)).toEqual(['/jsonapi'])
+    // It began before the page did, on the page's clock.
+    expect(requests[0]!.start).toBeLessThanOrEqual(0)
+  })
+
   // A page with no visitor input, such as a kiosk, a carousel or a timer, navigates by itself: the server render's
   // requests belong to the page it rendered, and show only there.
   it('shows the server render\'s requests only on the page they were made for, whoever navigates', async () => {

@@ -25,12 +25,13 @@ export const druxtModuleProps = {
    */
   langcode: { type: String, default: undefined },
   /**
-   * The module's `v-model`. The default of `undefined` keeps Vue from casting it to `false`.
+   * The module's `v-model`. The default of `undefined` keeps Vue from casting it to `false`. `String` is listed before
+   * `Boolean`, or Vue reads an empty string as `true`.
    *
    * @example @lang vue
    * <DruxtRouter v-model="route" />
    */
-  modelValue: { type: [Array, Boolean, Date, Number, Object, String] as PropType<unknown>, default: undefined },
+  modelValue: { type: [Array, String, Boolean, Date, Number, Object] as PropType<unknown>, default: undefined },
   /**
    * An element around the module, or `false` for no wrapper component at all.
    *

@@ -77,9 +77,14 @@ interface Runtime {
   requests: number
   /**
    * The newest bypass to store each slot, by request number. A response from an earlier request never replaces that
-   * bypass's answer.
+   * bypass's answer. `storeResource()` marks a resource the same way, as newer than every request started so far.
    */
   bypassed: Map<string, number>
+  /**
+   * The number of the request whose answer is being stored. A resource in that answer, as a collection's row or as
+   * an include, is skipped when the store got a newer copy of it after the request started.
+   */
+  storing?: number
 }
 const runtime = new WeakMap<object, Runtime>()
 const getRuntime = (store: object): Runtime => {
@@ -155,6 +160,29 @@ const storable = (store: object, slotKey: string, ticket: number, bypass: boolea
   if ((bypassed.get(slotKey) || 0) > ticket) return false
   if (bypass) bypassed.set(slotKey, ticket)
   return true
+}
+
+/**
+ * Stores a request's answer, with the request's number known to the writes it makes.
+ *
+ * @param store - The store.
+ * @param ticket - The request's number, in the order requests started in.
+ * @param write - The write.
+ */
+const storeAs = (store: object, ticket: number, write: () => void): void => {
+  const state = getRuntime(store)
+  state.storing = ticket
+  try {
+    write()
+  } finally {
+    state.storing = undefined
+  }
+}
+
+/** Whether the store got a newer copy of a resource after the request whose answer is being stored started. */
+const older = (store: object, { type, id }: { type: string, id: string }, prefix?: string): boolean => {
+  const { storing, bypassed } = getRuntime(store)
+  return storing !== undefined && (bypassed.get(JSON.stringify(['resource', type, id, prefix])) || 0) > storing
 }
 
 /** The paths an include names. Each is trimmed, and empty ones are left out. */
@@ -298,7 +326,8 @@ const includedPartial = (query?: DruxtClientQuery | QueryObject): ((type: string
  */
 const dehydrateResources = (store: { addResource: (payload: { prefix?: string, resource: StoredResource, partial?: boolean }) => void }, resources: JsonApiResource[] | undefined, partial: (type: string) => boolean, prefix?: string): JsonApiResourceIdentifier[] =>
   (resources || []).map((data) => {
-    store.addResource({ prefix, resource: { data }, partial: partial(data.type) })
+    // A newer copy of this resource is already in the store. It stays, and the reference points at it.
+    if (!older(store, data, prefix)) store.addResource({ prefix, resource: { data }, partial: partial(data.type) })
     return { id: data.id, type: data.type }
   })
 
@@ -480,6 +509,31 @@ export const useDruxtStore = defineStore('druxt', {
     },
 
     /**
+     * Stores a JSON:API resource that is newer than any request for it, as 1.x's `druxt/storeResource` did.
+     *
+     * It adds the resource to the store, as `addResource()` does. The answer to a request that started earlier does
+     * not replace it, whether that request asked for the resource, for a collection that holds it or for a resource
+     * that includes it. Use it for Drupal's answer to a save.
+     *
+     * @param payload - The action payload.
+     * @param payload.prefix - The JSON:API endpoint prefix or langcode.
+     * @param payload.resource - The JSON:API resource document.
+     *
+     * @example @lang js
+     * const response = await useDruxtClient().updateResource(resource, prefix)
+     * useDruxtStore().storeResource({ resource: response.data, prefix })
+     */
+    storeResource({ prefix, resource }: { prefix?: string, resource: StoredResource }): void {
+      const { id, type } = resource?.data || {}
+      // The resource is marked as newer than every request that has started. A cache bypass is marked the same way.
+      if (id && type) {
+        const runtime = getRuntime(this)
+        runtime.bypassed.set(JSON.stringify(['resource', type, id, prefix]), ++runtime.requests)
+      }
+      this.addResource({ prefix, resource })
+    },
+
+    /**
      * Removes JSON:API collections from the store.
      *
      * @param payload - What to flush. Every collection when empty.
@@ -599,7 +653,7 @@ export const useDruxtStore = defineStore('druxt', {
         const ticket = ++runtime.requests
         const collection = await this.$druxt.getCollection(type, query, prefix, { bypassCache }) as JsonApiCollection
         if (since === getRuntime(this).generation && storable(this, JSON.stringify(['collection', type, hash, prefix]), ticket, bypassCache)) {
-          this.addCollection({ collection: { ...collection }, type, hash, prefix, query })
+          storeAs(this, ticket, () => this.addCollection({ collection: { ...collection }, type, hash, prefix, query }))
         }
         return collection
       })
@@ -831,7 +885,7 @@ export const useDruxtStore = defineStore('druxt', {
             const response = await this.$druxt.getResource(type, id, getDrupalJsonApiParams(queryObject), prefix, { bypassCache })
             // Stored unless a flush happened meanwhile, or a bypass that started later has already stored its answer.
             if (started === getRuntime(this).generation && storable(this, JSON.stringify(['resource', type, id, prefix]), ticket, bypassCache)) {
-              this.addResource({ prefix, resource: { ...response }, query: queryObject })
+              storeAs(this, ticket, () => this.addResource({ prefix, resource: { ...response }, query: queryObject }))
             }
             return response
           })
