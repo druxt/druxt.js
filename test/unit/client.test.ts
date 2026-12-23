@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DruxtClient, normalEndpoint, clearHttpCache, trimEndSlashes, trimStartSlashes } from '../../packages/client/src'
@@ -84,6 +86,10 @@ describe('URL building', () => {
   it('resolves a path against this origin when the API is proxied', () => {
     vi.stubGlobal('location', { origin: 'https://site.test' })
     expect(new DruxtClient(BASE_URL, { proxy: { api: true } }).url('/jsonapi')).toBe('https://site.test/jsonapi')
+    // A site that serves the proxy under a path, such as a Nuxt app's base URL, names it.
+    expect(new DruxtClient(BASE_URL, { proxy: { api: true, base: '/portal/' } }).url('/es/jsonapi')).toBe('https://site.test/portal/es/jsonapi')
+    expect(new DruxtClient(BASE_URL, { proxy: { api: true, base: '/' } }).url('/jsonapi')).toBe('https://site.test/jsonapi')
+    expect(new DruxtClient(BASE_URL, { proxy: { api: false, base: '/portal/' } }).url('/jsonapi')).toBe(`${BASE_URL}/jsonapi`)
   })
 
   it('leaves the URL alone without a query', () => {
@@ -158,6 +164,15 @@ describe('the language prefix', () => {
     'GET /jsonapi/node/recipe/r1/uid': { data: { type: 'user--user', id: 'u1' } },
   })
 
+  it('trims the slashes of a prefix in linear time', async () => {
+    // A run of slashes before another character took seconds to trim with /\/+$/.
+    const prefix = `/es${'/'.repeat(100_000)}x`
+    const client = new DruxtClient(BASE_URL, { fetch: async () => json({ links: { 'node--article': { href: `${BASE_URL}/jsonapi/node/article` } } }) })
+    const started = performance.now()
+    expect((await client.fetchIndex(prefix)).index['node--article']?.href).toBe(`${prefix}/jsonapi/node/article`)
+    expect(performance.now() - started).toBeLessThan(250)
+  })
+
   it('fetches the prefixed index, its links keeping the prefix', async () => {
     const { fetch, calls } = site()
     const client = new DruxtClient(BASE_URL, { fetch })
@@ -172,6 +187,35 @@ describe('the language prefix', () => {
     await client.getResource('node--article', 'a1', undefined, '/es')
     await client.getCollection('node--article', 'page[limit]=1', '/es')
     expect(requested(calls)).toEqual(['GET /es/jsonapi', 'GET /es/jsonapi/node/article/a1', 'GET /es/jsonapi/node/article?page[limit]=1'])
+  })
+
+  // 0.26.0 (#1142). A prefix or a query with characters outside ASCII reaches Drupal percent-encoded, and a prefix
+  // that is encoded already is sent as written. A real server is asked, so the request line is the one Node wrote,
+  // not the string a stand-in fetch was handed.
+  it('percent-encodes a prefix and a query outside ASCII on the request line', async () => {
+    const asked: string[] = []
+    const server = createServer((request, response) => {
+      const url = request.url!
+      asked.push(`${request.method} ${url}`)
+      response.setHeader('content-type', 'application/vnd.api+json')
+      response.end(JSON.stringify(url.endsWith('/jsonapi') ? { links: { 'node--article': { href: `http://${request.headers.host}${url}/node/article` } } } : { data: article }))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const client = new DruxtClient(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)
+      await client.getResource('node--article', 'a1', undefined, '/français')
+      await client.getResource('node--article', 'a1', undefined, '/fran%C3%A7ais')
+      await client.getCollection('node--article', 'filter[title]=café', '/français')
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
+    expect(asked).toEqual([
+      'GET /fran%C3%A7ais/jsonapi',
+      'GET /fran%C3%A7ais/jsonapi/node/article/a1',
+      'GET /fran%C3%A7ais/jsonapi',
+      'GET /fran%C3%A7ais/jsonapi/node/article/a1',
+      'GET /fran%C3%A7ais/jsonapi/node/article?filter[title]=caf%C3%A9',
+    ])
   })
 
   it('builds the conventional URL for a type the index does not list', async () => {

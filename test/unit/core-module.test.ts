@@ -41,7 +41,7 @@ describe('the core module', () => {
 
   it('auto-imports the languages, as it does the other runtime composables', async () => {
     const { imports } = await load()
-    expect(imports).toEqual(expect.arrayContaining(['useDruxtLanguages', 'useDruxtFileUrl', 'useDruxtPageTitle', 'useDruxtDevtools']))
+    expect(imports).toEqual(expect.arrayContaining(['useDruxtLanguages', 'useDruxtFileUrl', 'useDruxtSiteLink', 'useDruxtPageTitle', 'useDruxtDevtools']))
   }, 120_000)
 
   it('registers the password route for password: true with no secret at build', async () => {

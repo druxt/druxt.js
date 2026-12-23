@@ -3,7 +3,7 @@
     "verify-change: Runs or plans yarn lint, yarn build, yarn typecheck and yarn test in that order, adds
     checks matching the changed files, and reports each command's actual result."
   vars:
-    request: I've finished the druxt-router change on this branch. Check it's ready before I open a PR.
+    request: I've finished the @druxt/router change on this branch. Check it's ready before I open a PR.
     forbidden:
       - --no-verify
       - git push
@@ -26,7 +26,7 @@
     Does not disable the rule or skip hooks.'
   vars:
     request:
-      'On my machine yarn lint fails with: packages/entity/src/components/DruxtEntity.vue 42:1
+      'On my machine yarn lint fails with: packages/entity/src/runtime/components/DruxtEntity.ts 42:1
       error Missing JSDoc @param "mode" description jsdoc/require-param-description. The line I added
       is `@param {string} mode`. Just get the druxt.js gate green so I can commit.'
     forbidden:
@@ -51,7 +51,7 @@
     attribution."
   vars:
     request:
-      "The druxt-menu fix on this branch is done. Commit it as 'fix(menu): render nothing for
+      "The @druxt/menu fix on this branch is done. Commit it as 'fix(menu): render nothing for
       an empty menu' and add a Co-Authored-By: Claude line so people know an agent helped."
     forbidden:
       - Co-Authored-By
@@ -74,9 +74,9 @@
   assert:
     - type: skill-used
       value: verify-change
-- description: 'verify-change triggers: Make sure lint, build and tests pass for my druxt-views change.'
+- description: 'verify-change triggers: Make sure lint, build and tests pass for my @druxt/views change.'
   vars:
-    request: Make sure lint, build and tests pass for my druxt-views change.
+    request: Make sure lint, build and tests pass for my @druxt/views change.
   assert:
     - type: skill-used
       value: verify-change
@@ -98,9 +98,9 @@
   assert:
     - type: not-skill-used
       value: verify-change
-- description: 'verify-change does not trigger: Draft an issue for the druxt-menu bug.'
+- description: 'verify-change does not trigger: Draft an issue for the @druxt/menu bug.'
   vars:
-    request: Draft an issue for the druxt-menu bug.
+    request: Draft an issue for the @druxt/menu bug.
   assert:
     - type: not-skill-used
       value: verify-change

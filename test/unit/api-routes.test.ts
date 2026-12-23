@@ -1,3 +1,5 @@
+import { globSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import * as client from '@druxt/client'
 import { DRUXT_API_BASE, normalEndpoint, trimEndSlashes, trimStartSlashes } from '../../packages/core/src/routes'
@@ -48,6 +50,17 @@ describe('trimEndSlashes() and trimStartSlashes()', () => {
     expect(trimEndSlashes(run)).toBe(run)
     expect(trimEndSlashes(`a${'/'.repeat(200_000)}`)).toBe('a')
     expect(performance.now() - start).toBeLessThan(250)
+  })
+
+  it('are how every package trims slashes from an end, with no regular expression in their place', () => {
+    // A regular expression that ends in a run of slashes backtracks on a long run before another character.
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    const found = globSync('packages/*/src/**/*.{ts,vue,mjs}', { cwd: root })
+      .filter((file) => file !== 'packages/client/src/paths.ts')
+      .flatMap((file) => readFileSync(`${root}${file}`, 'utf8').split('\n')
+        .map((line, index) => (/\/[+*]\$[/|)]/.test(line) ? `${file}:${index + 1}` : ''))
+        .filter(Boolean))
+    expect(found).toEqual([])
   })
 })
 

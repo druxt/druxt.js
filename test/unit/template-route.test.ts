@@ -29,6 +29,19 @@ describe('the template route', () => {
     expect(readFileSync(join(dir, 'druxt/site/Umami.vue'), 'utf8')).toContain('<script setup lang="ts">')
   })
 
+  it('answers 409 for a file that exists, and for the second of two requests made at once', async () => {
+    const { dir, send } = route()
+    const file = join(dir, 'druxt/site/Umami.vue')
+    const both = await Promise.all([send({}), send({})])
+    expect(both.map((response) => response.status).sort()).toEqual([200, 409])
+    expect(both.find((response) => response.status === 409)!.statusText).toBe(`${file} exists already.`)
+    expect(readFileSync(file, 'utf8')).toContain('<script setup lang="ts">')
+    // A later request for the same file gets the same answer.
+    const later = await send({})
+    expect(later.status).toBe(409)
+    expect(later.statusText).toBe(`${file} exists already.`)
+  })
+
   it('refuses another origin with a 403', async () => {
     const { dir, send } = route()
     const response = await send({ origin: 'http://evil.test' })

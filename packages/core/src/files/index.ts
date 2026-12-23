@@ -1,6 +1,6 @@
 import { DRUXT_API_BASE, trimEndSlashes } from '../routes'
 
-// @druxt/core/files: where a Drupal file's URL points from the site.
+// @druxt/core/files: where a Drupal file's URL points from the site, and which links from Drupal are the site's own.
 //
 // It is framework free. Nothing here imports Vue, Nuxt or h3, so it runs on the server and in the browser alike.
 
@@ -40,8 +40,8 @@ export interface DruxtFileUrl {
  *
  * Drupal gives a path on its own origin, such as `/sites/default/files/logo.png`.
  *
- * - On a server with `proxy.files` on, a path in the proxied files directory stays on the site, which proxies it to
- *   Drupal.
+ * - On a server with `proxy.files` on, a path in the proxied files directory stays on the site, under the app's base
+ *   URL. The site proxies it to Drupal.
  * - On a static build with `staticFiles` on, a path in Drupal's public files stays on the site, under the app's base
  *   URL, because the build copies the file.
  * - Any other path is made absolute on `filesUrl`, or on Drupal's base URL. A static build has no proxy, so it does
@@ -75,7 +75,11 @@ export function resolveFileUrl(url: string, { baseUrl, filesUrl, proxyFiles, sta
     return { url: `${base}${url}`, rewritten: base !== '' }
   }
   const site = typeof proxyFiles === 'string' ? proxyFiles : 'default'
-  if (proxyFiles && !isStatic && url.startsWith(`/sites/${site}/files/`)) return { url, rewritten: false }
+  // The site serves the proxy under the app's base URL, as it serves its own routes.
+  if (proxyFiles && !isStatic && url.startsWith(`/sites/${site}/files/`)) {
+    const base = trimEndSlashes(appBaseURL || '/')
+    return { url: `${base}${url}`, rewritten: base !== '' }
+  }
   const origin = filesUrl || baseUrl
   if (!origin) return { url, rewritten: false }
   try {
@@ -85,14 +89,101 @@ export function resolveFileUrl(url: string, { baseUrl, filesUrl, proxyFiles, sta
   }
 }
 
+/** A Drupal file's path: in the public files of a site directory, or in the private files. */
+const FILE_PATH = /^\/(?:sites\/[^/]+\/files|system\/files)(?:\/|$)/
+
+/**
+ * Says whether a path is a Drupal file's. Drupal serves these, never the site's router.
+ *
+ * A file is under `/sites/{site}/files/` or `/system/files/`. A Drupal installed under a path, such as `/drupal`,
+ * writes its files below it.
+ *
+ * @param path - The path, with no query or hash.
+ * @param basePath - The path of Drupal's base URL, when it has one.
+ * @returns Whether the path is a file's.
+ *
+ * @example @lang js
+ * isFilePath('/sites/default/files/guide.pdf') // true
+ * isFilePath('/drupal/sites/default/files/guide.pdf', '/drupal') // true
+ * isFilePath('/recipes') // false
+ */
+export function isFilePath(path: string, basePath?: string): boolean {
+  if (FILE_PATH.test(path)) return true
+  const base = trimEndSlashes(basePath || '')
+  return !!base && path.startsWith(`${base}/`) && FILE_PATH.test(path.slice(base.length))
+}
+
+/** What a link resolves against: the hosts that are this site's, and where the site serves Drupal's files. */
+export interface DruxtSiteLinkOptions {
+  /** The hosts whose pages are this site's: Drupal's, and the site's own. Each is a host with its port, if it has one. */
+  hosts?: Array<string | undefined>
+  /** The path of Drupal's base URL, for a Drupal installed under a path. */
+  basePath?: string
+  /** What a file's path becomes, as `resolveFileUrl()` works it out. Without it, the path is the link. */
+  fileUrl?: (url: string) => string
+}
+
+/** Where a link points: a route of the site, or an `href`. */
+export type DruxtSiteLink = { to: string } | { href: string }
+
+/** Parses a URL. A path is read against a placeholder host. */
+const parseUrl = (url: string): URL | undefined => {
+  try {
+    return new URL(url, 'http://placeholder.invalid')
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Tells a Drupal file, and a URL on one of the site's own hosts, from any other link.
+ *
+ * - A path to a Drupal file is an `href` to where the site serves Drupal's files. The site's router has no page for
+ *   it, under a language prefix or not.
+ * - An absolute `http` or `https` URL on one of the hosts is a route: its path, with its query and hash. The scheme
+ *   is not compared, so `http:` and `https:` links to one host both match.
+ * - Such a URL to a file is an `href`, as it is written.
+ * - Any other link is the caller's to decide, and the answer is `undefined`.
+ *
+ * @param url - The link's URL: a path, or an absolute URL.
+ * @param options - The site's hosts, Drupal's base path and the file resolver.
+ * @returns The route or the `href`, or `undefined` for any other link.
+ *
+ * @example @lang js
+ * resolveSiteLink('https://cms.example.com/about?tab=1', { hosts: ['cms.example.com'] })
+ * // { to: '/about?tab=1' }
+ *
+ * resolveSiteLink('/sites/default/files/guide.pdf', { fileUrl: (url) => `https://cms.example.com${url}` })
+ * // { href: 'https://cms.example.com/sites/default/files/guide.pdf' }
+ */
+export function resolveSiteLink(url: string, { hosts = [], basePath, fileUrl }: DruxtSiteLinkOptions): DruxtSiteLink | undefined {
+  if (!url) return undefined
+  const absolute = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url)
+  if (!absolute) {
+    if (!url.startsWith('/')) return undefined
+    const path = url.split(/[?#]/)[0]!
+    return isFilePath(path, basePath) ? { href: fileUrl ? fileUrl(url) : url } : undefined
+  }
+  const target = parseUrl(url)
+  if (!target || !/^https?:$/.test(target.protocol) || !hosts.some((host) => !!host && host === target.host)) return undefined
+  if (isFilePath(target.pathname, basePath)) return { href: url }
+  return { to: `${target.pathname}${target.search}${target.hash}` }
+}
+
+// A tag, from its name to its end. A quoted value is read whole, so a `>` inside one does not end the tag. Text between
+// tags is not part of one, so words in it that look like an attribute are left alone.
+const TAG = /<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi
+
 // A `src` or `href` attribute, in double or single quotes, whose value is a path in Drupal's files. The path is in the
-// public files, under a site directory, or in the private files.
-const FILE_ATTRIBUTE = /(\s(?:src|href)\s*=\s*)(["'])(\/(?:sites\/[^/"'\s]+\/files|system\/files)\/[^"']*)\2/gi
+// public files, under a site directory, or in the private files. The value runs to the quote that opened it, so a file
+// name may hold the other quote.
+const FILE_ATTRIBUTE = /(\s(?:src|href)\s*=\s*)(?:"(\/(?:sites\/[^/"\s]+\/files|system\/files)\/[^"]*)"|'(\/(?:sites\/[^/'\s]+\/files|system\/files)\/[^']*)')/gi
 
 /**
  * Resolves the file URLs inside markup, such as an editor's inline image in a text field's processed HTML.
  *
- * Each `src` and `href` whose value is a path under `/sites/<site>/files/` or `/system/files/` goes through `resolve`.
+ * Each `src` and `href` of a tag whose value is a path under `/sites/<site>/files/` or `/system/files/` goes through
+ * `resolve`.
  * `resolve` is, for example, `resolveFileUrl()` with the site's options.
  *
  * The rest of the markup is left byte for byte, so the server and the browser render the same.
@@ -106,5 +197,6 @@ const FILE_ATTRIBUTE = /(\s(?:src|href)\s*=\s*)(["'])(\/(?:sites\/[^/"'\s]+\/fil
  * // '<img src="https://drupal.example.com/sites/default/files/a.png">'
  */
 export function resolveFileUrlsInHtml(html: string, resolve: (url: string) => string): string {
-  return html.replace(FILE_ATTRIBUTE, (_match, lead: string, quote: string, url: string) => `${lead}${quote}${resolve(url)}${quote}`)
+  return html.replace(TAG, (tag) => tag.replace(FILE_ATTRIBUTE, (_match, lead: string, double: string | undefined, single: string | undefined) =>
+    double === undefined ? `${lead}'${resolve(single!)}'` : `${lead}"${resolve(double)}"`))
 }
