@@ -92,10 +92,10 @@ describe('DruxtViewsSorts', () => {
     expect((link.data.on || {}).click).toBeUndefined()
     expect(wrapper.vm.model).toBe(null)
 
-    // Ensure model change to emit input.
+    // Ensure model change to emit input once.
     wrapper.vm.model = 'title'
     await localVue.nextTick()
-    expect(wrapper.emitted().input[0]).toStrictEqual(['title'])
+    expect(wrapper.emitted().input).toStrictEqual([['title']])
 
     // DruxtModule.
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
@@ -150,6 +150,174 @@ describe('DruxtViewsSorts', () => {
     await localVue.nextTick()
     expect(wrapper.vm.model).toBe(null)
     expect(wrapper.emitted().input.pop()).toStrictEqual([null])
+  })
+
+  test('sorts used alone start on the sort in the URL they open at', async () => {
+    const mounted = (query, propsData = {}) =>
+      mount(DruxtViewsSorts, {
+        localVue,
+        mocks: {
+          $fetch: jest.fn(),
+          $fetchState: { pending: true },
+          $nuxt: { context: { isDev: false } },
+          $route: { query },
+        },
+        propsData: {
+          type: 'test',
+          sorts: [{ expose: { label: 'Test' }, id: 'test' }],
+          ...propsData,
+        },
+        store,
+      })
+
+    const wrapper = mounted({ sort: 'test' })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('test')
+    expect(wrapper.emitted().input).toStrictEqual([['test']])
+
+    // Sorts already on the URL's sort emit nothing.
+    const current = mounted({ sort: 'test' }, { value: 'test' })
+    await localVue.nextTick()
+    expect(current.vm.model).toBe('test')
+    expect(current.emitted().input).toBeUndefined()
+
+    // A sort the component doesn't have is another view's.
+    const other = mounted({ sort: 'other' })
+    await localVue.nextTick()
+    expect(other.vm.model).toBeNull()
+    expect(other.emitted().input).toBeUndefined()
+
+    // Sorts kept out of the URL ignore it.
+    const kept = mounted({ sort: 'test' }, { route: false })
+    await localVue.nextTick()
+    expect(kept.vm.model).toBeNull()
+    expect(kept.emitted().input).toBeUndefined()
+
+    // A URL without a sort clears an initial value.
+    const cleared = mounted({}, { value: 'test' })
+    await localVue.nextTick()
+    expect(cleared.vm.model).toBeNull()
+    expect(cleared.emitted().input).toStrictEqual([[null]])
+  })
+
+  test('sorts used alone pick up the URL sort when sorts arrive later', async () => {
+    const wrapper = mount(DruxtViewsSorts, {
+      localVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { sort: 'test' } },
+      },
+      propsData: { type: 'test', sorts: [] },
+      store,
+    })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBeNull()
+    expect(wrapper.emitted().input).toBeUndefined()
+
+    await wrapper.setProps({
+      sorts: [{ expose: { label: 'Test' }, id: 'test' }],
+    })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('test')
+    expect(wrapper.emitted().input).toStrictEqual([['test']])
+  })
+
+  test('sorts bound with v-model hear the URL once', async () => {
+    const Parent = {
+      components: { DruxtViewsSorts },
+      data: () => ({ sort: null }),
+      template:
+        '<DruxtViewsSorts ref="sorts" v-model="sort" type="test" :sorts="[{ id: \'test\', expose: { label: \'Test\' } }]" />',
+    }
+    const wrapper = mount(Parent, {
+      localVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { sort: 'test' } },
+      },
+      store,
+    })
+    await localVue.nextTick()
+    const sorts = wrapper.findComponent(DruxtViewsSorts)
+    expect(wrapper.vm.sort).toBe('test')
+    expect(sorts.emitted().input).toStrictEqual([['test']])
+  })
+
+  test('refreshing sorts keeps a selection the URL does not hold', async () => {
+    const wrapper = mount(DruxtViewsSorts, {
+      localVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: {} },
+      },
+      propsData: { type: 'test', sorts: [] },
+      store,
+    })
+    await wrapper.setProps({ value: 'test' })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('test')
+    expect(wrapper.emitted().input).toStrictEqual([['test']])
+
+    await wrapper.setProps({
+      sorts: [{ expose: { label: 'Test' }, id: 'test' }],
+    })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('test')
+    expect(wrapper.emitted().input).toStrictEqual([['test']])
+  })
+
+  test('refreshing sorts keeps a selection while the URL has another sort', async () => {
+    const wrapper = mount(DruxtViewsSorts, {
+      localVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { sort: 'test' } },
+      },
+      propsData: { type: 'test', sorts: [], value: 'other' },
+      store,
+    })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('other')
+
+    await wrapper.setProps({
+      sorts: [
+        { expose: { label: 'Test' }, id: 'test' },
+        { expose: { label: 'Other' }, id: 'other' },
+      ],
+    })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe('other')
+    expect(wrapper.emitted().input).toBeUndefined()
+  })
+
+  test('sorts used alone emit the URL sort on the server', () => {
+    const ssrVue = createLocalVue()
+    ssrVue.use(Vuex)
+    Object.defineProperty(ssrVue.prototype, '$isServer', { value: true })
+    const wrapper = mount(DruxtViewsSorts, {
+      localVue: ssrVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { sort: 'test' } },
+      },
+      propsData: {
+        type: 'test',
+        sorts: [{ expose: { label: 'Test' }, id: 'test' }],
+      },
+      store,
+    })
+    expect(wrapper.vm.model).toBe('test')
+    expect(wrapper.emitted().input).toStrictEqual([['test']])
   })
 
   test('sorts with the route setting off change the sort without navigating', async () => {

@@ -14,7 +14,7 @@ localVue.use(Vuex)
 // Setup mock Vuex store.
 let store
 
-const mountComponent = (propsData) => {
+const mountComponent = (propsData, query = {}) => {
   const mocks = {
     $fetch: jest.fn(),
     $fetchState: {
@@ -26,7 +26,7 @@ const mountComponent = (propsData) => {
       },
     },
     $route: {
-      query: {},
+      query,
     },
   }
 
@@ -79,10 +79,10 @@ describe('DruxtViewsPager', () => {
       query: { page: 1 },
     })
 
-    // Ensure model change to emit input.
+    // Ensure model change to emit input once.
     wrapper.vm.setPage(link)
     await localVue.nextTick()
-    expect(wrapper.emitted().input[0]).toStrictEqual([1])
+    expect(wrapper.emitted().input).toStrictEqual([[1]])
 
     // DruxtModule.
     expect(wrapper.vm.component.is).toBe('DruxtWrapper')
@@ -96,7 +96,7 @@ describe('DruxtViewsPager', () => {
     // The view follows the URL. A click handler that also set the page ran
     // after the navigation had re-rendered the pager. By then Vue could have
     // reused the link's element for the other link, whose page it then set.
-    const wrapper = mountComponent({ type: 'test', value: 1 })
+    const wrapper = mountComponent({ type: 'test', value: 1 }, { page: '1' })
     await wrapper.setProps({
       options: { tags: { next: 'Next', previous: 'Previous' } },
       resource: {
@@ -148,9 +148,10 @@ describe('DruxtViewsPager', () => {
     // A pager kept out of the URL doesn't follow it.
     expect(kept.emitted().input).toBeUndefined()
 
+    $route.query = {}
+    await localVue.nextTick()
     // The first page as the URL writes it changes nothing for a pager already there.
     const first = mounted({ type: 'full', value: null })
-    $route.query = {}
     await localVue.nextTick()
     expect(first.emitted().input).toBeUndefined()
     expect(wrapper.vm.model).toBe(0)
@@ -169,6 +170,135 @@ describe('DruxtViewsPager', () => {
     expect(next.data.attrs.type).toBe('button')
     next.data.on.click()
     expect(wrapper.vm.model).toBe(1)
+  })
+
+  test('a pager used alone starts on the page in the URL it opens at', async () => {
+    const mounted = (query, propsData = {}) =>
+      shallowMount(DruxtViewsPager, {
+        localVue,
+        mocks: {
+          $fetch: jest.fn(),
+          $fetchState: { pending: true },
+          $nuxt: { context: { isDev: false } },
+          $route: { query },
+        },
+        propsData: {
+          options: { id: 1 },
+          type: 'full',
+          ...propsData,
+        },
+        store,
+      })
+
+    const wrapper = mounted({ page: '4,2' })
+    await localVue.nextTick()
+    expect(wrapper.vm.model).toBe(2)
+    expect(wrapper.emitted().input).toStrictEqual([[2]])
+
+    // A pager already on the URL's page emits nothing.
+    const current = mounted({ page: '3' }, { options: {}, value: 3 })
+    await localVue.nextTick()
+    expect(current.vm.model).toBe(3)
+    expect(current.emitted().input).toBeUndefined()
+
+    // A URL without a page starts on the first page.
+    const cleared = mounted({}, { value: 2 })
+    await localVue.nextTick()
+    expect(cleared.vm.model).toBe(0)
+    expect(cleared.emitted().input).toStrictEqual([[0]])
+
+    // A pager kept out of the URL ignores it.
+    const kept = mounted({ page: '2' }, { route: false })
+    await localVue.nextTick()
+    expect(kept.vm.model).toBe(0)
+    expect(kept.emitted().input).toBeUndefined()
+  })
+
+  test('a pager bound with v-model hears the URL once', async () => {
+    const $route = Vue.observable({ query: { page: '4,2' } })
+    const Parent = {
+      components: { DruxtViewsPager },
+      data: () => ({ page: 0 }),
+      template:
+        '<DruxtViewsPager ref="pager" v-model="page" :options="{ id: 1 }" type="full" />',
+    }
+    const wrapper = mount(Parent, {
+      localVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route,
+      },
+      store,
+    })
+    await localVue.nextTick()
+    const pager = wrapper.findComponent(DruxtViewsPager)
+    expect(wrapper.vm.page).toBe(2)
+    expect(pager.emitted().input).toStrictEqual([[2]])
+
+    $route.query = { page: '0,1' }
+    await localVue.nextTick()
+    expect(wrapper.vm.page).toBe(1)
+    expect(pager.emitted().input).toStrictEqual([[2], [1]])
+  })
+
+  test('a pager used alone emits the URL page on the server', () => {
+    const ssrVue = createLocalVue()
+    ssrVue.use(Vuex)
+    Object.defineProperty(ssrVue.prototype, '$isServer', { value: true })
+    const wrapper = mount(DruxtViewsPager, {
+      localVue: ssrVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: true },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: { page: '2' } },
+      },
+      propsData: { type: 'full' },
+      store,
+    })
+    expect(wrapper.vm.model).toBe(2)
+    expect(wrapper.emitted().input).toStrictEqual([[2]])
+  })
+
+  test('a custom wrapper emits input once', async () => {
+    localVue.component('DruxtViewsPagerTestWrapper', {
+      props: ['value'],
+      template: '<div />',
+    })
+    const Parent = {
+      components: { DruxtViewsPager },
+      data: () => ({ page: 0 }),
+      template:
+        '<DruxtViewsPager ref="pager" v-model="page" :options="{ id: 1 }" type="full" />',
+    }
+    const wrapper = mount(Parent, {
+      localVue,
+      mocks: {
+        $fetch: jest.fn(),
+        $fetchState: { pending: false },
+        $nuxt: { context: { isDev: false } },
+        $route: { query: {} },
+      },
+      store,
+    })
+    await localVue.nextTick()
+    const pager = wrapper.findComponent(DruxtViewsPager)
+    pager.vm.component.is = 'DruxtViewsPagerTestWrapper'
+    await localVue.nextTick()
+
+    // The wrapper's own input is already passed on by DruxtModule.
+    pager.vm.$refs.component.$emit('input', 3)
+    await localVue.nextTick()
+    expect(wrapper.vm.page).toBe(3)
+    expect(pager.emitted().input).toStrictEqual([[3]])
+
+    // A page change from outside the wrapper still reaches the parent.
+    pager.vm.model = 4
+    await localVue.nextTick()
+    expect(wrapper.vm.page).toBe(4)
+    expect(pager.emitted().input).toStrictEqual([[3], [4]])
   })
 
   test('a pager whose ID is not 0 reads and writes its own place in the page', () => {

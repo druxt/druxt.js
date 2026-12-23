@@ -111,18 +111,23 @@ export default {
     // A link's click changes the URL and doesn't set the page. Inside a view
     // the view passes the URL's page down. A pager used alone reads it here.
     '$route.query.page'(to) {
-      if (!this.route) return
-      const page =
-        parseInt(
-          String(to === undefined || to === null ? '' : to).split(',')[
-            this.pagerId
-          ],
-        ) || 0
-      if ((this.model || 0) !== page) this.model = page
+      this.setPageFromQuery(to)
     },
 
-    model(to, from) {
-      if (to !== from) {
+    // DruxtModule emits input for its default wrapper when the model leaves
+    // its value. Emit here for a custom wrapper, or when it returns to it.
+    model: {
+      // Sync so the value is still the one before a v-model parent answers
+      // DruxtModule's input and updates the prop.
+      sync: true,
+      handler(to, from) {
+        // Server rendering does not observe data, so created() emits instead.
+        if (this.$isServer || to === from) return
+        // The wrapper's own input handler has already emitted this value.
+        if (this.hasEmittedInput && this.model === this.emittedInput) return
+        if (this.component.is === 'DruxtWrapper' && this.model !== this.value)
+          return
+
         /**
          * Emitted with the new page number when the reader changes page, so
          * `v-model` stays in step.
@@ -130,12 +135,38 @@ export default {
          * @type {number}
          */
         this.$emit('input', this.model)
-      }
+      },
     },
+  },
+
+  created() {
+    // A pager used alone takes its page from the URL it opens at. Inside a
+    // view the view passes the URL's page down.
+    const model = this.model
+    if (this.$route) this.setPageFromQuery((this.$route.query || {}).page)
+    // Watchers do not run during server rendering, so tell the parent here.
+    if (this.$isServer && this.model !== model) this.$emit('input', this.model)
   },
 
   /** */
   methods: {
+    /**
+     * Sets the model from a `page` query value.
+     *
+     * @param {string} [value] - The `page` query value.
+     * @private
+     */
+    setPageFromQuery(value) {
+      if (!this.route) return
+      const page =
+        parseInt(
+          String(value === undefined || value === null ? '' : value).split(',')[
+            this.pagerId
+          ],
+        ) || 0
+      if ((this.model || 0) !== page) this.model = page
+    },
+
     /**
      * Get the query object from provided link.
      *
