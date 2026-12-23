@@ -35,7 +35,7 @@ The container covers package development, unit tests and linting. It does not pr
 1. Clone the forked repository to your local development environment: `git clone https://github.com/USER/druxt.js`
 2. Set up the development environment: `make setup` (enables corepack and installs dependencies)
 3. Build packages: `yarn build`
-4. Start a Drupal backend (PHP 8.3 + SQLite, no Docker), from the repository root: `(cd examples/drupal && make build)`. The brackets keep your shell at the root for the next step. `make build` runs `.devtools/assemble`, `.devtools/provision` and `.devtools/start`.
+4. Optional: start a Drupal backend (PHP 8.3 + SQLite, no Docker), from the repository root: `(cd examples/drupal && make build)`. `yarn test` doesn't need one, so skip this step unless you work on the backend or run tests against it. The brackets keep your shell at the root for the next step. `make build` runs `.devtools/assemble`, `.devtools/provision` and `.devtools/start`.
 5. Run the tests: `yarn test` doesn't need a backend, and the standalone tests run against it: `DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone`. The backend takes port 8888, or the next free port when 8888 is taken, and `.devtools/info site-url` prints its URL.
 
 > If `make` is not available, run `corepack enable && yarn install` manually instead of `make setup`. This project uses [Yarn](https://yarnpkg.com/) 4 via [corepack](https://nodejs.org/api/corepack.html), on Node 24.
@@ -190,7 +190,7 @@ The audit runs on the 1.x line. It returns to 2.x with the ported examples.
 
 The performance audit builds the examples in production mode. For each route, it measures backend requests per server render, API calls after load, server-rendered components discarded after hydration, layout shift, inline payload and Lighthouse. It compares the run with a committed baseline.
 
-It does not run on every pull request. A maintainer adds the `perf-audit` label, and the run comments a summary on it. Ask for the label when a change touches a store, the client, a Nuxt module or how components fetch. A merge to `0.x` refreshes the committed baseline on its own, so the comment on your pull request never mixes in a fix that already merged.
+On the 1.x line it does not run on every pull request. A maintainer adds the `perf-audit` label, and the run comments a summary on it. Ask for the label there when a change touches a store, the client, a Nuxt module or how components fetch. On this line the label starts nothing. A merge to `0.x` refreshes the committed baseline on its own, so the comment on your pull request never mixes in a fix that already merged.
 
 In the comment, a lower number is an improvement. The counts are the same on every machine. The Lighthouse score and layout shift are not, and both can move between runs of the same code, so treat a small move in either as noise.
 

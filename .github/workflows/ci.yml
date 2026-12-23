@@ -8,13 +8,14 @@
 # line's steps, and every job in this line's copies of them is off.
 #
 # It mirrors the GitLab jobs of the same names in .gitlab-ci.yml that apply on
-# GitHub: lint:js, lint:markdown, lint:cspell, lint:knip, lint:commits,
-# test:unit, test:typecheck and test:release. Secret detection, the dependency
-# audit and the preview jobs stay on GitLab. Only the release script tests of
-# test:release run here; its rehearsal half (snapshot version, build,
-# release:check) returns with the packages. test:standalone waits for a
-# backend this workflow can start, the mock-backed standalone suite. Later
-# changes on this line add the jobs for tools this tree does not have yet.
+# GitHub: lint:js, lint:markdown, lint:cspell, lint:knip,
+# lint:dependency-audit, lint:commits, test:unit, test:typecheck and
+# test:release. Secret detection and the preview jobs stay on GitLab. Only the
+# release script tests of test:release run here; its rehearsal half (snapshot
+# version, build, release:check) returns with the packages. test:standalone
+# waits for a backend this workflow can start, the mock-backed standalone
+# suite. Later changes on this line add the jobs for tools this tree does not
+# have yet.
 #
 # lint-commits runs the GitLab job's commands: the identity check, and
 # commitlint from a worktree of the base tip, with the base's package.json,
@@ -89,6 +90,42 @@ jobs:
       - run: yarn install --immutable
       - run: yarn lint:cspell
 
+  # GitHub's own run of the dependency audit, as on the 1.x line: pull requests
+  # are merged here, and GitLab's result for the same commit is no condition
+  # of that. The production audit decides. The full one, with the development
+  # dependencies, only reports. The registry's audit endpoint times out often
+  # enough to matter, so the blocking pass tries three times.
+  lint-audit:
+    name: Lint (dependency audit)
+    runs-on: ubuntu-latest
+    env:
+      YARN_HTTP_TIMEOUT: '180000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: yarn.lock
+      - run: yarn install --immutable
+      - name: Full audit (reporting only)
+        run: yarn lint:audit:full
+        continue-on-error: true
+      - name: Production audit (blocking)
+        run: |
+          for attempt in 1 2 3; do
+            yarn lint:audit && exit 0
+            status=$?
+            if [ "$attempt" -lt 3 ]; then
+              echo "audit attempt $attempt failed (exit $status); retrying in 30s" >&2
+              sleep 30
+            fi
+          done
+          exit "$status"
+
   lint-knip:
     name: Lint (knip)
     runs-on: ubuntu-latest
@@ -160,15 +197,26 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # From the base tip, as the commitlint config below: a pull request
-          # must not loosen the policy that checks it. A base tip without the
-          # list fails here rather than passing as "no identities found".
-          git show "$BASE_SHA:.husky/agent-identities" > .agent-identities
-          if git log --format='%an <%ae>%n%cn <%ce>' "$BASE_SHA..$HEAD_SHA" \
-            | grep -iEf .agent-identities; then
-            echo "::error::A commit above is made under an AI agent's identity. See AGENTS.md."
+          # The base tip's list, as the commitlint config below: a pull
+          # request must not loosen the policy that checks it. It is read
+          # where the policy worktree has it. A copy written into the
+          # checkout could land on a link of the pull request's own. A base
+          # tip without the list fails here rather than passing as "no
+          # identities found", and so does a list grep could not read: its
+          # status tells a match (0) from no match (1) from an error.
+          identities="$RUNNER_TEMP/policy/.husky/agent-identities"
+          if [ ! -s "$identities" ]; then
+            echo "::error::The base has no list of agent identities at .husky/agent-identities."
             exit 1
           fi
+          authors="$(git log --format='%an <%ae>%n%cn <%ce>' "$BASE_SHA..$HEAD_SHA")"
+          status=0
+          printf '%s\n' "$authors" | grep -iEf "$identities" || status=$?
+          case "$status" in
+            0) echo "::error::A commit above is made under an AI agent's identity. See AGENTS.md."; exit 1 ;;
+            1) ;;
+            *) echo "::error::The identity check could not run: grep ended with $status."; exit 1 ;;
+          esac
       - name: Lint the pull request's commits
         if: github.event_name == 'pull_request'
         env:

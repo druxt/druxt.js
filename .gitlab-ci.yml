@@ -385,14 +385,20 @@ lint:commits:
     - (cd "$POLICY_DIR" && yarn install --immutable)
     - (cd "$POLICY_DIR" && yarn lint:commit --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to "$HEAD_SHA" --verbose)
     # The merge request's identity list is used only where the policy commit
-    # has none yet.
+    # has none yet. An empty list fails the job, and so does one grep could
+    # not read: its status tells a match (0) from no match (1) from an error.
     - |
       identities="$POLICY_DIR/.husky/agent-identities"
       [ -f "$identities" ] || identities=.husky/agent-identities
-      if git log --format='%an <%ae>%n%cn <%ce>' "$CI_MERGE_REQUEST_DIFF_BASE_SHA..$HEAD_SHA" | grep -iEf "$identities"; then
-        echo "A commit above is made under an AI agent's identity. See AGENTS.md."
-        exit 1
-      fi
+      [ -s "$identities" ] || { echo "The identity list is missing or empty: $identities"; exit 1; }
+      authors="$(git log --format='%an <%ae>%n%cn <%ce>' "$CI_MERGE_REQUEST_DIFF_BASE_SHA..$HEAD_SHA")"
+      status=0
+      printf '%s\n' "$authors" | grep -iEf "$identities" || status=$?
+      case "$status" in
+        0) echo "A commit above is made under an AI agent's identity. See AGENTS.md."; exit 1 ;;
+        1) ;;
+        *) echo "The identity check could not run: grep ended with $status."; exit 1 ;;
+      esac
     - section_end "commits"
 
 # Nothing here needs Drupal, so it is ungated:
@@ -503,8 +509,10 @@ test:release:
     WEBSERVER_HOST: 127.0.0.1
     WEBSERVER_PORT: '8888'
     # python3/make/g++: the monorepo's native addons (deasync, re2) need
-    # a compile toolchain that the minimal php image lacks.
-    PHP_APT_PACKAGES: 'git unzip curl ca-certificates python3 python3-setuptools build-essential libsqlite3-dev libzip-dev libicu-dev libpng-dev libjpeg62-turbo-dev libfreetype6-dev libonig-dev libxml2-dev'
+    # a compile toolchain that the minimal php image lacks. procps: the
+    # backend's start script reads its server's start time with ps.
+    # cspell:ignore procps
+    PHP_APT_PACKAGES: 'git unzip curl ca-certificates procps python3 python3-setuptools build-essential libsqlite3-dev libzip-dev libicu-dev libpng-dev libjpeg62-turbo-dev libfreetype6-dev libonig-dev libxml2-dev'
     PHP_EXTENSIONS: 'mbstring pdo_sqlite intl gd xml zip opcache'
   cache:
     - key:
@@ -547,7 +555,12 @@ test:release:
       cd examples/drupal
       .devtools/assemble
       .devtools/provision
-      nohup .devtools/start > /tmp/drupal-start.log 2>&1 &
+      # In the foreground. The script starts the server in the background
+      # itself, waits until it serves a page, and fails when the port is
+      # taken or the server does not come up. Its status is this step's, so
+      # the tests never run against a server this job did not start.
+      .devtools/start > /tmp/drupal-start.log 2>&1 || { cat /tmp/drupal-start.log; exit 1; }
+      tail -n 12 /tmp/drupal-start.log
       cd "$CI_PROJECT_DIR"
     - |
       for i in $(seq 1 60); do
