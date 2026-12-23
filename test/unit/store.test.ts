@@ -554,6 +554,82 @@ describe('useDruxtStore() bypassCache and the process cache', () => {
     expect(store.peekResource({ type: 'node--recipe', id: 'r1' })?.attributes?.title).toBe('Fresh')
   })
 
+  // 0.26.0's `druxt/storeResource` (#1019): Drupal's answer to a save is newer than every request already started.
+  describe('storeResource()', () => {
+    const titled = (title: string) => ({ ...recipe, attributes: { ...recipe.attributes, title } })
+    const stored = (id = 'r1') => useDruxtStore().peekResource({ type: 'node--recipe', id })?.attributes?.title
+
+    it('a request that started before it does not replace what it stored', async () => {
+      const pending: Array<() => void> = []
+      const answer = (title: string) => () => new Promise<Response>((resolve) => pending.push(() => resolve(json({ data: titled(title) }))))
+      const { store } = bypassStoreFor([answer('Older'), answer('Older')])
+      const ordinary = store.getResource({ type: 'node--recipe', id: 'r1' })
+      const bypass = store.getResource({ type: 'node--recipe', id: 'r1', bypassCache: true })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(pending).toHaveLength(2)
+
+      // As a save does with Drupal's answer.
+      store.storeResource({ resource: { data: titled('Saved') as never } })
+      expect(stored()).toBe('Saved')
+      pending[0]!()
+      pending[1]!()
+      expect((await ordinary).data?.attributes?.title).toBe('Saved')
+      expect((await bypass).data?.attributes?.title).toBe('Saved')
+      expect(stored()).toBe('Saved')
+    })
+
+    it('a request that starts after it is stored as before, and no resource stores nothing', async () => {
+      const { store } = bypassStoreFor([async () => json({ data: titled('Newer') })])
+      store.storeResource({ resource: { data: titled('Saved') as never } })
+      await store.getResource({ type: 'node--recipe', id: 'r1', bypassCache: true })
+      expect(stored()).toBe('Newer')
+      store.storeResource({ resource: {} as never })
+      expect(stored()).toBe('Newer')
+    })
+
+    it('a collection that started before it does not replace what it stored', async () => {
+      let release: () => void = () => {}
+      const other = { ...titled('Other'), id: 'r2' }
+      const list = () => new Promise<Response>((resolve) => { release = () => resolve(json({ data: [titled('Older'), other], links: { self: { href: `${BASE_URL}/jsonapi/node/recipe` } } })) })
+      const { store } = bypassStoreFor([list])
+      const collection = store.getCollection({ type: 'node--recipe' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      store.storeResource({ resource: { data: titled('Saved') as never } })
+      release()
+      await collection
+
+      // The saved resource stays, and the rest of the collection is stored.
+      expect(stored()).toBe('Saved')
+      expect(stored('r2')).toBe('Other')
+      expect((await store.getCollection({ type: 'node--recipe' })).data.map((row) => row.attributes?.title)).toEqual(['Saved', 'Other'])
+    })
+
+    it('an include that started before it does not replace what it stored', async () => {
+      let release: () => void = () => {}
+      const parent = { type: 'node--article', id: 'parent', attributes: { title: 'Parent' }, relationships: { field_recipe: { data: { type: 'node--recipe', id: 'r1' } } } }
+      const read = () => new Promise<Response>((resolve) => { release = () => resolve(json({ data: parent, included: [titled('Older')], links: { self: { href: `${BASE_URL}/jsonapi/node/article/parent?include=field_recipe` } } })) })
+      const { store } = bypassStoreFor([read])
+      const request = store.getResource({ type: 'node--article', id: 'parent', query: { include: 'field_recipe' } })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      store.storeResource({ resource: { data: titled('Saved') as never } })
+      release()
+      await request
+
+      expect(stored()).toBe('Saved')
+      expect(store.peekResource({ type: 'node--article', id: 'parent' })?.attributes?.title).toBe('Parent')
+    })
+
+    it('a flush forgets it, so a request that starts after the flush is stored', async () => {
+      const { store } = bypassStoreFor([async () => json({ data: titled('After the flush') })])
+      store.storeResource({ resource: { data: titled('Saved') as never } })
+      store.flushResource({})
+      await store.getResource({ type: 'node--recipe', id: 'r1' })
+      expect(stored()).toBe('After the flush')
+    })
+  })
+
   it('a bypass returns only the includes the fresh response has', async () => {
     const { store } = bypassStoreFor()
     // A stored copy that still relates to media Drupal has since removed from the recipe.
@@ -601,6 +677,23 @@ describe('useDruxtStore() rebuilding includes from stored resources', () => {
     expect(decodeURIComponent((sent as { getQueryString: () => string }).getQueryString())).not.toMatch(/include=/)
   })
 
+  // The third case of the 1.x rule (#953). A related resource is asked for an include when its fields name the
+  // relationship: the case above is the one that leaves the include out.
+  it('asks a flushed related resource for the include its fields name', async () => {
+    const { client, store } = seeded()
+    const image = { type: 'paragraph--image', id: 'i1', relationships: { field_media: { data: { type: 'media--image', id: 'm1' } } } }
+    const media = { type: 'media--image', id: 'm1', attributes: { name: 'Image' } }
+    const read = vi.spyOn(client, 'getResource').mockResolvedValue({ data: image, included: [media] } as never)
+    const query = { include: 'field_content,field_content.field_media', fields }
+    store.flushResource({ type: 'paragraph--image', id: 'i1' })
+    const page = await store.getResource({ type: 'node--page', id: 'n1', query })
+    expect(read).toHaveBeenCalledTimes(1)
+    const [type, id, sent] = read.mock.calls[0]!
+    expect([type, id]).toEqual(['paragraph--image', 'i1'])
+    expect(decodeURIComponent((sent as { getQueryString: () => string }).getQueryString())).toMatch(/(^|&)include=field_media(&|$)/)
+    expect((page.included || []).map(({ type, id }) => `${type}:${id}`).sort()).toEqual(['media--image:m1', 'paragraph--image:i1', 'paragraph--text:t1'])
+  })
+
   it('rebuilds the relationships along a nested include path', async () => {
     const { client, store } = seeded()
     const read = vi.spyOn(client, 'getResource').mockRejectedValue(new Error('Drupal answers 400'))
@@ -609,3 +702,170 @@ describe('useDruxtStore() rebuilding includes from stored resources', () => {
     expect((page.included || []).map(({ type, id }) => `${type}:${id}`).sort()).toEqual(['media--image:m1', 'paragraph--image:i1', 'paragraph--text:t1'])
   })
 })
+
+// Rules the 1.x store gained in 0.25.x, which the 2.x store keeps. Each case is a 1.x test's, on the 2.x store.
+describe('useDruxtStore() rules carried from 0.25.x', () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+  /** A store over a fake Drupal, with its client and the requests it sent, the index left out. */
+  const storeOver = (routes: Parameters<typeof drupal>[0], fetchOverride?: typeof fetch) => {
+    const fake = drupal({ 'GET /jsonapi': index('', ['node--page', 'user--user']), 'GET /es/jsonapi': index('/es', ['node--page', 'user--user']), ...routes })
+    const client = new DruxtClient(BASE_URL, { fetch: (fetchOverride || fake.fetch) as never })
+    const pinia = createPinia()
+    pinia.use(() => ({ $druxt: markRaw(client) }))
+    createApp({}).use(pinia)
+    setActivePinia(pinia)
+    return { client, store: useDruxtStore(), sent: () => requested(fake.calls).filter((r) => !r.endsWith('/jsonapi')).map(decodeURIComponent) }
+  }
+  const row = (id: string, title = id) => ({ type: 'node--page', id, attributes: { title } })
+
+  // 0.25.0 (#789): a flush drops the requests in flight.
+  it('drops the requests in flight at a flush: a later read starts its own, and the earlier answers are not stored', async () => {
+    const { client, store } = storeOver({})
+    const lists: Array<(value: unknown) => void> = []
+    const reads: Array<(value: unknown) => void> = []
+    const list = vi.spyOn(client, 'getCollection').mockImplementation(() => new Promise((resolve) => lists.push(resolve)) as never)
+    const read = vi.spyOn(client, 'getResource').mockImplementation(() => new Promise((resolve) => reads.push(resolve)) as never)
+    const firstList = store.getCollection({ type: 'node--page' })
+    const firstRead = store.getResource({ type: 'node--page', id: 'p1' })
+    await tick()
+    store.flushCollection({})
+    store.flushResource({})
+    const secondList = store.getCollection({ type: 'node--page' })
+    const secondRead = store.getResource({ type: 'node--page', id: 'p1' })
+    await tick()
+    // Neither later read joined the one in flight.
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenCalledTimes(2)
+
+    lists[0]!({ data: [row('p1', 'Before the flush')] })
+    reads[0]!({ data: row('p1', 'Before the flush') })
+    await Promise.all([firstList, firstRead])
+    expect(store.collections).toEqual({})
+    expect(store.resources).toEqual({})
+
+    lists[1]!({ data: [row('p1', 'After the flush')] })
+    reads[1]!({ data: row('p1', 'After the flush') })
+    await Promise.all([secondList, secondRead])
+    expect(store.peekResource({ type: 'node--page', id: 'p1' })?.attributes?.title).toBe('After the flush')
+    expect(Object.keys(store.collections['node--page'] || {})).toHaveLength(1)
+  })
+
+  // 0.25.0 (#789): readers of one collection share a request.
+  it('shares one request between identical collection reads, and makes another for any other read', async () => {
+    const { client, store } = storeOver({})
+    const answers: Array<(value: unknown) => void> = []
+    const list = vi.spyOn(client, 'getCollection').mockImplementation(() => new Promise((resolve) => answers.push(resolve)) as never)
+    const same = [1, 2, 3].map(() => store.getCollection({ type: 'node--page', query: 'page[limit]=5' }))
+    await tick()
+    expect(list).toHaveBeenCalledTimes(1)
+    const others = [
+      store.getCollection({ type: 'node--page', query: 'page[limit]=10' }),
+      store.getCollection({ type: 'node--page', query: 'page[limit]=5&include=uid' }),
+      store.getCollection({ type: 'user--user', query: 'page[limit]=5' }),
+      store.getCollection({ type: 'node--page', query: 'page[limit]=5', prefix: 'es' }),
+    ]
+    await tick()
+    expect(list).toHaveBeenCalledTimes(5)
+    answers.forEach((answer) => answer({ data: [] }))
+    const settled = await Promise.all([...same, ...others])
+    // The three readers got the one answer.
+    expect(settled[0]).toBe(settled[1])
+    expect(settled[1]).toBe(settled[2])
+
+    // A request that failed is not kept: the next reader asks again.
+    list.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('Service Unavailable'), { response: { status: 503 } })))
+    await expect(store.getCollection({ type: 'node--page', query: 'page[limit]=7' })).rejects.toThrow('Service Unavailable')
+    list.mockImplementation(async () => ({ data: [] }) as never)
+    await store.getCollection({ type: 'node--page', query: 'page[limit]=7' })
+    expect(list).toHaveBeenCalledTimes(7)
+  })
+
+  // 0.25.0 (#789): a flush removes what it names, and nothing else.
+  it('flushes a type in one language across every stored query, and leaves the other language', () => {
+    const { store } = storeOver({})
+    const add = (hash: string, prefix: string | undefined, id: string) => store.addCollection({ collection: { data: [row(id)] } as never, type: 'node--page', hash, prefix })
+    add('a', 'en', 'p1')
+    add('b', 'en', 'p2')
+    add('a', 'es', 'p1')
+    store.flushCollection({ type: 'node--page', prefix: 'en' })
+    expect(store.collections['node--page']!.a).toHaveProperty('es')
+    expect(store.collections['node--page']!.a).not.toHaveProperty('en')
+    expect(store.collections['node--page']!.b || {}).not.toHaveProperty('en')
+
+    store.flushResource({ type: 'node--page', prefix: 'en' })
+    expect(store.peekResource({ type: 'node--page', id: 'p1', prefix: 'en' })).toBeUndefined()
+    expect(store.peekResource({ type: 'node--page', id: 'p2', prefix: 'en' })).toBeUndefined()
+    expect(store.peekResource({ type: 'node--page', id: 'p1', prefix: 'es' })?.id).toBe('p1')
+  })
+
+  it('takes an empty prefix as a prefix of its own, and something never stored as nothing to flush', () => {
+    const { store } = storeOver({})
+    store.addResource({ resource: { data: row('p1') as never }, prefix: '' })
+    store.addResource({ resource: { data: row('p1') as never } })
+    store.flushResource({ type: 'node--page', id: 'p1', prefix: '' })
+    expect(store.peekResource({ type: 'node--page', id: 'p1', prefix: '' })).toBeUndefined()
+    expect(store.peekResource({ type: 'node--page', id: 'p1' })?.id).toBe('p1')
+
+    expect(() => store.flushCollection({ type: 'node--page', hash: 'never' })).not.toThrow()
+    expect(() => store.flushCollection({ type: 'never--stored', query: '' })).not.toThrow()
+    expect(() => store.flushResource({ type: 'node--page', id: 'never' })).not.toThrow()
+    expect(() => store.flushResource({ type: 'never--stored', prefix: 'en' })).not.toThrow()
+    expect(store.peekResource({ type: 'node--page', id: 'p1' })?.id).toBe('p1')
+  })
+
+  it('asks for every requested field on a bypass, not only the fields the store lacks', async () => {
+    const { store, sent } = storeOver({ 'GET /jsonapi/node/page/p1': individual(page as never) })
+    await store.getResource({ type: 'node--page', id: 'p1', query: { fields: { 'node--page': 'title' } } })
+    await store.getResource({ type: 'node--page', id: 'p1', query: { fields: { 'node--page': 'title,uid' } }, bypassCache: true })
+    expect(sent()).toEqual(['GET /jsonapi/node/page/p1?fields[node--page]=title', 'GET /jsonapi/node/page/p1?fields[node--page]=title,uid'])
+  })
+
+  // 0.25.0 (#789): a collection read again from the store has its included resources whole.
+  it('answers a collection again from the store, with its included resources', async () => {
+    const { store, sent } = storeOver({
+      'GET /jsonapi/node/page?include=uid': { data: [page], included: [user], links: { self: { href: `${BASE_URL}/jsonapi/node/page?include=uid` } } },
+    })
+    const first = await store.getCollection({ type: 'node--page', query: 'include=uid' })
+    expect(first.included).toEqual([user])
+    const hit = await store.getCollection({ type: 'node--page', query: 'include=uid' })
+    expect(sent()).toHaveLength(1)
+    expect(hit.data.map((item) => item.id)).toEqual(['p1'])
+    expect(hit.included).toEqual([user])
+    // A flushed include is not in the store, so the collection is read again.
+    store.flushResource({ type: 'user--user', id: 'u1' })
+    const again = await store.getCollection({ type: 'node--page', query: 'include=uid' })
+    expect(sent()).toHaveLength(2)
+    expect(again.included).toEqual([user])
+  })
+
+  // 0.25.2 (#1037): what a read reports when its request fails.
+  it('returns the stored resource beside the error when a bypass fails', async () => {
+    let down = false
+    const { store } = storeOver({ 'GET /jsonapi/node/page/p1': () => (down ? json({ errors: [{ status: '503', title: 'Service Unavailable' }] }, 503) : json({ data: page })) })
+    await store.getResource({ type: 'node--page', id: 'p1' })
+    down = true
+    const refreshed = await store.getResource({ type: 'node--page', id: 'p1', bypassCache: true })
+    expect(refreshed.error?.statusCode).toBe(503)
+    expect(refreshed.data?.attributes?.title).toBe('About')
+    expect(store.peekResource({ type: 'node--page', id: 'p1' })?.attributes?.title).toBe('About')
+  })
+
+  it('leaves no empty entry among the includes when Drupal refuses one of them', async () => {
+    const { store } = storeOver({
+      'GET /jsonapi/node/page/p1': individual(page as never),
+      'GET /jsonapi/user/user/u1': () => json({ errors: [{ status: '403', title: 'Forbidden' }] }, 403),
+    })
+    await store.getResource({ type: 'node--page', id: 'p1' })
+    const result = await store.getResource({ type: 'node--page', id: 'p1', query: { include: 'uid' } })
+    expect(result.data?.id).toBe('p1')
+    expect((result.included || []).every((item) => !!item)).toBe(true)
+  })
+
+  it('reports a request that never reached Drupal as a 500 with no status text of Drupal\'s', async () => {
+    const { store } = storeOver({}, (async () => { throw new TypeError('fetch failed') }) as never)
+    const result = await store.getResource({ type: 'node--page', id: 'p1' })
+    expect(result.error).toMatchObject({ statusCode: 500, network: true })
+    expect(result.data).toBeUndefined()
+  })
+})
+

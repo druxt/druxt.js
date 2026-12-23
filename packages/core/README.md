@@ -72,31 +72,16 @@ Translated routes need Decoupled Router 2.1.0 or later. See the [multilingual gu
 
 ## Settings
 
-The options go in the `druxt` block of `nuxt.config.ts`.
-
-| Option                 | Type                   | Default                | Description                                                                                                                                     |
-| ---------------------- | ---------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `baseUrl`              | `string`               |                        | The Drupal backend URL. **Required.**                                                                                                           |
-| `endpoint`             | `string`               | `'/jsonapi'`           | The JSON:API endpoint path. `api`, `/api` and `/api/` are one path.                                                                             |
-| `siteUrl`              | `string`               | `''`                   | The site's public origin, for its canonical link. Unset, the request's origin is used. Set it in production. Also `NUXT_PUBLIC_DRUXT_SITE_URL`. |
-| `filesUrl`             | `string`               | `''`                   | The origin Drupal's files are served from, such as a CDN's. Unset, `baseUrl` is used. See File URLs.                                            |
-| `proxy.api`            | `boolean`              | `false`                | Proxy API requests via Nuxt ([guide](https://druxtjs.org/how-to/proxy)). See [Proxy](#proxy).                                                   |
-| `proxy.files`          | `boolean\|string`      | `false`                | Proxy Drupal files. A string sets the site, for a multi-site's directory.                                                                       |
-| `proxy.trustForwarded` | `boolean`              | `false`                | Pass on a front proxy's forwarding headers. Server only. See [Proxy](#proxy).                                                                   |
-| `cache`                | `false\|object`        | On in production       | The server cache. `false` turns it off. Development runs without it. See [Server cache](#server-cache).                                         |
-| `auth`                 | `object`               | Off                    | Signs visitors in through Drupal's Simple OAuth module, as Signing in describes.                                                                |
-| `classes`              | `boolean\|object`      | `true`                 | Which of Druxt's classes the default output has. See Classes.                                                                                   |
-| `anchors`              | `boolean\|'dev'`       | `'dev'`                | Whether the default output has its anchors. Read at build. See Anchors.                                                                         |
-| `develMessages`        | `'devtools'\|'inline'` | `'devtools'`           | Where development says a module has no wrapper. See Development tools.                                                                          |
-| `decoupledSettings`    | `boolean\|object`      | `true`                 | Reads Drupal's decoupled settings, as [Settings from Drupal](#settings-from-drupal) describes.                                                  |
-| `static`               | `boolean\|object`      | Follows `nitro.static` | The static mode, for a site served with no Drupal at run time, as Static builds describes.                                                      |
-| `build.auth`           | `object`               |                        | The credentials for build-time requests. See Build credentials.                                                                                 |
-| `editing`              | `object`               | See Editing            | Whether the site offers editing, and where a draft saves to.                                                                                    |
-| `connections`          | `object`               |                        | Reserved for a later release. The module warns about each entry and ignores it.                                                                 |
+| Option        | Type              | Default          | Description                                                                                                                                     |
+| ------------- | ----------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `baseUrl`     | `string`          |                  | The Drupal backend URL. **Required.**                                                                                                           |
+| `endpoint`    | `string`          | `'/jsonapi'`     | The JSON:API endpoint path. `api`, `/api` and `/api/` are one path.                                                                             |
+| `siteUrl`     | `string`          | `''`             | The site's public origin, for its canonical link. Unset, the request's origin is used. Set it in production. Also `NUXT_PUBLIC_DRUXT_SITE_URL`. |
+| `proxy.api`   | `boolean`         | `false`          | Proxy API requests via Nuxt ([guide](https://druxtjs.org/how-to/proxy)). See [Proxy](#proxy).                                                   |
+| `proxy.files` | `boolean\|string` | `false`          | Proxy Drupal files. A string sets the site, for a multi-site's directory.                                                                       |
+| `cache`       | `false\|object`   | On in production | The server cache. `false` turns it off. Development runs without it. See [Server cache](#server-cache).                                         |
 
 Each other Druxt module reads its own key, such as `druxt.router`. See the [Nuxt module API](https://druxtjs.org/api/packages/core/module) for the full options list.
-
-The module stops the build when `baseUrl` is empty. It warns about an unknown `develMessages` or `anchors` value, and uses the default.
 
 A page in a build without the Druxt modules gets the client from `useNuxtApp().$druxt`. Auto-imports such as `useDruxtClient()` exist only when the module is registered.
 
@@ -123,6 +108,10 @@ if (settings.develMessages === 'inline') {
 
 A server route reads the settings with `useDruxtServerSettings(event)`, which adds the settings Drupal marks server only. A route that needs a secret reads the private `runtimeConfig.druxt`.
 
+### Build credentials
+
+`build.auth.clientSecret`, when written in `nuxt.config`, stays in the build-time options for the build client. Other modules can read it at build time, so prefer the environment variable.
+
 ### Environment variables
 
 Set secrets at runtime, never in `nuxt.config.ts`, where they are part of the build.
@@ -130,8 +119,6 @@ Set secrets at runtime, never in `nuxt.config.ts`, where they are part of the bu
 | Variable                                                                                          | Sets                                      |
 | ------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | `NUXT_PUBLIC_DRUXT_SITE_URL`                                                                      | `siteUrl`                                 |
-| `NUXT_PUBLIC_DRUXT_FILES_URL`                                                                     | `filesUrl`                                |
-| `NUXT_PUBLIC_DRUXT_BASE_URL`                                                                      | `baseUrl`, after the build                |
 | `NUXT_DRUXT_AUTH_CLIENT_SECRET`                                                                   | The confidential Consumer's secret        |
 | `NUXT_DRUXT_CACHE_SECRET`                                                                         | The `POST /api/_druxt/cache/clear` secret |
 | `NUXT_DRUXT_PROXY_TRUST_FORWARDED`                                                                | `proxy.trustForwarded`                    |
@@ -143,16 +130,7 @@ Set secrets at runtime, never in `nuxt.config.ts`, where they are part of the bu
 
 ### Proxy
 
-With `proxy.api`, the browser sends its requests for Drupal to the site's own origin. The proxy serves:
-
-- The JSON:API, under each language's URL prefix.
-- `/oauth/token` and `/oauth/userinfo`, when `druxt.auth` is set.
-- The router's `/router/translate-path`, when `@druxt/router` is installed. It is also proxied under each language's prefix, such as `/es/router/translate-path`.
-- The files directory, with `proxy.files`.
-
 One server handler serves them all. It reads the base URL for each request, so `NUXT_PUBLIC_DRUXT_BASE_URL` set after the build moves the browser's requests and the server's together.
-
-The request to Drupal:
 
 - The method and the headers pass through, and the body streams through.
 - `Host`, `Accept` and `Accept-Encoding` are not forwarded, so Drupal sees its own host. Nor is `Connection`, a header it names, or another header for one hop only, such as `TE` and `Proxy-Authorization`.
@@ -160,43 +138,46 @@ The request to Drupal:
 - Of the browser's cookies, Drupal gets only its own session cookie: `SESS` or `SSESS` and a hash, or the one `cache.sessionCookie` matches. Drupal never gets Druxt's `druxt.auth.*` cookies, another module's, such as nuxt-auth-utils' `nuxt-session`, or the site's own. A request with none of Drupal's goes to Drupal without a `Cookie` header.
 - When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add credentials to a request that sends `X-Druxt-Auth: none`. A token cookie that does not decode, such as a bare `%`, counts as none, and the request goes to Drupal anonymously.
 
-The response to the browser:
-
 - A redirect passes through to the browser. A `Location` on Drupal's base URL becomes the same path on the site, always a path that starts with one `/`. A `Location` on another host is left as it is, as any reverse proxy leaves it. The browser then follows Drupal's redirect off the site.
 - A cookie Drupal sets for its own host is set for the site's host.
 - The response's encoding and length headers are recomputed. The others come back as Drupal sent them.
 
+#### Behind a front proxy
+
+Behind a front proxy, such as a hosting platform's nginx, Drupal sees that proxy as every visitor. Its flood control counts them as one. Set `proxy.trustForwarded`, or `NUXT_DRUXT_PROXY_TRUST_FORWARDED=true` at runtime, to pass the front proxy's headers on:
+
+- The visitor's address is added to the front proxy's `X-Forwarded-For` chain.
+- Its `X-Forwarded-Host`, `X-Forwarded-Proto` and the other forwarding headers pass through.
+
+It is safe only when a front proxy the site trusts sets those headers on every request. Otherwise a browser can forge them. It is server only, in the private runtime config.
+
+#### Druxt's own routes
+
+Druxt's own server routes sit under `/api/_druxt`, such as `/api/_druxt/cache/clear` and `/api/_druxt/auth/token`, in Nitro's `/api` namespace. Modules read the path from `DRUXT_API_BASE`, in `@druxt/core/routes` and `@druxt/core/kit`.
+
+Many Drupal sites serve JSON:API at `/api`. Set `endpoint: '/api'` with `proxy.api` on, and the proxy takes `/api/**`. Druxt's routes and the site's own `server/api` routes answer first, so Drupal never sees them.
+
+- A path under `/api/_druxt` never reaches Drupal. One that no Druxt route takes, such as a `GET` to the `POST` token route, answers 404, where a proxy at `/api/**` would otherwise take it.
+- A route of the site's, or of another module, answers only its own methods. A request to it with another method goes through the proxy to Drupal, such as a `GET` to a `POST`-only `server/api/login.post.ts`. Only Druxt's own paths answer 404 for one.
+- A JSON:API endpoint at or under `/api/_druxt`, with or without a language prefix, fails the build with `DRUXT_E01006`.
+
+### Languages
+
+The JSON:API is proxied under each language's URL prefix as Drupal is configured, such as `/english/jsonapi` for `en`. The build reads the prefixes from Drupal:
+
+- The default language's prefix comes from the unprefixed index. A default language with no prefix is served unprefixed.
+- Each other language's prefix comes from a probe at its langcode.
+- When the decoupled_settings module publishes `language.negotiation` to visitors, the build reads every prefix from it. That is the one way to learn a prefix that is neither the langcode nor the default language's.
+- A prefix the build cannot read is taken to be the langcode, with a warning.
+
+- When Drupal refuses a production build's read of the languages, such as with the wrong build credentials, the build stops with `DRUXT_E01008`. The site would otherwise route and proxy only its default language.
+- When Drupal does not answer, as in a build that cannot connect to it, the build warns once and goes on with no languages.
+
+With no languages read, the proxy serves only the unprefixed endpoint. A request under a language prefix misses it until a build reads them.
+
+The prefixes are read at build, so rebuild after changing them in Drupal. The client gets the same map. It sends a request in a module's language to Drupal under the prefix that language is served at.
+
 ### Settings from Drupal
-
-The [`decoupled_settings`](https://www.drupal.org/project/decoupled_settings) module for Drupal publishes what a frontend's Consumer needs: the site's name, slogan, logo, favicon, theme and regions. Core reads them when Drupal has the module. The module is optional, and without it the settings come from `nuxt.config.ts` alone.
-
-| Option                         | Type       | Default                   | Description                                                                               |
-| ------------------------------ | ---------- | ------------------------- | ----------------------------------------------------------------------------------------- |
-| `decoupledSettings`            | `boolean`  | `true`                    | `false` turns the read off.                                                               |
-| `decoupledSettings.consumerId` | `string`   | The connection's Consumer | The Consumer whose settings Drupal resolves, by client id.                                |
-| `decoupledSettings.assets`     | `boolean`  | `true`                    | Serves the logo and favicon from the site's own origin, under `/api/_druxt/settings/`.    |
-| `decoupledSettings.public`     | `string[]` | None                      | Exposed config objects to publish to the browser as well, by name, such as `system.site`. |
-
-The read:
-
-- It runs when the server starts, while `nuxt generate` builds the pages, and again on a Druxt cache clear. It never runs on a request.
-- Because it uses the server's client, the server needs its credentials at run time, in `NUXT_DRUXT_BUILD_AUTH_*`, to read settings an anonymous visitor may not.
-- It fills `site.name`, `site.slogan`, `site.frontPage`, `site.logo`, `site.favicon`, `site.theme`, `site.regions` and `site.regionsHidden` in the public tier. `@druxt/site` and the branding block of `@druxt/blocks` read them.
-- The whole document goes to the server tier, under `decoupled`. A signed-in read can hold settings a visitor may not see, so only the `site` keys and the objects named in `decoupledSettings.public` reach the browser.
-- Each of the two files keeps its extension in its path on the site, such as `/api/_druxt/settings/assets/logo.svg`.
-- A static build has no server to serve them. With `static.files`, the build copies the logo and favicon to those paths. Without it, they point at Drupal.
-
-Each answer from Drupal has a log line and a fallback:
-
-| Answer                | Log line                              | The settings                 |
-| --------------------- | ------------------------------------- | ---------------------------- |
-| No such module        | One line at the info level.           | From `nuxt.config.ts` alone. |
-| The reader is refused | A warning with the permission's name. | From `nuxt.config.ts` alone. |
-| No answer             | A warning.                            | As the last read left them.  |
-
-In Drupal, grant the reader the `read decoupled settings` permission: the anonymous role for a public site, or the role of the build's Consumer.
-
-Core keeps the settings in two tiers:
 
 - **Public**: settings for the browser. `useDruxtSettings()` reads them from Nuxt state, so they reach the payload.
 - **Server**: settings Drupal marks server only. They stay in Nitro's `druxt` storage and on the request, and never reach the browser.
@@ -244,11 +225,15 @@ Each settings function takes a connection name, `default` unless named. Other co
 
 ### Writing a settings fetcher
 
-Core reads Drupal's decoupled settings itself. A module that reads settings from another source, such as a contrib Drupal module's, follows the same pattern.
-
 - It registers its own option with `addDruxtDefaults()` from `@druxt/core/kit`.
 - For a source that resolves by Consumer, it falls back to the connection's Consumer, which the client exposes as `consumer.id`.
 - The module writes what it reads with `storeDrupalSettings()`, as above.
+
+## Signing in
+
+### Token cookies
+
+- The proxy turns the access token into the `Authorization` header on each request it sends to Drupal.
 
 ## Server cache
 
@@ -265,38 +250,25 @@ export default defineNuxtConfig({
 })
 ```
 
-| Option                | Type       | Default             | Description                                                                                                                          |
-| --------------------- | ---------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `cache.content`       | `boolean`  | `false`             | Also keep entities, collections, views and route lookups.                                                                            |
-| `cache.maxSize`       | `number`   | `52428800` (50 MB)  | Bytes kept per cache area. Each response counts its text with its URL and headers, and about a kilobyte. The least recently used go. |
-| `cache.ttl`           | `number`   |                     | Seconds a response may be kept at most. With `0`, a response is not kept.                                                            |
-| `cache.secret`        | `string`   |                     | Turns on `POST /api/_druxt/cache/clear`.                                                                                             |
-| `cache.sessionCookie` | `string`   | `'S?SESS[0-9a-f]+'` | A pattern for the session cookie name, for a proxy that renames it. The proxy sends Drupal only the cookies it matches.              |
-| `cache.vary`          | `string[]` |                     | Request headers that change Drupal's answer when its `Vary` header does not name them, such as `['Accept-Language']`.                |
-
-The cache keeps these:
+| Option                | Type      | Default             | Description                                                                                                                          |
+| --------------------- | --------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `cache.content`       | `boolean` | `false`             | Also keep entities, collections, views and route lookups.                                                                            |
+| `cache.maxSize`       | `number`  | `52428800` (50 MB)  | Bytes kept per cache area. Each response counts its text with its URL and headers, and about a kilobyte. The least recently used go. |
+| `cache.ttl`           | `number`  |                     | Seconds a response may be kept at most. With `0`, a response is not kept.                                                            |
+| `cache.secret`        | `string`  |                     | Turns on `POST /api/_druxt/cache/clear`.                                                                                             |
+| `cache.sessionCookie` | `string`  | `'S?SESS[0-9a-f]+'` | A pattern for the session cookie name, for a proxy that renames it. The proxy sends Drupal only the cookies it matches.              |
 
 - A request with an `Authorization` header, a Drupal session cookie or the site's own `druxt.auth.*` token cookie skips the cache. A signed-in render then reads Drupal.
-- `nuxt dev` runs without the cache.
 - Only successful responses are kept, each as text. Each reader gets a fresh copy.
 - A read with `bypassCache` fetches afresh and stores the result. An older request that resolves after it never replaces it.
-- A response is kept once for each value of the request headers Drupal's `Vary` names, and of those in `cache.vary`.
-- A tenth of each cache area holds responses that have been asked for once. A run of requests that are never repeated then does not push out the pages visitors read.
 - A response larger than the limit is not kept.
 - The modules' holds beside the cache, such as the schema, the date formats and the languages, are config. They are small and are not bounded by `maxSize` and `ttl`. The same clear drops them.
 - A static build, as `nuxt generate` makes it, has no server, so none of this applies to it. The prerender manifest route is never cached.
 
-After a write:
-
 - An editor's save is a write Drupal accepts through the proxy. On this process, such a write drops the entries for that resource, for its type's collections and for the route lookups. The next anonymous render then reads the saved entity.
 - It drops every JSON:API Views result too, under every language prefix, because a listing does not identify the entities it shows. Any accepted `POST`, `PATCH` or `DELETE` to a JSON:API resource drops every cached view.
-- A write Drupal refuses doesn't drop anything.
 - Another process's cache waits for Drupal's clear.
 
-To clear the cache:
-
-- Send `POST /api/_druxt/cache/clear` with the secret in an `X-Druxt-Secret` header. The secret is `cache.secret`, which `NUXT_DRUXT_CACHE_SECRET` sets at runtime. The module bundles that route, and Drupal can call it.
-- `useDruxtStore().clearCache()` is for the browser. It empties the page's own stores, and leaves the server cache as it is.
 - Each Nuxt process has its own cache to clear.
 
 The [caching guide](https://druxtjs.org/how-to/caching) covers the cache in more depth.
@@ -370,8 +342,6 @@ A module that has resources from a request of its own seeds the store with `addR
 - It also forgets which resources Drupal denied. An include Drupal grants later is then read again.
 - The edit store's drafts are unsaved edits, so they stay.
 - `clearCache({ drafts: true })` closes the drafts too. A sign-in and a sign-out call it that way, so the next user never gets the previous user's unsaved edits.
-
-Further reading:
 
 - [The DruxtStore concept page](https://druxtjs.org/explanation/druxt-store): how it works and why it exists.
 - [DruxtStore API](https://druxtjs.org/api/packages/core/runtime/store): its state and actions.

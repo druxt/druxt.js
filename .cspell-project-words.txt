@@ -12,6 +12,7 @@ authorisation
 autobuild
 Autobuild
 automerge
+Autopurge
 autoupdate
 axios
 behaviour
@@ -106,6 +107,7 @@ iconify
 ignorecase
 imagetools
 Inicio
+inlines
 inspiración
 intelephense
 interruptible
@@ -179,6 +181,7 @@ nuxtjs
 octref
 ohash
 olivero
+oneof
 opcache
 openspec
 pbody
@@ -252,6 +255,7 @@ Tiempo
 timonwong
 toggleable
 topbar
+Transpiles
 Tricolon
 trixie
 ttfb

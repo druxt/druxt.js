@@ -116,6 +116,23 @@ describe('the content cache', () => {
     expect((await client().get<{ data: { attributes: { sent: number } } }>(page)).data.data.attributes.sent).toBe(1)
   })
 
+  // 0.25.2 (#1018) and 0.26.0 (#1064) kept a token that an interceptor added out of the cache. 2.x has no
+  // interceptors: the client adds the token it holds, and a client that holds one is kept out the same way.
+  it('withholds the cache from a signed-in token-mode client', async () => {
+    const token = () => client(drupal(), { content: true }, { auth: { clientId: 'druxt' } })
+    await client().get(page)
+    // Signed out, it reads what an anonymous client stored.
+    await token().get(page)
+    expect(fetches()).toBe(1)
+    const signedIn = token()
+    signedIn.auth!.setTokens({ access_token: 'the visitor\'s token', expires_in: 300 })
+    // It neither reads the stored answer nor stores its own.
+    await signedIn.get(page)
+    await signedIn.get(page)
+    expect(fetches()).toBe(3)
+    expect((await client().get<{ data: { attributes: { sent: number } } }>(page)).data.data.attributes.sent).toBe(1)
+  })
+
   it('keeps Druxt\'s token cookie out under a custom session cookie pattern', async () => {
     const custom = { content: true, sessionCookie: 'site_session_[a-f0-9]+' }
     await client(drupal(), custom, { headers: { cookie: 'druxt.auth.access_token=abc' } }).get(page)
