@@ -1,5 +1,11 @@
 # druxt-test-utils
 
+## 1.0.0-rc.0 - 2026-12-23
+
+### Patch Changes
+
+- Updated dependencies: druxt@1.0.0-rc.0.
+
 ## 0.2.16 - 2026-10-23
 
 ### Patch Changes
