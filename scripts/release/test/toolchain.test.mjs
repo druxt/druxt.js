@@ -84,6 +84,30 @@ describe('the worktree spelling check', () => {
     }
   })
 
+  it('reads a file whose name git would quote, and takes no file name as an option', () => {
+    // git writes a name with a double quote in it escaped and in quotes, unless its output is NUL-separated.
+    const quoted = repository()
+    try {
+      fs.writeFileSync(path.join(quoted, 'notes"draft.md'), 'A draft with a mispeling.\n')
+      const result = check(quoted)
+      assert.notEqual(result.status, 0, 'a file with a quote in its name is read')
+      assert.match(result.stderr, /mispeling/)
+    } finally {
+      fs.rmSync(quoted, { recursive: true, force: true })
+    }
+    // A name that starts with dashes is a file to copy, not an option that leaves another file out.
+    const dashed = repository()
+    try {
+      fs.writeFileSync(path.join(dashed, '--exclude=README.md'), 'A clean file.\n')
+      fs.appendFileSync(path.join(dashed, 'README.md'), 'An edit with a mispeling.\n')
+      const result = check(dashed)
+      assert.notEqual(result.status, 0, 'README.md is still read')
+      assert.match(result.stderr, /README\.md.*mispeling/)
+    } finally {
+      fs.rmSync(dashed, { recursive: true, force: true })
+    }
+  })
+
   it('leaves out a file git ignores and a file deleted from the checkout', () => {
     const dir = repository()
     try {

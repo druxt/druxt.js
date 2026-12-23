@@ -145,7 +145,9 @@ export function lintChangeset(source, packages) {
       problems.push('opens with "fix", which the changelog renders as "Fixed …". Say what is true for the site now, such as "`getSchema()` resolves `false` …".')
     }
     // On 2.x a breaking change is a major, and a major is a breaking change.
-    const breaking = Boolean(bang) || body.split('\n').some((line) => BREAKING_FOOTER.test(line))
+    // A footer inside a fenced block is an example, as the changelog reads it. So is one indented by four spaces
+    // or more, which the pattern leaves out.
+    const breaking = Boolean(bang) || scanFences(body).outside.some((line) => BREAKING_FOOTER.test(line))
     for (const bump of ['patch', 'minor']) {
       if (breaking && names.some((name) => releases[name] === bump)) {
         problems.push(`is breaking but releases a ${bump}. A breaking change is a major on 2.x.`)

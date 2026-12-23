@@ -79,8 +79,9 @@ body:
       label: Versions
       description: >
         The Druxt packages, Nuxt, Drupal, the Drupal modules Druxt uses, Node and the package
-        manager. `npm ls --depth=0`, or `yarn info --name-only` with Yarn, and
-        `drush pm:list --status=enabled` list most of them. For a problem in the browser, add
+        manager. `npm ls --depth=0` lists the packages with npm, `yarn list --depth=0` with
+        Yarn 1, and `yarn info --name-only` with Yarn 2 or later.
+        `drush pm:list --status=enabled` lists the modules. For a problem in the browser, add
         the browser and the operating system.
       placeholder: |
         @druxt/core: 2.0.0-alpha.0

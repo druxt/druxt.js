@@ -4,7 +4,9 @@
 # Forks only, and manual only. The `if` on the job means this never runs on
 # druxt/druxt.js itself, so it costs the main repository no minutes and cannot
 # be triggered by a pull request. A fork owner enables Actions on their fork
-# and runs it from the Actions tab, on their own minutes.
+# and runs it from the Actions tab, on their own minutes. GitHub shows the Run
+# workflow button only for a workflow on the fork's default branch: set the
+# default branch to 2.0.x, or merge this file to the default branch first.
 #
 # Required before it will start: a VSCODE_TUNNEL_PASSWORD secret on the fork.
 # A fork of a public repository has public job logs, so the generated-password

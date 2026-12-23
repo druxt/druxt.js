@@ -7,10 +7,16 @@
 #   CI_PROJECT_ID          required. Set by GitLab CI. Never defaulted to a
 #                          literal: that works in one repository and is
 #                          silently wrong in every other.
+#   CI_MERGE_REQUEST_PROJECT_ID  the project the merge request is in, set by
+#                          GitLab CI on merge-request pipelines. It is used
+#                          over CI_PROJECT_ID: a merge request from a fork
+#                          runs its pipeline in the fork.
 #   CI_MERGE_REQUEST_IID   required. Only set on merge-request pipelines.
 #   MR_NOTE_INTERPRETER    optional. Force `python3` or `node` for JSON
 #                          parsing. Auto-detected otherwise; exists so the
 #                          tests can exercise both branches.
+#   MR_NOTE_MAX_PAGES      optional. How many pages of 100 notes to search
+#                          before giving up. Default: 100.
 #
 # Why two interpreters: these scripts run in two different images. The visual
 # and preview jobs need node, because Playwright and the application build do.
@@ -59,9 +65,9 @@ json_interpreter() {
 #
 # Matching on the marker rather than the body means another job's note is
 # never taken. Matching on the author means another person's note is never
-# taken either: a reply that quotes the marker is theirs to keep. An
-# unparseable body yields no id, which makes the caller create a note rather
-# than update an unknown one.
+# taken either: a reply that quotes the marker is theirs to keep. A page that
+# is not a list of notes fails: it says nothing about the note, and read as
+# "no note" it would have the caller add a second one, or leave the first up.
 note_id_for() {
   local marker="$1" author="$2" interpreter
   interpreter="$(json_interpreter)" || return 1
@@ -74,9 +80,10 @@ marker, author = sys.argv[1], sys.argv[2]
 try:
     notes = json.load(sys.stdin)
 except Exception:
-    notes = []
+    notes = None
 if not isinstance(notes, list):
-    notes = []
+    sys.stderr.write("The notes endpoint did not answer a list of notes.\n")
+    sys.exit(3)
 for note in notes:
     if not isinstance(note, dict) or note.get("system"):
         continue
@@ -93,11 +100,14 @@ else:
     node -e '
 const fs = require("fs");
 const [marker, author] = process.argv.slice(1);
-let notes = [];
+let notes;
 try {
-  const parsed = JSON.parse(fs.readFileSync(0, "utf8"));
-  if (Array.isArray(parsed)) notes = parsed;
-} catch { /* an unparseable body means no note to match */ }
+  notes = JSON.parse(fs.readFileSync(0, "utf8"));
+} catch { /* an unparseable body is no list, and fails below */ }
+if (!Array.isArray(notes)) {
+  process.stderr.write("The notes endpoint did not answer a list of notes.\n");
+  process.exit(3);
+}
 const match = notes.find((n) => n && !n.system && n.author && String(n.author.id) === author && n.body && n.body.includes(marker));
 process.stdout.write(match ? String(match.id) : notes.length >= 100 ? "more" : "");
 ' "$marker" "$author"
@@ -136,16 +146,16 @@ process.stdout.write(user.id === undefined ? "" : String(user.id));
 # the note is found or a page is short. A busy merge request otherwise hides
 # the note, and each run adds another.
 own_note_id() {
-  local marker="$1" url author found page=1
+  local marker="$1" url author found page=1 max="${MR_NOTE_MAX_PAGES:-100}"
   url="$(notes_url)" || return 1
   author="$(api_curl "${CI_API_V4_URL:?CI_API_V4_URL is not set}/user" | user_id)" || return 1
   if [ -z "$author" ]; then
     echo "The API did not say which user the token belongs to." >&2
     return 1
   fi
-  # 100 pages is 10,000 notes: a bound, so a server that always answers a
-  # full page cannot hold the job.
-  while [ "$page" -le 100 ]; do
+  # A bound, so a server that always answers a full page cannot hold the job:
+  # 100 pages is 10,000 notes.
+  while [ "$page" -le "$max" ]; do
     found="$(api_curl "${url}?per_page=100&page=${page}" | note_id_for "$marker" "$author")" || return 1
     case "$found" in
       more) page=$((page + 1)) ;;
@@ -155,13 +165,21 @@ own_note_id() {
         ;;
     esac
   done
+  # Every page was full, so the note may be on one that was not read. "No
+  # note" would be a guess: the caller would add a second note, or leave the
+  # first one up. Failing is the answer that does neither.
+  echo "The merge request has more than ${max} pages of notes; the search for this job's note stopped there." >&2
+  return 1
 }
 
 # Echo the notes endpoint for this merge request.
 notes_url() {
   local api project iid
   api="${CI_API_V4_URL:?CI_API_V4_URL is not set}"
-  project="${CI_PROJECT_ID:?CI_PROJECT_ID is not set}"
+  # The merge request's number is its own project's. On a merge request from
+  # a fork the pipeline's project is the fork, where that number is another
+  # merge request or none.
+  project="${CI_MERGE_REQUEST_PROJECT_ID:-${CI_PROJECT_ID:?CI_PROJECT_ID is not set}}"
   iid="${CI_MERGE_REQUEST_IID:?CI_MERGE_REQUEST_IID is not set; this job needs a merge-request pipeline}"
   printf '%s/projects/%s/merge_requests/%s/notes' "$api" "$project" "$iid"
 }

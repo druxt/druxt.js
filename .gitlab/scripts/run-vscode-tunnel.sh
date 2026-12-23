@@ -41,6 +41,13 @@
 #   GITLAB_API_TOKEN et al       as required by post-vscode-tunnel-comment.sh.
 #                                Absent, the URL is printed and not posted, so
 #                                this works outside a merge-request pipeline.
+#                                The editor is started without this token in
+#                                its environment. That keeps it out of a
+#                                terminal's `env`, and is not isolation: the
+#                                editor runs as the job's own user, with the
+#                                job's other variables. Give the token the
+#                                least role that can write a note, and let
+#                                only people who may hold it run this job.
 #
 # code-server binds to 127.0.0.1, never 0.0.0.0: the tunnel is the only route
 # in. The password is written to a config file read only by its owner, not
@@ -218,7 +225,7 @@ umask 077
 } > "$config_file"
 
 echo "Opening ${tunnel_dir} on 127.0.0.1:${tunnel_port}"
-"$code_server_bin" --config "$config_file" \
+env -u GITLAB_API_TOKEN "$code_server_bin" --config "$config_file" \
   --user-data-dir "${work_dir}/user-data" \
   --extensions-dir "${work_dir}/extensions" \
   --disable-telemetry --disable-update-check \
@@ -322,4 +329,15 @@ echo
 # trap only after the foreground command ends, and the runner may kill the
 # job before a long sleep does.
 sleep "$(( keep_alive_minutes * 60 ))" &
-wait $!
+hold_pid=$!
+# The session ends with its timer, or with either service. Waiting for the
+# timer alone would leave a dead URL up until it ran out, and then end the job
+# as a success.
+wait -n "$hold_pid" "$server_pid" "$tunnel_pid" || true
+if kill -0 "$hold_pid" 2>/dev/null; then
+  kill "$hold_pid" 2>/dev/null || true
+  echo "The editor or the tunnel stopped before the session's time was up; their logs follow." >&2
+  tail -n 20 "${work_dir}/code-server.log" >&2 || true
+  tail -n 20 "$tunnel_log" >&2 || true
+  exit 1
+fi
