@@ -10,7 +10,7 @@ setup: ## Enable corepack and install dependencies (run this first)
 build: ## Build all packages
 	yarn build
 
-test: ## Run the tests (needs DRUXT_BASE_URL, a Drupal backend)
+test: ## Run the tests (none yet: they arrive with the test harness)
 	yarn test
 
 lint: ## Run ESLint

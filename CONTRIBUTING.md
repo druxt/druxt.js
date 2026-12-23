@@ -35,7 +35,7 @@ The container covers package development, unit tests and linting. It does not pr
 1. Clone the forked repository to your local development environment: `git clone https://github.com/USER/druxt.js`
 2. Set up the development environment: `make setup` (enables corepack and installs dependencies)
 3. Build packages: `yarn build`
-4. Start a Drupal backend (PHP 8.3 + SQLite, no Docker): `cd examples/drupal && make build` (or `.devtools/assemble && .devtools/provision && .devtools/start`)
+4. Start a Drupal backend (PHP 8.3 + SQLite, no Docker), from the repository root: `(cd examples/drupal && make build)`. The brackets keep your shell at the root for the next step. `make build` runs `.devtools/assemble`, `.devtools/provision` and `.devtools/start`.
 5. Run the tests: `yarn test`. The 2.x tests arrive with the test harness, so it runs none yet and doesn't need a backend.
 
 > If `make` is not available, run `corepack enable && yarn install` manually instead of `make setup`. This project uses [Yarn](https://yarnpkg.com/) 4 via [corepack](https://nodejs.org/api/corepack.html), on Node 24.

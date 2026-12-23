@@ -18,7 +18,8 @@
 # lint-commits runs the GitLab job's commands: the identity check, and
 # commitlint from a worktree of the base tip, with the base's package.json,
 # lockfile and commitlint.config.js, so a pull request cannot loosen the
-# policy that checks it.
+# policy that checks it. The job installs and runs nothing from the pull
+# request's own checkout.
 
 name: CI
 
@@ -125,18 +126,28 @@ jobs:
   lint-commits:
     name: Lint (commit messages)
     runs-on: ubuntu-latest
+    env:
+      # The commit whose script, packages and rules check the commits: the
+      # base tip for a pull request, and the pushed commit otherwise.
+      POLICY_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: corepack enable
+      # Nothing below installs or runs anything from the checkout above, which
+      # on a pull request is the pull request's. Git reads its commits, and
+      # setup-node its .nvmrc. Yarn, the packages and the lint come from a
+      # worktree of the policy commit. An install script of the pull request's
+      # could otherwise change the job around the checks.
+      - name: Check out the commit policy
+        run: git worktree add --detach .policy "$POLICY_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: yarn
-          cache-dependency-path: yarn.lock
+      - run: corepack enable
       - run: yarn install --immutable
+        working-directory: .policy
       - name: Commit identity
         if: github.event_name == 'pull_request'
         env:
@@ -157,19 +168,14 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # The script, the packages and the rules all come from the base
-          # tip. A pull request that rewrote one of them in its own checkout
-          # would otherwise be checked by what it rewrote.
-          git worktree add --detach .policy "$BASE_SHA"
-          cd .policy
-          yarn install --immutable
-          yarn lint:commit --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+        working-directory: .policy
+        run: yarn lint:commit --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
       - name: Lint the pushed commits
         if: github.event_name != 'pull_request'
         env:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
+        working-directory: .policy
         run: |
           # A new branch, or a manual run, has no previous tip to start from.
           case "$BEFORE" in

@@ -24,7 +24,7 @@ case "$url" in
   */notes\\?*)
     page=1
     case "$url" in *"&page="*) page="\${url##*&page=}" ;; esac
-    cat "$STUB/notes-\${page}.json" 2>/dev/null || printf '[]'
+    if [ -n "\${NOTES_BODY:-}" ]; then printf '%s' "$NOTES_BODY"; else cat "$STUB/notes-\${page}.json" 2>/dev/null || printf '[]'; fi
     ;;
   *) printf '{}' ;;
 esac
@@ -34,7 +34,7 @@ const note = (id, author, body = 'A note.') => ({ id, body, author: { id: author
 const filler = (from) => Array.from({ length: 100 }, (_, i) => note(from + i, SELF))
 
 /** Runs one of the scripts against pages of notes, and returns what it printed and the calls it made. */
-const run = (script, pages, interpreter) => {
+const run = (script, pages, interpreter, env = {}) => {
   const stub = fs.mkdtempSync(path.join(os.tmpdir(), 'druxt-notes-'))
   try {
     fs.mkdirSync(path.join(stub, 'bin'))
@@ -54,6 +54,7 @@ const run = (script, pages, interpreter) => {
         CI_PROJECT_ID: '4242',
         CI_MERGE_REQUEST_IID: '7',
         MR_NOTE_INTERPRETER: interpreter,
+        ...env,
       },
     })
     const calls = fs.readFileSync(path.join(stub, 'curl.log'), 'utf8').trim().split('\n')
@@ -97,6 +98,48 @@ for (const interpreter of ['python3', 'node']) {
       assert.match(removed.stdout, /nothing to delete/)
     })
 
+    // The search has a bound. Past it, "no note" is not known, and acting on it would add a duplicate or leave the
+    // note up, so the scripts fail and write nothing.
+    it('fail, and write nothing, when every page up to the limit is full', () => {
+      const pages = [filler(1000), filler(2000), [note(31, SELF, MARKER)]]
+      const upsert = run('upsert-mr-note.sh', pages, interpreter, { MR_NOTE_MAX_PAGES: '2' })
+      assert.notEqual(upsert.status, 0)
+      assert.match(upsert.stderr, /more than 2 pages of notes/)
+      assert.deepEqual(upsert.writes, [])
+      const removed = run('delete-mr-note.sh', pages, interpreter, { MR_NOTE_MAX_PAGES: '2' })
+      assert.notEqual(removed.status, 0)
+      assert.deepEqual(removed.writes, [])
+      // One more page allowed, and the note on it is found.
+      const found = run('upsert-mr-note.sh', pages, interpreter, { MR_NOTE_MAX_PAGES: '3' })
+      assert.equal(found.status, 0, found.stderr)
+      assert.match(found.writes[0], /--request PUT .*\/notes\/31$/)
+    })
+
+    // A page that is no list of notes says nothing about the note. An HTML error page with status 200, or a cut-off
+    // answer, read as "no note" would add a duplicate, or leave the note up.
+    it('fail, and write nothing, when the notes answer is not a list', () => {
+      for (const body of ['<html><body>Sign in</body></html>', '{"message": "401 Unauthorized"}', '[{"id": 31,']) {
+        const upsert = run('upsert-mr-note.sh', [], interpreter, { NOTES_BODY: body })
+        assert.notEqual(upsert.status, 0, body)
+        assert.deepEqual(upsert.writes, [], body)
+        const removed = run('delete-mr-note.sh', [], interpreter, { NOTES_BODY: body })
+        assert.notEqual(removed.status, 0, body)
+        assert.deepEqual(removed.writes, [], body)
+      }
+      // An empty list is an answer: there is no note.
+      const none = run('upsert-mr-note.sh', [[]], interpreter)
+      assert.equal(none.status, 0, none.stderr)
+      assert.match(none.writes[0], /--request POST/)
+    })
+
+    // A merge request from a fork runs its pipeline in the fork, and its number is the target project's.
+    it('use the merge request\'s own project, not the pipeline\'s', () => {
+      const upsert = run('upsert-mr-note.sh', [[]], interpreter, { CI_MERGE_REQUEST_PROJECT_ID: '99' })
+      assert.equal(upsert.status, 0, upsert.stderr)
+      assert.match(upsert.writes[0], /\/projects\/99\/merge_requests\/7\/notes$/)
+      assert.ok(upsert.calls.filter((call) => call.includes('/merge_requests/')).every((call) => call.includes('/projects/99/')))
+    })
+
     it('take their own note over an older one by another user', () => {
       const pages = [[note(8, OTHER, MARKER), note(7, SELF, MARKER)]]
       const upsert = run('upsert-mr-note.sh', pages, interpreter)
@@ -117,7 +160,7 @@ url=""
 prev=""
 for arg in "$@"; do
   [ "$prev" = "-o" ] && out="$arg"
-  case "$arg" in http*) url="$arg" ;; esac
+  case "$arg" in http*) url="$arg" ;; body=\\<*) cp "\${arg#body=<}" "$STUB/note.md" ;; esac
   prev="$arg"
 done
 case "$url" in
@@ -134,13 +177,14 @@ esac
 dir="\${!#}"
 bin="$(ls -d "$dir" >/dev/null && echo "$dir")/code-server-\${CODE_SERVER_VERSION}-linux-$(case "$(uname -m)" in aarch64 | arm64) echo arm64 ;; *) echo amd64 ;; esac)/bin"
 mkdir -p "$bin"
-printf '#!/usr/bin/env bash\\nexec sleep 30\\n' > "$bin/code-server"
+printf '#!/usr/bin/env bash\\nprintf "%%s" "\${GITLAB_API_TOKEN:-absent}" > "$STUB/editor-token.txt"\\nexec sleep 30\\n' > "$bin/code-server"
 chmod +x "$bin/code-server"
 `
   const CLOUDFLARED = `#!/usr/bin/env bash
 echo "INF |  https://fake-quick-tunnel.trycloudflare.com  |"
 [ -n "\${TUNNEL_REGISTERS:-}" ] || exit 1
 echo "INF Registered tunnel connection connIndex=0"
+[ -z "\${TUNNEL_DIES:-}" ] || { sleep 1; exit 1; }
 exec sleep 30
 `
 
@@ -168,7 +212,8 @@ exec sleep 30
         },
       })
       const calls = fs.readFileSync(path.join(stub, 'curl.log'), 'utf8').trim().split('\n').filter(Boolean)
-      return { ...result, calls }
+      const read = (name) => (fs.existsSync(path.join(stub, name)) ? fs.readFileSync(path.join(stub, name), 'utf8') : undefined)
+      return { ...result, calls, note: read('note.md'), editorToken: read('editor-token.txt') }
     } finally {
       fs.rmSync(stub, { recursive: true, force: true })
     }
@@ -196,6 +241,27 @@ exec sleep 30
     assert.match(result.stderr, /did not register a connection/)
     assert.doesNotMatch(result.stdout, /VS Code server/)
     assert.deepEqual(result.calls.filter((call) => /--request (PUT|POST)/.test(call)), [])
+  })
+
+  it('ends the session, and fails, when the tunnel stops before its time is up', () => {
+    const started = Date.now()
+    const result = tunnel({ TUNNEL_REGISTERS: '1', TUNNEL_DIES: '1', VSCODE_TUNNEL_KEEP_ALIVE_MINUTES: '1' })
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /stopped before the session's time was up/)
+    // It does not wait out the minute for a tunnel that has gone.
+    assert.ok(Date.now() - started < 30_000)
+  })
+
+  it('starts the editor without the token that writes the notes', () => {
+    const result = tunnel({ ...merge, TUNNEL_REGISTERS: '1' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.editorToken, 'absent')
+  })
+
+  it('says in its note when the session ends', () => {
+    const result = tunnel({ ...merge, TUNNEL_REGISTERS: '1', VSCODE_TUNNEL_KEEP_ALIVE_MINUTES: '0' })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.note, /It closes when the job ends, at about \d{4}-\d\d-\d\d \d\d:\d\d UTC/)
   })
 
   it('deletes its note when the session ends, and fails when it cannot', () => {
