@@ -231,9 +231,13 @@ const afterComment = (source, from) => {
   return index + length
 }
 
-/** The start of the next run of exactly `length` backticks, or -1. */
+/** The start of the next run of exactly `length` backticks in the same paragraph, or -1. */
 const closingRun = (source, from, length) => {
-  for (let at = source.indexOf('`', from); at >= 0; at = source.indexOf('`', at)) {
+  // A blank line ends the paragraph, and a span with it.
+  const blank = /\n[ \t]*\n/g
+  blank.lastIndex = from
+  const end = blank.exec(source)?.index ?? source.length
+  for (let at = source.indexOf('`', from); at >= 0 && at < end; at = source.indexOf('`', at)) {
     let run = 1
     while (source[at + run] === '`') run += 1
     if (run === length) return at

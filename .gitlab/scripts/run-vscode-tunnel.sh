@@ -184,6 +184,12 @@ if [ "$auth" = "password" ]; then
         echo "from a pasted value. Set it again as one line." >&2
         exit 1
         ;;
+      # The sign-in form trims what is typed before it compares it.
+      [[:blank:]]* | *[[:blank:]])
+        echo "VSCODE_TUNNEL_PASSWORD starts or ends with a space or a tab, which the" >&2
+        echo "sign-in form would trim. Set it again without one." >&2
+        exit 1
+        ;;
     esac
     password="$VSCODE_TUNNEL_PASSWORD"
     echo "Using the supplied VSCODE_TUNNEL_PASSWORD."
@@ -262,7 +268,11 @@ umask 077
 } > "$config_file"
 
 echo "Opening ${tunnel_dir} on 127.0.0.1:${tunnel_port}"
+# PASSWORD, HASHED_PASSWORD and PORT are the editor's own variables, read
+# before its config file. A variable of the job's with one of those names
+# would replace the password or the port set here.
 env -u GITLAB_API_TOKEN -u CLOUDFLARE_TUNNEL_TOKEN -u VSCODE_TUNNEL_PASSWORD \
+  -u PASSWORD -u HASHED_PASSWORD -u PORT \
   "$code_server_bin" --config "$config_file" \
   --user-data-dir "${work_dir}/user-data" \
   --extensions-dir "${work_dir}/extensions" \
