@@ -198,6 +198,38 @@ describe('Component - DruxtBlockBlockContent', () => {
     expect(wrapper.find('druxtentity-stub').exists()).toBe(true)
   })
 
+  test('does not reuse the previous block content when the block changes', async () => {
+    const query = new DrupalJsonApiParams().addFilter(
+      'settings.provider',
+      'block_content',
+    )
+    const mockBlock = await getMockResource('block--block', query)
+    store.commit('druxt/addResource', { resource: mockBlock, prefix: 'en' })
+
+    const $fetchState = Vue.observable({ pending: false })
+    const wrapper = mountComponent(mockBlock.data, {
+      mocks: {
+        $fetchState,
+        $fetch: jest.fn(),
+        $store: store,
+        $route: { meta: {} },
+      },
+      propsData: { block: mockBlock.data, langcode: 'en' },
+    })
+
+    expect(wrapper.vm.propsData.uuid).toBeDefined()
+    expect(wrapper.find('druxtentity-stub').exists()).toBe(true)
+
+    // The parent swaps in another block while a fetch is pending.
+    const otherBlock = { ...mockBlock.data, id: 'other-block' }
+    $fetchState.pending = true
+    await wrapper.setProps({ block: otherBlock })
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.vm.propsData).toBe(false)
+    expect(wrapper.find('druxtentity-stub').exists()).toBe(false)
+  })
+
   test('renders nothing while the store holds no resource, and again after a flush', async () => {
     const query = new DrupalJsonApiParams().addFilter(
       'settings.provider',

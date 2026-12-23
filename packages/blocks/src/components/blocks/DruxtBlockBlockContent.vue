@@ -35,6 +35,7 @@ export default {
 
   data: () => ({
     shownPropsData: false,
+    shownBlockId: null,
   }),
 
   async fetch() {
@@ -79,7 +80,8 @@ export default {
      * Properties to pass through to Druxt for the Entity module.
      *
      * The block shows its last resolved language until the new copy is in the
-     * store, then changes to it.
+     * store, then changes to it. Retained props are only used for the block
+     * they belong to.
      *
      * @type {object|boolean}
      *
@@ -87,7 +89,9 @@ export default {
      */
     propsData: (vm) => {
       if (vm.storedPropsData) return vm.storedPropsData
-      return vm.$fetchState.pending ? vm.shownPropsData : false
+      return vm.$fetchState.pending && vm.shownBlockId === vm.block.id
+        ? vm.shownPropsData
+        : false
     },
   },
 
@@ -98,7 +102,10 @@ export default {
     storedPropsData: {
       immediate: true,
       handler(value) {
-        if (value) this.shownPropsData = value
+        if (value) {
+          this.shownPropsData = value
+          this.shownBlockId = this.block.id
+        }
       },
     },
 
