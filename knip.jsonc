@@ -35,7 +35,8 @@
     "packages/*": {
       // A Nuxt module registers its runtime files by path, through
       // addPlugin(), addComponent() and the like, which no import names.
-      "entry": ["src/runtime/**/*.{ts,vue}"],
+      // build.config.ts: unbuild's, read by nuxt-module-build for the runtime source maps.
+      "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
     },
     "packages/client": {
       // The types of http-cache-semantics, which the cache imports as a type only and loads on first use.

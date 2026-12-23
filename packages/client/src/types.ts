@@ -361,8 +361,11 @@ export interface DruxtClientOptions {
    * the prefix itself. Druxt's core module fills it from the build's read of the languages.
    */
   prefixes?: Record<string, string>
-  /** The proxy settings. With `api` on, a path resolves against this page's origin, not the base URL. */
-  proxy?: { api?: boolean, files?: boolean | string }
+  /**
+   * The proxy settings. With `api` on, a path resolves against this page's origin, not the base URL. `base` is the
+   * path the site serves the proxy under, such as a Nuxt app's base URL, when that is not `/`.
+   */
+  proxy?: { api?: boolean, files?: boolean | string, base?: string }
   [key: string]: unknown
 }
 

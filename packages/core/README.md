@@ -115,11 +115,8 @@ A module that has resources from a request of its own seeds the store with `addR
 
 `clearCache()` empties the client's caches and every Druxt store:
 
-- It also forgets which resources Drupal denied. An include Drupal grants later is then read again.
 - The edit store's drafts are unsaved edits, so they stay.
 - `clearCache({ drafts: true })` closes the drafts too. A sign-in and a sign-out call it that way, so the next user never gets the previous user's unsaved edits.
-
-Further reading:
 
 - [The DruxtStore concept page](https://druxtjs.org/explanation/druxt-store): how it works and why it exists.
 - [DruxtStore API](https://druxtjs.org/api/packages/core/runtime/store): its state and actions.

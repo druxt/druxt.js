@@ -8,14 +8,14 @@
 # line's steps, and every job in this line's copies of them is off.
 #
 # It mirrors the GitLab jobs of the same names in .gitlab-ci.yml that apply on
-# GitHub: lint:js, lint:markdown, lint:cspell, lint:knip, lint:commits,
-# test:unit, test:nuxt-floor, test:typecheck and test:release. Secret
-# detection, the dependency audit and the preview jobs stay on GitLab. Only the
-# release script tests of test:release run here; its rehearsal half (snapshot
-# version, build, release:check) returns with the packages. test:standalone
-# waits for a backend this workflow can start, the mock-backed standalone
-# suite. Later changes on this line add the jobs for tools this tree does not
-# have yet.
+# GitHub: lint:js, lint:skills, lint:markdown, lint:cspell, lint:knip,
+# lint:dependency-audit, lint:commits, test:unit, test:nuxt-floor,
+# test:typecheck and test:release. Secret detection and the preview jobs stay
+# on GitLab. Only the release script tests of test:release run here; its
+# rehearsal half (snapshot version, build, release:check) returns with the
+# packages. test:standalone waits for a backend this workflow can start, the
+# mock-backed standalone suite. Later changes on this line add the jobs for
+# tools this tree does not have yet.
 #
 # lint-commits runs the GitLab job's commands: the identity check, and
 # commitlint from a worktree of the base tip, with the base's package.json,

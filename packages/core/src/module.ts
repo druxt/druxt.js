@@ -399,6 +399,10 @@ const readLanguages = async (options: DruxtOptions): Promise<DruxtLanguage[]> =>
 
   // Each other language's probe at once.
   const prefixes = await Promise.all(langcodes.map(async (langcode): Promise<string> => {
+    // The site's `prefixes` option gives a prefix the build cannot read, and goes over one it can, as on 1.x. The
+    // routes, the proxy and the client then all use it.
+    const given = (options.prefixes as Record<string, string> | undefined)?.[langcode]
+    if (typeof given === 'string') return given
     if (langcode === unprefixed.langcode && defaultPrefix !== undefined) return defaultPrefix
     if (configured && typeof configured[langcode] === 'string') return configured[langcode]
     const prefixed = await answer(`/${langcode}${endpoint}`)

@@ -7,7 +7,7 @@ import type { HttpCacheEntry, HttpCacheHeaders, HttpCacheOptions, HttpCacheRespo
 import { DruxtPermissionsError, isSuperseded } from './errors'
 import type { ErrorLike, RequestError } from './errors'
 import { indexPath, resourceTypeOf, setHeader } from './utils/href'
-import { normalEndpoint, trimEndSlashes } from './paths'
+import { normalEndpoint, trimEndSlashes, trimStartSlashes } from './paths'
 import { listenerUrl, prefixed } from './utils/listener'
 import { omittedResources, warnedOmitted } from './omitted'
 import type { DruxtOmitted } from './omitted'
@@ -283,7 +283,8 @@ export class DruxtClient {
    */
   url(url: string): string {
     if (/^https?:\/\//.test(url)) return url
-    const base = this.options.proxy?.api ? (globalThis.location?.origin || '') : this.options.baseUrl || ''
+    // The site serves the proxy at its origin, or under a path of it when `proxy.base` names one.
+    const base = this.options.proxy?.api ? `${globalThis.location?.origin || ''}${trimEndSlashes(this.options.proxy.base || '')}` : this.options.baseUrl || ''
     return `${base.replace(/\/$/, '')}/${url.replace(/^\//, '')}`
   }
 
@@ -945,7 +946,7 @@ export class DruxtClient {
     // Drupal's default language has no URL prefix unless the site gives it one. On such a site, the index served under
     // another language's prefix lists its resources without that prefix. A read of such a link would fetch the
     // default language. So a link on the unprefixed endpoint is put back under the prefix the index was asked under.
-    const under = prefix.replace(/^\/+|\/+$/g, '')
+    const under = trimStartSlashes(trimEndSlashes(prefix))
     const endpoint = this.options.endpoint
     const prefixed = (path: string): string =>
       under && (path === endpoint || path.startsWith(`${endpoint}/`) || path.startsWith(`${endpoint}?`)) ? `/${under}${path}` : path
