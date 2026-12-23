@@ -1,3 +1,5 @@
+<!-- The router port restores the full wording, with the router's /es standalone tests. -->
+
 # Overlay
 
 The Umami preset publishes the stock site, as released modules answer it. An
@@ -5,19 +7,27 @@ overlay is a recording of the same site with one change, kept as the difference
 from that baseline. Each consumer that needs one stores a copy in its repository.
 
 `language-routing-patches.json.gz` is this repository's. It records
-[Druxt #3273228](https://www.drupal.org/i/3273228), which isn't in a release
-yet, and its SHA-256 is
-`54fd865a4b32d13f27279d075089eb364fd537bbc3859cad9741914cb9a10c20`. It was
-recorded for the preset's 1.0.0-alpha.5 build, from Drupal 11.5.1 with
-Decoupled Router 2.1.0, and it must match the preset `package.json` pins.
+[Decoupled Router #3111456](https://www.drupal.org/i/3111456) and
+[Druxt #3273228](https://www.drupal.org/i/3273228), neither of which is in a
+release. It comes from
+[decoupled-drupal-mock](https://github.com/Decipher/decoupled-drupal-mock)'s
+`examples/overlays/`, and its SHA-256 is
+`c0cf8e2d2323a981ea53bf6703672f3fac6be678f9ff823457ee15d00c72089f`, which is
+what that repository's own `manifest.json` records for it. It was recorded
+against the preset's 1.0.0-alpha.3 build, and every UUID in the preset changed
+at alpha.3, so an overlay from another build names resources the preset does
+not have.
 
-The file is not decoration. A View's page has no langcode in the answer of
-the stock modules, and the front page is one. With no langcode there is no
-prefix for the redirect middleware to send a request for `/en/node` to. With
-this overlay the langcode is there, and the answer is `/en`, which is what
-`packages/router/test/router.test.js` pins for every path but the home path
-itself. The overlay is what lets the suite assert the behaviour a patched
-Druxt module produces.
+Nothing in this tree loads the overlay yet. The standalone suite here holds one
+check, that `/jsonapi` answers JSON:API at `DRUXT_BASE_URL`: the examples/drupal
+backend the CI job provisions, or the mock a merge request's Try it section
+starts, `decoupled-drupal-mock-umami@alpha`.
+
+The standalone `/es` tests that assert what a patched Decoupled Router answers
+arrive with the module ports: router, menu, breadcrumb, blocks and site. They
+need this overlay against the mock, and the mock must then send
+`Content-Language` as well, which is an open issue on the mock. Until then the
+file is kept here so those ports find it.
 
 It holds Decoupled Router's answers for the front page, Articles and Recipes
 alone. To record it again, follow [Recording](#recording) with the patch
@@ -26,7 +36,7 @@ applied to the Druxt module as the change. These files are never edited by hand.
 ## views-recipes-difficulty
 
 `views-recipes-difficulty.json.gz` records one View change, for the views
-filter tests in `packages/views/test/components/DruxtViewsFilters.integration.test.js`.
+filter tests.
 No View in the preset has an exposed filter an anonymous visitor can use, so
 nothing else lets those tests run a filter through to Drupal and back.
 

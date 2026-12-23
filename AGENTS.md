@@ -71,12 +71,15 @@ when it is ported. Until then, its 1.x source stays in place, unbuilt.
 The full local verification gate, in order:
 
 ```bash
-yarn lint && yarn build && yarn test
+yarn lint && yarn build && yarn typecheck && yarn test
 ```
 
 - `yarn build`: every `@druxt/*` workspace, topologically. With no workspace
   yet it builds nothing.
-- `yarn test`: vitest. With no test file yet it passes with nothing to run.
+- `yarn typecheck`: vue-tsc over the sources, strict
+- `yarn test`: vitest's unit and component tests. It doesn't need a backend
+- `yarn test:standalone`: the standalone tests, against a Drupal at
+  `DRUXT_BASE_URL`, such as `examples/drupal`
 - `yarn lint`: eslint, `@nuxt/eslint-config`
 - `yarn lint:md` / `yarn lint:cspell` / `yarn lint:format`: markdownlint / cspell / prettier
 - `yarn lint:renovate`: validate `renovate.json`
@@ -242,13 +245,14 @@ stays as this repo's convention.) This is unrelated to commit-message
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x, and on a pull request based on 2.0.x or on a 2.0.x feature branch. Its jobs are `lint`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-changesets`, `lint-commits`, `test` and `release-check`:
+GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x, and on a pull request based on 2.0.x or on a 2.0.x feature branch. Its jobs are `lint`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-changesets`, `lint-commits`, `test`, `typecheck` and `release-check`:
 
-- `test` runs the unit tests, after `yarn build`.
+- `test` runs the unit and component tests, after `yarn build`.
 - `release-check` runs the release script tests.
 
 GitLab CI (`.gitlab-ci.yml`) runs the same checks under its own job names. It adds:
 
+- The standalone tests against the example Drupal backend.
 - The JSON, shell, YAML, prose and skills lints.
 - The dependency audit, `yarn npm audit`. It is blocking for production dependencies and reporting only for the full tree, for the reason given above `lint:dependency-audit`.
 - gitleaks secret detection.
@@ -258,7 +262,7 @@ CodeQL (`.github/workflows/codeql-analysis.yml`) scans each release line on push
 
 ## examples/drupal local dev
 
-`examples/drupal` is the minimal Umami dev backend (D11, demo_umami, the Druxt stack, `/en`+`/es`, the examples' OAuth consumer). Its local/CI workflow is Docker-free: PHP's built-in server plus a throwaway SQLite database (`examples/drupal/.devtools/`, `make build`). A `examples/drupal/.ddev/config.yaml` provides the DDEV alternative locally. In CI the standalone tests, which the test harness adds, provision it the Docker-free way, pinned to PHP 8.3.
+`examples/drupal` is the minimal Umami dev backend (D11, demo_umami, the Druxt stack, `/en`+`/es`, the examples' OAuth consumer). Its local/CI workflow is Docker-free: PHP's built-in server plus a throwaway SQLite database (`examples/drupal/.devtools/`, `make build`). A `examples/drupal/.ddev/config.yaml` provides the DDEV alternative locally. In CI the `test:standalone` job provisions it the Docker-free way, pinned to PHP 8.3.
 
 The demo content that `demo_umami` provisions is in English and Spanish. A standalone test of the compat example, which comes with the examples' port, renders the druxt-site example's English and Spanish front pages against this backend. Provision checks that the translations landed (a note locally, fatal under CI, `REQUIRE_TRANSLATIONS` overrides either). The provisioned database is per-checkout, override with `DB_FILE`. See `examples/drupal/.devtools/README.md` for how the SQLite path works.
 
