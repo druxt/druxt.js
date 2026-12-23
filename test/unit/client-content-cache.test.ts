@@ -1,671 +1,390 @@
-/**
- * @jest-environment node
- *
- * The server cache, end to end: the real DruxtClient and the real Axios,
- * sending requests over HTTP to the Decoupled Drupal mock. Nothing of Druxt's
- * is mocked, so a breakpoint in packages/druxt/src stops where a server
- * render would.
- *
- * To step through one scenario, see "Debugging a test" in CONTRIBUTING.md.
- * While paused, `dump()` in the debug console shows what is in the cache.
- */
-const { DruxtClient } = require('../src')
-const cache = require('../src/utils/httpCache')
-const { cacheable, drupalServer } = require('./helpers/drupal')
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DruxtClient, clearHttpCache, dumpHttpCache, forgetHttpCache } from '../../packages/client/src'
+import type { DruxtFetch } from '../../packages/client/src'
+import { BASE_URL, json } from './fake-drupal'
 
-const server = drupalServer()
-let article
+// The content cache: with `cache.content`, a server response to a request without credentials is kept for as long as
+// its Cache-Control allows, and the next server request for the same URL is answered from it. 0.25.0's rules.
 
-beforeAll(() => {
-  article = server.drupal.handle(
-    'GET',
-    `${server.baseUrl}/jsonapi/node/article?page[limit]=1`,
-  ).body.data[0].id
-})
-beforeEach(() => {
-  cache.clearHttpCache()
-})
+const PUBLIC = { 'cache-control': 'public, max-age=300' }
+const uuid = '4eb8bcc1-3b2e-4663-89cd-b8ca6d4d0cc9'
+const page = `/jsonapi/node/page/${uuid}`
 
-// Each server render gets a new Axios instance for the visitor's request, and
-// a new DruxtClient on it.
-const render = ({
-  headers = {},
-  options = { content: true },
-  baseUrl = server.baseUrl,
-} = {}) => {
-  const instance = server.axios.create({
-    baseURL: baseUrl,
-    headers: { common: headers },
-  })
-  return new DruxtClient(baseUrl, { axios: instance, cache: options })
+// Requests that reached Drupal, by URL path.
+let sent: string[] = []
+const fetches = (url = page) => sent.filter((s) => s === url).length
+
+/** A Drupal answering every URL, with the headers and status given, and `pad` characters more in each document. */
+const drupal = ({ headers = PUBLIC, status = 200, pad = 0 }: { headers?: Record<string, string>, status?: number, pad?: number } = {}): DruxtFetch => async (input) => {
+  const url = new URL(String(input))
+  sent.push(url.pathname)
+  const data = url.pathname.endsWith('/jsonapi')
+    ? { links: { 'node--page': { href: `${BASE_URL}/jsonapi/node/page` } } }
+    : { data: { id: uuid, type: 'node--page', attributes: { title: 'Fresh', sent: sent.length, ...(pad ? { body: 'x'.repeat(pad) } : {}) } } }
+  return json(data, status, headers)
 }
 
-const isIndex = ({ path }) => path === '/jsonapi'
-// What Drupal was asked for, without the index.
-const asked = () => server.requests().filter((request) => !isIndex(request))
-const indexes = () => server.requests().filter(isIndex)
-const langs = () => asked().map((request) => request.headers['accept-language'])
-const url = () => `/jsonapi/node/article/${article}`
+const client = (fetch: DruxtFetch = drupal(), cache: Record<string, unknown> | false = { content: true }, options: Record<string, unknown> = {}) => new DruxtClient(BASE_URL, { fetch, cache: cache as never, ...options })
 
-global.dump = cache.dumpHttpCache
-
-describe('DruxtClient server cache', () => {
-  describe('what is kept', () => {
-    test('two renders, one request', async () => {
-      const first = await render().getResource('node--article', article)
-      const second = await render().getResource('node--article', article)
-      expect(asked()).toHaveLength(1)
-      expect(indexes()).toHaveLength(1)
-      expect(second).toStrictEqual(first)
-    })
-
-    test('off without the cache option', async () => {
-      await render({ options: false }).getResource('node--article', article)
-      await render({ options: false }).getResource('node--article', article)
-      expect(asked()).toHaveLength(2)
-      expect(indexes()).toHaveLength(2)
-    })
-
-    test('a client with the cache off does not use that of another on the same Axios instance', async () => {
-      const instance = server.instance()
-      const on = new DruxtClient(server.baseUrl, {
-        axios: instance,
-        cache: { content: true },
-      })
-      const off = new DruxtClient(server.baseUrl, {
-        axios: instance,
-        cache: false,
-      })
-      await on.get(url())
-      await off.get(url())
-      await off.get(url())
-      expect(asked()).toHaveLength(3)
-      await on.get(url())
-      expect(asked()).toHaveLength(3)
-    })
-
-    test('a request the site makes on the Axios instance itself is left alone', async () => {
-      const client = render()
-      await client.get(url())
-      await client.axios.get(url())
-      await client.axios.get(url())
-      expect(asked()).toHaveLength(3)
-    })
-
-    test('a visitor reloading the page is answered from the cache', async () => {
-      await render().get(url())
-      await render({
-        headers: { 'cache-control': 'no-cache', pragma: 'no-cache' },
-      }).get(url())
-      await render().get(url())
-      expect(asked()).toHaveLength(1)
-    })
-
-    test('off without cache.content, apart from the index', async () => {
-      await render({ options: {} }).getResource('node--article', article)
-      await render({ options: {} }).getResource('node--article', article)
-      expect(asked()).toHaveLength(2)
-      expect(indexes()).toHaveLength(1)
-    })
-
-    test('a cache area keeps a response without cache.content', async () => {
-      await render({ options: {} }).get(url(), { cacheArea: 'menu' })
-      await render({ options: {} }).get(url(), { cacheArea: 'menu' })
-      await render({ options: {} }).get(url())
-      expect(asked()).toHaveLength(2)
-      expect(Object.keys(cache.dumpHttpCache())).toEqual(['menu'])
-    })
-
-    test('never used in a browser', async () => {
-      const { isServer } = cache.runtime
-      cache.runtime.isServer = () => false
-      try {
-        await render().getResource('node--article', article)
-        await render().getResource('node--article', article)
-      } finally {
-        cache.runtime.isServer = isServer
-      }
-      expect(asked()).toHaveLength(2)
-    })
-
-    test('each backend has its own entries', async () => {
-      const other = server.baseUrl.replace('127.0.0.1', 'localhost')
-      await render().getResource('node--article', article)
-      await render({ baseUrl: other }).getResource('node--article', article)
-      await render({ baseUrl: other }).getResource('node--article', article)
-      expect(asked()).toHaveLength(2)
-    })
-
-    test('each caller gets its own copy', async () => {
-      const first = await render().getResource('node--article', article)
-      first.data.attributes.title = 'Changed by the first render'
-      const second = await render().getResource('node--article', article)
-      expect(second.data.attributes.title).not.toBe(
-        'Changed by the first render',
-      )
-    })
-
-    test('the index is built once from the cached responses', async () => {
-      const first = await render().getIndex()
-      const second = await render().getIndex()
-      expect(second).toBe(first)
-      cache.clearHttpCache()
-      expect(await render().getIndex()).not.toBe(first)
-    })
-
-    describe('with the JSON:API resource config', () => {
-      const resource = 'jsonapi_resource_config--jsonapi_resource_config'
-      const path = '/jsonapi/jsonapi_resource_config/jsonapi_resource_config'
-      const config = {
-        data: [
-          {
-            attributes: {
-              drupal_internal__id: 'node--article',
-              resourceType: 'node--article',
-              resourceFields: { title: {} },
-            },
-          },
-        ],
-      }
-      // The mock has no resource config. An extension adds the link and the collection.
-      const withConfig = (status = 200) =>
-        server.drupal.use({
-          name: 'resource-config',
-          answer: (request, next) => {
-            const answer = next()
-            if (request.path === '/jsonapi') {
-              return {
-                ...answer,
-                body: {
-                  ...answer.body,
-                  links: {
-                    ...answer.body.links,
-                    [resource]: { href: `${server.baseUrl}${path}` },
-                  },
-                },
-              }
-            }
-            if (request.path === path)
-              return {
-                status,
-                headers: { ...answer.headers, ...server.answers.headers },
-                body: status === 200 ? config : { errors: [] },
-              }
-            return answer
-          },
-        })
-      const configs = () =>
-        server.requests().filter((request) => request.path === path)
-
-      test('the index is built from both, once', async () => {
-        withConfig()
-        const first = await render({ options: {} }).getIndex('node--article')
-        expect(first).toMatchObject({
-          href: '/en/jsonapi/node/article',
-          entityType: 'node',
-          bundle: 'article',
-          resourceFields: { title: {} },
-        })
-        expect(await render({ options: {} }).getIndex('node--article')).toBe(
-          first,
-        )
-        expect(configs()).toHaveLength(1)
-        expect(indexes()).toHaveLength(1)
-      })
-
-      test('an index without it is built when Drupal refuses the resource config', async () => {
-        withConfig(403)
-        const index = await render({ options: {} }).getIndex('node--article')
-        expect(index).toEqual({ href: '/en/jsonapi/node/article' })
-        // The refusal is not kept. The next render requests it again.
-        await render({ options: {} }).getIndex()
-        expect(configs()).toHaveLength(2)
-      })
-    })
-
-    test('processCache() is deprecated and withholds the cache', () => {
-      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
-      expect(render().processCache('menu')).toBe(null)
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining('`DruxtClient.processCache()` is deprecated'),
-      )
-      warn.mockRestore()
-    })
-
-    test('only a 200 is kept', async () => {
-      server.answers.fail = { '/jsonapi/node/article/': 404 }
-      await expect(
-        render().getResource('node--article', article),
-      ).rejects.toThrow('404')
-      await expect(
-        render().getResource('node--article', article),
-      ).rejects.toThrow('404')
-      expect(asked()).toHaveLength(2)
-    })
-
-    test('params are part of the URL', async () => {
-      const client = render()
-      for (const params of [
-        { include: 'uid' },
-        { include: 'uid' },
-        { include: 'field_image' },
-        undefined,
-      ]) {
-        await client.get(url(), params && { params })
-      }
-      expect(asked()).toHaveLength(3)
-    })
-
-    test('a caller whose validateStatus refuses a 200 goes to Drupal', async () => {
-      await render().get(url())
-      await expect(
-        render().get(url(), { validateStatus: (status) => status === 404 }),
-      ).rejects.toThrow()
-      expect(asked()).toHaveLength(2)
-    })
+describe('the content cache', () => {
+  beforeEach(() => {
+    clearHttpCache()
+    sent = []
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
-  describe('Drupal decides how long', () => {
-    test.each([
-      ['must-revalidate, no-cache, private'],
-      ['no-store'],
-      ['public, max-age=0'],
-      [undefined],
-    ])('a response with Cache-Control "%s" is not kept', async (header) => {
-      server.answers.headers = header ? { 'Cache-Control': header } : {}
-      await render().getResource('node--article', article)
-      await render().getResource('node--article', article)
-      expect(asked()).toHaveLength(2)
-    })
-
-    test('a response that sets a cookie is not kept', async () => {
-      server.answers.headers = { ...cacheable, 'Set-Cookie': 'SESSabc=1' }
-      await render().getResource('node--article', article)
-      await render().getResource('node--article', article)
-      expect(asked()).toHaveLength(2)
-    })
-
-    describe('over time', () => {
-      beforeEach(() =>
-        jest.useFakeTimers({
-          doNotFake: ['setTimeout', 'setImmediate', 'nextTick'],
-        }),
-      )
-      afterEach(() => jest.useRealTimers())
-      const later = (seconds) => jest.setSystemTime(Date.now() + seconds * 1000)
-
-      test('a response is kept for its max-age', async () => {
-        await render().getResource('node--article', article)
-        later(299)
-        await render().getResource('node--article', article)
-        expect(asked()).toHaveLength(1)
-        later(2)
-        await render().getResource('node--article', article)
-        expect(asked()).toHaveLength(2)
-      })
-
-      test('s-maxage is used before max-age, and Age is taken off', async () => {
-        server.answers.headers = {
-          'Cache-Control': 'public, max-age=300, s-maxage=60',
-          Age: '50',
-        }
-        await render().getResource('node--article', article)
-        later(9)
-        await render().getResource('node--article', article)
-        expect(asked()).toHaveLength(1)
-        later(2)
-        await render().getResource('node--article', article)
-        expect(asked()).toHaveLength(2)
-      })
-
-      test('cache.ttl shortens the lifetime and never extends it', async () => {
-        const short = { content: true, ttl: 10 }
-        await render({ options: short }).getResource('node--article', article)
-        later(11)
-        await render({ options: short }).getResource('node--article', article)
-        expect(asked()).toHaveLength(2)
-
-        const long = { content: true, ttl: 3600 }
-        later(301)
-        await render({ options: long }).getResource('node--article', article)
-        expect(asked()).toHaveLength(3)
-      })
-
-      test('cache.ttl of 0 keeps nothing', async () => {
-        await render({ options: { content: true, ttl: 0 } }).getResource(
-          'node--article',
-          article,
-        )
-        await render({ options: { content: true, ttl: 0 } }).getResource(
-          'node--article',
-          article,
-        )
-        expect(asked()).toHaveLength(2)
-        expect(indexes()).toHaveLength(2)
-      })
-
-      test('cacheLifetime is what is left of a document, and 0 when it is not kept', async () => {
-        const client = render()
-        const fresh = await client.getResource('node--article', article)
-        expect(client.cacheLifetime(fresh)).toBe(300)
-        later(100)
-        const again = render()
-        expect(
-          again.cacheLifetime(
-            await again.getResource('node--article', article),
-          ),
-        ).toBe(200)
-        expect(again.cacheLifetime({})).toBe(0)
-        expect(again.cacheLifetime(null)).toBe(0)
-
-        server.answers.headers = {}
-        const uncached = render()
-        expect(
-          uncached.cacheLifetime(
-            await uncached.getResource(
-              'node--article',
-              article,
-              undefined,
-              undefined,
-              { bypassCache: true },
-            ),
-          ),
-        ).toBe(0)
-      })
-    })
+  it('is off unless cache.content is set', async () => {
+    await client(drupal(), {}).get(page)
+    await client(drupal(), {}).get(page)
+    expect(fetches()).toBe(2)
+    await client().get(page)
+    await client().get(page)
+    expect(fetches()).toBe(3)
   })
 
-  describe('credentials', () => {
-    const signedIn = () => `Bearer ${server.drupal.tokenFor('admin').access}`
-
-    test('a signed-in render never reads or writes the cache', async () => {
-      const Authorization = signedIn()
-      await render().getResource('node--article', article)
-      await render({ headers: { Authorization } }).getResource(
-        'node--article',
-        article,
-      )
-      await render({ headers: { Authorization } }).getResource(
-        'node--article',
-        article,
-      )
-      await render().getResource('node--article', article)
-      // The anonymous copy was served to the last render, and never to the signed-in ones.
-      expect(asked()).toHaveLength(3)
-      expect(asked()[1].headers.authorization).toBe(Authorization)
-      // A signed-in render fetches its own index too.
-      expect(indexes()).toHaveLength(3)
-    })
-
-    test('a token on one request alone', async () => {
-      const client = render()
-      await client.get(url())
-      await client.get(url(), { headers: { Authorization: signedIn() } })
-      await client.get(url())
-      expect(asked()).toHaveLength(2)
-    })
-
-    test.each([[false], [true]])(
-      'a token an interceptor adds, async %s',
-      async (wait) => {
-        const Authorization = signedIn()
-        await render().get(url())
-        const client = render()
-        client.axios.interceptors.request.use(
-          wait
-            ? async (config) => {
-                await null
-                config.headers.Authorization = Authorization
-                return config
-              }
-            : (config) => {
-                config.headers.Authorization = Authorization
-                return config
-              },
-        )
-        await client.get(url())
-        await client.get(url())
-        expect(asked()).toHaveLength(3)
-        // Its responses were not kept for the next anonymous render either.
-        await render().get(url())
-        expect(asked()).toHaveLength(3)
-      },
-    )
-
-    test('an interceptor that signs some URLs only', async () => {
-      const Authorization = signedIn()
-      const client = render()
-      client.axios.interceptors.request.use((config) => {
-        if (config.url.includes('/node/article/'))
-          config.headers.Authorization = Authorization
-        return config
-      })
-      const collection = '/jsonapi/node/article?page[limit]=1'
-      for (const path of [url(), url(), collection, collection])
-        await client.get(path)
-      expect(asked().map((request) => request.path)).toEqual([
-        url(),
-        url(),
-        '/jsonapi/node/article',
-      ])
-    })
-
-    test('basic auth', async () => {
-      await render().get(url())
-      await render()
-        .get(url(), { auth: { username: 'admin', password: 'admin' } })
-        .catch(() => {})
-      expect(asked()).toHaveLength(2)
-    })
-
-    test('Drupal varies by Cookie: visitors with other cookies share, a session does not', async () => {
-      server.answers.headers = { ...cacheable, Vary: 'Cookie, X-Consumer-ID' }
-      await render({ headers: { Cookie: '_ga=1' } }).getResource(
-        'node--article',
-        article,
-      )
-      await render({ headers: { Cookie: '_ga=2' } }).getResource(
-        'node--article',
-        article,
-      )
-      await render({ headers: { Cookie: '_ga=3; SESSabc123=x' } }).getResource(
-        'node--article',
-        article,
-      )
-      await render({ headers: { Cookie: 'SSESSabc123=x' } }).getResource(
-        'node--article',
-        article,
-      )
-      await render().getResource('node--article', article)
-      expect(asked()).toHaveLength(3)
-    })
-
-    test('cache.sessionCookie names a session cookie a proxy renamed', async () => {
-      const options = { content: true, sessionCookie: 'site_session' }
-      await render({ options }).getResource('node--article', article)
-      await render({
-        options,
-        headers: { Cookie: 'SESSabc123=x' },
-      }).getResource('node--article', article)
-      await render({
-        options,
-        headers: { Cookie: 'site_session=x' },
-      }).getResource('node--article', article)
-      expect(asked()).toHaveLength(2)
-    })
+  it('is never used in a browser', async () => {
+    vi.stubGlobal('window', {})
+    await client().get(page)
+    await client().get(page)
+    expect(fetches()).toBe(2)
   })
 
-  describe('requests that get different answers', () => {
-    const flipping = (values, wait) => {
-      const client = render()
-      let n = 0
-      const set = (config) => {
-        config.headers['Accept-Language'] = values[n++ % values.length]
-        return config
-      }
-      client.axios.interceptors.request.use(
-        wait
-          ? async (config) => {
-              await null
-              return set(config)
-            }
-          : set,
-      )
-      return client
+  it('answers a second server request without Drupal, per backend', async () => {
+    const first = await client().get(page)
+    const second = await client().get(page)
+    expect(fetches()).toBe(1)
+    expect(second.status).toBe(200)
+    expect(second.data).toStrictEqual(first.data)
+    expect(second.headers.get('cache-control')).toBe('public, max-age=300')
+    await new DruxtClient('https://other.example', { fetch: drupal(), cache: { content: true } }).get(page)
+    expect(fetches()).toBe(2)
+  })
+
+  it('gives each caller its own copy, so no request can change what the next one reads', async () => {
+    const first = await client().get<{ data: { attributes: { title: string } } }>(page)
+    first.data.data.attributes.title = 'Changed by the first request'
+    const second = await client().get<{ data: { attributes: { title: string } } }>(page)
+    expect(second.data.data.attributes.title).toBe('Fresh')
+  })
+
+  it('reports what is left of a stored document\'s lifetime', async () => {
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValue(1000)
+    await client().get(page)
+    now.mockReturnValue(1000 + 100 * 1000)
+    const reader = client()
+    const { data } = await reader.get(page)
+    expect(fetches()).toBe(1)
+    expect(reader.cacheLifetime(data)).toBe(200)
+    // Past Drupal's max-age the entry is gone.
+    now.mockReturnValue(1000 + 301 * 1000)
+    await client().get(page)
+    expect(fetches()).toBe(2)
+  })
+
+  it('keeps a credentialed client out: a token, a session cookie, Druxt\'s own token cookie, or credentials on the request', async () => {
+    await client(drupal(), { content: true }, { headers: { Authorization: 'Bearer token' } }).get(page)
+    await client(drupal(), { content: true }, { headers: { cookie: 'SESS0123456789abcdef0123456789abcdef=abc' } }).get(page)
+    await client(drupal(), { content: true }, { headers: { cookie: 'druxt.auth.access_token=abc' } }).get(page)
+    await client().get(page, { headers: { Authorization: 'Bearer token' } })
+    expect(fetches()).toBe(4)
+    // None of those were stored, so an anonymous request goes to Drupal and is stored.
+    await client().get(page)
+    await client().get(page)
+    expect(fetches()).toBe(5)
+    // A request with its own credentials is never answered from the cache either.
+    await client().get(page, { headers: { Authorization: 'Bearer token' } })
+    expect(fetches()).toBe(6)
+  })
+
+  it('withholds the cache from a signed-in session-mode client', async () => {
+    // Built on the server, as nothing stops a site doing: its requests carry the session a proxy adds.
+    const session = () => client(drupal(), { content: true }, { auth: { clientId: 'druxt', session: true } })
+    await client().get(page)
+    // Signed out, it reads what an anonymous client stored.
+    await session().get(page)
+    expect(fetches()).toBe(1)
+    const signedIn = session()
+    signedIn.auth!.setTokens({ access_token: 'held by the site', expires_in: 300 })
+    // It neither reads the stored answer nor stores its own.
+    await signedIn.get(page, { bypassCache: true })
+    await signedIn.get(page)
+    expect(fetches()).toBe(3)
+    expect((await client().get<{ data: { attributes: { sent: number } } }>(page)).data.data.attributes.sent).toBe(1)
+  })
+
+  it('keeps Druxt\'s token cookie out under a custom session cookie pattern', async () => {
+    const custom = { content: true, sessionCookie: 'site_session_[a-f0-9]+' }
+    await client(drupal(), custom, { headers: { cookie: 'druxt.auth.access_token=abc' } }).get(page)
+    await client(drupal(), custom).get(page, { headers: { cookie: 'druxt.auth.access_token=abc' } })
+    expect(fetches()).toBe(2)
+    // Neither was stored, so an anonymous request goes to Drupal.
+    await client(drupal(), custom).get(page)
+    expect(fetches()).toBe(3)
+  })
+
+  it('never reads or stores for a request whose options could change the response', async () => {
+    await client().get(page)
+    await client().get(page, { headers: { 'Accept-Language': 'es' } })
+    await client().get(page, { method: 'GET', body: undefined })
+    expect(fetches()).toBe(3)
+    // Options that cannot change the response still use the entry.
+    await client().get(page, { validateStatus: () => true })
+    expect(fetches()).toBe(3)
+    // A status check that refuses a 200 never gets the stored one.
+    await client().get(page, { validateStatus: (status) => status !== 200 }).catch(() => {})
+    expect(fetches()).toBe(4)
+  })
+
+  it('keeps a client\'s entries apart from a client with other headers', async () => {
+    // A Drupal that answers in the language the request asks for, with no Vary to say so.
+    const localized: DruxtFetch = async (input, init = {}) => {
+      sent.push(new URL(String(input)).pathname)
+      const lang = (init.headers as Record<string, string>)['Accept-Language'] || 'en'
+      return json({ data: { id: uuid, type: 'node--page', attributes: { lang } } }, 200, PUBLIC)
     }
-
-    test('a response Drupal varies by Accept-Language is kept for each language', async () => {
-      server.answers.headers = { ...cacheable, Vary: 'Accept-Language' }
-      for (const lang of ['en', 'en', 'es', 'es', 'en']) {
-        await render({ headers: { 'Accept-Language': lang } }).getResource(
-          'node--article',
-          article,
-        )
-      }
-      expect(langs()).toEqual(['en', 'es'])
-    })
-
-    test('cache.vary names a header Drupal does not', async () => {
-      const options = { content: true, vary: ['Accept-Language'] }
-      for (const lang of ['en', 'en', 'es', 'es']) {
-        await render({
-          headers: { 'Accept-Language': lang },
-          options,
-        }).getResource('node--article', article)
-      }
-      expect(langs()).toEqual(['en', 'es'])
-      // The index is kept for each language too.
-      expect(indexes()).toHaveLength(2)
-    })
-
-    test('without either, languages share one entry', async () => {
-      for (const lang of ['en', 'es'])
-        await render({ headers: { 'Accept-Language': lang } }).getResource(
-          'node--article',
-          article,
-        )
-      expect(langs()).toEqual(['en'])
-    })
-
-    test.each([[false], [true]])(
-      'an interceptor that changes the header on every request, async %s',
-      async (wait) => {
-        server.answers.headers = { ...cacheable, Vary: 'Accept-Language' }
-        const client = flipping(['en', 'es', 'de'], wait)
-        // Three misses, then three hits.
-        for (let i = 0; i < 6; i++) await client.get(url())
-        expect(langs()).toEqual(['en', 'es', 'de'])
-      },
-    )
-
-    test('a header on one request alone picks its own entry', async () => {
-      server.answers.headers = { ...cacheable, Vary: 'Accept-Language' }
-      const client = render({ headers: { 'Accept-Language': 'en' } })
-      await client.get(url())
-      await client.get(url(), { headers: { 'Accept-Language': 'es' } })
-      await client.get(url(), { headers: { 'Accept-Language': 'es' } })
-      await client.get(url())
-      expect(langs()).toEqual(['en', 'es'])
-    })
-
-    test('consumers are kept apart', async () => {
-      for (const id of ['a', 'b', 'a', 'b'])
-        await render({ headers: { 'X-Consumer-ID': id } }).getResource(
-          'node--article',
-          article,
-        )
-      expect(asked()).toHaveLength(2)
-    })
+    const spanish = client(localized)
+    spanish.addHeaders({ 'Accept-Language': 'es' })
+    await spanish.get(page)
+    const plain = await client(localized).get(page)
+    expect(fetches()).toBe(2)
+    expect(plain.data).toMatchObject({ data: { attributes: { lang: 'en' } } })
+    const again = client(localized, { content: true }, { headers: { 'Accept-Language': 'es' } })
+    expect((await again.get(page)).data).toMatchObject({ data: { attributes: { lang: 'es' } } })
+    expect(fetches()).toBe(2)
   })
 
-  describe('bypass and clear', () => {
-    test('bypassCache asks Drupal and stores the answer', async () => {
-      await render().getResource('node--article', article)
-      await render().getResource(
-        'node--article',
-        article,
-        undefined,
-        undefined,
-        { bypassCache: true },
-      )
-      await render().getResource('node--article', article)
-      expect(asked()).toHaveLength(2)
-    })
-
-    test('getCollection passes a bypass through', async () => {
-      await render().getCollection('node--article', 'page[limit]=1')
-      await render().getCollection('node--article', 'page[limit]=1')
-      await render().getCollection(
-        'node--article',
-        'page[limit]=1',
-        undefined,
-        { bypassCache: true },
-      )
-      expect(asked()).toHaveLength(2)
-    })
-
-    test('clearCache empties it, the index included', async () => {
-      const client = render()
-      await client.getResource('node--article', article)
-      client.clearCache()
-      expect(cache.dumpHttpCache()).toEqual({})
-      await render().getResource('node--article', article)
-      expect(asked()).toHaveLength(2)
-      expect(indexes()).toHaveLength(2)
-    })
-
-    test('a request in flight at a clear is not stored', async () => {
-      const client = render()
-      await client.getIndex()
-      server.answers.delay = 50
-      const inFlight = client.getResource('node--article', article)
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      client.clearCache()
-      await inFlight
-      expect(cache.dumpHttpCache().content || {}).toEqual({})
-    })
-
-    test('an index in flight at a clear answers its caller and is kept nowhere', async () => {
-      const client = render()
-      server.answers.delay = 50
-      const inFlight = client.getIndex('node--article')
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      client.clearCache()
-      expect(await inFlight).toHaveProperty('href')
-      expect(client.index).toEqual({})
-      expect(cache.dumpHttpCache()).toEqual({})
-    })
+  it('keeps a response under the headers it was sent with, whatever the client\'s headers become meanwhile', async () => {
+    let answer = () => {}
+    const fetch: DruxtFetch = async (input, init) => {
+      sent.push(new URL(String(input)).pathname)
+      const lang = (init?.headers as Record<string, string>)['Accept-Language']
+      const response = json({ data: { id: uuid, type: 'node--page', attributes: { lang } } }, 200, PUBLIC)
+      if (sent.length === 1) await new Promise<void>((resolve) => { answer = resolve })
+      return response
+    }
+    const shared = client(fetch, { content: true }, { headers: { 'Accept-Language': 'en' } })
+    const read = shared.get(page)
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    shared.addHeaders({ 'Accept-Language': 'es' })
+    answer()
+    await read
+    // The cache reads the request as it was sent. So the answer is English's, and Spanish asks Drupal.
+    const spanish = await client(fetch, { content: true }, { headers: { 'Accept-Language': 'es' } }).get<{ data: { attributes: { lang: string } } }>(page)
+    expect(spanish.data.data.attributes.lang).toBe('es')
+    const english = await client(fetch, { content: true }, { headers: { 'Accept-Language': 'en' } }).get<{ data: { attributes: { lang: string } } }>(page)
+    expect(english.data.data.attributes.lang).toBe('en')
+    expect(fetches()).toBe(2)
   })
 
-  describe('size', () => {
-    const titles = (id) =>
-      `/jsonapi/node/article/${id}?fields[node--article]=title`
+  it('shares entries between clients with the same headers in any case', async () => {
+    await client(drupal(), { content: true }, { headers: { 'Accept-Language': 'es', 'X-Site': 'a' } }).get(page)
+    await client(drupal(), { content: true }, { headers: { 'x-site': 'a', 'accept-language': 'es' } }).get(page)
+    expect(fetches()).toBe(1)
+  })
 
-    test('cache.maxSize bounds an area, and the least recently used go', async () => {
-      const ids = server.drupal
-        .handle('GET', `${server.baseUrl}/jsonapi/node/article?page[limit]=4`)
-        .body.data.map((item) => item.id)
-      // What one answer takes, with its URL, its headers and its fixed cost.
-      await render().get(titles(ids[0]))
-      const [[one]] = Object.values(cache.dumpHttpCache().content)
-      cache.clearHttpCache()
-      // Each is read twice, so it leaves probation for the main store.
-      const options = { content: true, maxSize: Math.round((one * 2.5) / 0.9) }
-      for (const id of ids) {
-        await render({ options }).get(titles(id))
-        await render({ options }).get(titles(id))
-      }
-      const held = Object.keys(cache.dumpHttpCache().content)
-      expect(held).toHaveLength(2)
-      expect(
-        held.every((key) => ids.slice(2).some((id) => key.includes(id))),
-      ).toBe(true)
-    })
+  it('holds maxSize at most in each cache area, however many header sets and consumer ids clients send', async () => {
+    // Room for a few answers: each counts its document, its URL, its headers and about a kilobyte for its record.
+    const maxSize = 20_000
+    // The bytes each area holds.
+    const stored = () => Object.values(dumpHttpCache()).map((urls) => Object.values(urls).flat().reduce((sum, size) => sum + size, 0))
+    for (let i = 0; i < 200; i++) {
+      const headers = i % 2 ? { 'Accept-Language': `l${i}` } : { 'X-Consumer-ID': `c${i}` }
+      await client(drupal({ pad: 300 }), { content: true, maxSize }, { headers }).get(`/jsonapi/node/page/${i % 7}`)
+      for (const bytes of stored()) expect(bytes).toBeLessThanOrEqual(maxSize)
+    }
+    // The most recent header set still reads what it stored, and the first one's entries are gone.
+    const before = sent.length
+    await client(drupal({ pad: 300 }), { content: true, maxSize }, { headers: { 'Accept-Language': 'l199' } }).get(`/jsonapi/node/page/${199 % 7}`)
+    expect(sent.length).toBe(before)
+    await client(drupal({ pad: 300 }), { content: true, maxSize }, { headers: { 'X-Consumer-ID': 'c0' } }).get('/jsonapi/node/page/0')
+    expect(sent.length).toBeGreaterThan(before)
+  })
 
-    test('a response larger than the limit is not kept', async () => {
-      const options = { content: true, maxSize: 10 }
-      await render({ options }).get(url())
-      expect(cache.dumpHttpCache().content || {}).toEqual({})
-    })
+  it('stores only a 200', async () => {
+    const options = { validateStatus: (status: number) => status < 500 }
+    await client(drupal({ status: 404 })).get(page, options)
+    await client(drupal({ status: 404 })).get(page, options)
+    expect(fetches()).toBe(2)
+  })
+
+  it('a response Drupal will not let a shared cache keep replaces nothing and is not kept', async () => {
+    await client().get(page)
+    await client(drupal({ headers: { 'cache-control': 'max-age=0, no-cache, must-revalidate' } })).get(page, { bypassCache: true })
+    await client().get(page)
+    expect(fetches()).toBe(3)
+  })
+
+  it('drops the entry when a bypass is answered with a 404', async () => {
+    await client().get(page)
+    await expect(client(drupal({ status: 404 })).get(page, { bypassCache: true })).rejects.toMatchObject({ response: { status: 404 } })
+    await client().get(page)
+    expect(fetches()).toBe(3)
+  })
+
+  it('drops the entry when a bypass is answered with anything but a 200 its caller accepts', async () => {
+    await client().get(page)
+    const answered = await client(drupal({ status: 403 })).get(page, { bypassCache: true, validateStatus: () => true })
+    expect(answered.status).toBe(403)
+    await client().get(page)
+    expect(fetches()).toBe(3)
+  })
+
+  it('keeps the entry when a bypass never reaches Drupal', async () => {
+    await client().get(page)
+    const down: DruxtFetch = async () => { throw new TypeError('fetch failed') }
+    await expect(client(down).get(page, { bypassCache: true })).rejects.toThrow('fetch failed')
+    await client().get(page)
+    expect(fetches()).toBe(1)
+  })
+
+  it('a bypass goes to Drupal and stores the fresh document', async () => {
+    await client().get(page)
+    const fresh = await client().get<{ data: { attributes: { sent: number } } }>(page, { bypassCache: true })
+    expect(fetches()).toBe(2)
+    expect(fresh.data.data.attributes.sent).toBe(2)
+    const read = await client().get<{ data: { attributes: { sent: number } } }>(page)
+    expect(fetches()).toBe(2)
+    expect(read.data.data.attributes.sent).toBe(2)
+  })
+
+  it('an older request that resolves after a bypass does not replace its fresher document', async () => {
+    // An ordinary request and a bypass in flight at once, answered in the opposite order to the one they started in.
+    const pending: Array<() => void> = []
+    const deferred = (): DruxtFetch => {
+      const answer = drupal()
+      return (...args) => new Promise((resolve) => pending.push(() => resolve(answer(...args))))
+    }
+    vi.spyOn(Date, 'now').mockReturnValue(1000)
+    const ordinary = client(deferred()).get<{ data: { attributes: { sent: number } } }>(page)
+    const bypass = client(deferred()).get<{ data: { attributes: { sent: number } } }>(page, { bypassCache: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    pending[1]!()
+    expect((await bypass).data.data.attributes.sent).toBe(1)
+    pending[0]!()
+    expect((await ordinary).data.data.attributes.sent).toBe(2)
+    // The bypass started later, so its answer stays.
+    expect((await client().get<{ data: { attributes: { sent: number } } }>(page)).data.data.attributes.sent).toBe(1)
+  })
+
+  it('an older request that resolves after a bypass answered with a 404 stores nothing', async () => {
+    // As above, but the later bypass's answer removes the entry, and the older request's 200 comes after it.
+    const pending: Array<() => void> = []
+    const deferred = (status: number): DruxtFetch => {
+      const answer = drupal({ status })
+      return (...args) => new Promise((resolve) => pending.push(() => resolve(answer(...args))))
+    }
+    const ordinary = client(deferred(200)).get(page)
+    const bypass = client(deferred(404)).get(page, { bypassCache: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    pending[1]!()
+    await expect(bypass).rejects.toMatchObject({ response: { status: 404 } })
+    pending[0]!()
+    expect((await ordinary).status).toBe(200)
+    // The 404 started later, so the older 200 is not kept: the next read goes to Drupal.
+    await client(drupal({ status: 404 })).get(page).catch(() => {})
+    expect(fetches()).toBe(3)
+  })
+
+  it('does not store an answer to a read that was in flight when its entry was forgotten', async () => {
+    let answer = () => {}
+    let version = 'old'
+    const fetch: DruxtFetch = async (input) => {
+      sent.push(new URL(String(input)).pathname)
+      const body = { data: { id: uuid, type: 'node--page', attributes: { version } } }
+      if (sent.length > 1) return json(body, 200, PUBLIC)
+      return new Promise<Response>((resolve) => { answer = () => resolve(json(body, 200, PUBLIC)) })
+    }
+    const inflight = client(fetch).get(page)
+    await vi.waitFor(() => expect(fetches()).toBe(1))
+    // An editor's save lands, and the proxy forgets the resource, while the read is answered.
+    forgetHttpCache('content', (key) => key.includes(page))
+    answer()
+    await inflight
+    version = 'new'
+    expect((await client(fetch).get(page)).data).toMatchObject({ data: { attributes: { version: 'new' } } })
+    expect(fetches()).toBe(2)
+  })
+
+  it('a document fetched before a clear is not stored after it', async () => {
+    const answer = drupal()
+    const fetch: DruxtFetch = async (...args) => {
+      const response = await answer(...args)
+      clearHttpCache()
+      return response
+    }
+    await client(fetch).get(page)
+    await client().get(page)
+    expect(fetches()).toBe(2)
+  })
+
+  it('clearCache() empties it', async () => {
+    const first = client()
+    await first.get(page)
+    first.clearCache()
+    await client().get(page)
+    expect(fetches()).toBe(2)
+  })
+
+  it('keeps 50 MB of documents when cache.maxSize is not set', async () => {
+    // About 1 MB each, and each read twice, so it is kept with the answers that have been read. Those have nine
+    // tenths of the 50 MB, so the 51st pushes out the least recently used.
+    const big = () => drupal({ pad: 1024 * 1024 - 2000 })
+    const urls = Array.from({ length: 51 }, (_, i) => `/jsonapi/node/page/${i}`)
+    for (const url of urls) {
+      await client(big()).get(url)
+      await client(big()).get(url)
+    }
+    await client(big()).get(urls[50]!)
+    expect(fetches(urls[50])).toBe(1)
+    await client(big()).get(urls[0]!)
+    expect(fetches(urls[0])).toBe(2)
+  }, 30_000)
+
+  it('cache.maxSize bounds what is kept, by the size of the stored documents', async () => {
+    // One small answer counts about 1,300 bytes: its document, its URL, its headers and a kilobyte for its record.
+    // An answer nobody has read yet has a tenth of the limit, so one fits there and two do not.
+    const bounded = { content: true, maxSize: 15_000 }
+    await client(drupal(), bounded).get('/jsonapi/node/page/a')
+    await client(drupal(), bounded).get('/jsonapi/node/page/b')
+    await client(drupal(), bounded).get('/jsonapi/node/page/a')
+    expect(fetches('/jsonapi/node/page/a')).toBe(2)
+    // A document larger than the whole limit is never kept.
+    await client(drupal({ pad: 20_000 }), bounded).get('/jsonapi/node/page/big')
+    await client(drupal({ pad: 20_000 }), bounded).get('/jsonapi/node/page/big')
+    expect(fetches('/jsonapi/node/page/big')).toBe(2)
+  })
+
+  it('getResource() and getCollection() read it, and pass a bypass through', async () => {
+    await client().getResource('node--page', uuid)
+    await client().getResource('node--page', uuid)
+    expect(fetches()).toBe(1)
+    await client().getResource('node--page', uuid, undefined, undefined, { bypassCache: true })
+    expect(fetches()).toBe(2)
+    const collection = '/jsonapi/node/page'
+    await client().getCollection('node--page')
+    await client().getCollection('node--page')
+    expect(fetches(collection)).toBe(1)
+    await client().getCollection('node--page', undefined, undefined, { bypassCache: true })
+    expect(fetches(collection)).toBe(2)
+    await client().getCollectionAll('node--page')
+    expect(fetches(collection)).toBe(2)
+    await client().getCollectionAll('node--page', undefined, undefined, { bypassCache: true })
+    expect(fetches(collection)).toBe(3)
+  })
+
+  it('getRelated() reads it, and passes a bypass through, so a relationship read after a save is fresh', async () => {
+    const related = `${page}/uid`
+    await client().getRelated('node--page', uuid, 'uid')
+    await client().getRelated('node--page', uuid, 'uid')
+    expect(fetches(related)).toBe(1)
+    await client().getRelated('node--page', uuid, 'uid', undefined, undefined, { bypassCache: true })
+    expect(fetches(related)).toBe(2)
+    // The bypass stored the fresh document for the next read.
+    await client().getRelated('node--page', uuid, 'uid')
+    expect(fetches(related)).toBe(2)
   })
 })
