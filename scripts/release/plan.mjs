@@ -111,22 +111,35 @@ export const currentMilestone = (openTitles, branch) => {
 
 /**
  * A description without what its reader never sees as prose: HTML comments,
- * fenced code and code spans. The host reads a closing keyword in none of
- * them, and the pull request template's own example sits in a comment.
+ * fenced and indented code, and code spans. The host reads a closing keyword
+ * in none of them, and the pull request template's own example sits in a
+ * comment.
  *
  * Read from left to right, as Markdown reads them, so a backtick in a comment
- * opens no span and a comment mark in a span opens no comment. It is scanned
+ * opens no span and a comment mark in a span opens no comment. A backslash
+ * before a backtick or a `<` makes it a character of the prose. It is scanned
  * by hand: this script runs before the project's packages are installed, and
  * a pattern for an HTML comment misses endings a browser accepts.
+ *
+ * An indented block is code when a blank line, or the start of the text, is
+ * above it. Under a list item the same indent is the item's next paragraph,
+ * which is prose, so a block there is read. That errs towards reading a
+ * keyword, and only a Markdown parser could tell the two apart.
  *
  * @param {string} body - The description, as Markdown.
  * @returns {string} The description with a space where each was.
  */
 const proseOf = (body) => {
-  const source = String(body ?? '')
+  // Windows line endings read as Unix ones, so a fence closes on either.
+  const source = String(body ?? '').replace(/\r\n?/g, '\n')
   const fenceAt = /[ ]{0,3}(`{3,}|~{3,})([^\n]*)/y
+  const lineAt = /([^\n]*)(?:\n|$)/y
+  const listItem = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: |$)/
   let prose = ''
   let at = 0
+  // What an indented block needs above it: a blank line, and no list item as the last text before that.
+  let blankAbove = true
+  let underList = false
   while (at < source.length) {
     if (at === 0 || source[at - 1] === '\n') {
       fenceAt.lastIndex = at
@@ -135,8 +148,30 @@ const proseOf = (body) => {
       if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
         at = afterFence(source, fenceAt.lastIndex, open[1])
         prose += ' '
+        blankAbove = false
+        underList = false
         continue
       }
+      lineAt.lastIndex = at
+      const line = lineAt.exec(source)[1]
+      const indented = /^(?: {4}|\t| {1,3}\t)/.test(line)
+      if (line.trim() === '') {
+        blankAbove = true
+      } else if (indented && blankAbove && !underList) {
+        // The block goes on over blank lines, to the next line that is not indented.
+        at = afterIndented(source, at)
+        prose += '\n'
+        continue
+      } else {
+        if (!indented) underList = listItem.test(line)
+        blankAbove = false
+      }
+    }
+    if (source[at] === '\\' && at + 1 < source.length && /[!-/:-@[-`{-~]/.test(source[at + 1])) {
+      // An escaped mark is itself, and starts nothing.
+      prose += source[at + 1]
+      at += 2
+      continue
     }
     if (source.startsWith('<!--', at)) {
       at = afterComment(source, at + 4)
@@ -156,6 +191,22 @@ const proseOf = (body) => {
     at += 1
   }
   return prose
+}
+
+/** Where the text goes on after an indented block: at the first line after it that has text and no indent. */
+const afterIndented = (source, from) => {
+  const lineAt = /([^\n]*)(?:\n|$)/y
+  let at = from
+  let end = from
+  while (at < source.length) {
+    lineAt.lastIndex = at
+    const line = lineAt.exec(source)[1]
+    if (line.trim() !== '' && !/^(?: {4}|\t| {1,3}\t)/.test(line)) break
+    at = lineAt.lastIndex
+    // Blank lines after the block are no part of it: the text goes on after them, with a blank line above.
+    if (line.trim() !== '') end = at
+  }
+  return end
 }
 
 /** Where the text goes on after a fenced block: past its closing fence, or at the end when it has none. */

@@ -60,6 +60,28 @@ describe('the worktree spelling check', () => {
     return dir
   }
 
+  // A directory replaced by a file, not staged yet: git still lists the files that were in it.
+  it('passes over a deleted file whose directory is now a file', () => {
+    const dir = repository()
+    try {
+      fs.mkdirSync(path.join(dir, 'guide'))
+      fs.writeFileSync(path.join(dir, 'guide/page.md'), 'A page.\n')
+      git(dir, 'add', 'guide/page.md')
+      git(dir, 'commit', '--quiet', '--no-verify', '-m', 'docs: a page')
+      fs.rmSync(path.join(dir, 'guide'), { recursive: true })
+      fs.writeFileSync(path.join(dir, 'guide'), 'A file where the directory was.\n')
+      const clean = check(dir)
+      assert.equal(clean.status, 0, clean.stderr)
+      // The check still reads what is there.
+      fs.appendFileSync(path.join(dir, 'README.md'), 'An edit with a mispeling.\n')
+      const result = check(dir)
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /mispeling/)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('reads an edit that is not committed, a staged file and a new file', () => {
     const cases = {
       'an edit to a committed file': (dir) => fs.appendFileSync(path.join(dir, 'README.md'), 'An edit with a mispeling.\n'),

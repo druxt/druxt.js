@@ -99,7 +99,7 @@ commit that added a file.
 ## Inline documentation (JSDoc) → API docs
 
 Every TypeScript and Vue source file's JSDoc is rendered by the docs generator (TypeDoc and
-vue-component-meta, not on this line yet) into
+vue-component-meta, not on this line yet) into Markdown. The API reference on
 [druxtjs.org](https://druxtjs.org) renders that Markdown. The site itself is
 now in [druxt/druxtjs.org](https://github.com/druxt/druxtjs.org), and this
 repo provides the generators. **The JSDoc you write is the public

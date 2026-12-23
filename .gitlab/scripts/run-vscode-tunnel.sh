@@ -18,12 +18,21 @@
 #          URL discovered from the log. Always password-protected: see below.
 #
 # Environment:
-#   CLOUDFLARE_TUNNEL_TOKEN      optional. Selects the named mode.
+#   CLOUDFLARE_TUNNEL_TOKEN      optional. Selects the named mode. The editor
+#                                is started without it in its environment: a
+#                                terminal there is for the checkout, and the
+#                                token registers a connector for the tunnel.
 #   VSCODE_TUNNEL_HOSTNAME       required in named mode, for the posted note.
 #   VSCODE_TUNNEL_PASSWORD       optional. Used as-is and never printed.
-#                                Set it as a masked CI variable on any project
-#                                whose job logs are readable by people who
-#                                should not get a shell.
+#                                Without one, on a project that is not
+#                                public, a password is generated and printed
+#                                in the job log, and whoever can read that
+#                                log can open the editor while the session
+#                                lasts. Set it as a masked CI variable on any
+#                                project whose job logs are readable by people
+#                                who should not get a shell. Neither the
+#                                editor nor cloudflared is started with it in
+#                                its environment.
 #   VSCODE_TUNNEL_AUTH           optional. `none` asks for no password. It is
 #                                refused in quick mode, and in named mode it is
 #                                honoured ONLY with the variable below too.
@@ -253,7 +262,8 @@ umask 077
 } > "$config_file"
 
 echo "Opening ${tunnel_dir} on 127.0.0.1:${tunnel_port}"
-env -u GITLAB_API_TOKEN "$code_server_bin" --config "$config_file" \
+env -u GITLAB_API_TOKEN -u CLOUDFLARE_TUNNEL_TOKEN -u VSCODE_TUNNEL_PASSWORD \
+  "$code_server_bin" --config "$config_file" \
   --user-data-dir "${work_dir}/user-data" \
   --extensions-dir "${work_dir}/extensions" \
   --disable-telemetry --disable-update-check \
@@ -306,15 +316,17 @@ wait_for_connection() {
 
 if [ "$mode" = "named" ]; then
   # The token is an argument. It is taken out of the environment cloudflared
-  # starts with, where a log line or a child process could read it back.
-  env -u CLOUDFLARE_TUNNEL_TOKEN "${work_dir}/cloudflared" tunnel --no-autoupdate run \
+  # starts with, where a log line or a child process could read it back. So
+  # is the editor's password, which cloudflared has no use for.
+  env -u CLOUDFLARE_TUNNEL_TOKEN -u VSCODE_TUNNEL_PASSWORD \
+    "${work_dir}/cloudflared" tunnel --no-autoupdate run \
     --token "$CLOUDFLARE_TUNNEL_TOKEN" \
     --url "http://127.0.0.1:${tunnel_port}" > "$tunnel_log" 2>&1 &
   tunnel_pid=$!
   url="https://${VSCODE_TUNNEL_HOSTNAME}"
   wait_for_connection || exit 1
 else
-  "${work_dir}/cloudflared" tunnel --no-autoupdate \
+  env -u VSCODE_TUNNEL_PASSWORD "${work_dir}/cloudflared" tunnel --no-autoupdate \
     --url "http://127.0.0.1:${tunnel_port}" > "$tunnel_log" 2>&1 &
   tunnel_pid=$!
   url=""
