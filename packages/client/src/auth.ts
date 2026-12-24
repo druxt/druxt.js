@@ -225,7 +225,8 @@ export class DruxtAuth {
 
     // In session mode the site's server has set the token cookies. The browser keeps the marker alone.
     if (this.session) {
-      this.storage.set(KEYS.session, data.expires_in ? String(Date.now() + data.expires_in * 1000) : 'on')
+      // An `expires_in` of 0 is an expiry: the token is spent already. Only a missing one means no expiry.
+      this.storage.set(KEYS.session, data.expires_in != null ? String(Date.now() + data.expires_in * 1000) : 'on')
       return
     }
 
@@ -237,8 +238,8 @@ export class DruxtAuth {
     if (data.refresh_token) this.storage.set(KEYS.refreshToken, data.refresh_token)
     else if (!refreshed) this.storage.remove(KEYS.refreshToken)
 
-    // A token without `expires_in` does not expire, whatever the last one did.
-    if (data.expires_in) this.storage.set(KEYS.expiresAt, String(Date.now() + data.expires_in * 1000))
+    // A token without `expires_in` does not expire, whatever the last one did. One with an `expires_in` of 0 has.
+    if (data.expires_in != null) this.storage.set(KEYS.expiresAt, String(Date.now() + data.expires_in * 1000))
     else this.storage.remove(KEYS.expiresAt)
   }
 
