@@ -1,0 +1,130 @@
+import { abortNavigation, createError, defineNuxtRouteMiddleware, navigateTo, prerenderRoutes, useNuxtApp, useRuntimeConfig } from '#app'
+import { loadPayload } from '#imports'
+import { useDruxtSettings, useDruxtStaticBuild } from '@druxt/core/settings'
+import { REASONS } from '../utils/errors'
+import { isExternal } from '../utils/redirects'
+import { loadPrerenderManifest, manifestPath } from '../utils/static'
+import { druxtRoutePath, useDruxtRouterStore } from '../store'
+import type { DruxtStoredRoute } from '../store'
+
+/**
+ * Gets the payload key that a prerendered page holds its resolved route under.
+ *
+ * With the route in the payload, client navigation to the page asks Drupal nothing.
+ */
+const routeKey = (path: string): string => `druxt:route:${path}`
+
+/**
+ * Creates the 404 that a static build answers for a page it did not generate.
+ *
+ * It is fatal in the browser, so a client navigation shows the error page. It is not fatal on the server, where Nitro
+ * hides a fatal error's message as a server error.
+ */
+const notFound = () => createError({ statusCode: 404, statusMessage: REASONS[404], message: REASONS[404], fatal: import.meta.client })
+
+/**
+ * The `druxt-router` route middleware, which is 1.x's DruxtRouter `middleware` option.
+ *
+ * It resolves the route, renders the Nuxt error page for a route error, and follows redirects.
+ *
+ * The route comes from the first of these that holds it:
+ *
+ * 1. The store.
+ * 2. The target page's prerendered payload. A prerender writes each resolved route into its page's payload for that.
+ * 3. Drupal.
+ *
+ * So client navigation on a static build asks Drupal for no route it prerendered, and works with no backend.
+ *
+ * On a static build, the prerender manifest names two things:
+ *
+ * - The redirect pages the build wrote, such as the front page's alias. They redirect with no backend.
+ * - The pages the build generated. A page it did not generate, with Drupal out of reach, is a 404 and not a backend
+ *   error.
+ *
+ * It is off when `druxt.router.middleware` is `false` in `nuxt.config.ts`.
+ *
+ * @param to - The route being navigated to.
+ *
+ * @example @lang js
+ * export default defineNuxtConfig({
+ *   druxt: {
+ *     router: {
+ *       middleware: false
+ *     }
+ *   }
+ * })
+ */
+const druxtRouterMiddleware = defineNuxtRouteMiddleware(async (to) => {
+  const nuxtApp = useNuxtApp()
+  if ((useDruxtSettings().router as { middleware?: boolean } | undefined)?.middleware === false) return
+
+  const store = useDruxtRouterStore(nuxtApp.$pinia)
+
+  // Whether the static build generated no page at this path. Drupal out of reach then makes it a 404.
+  let unbuilt = false
+
+  // In the browser, a route that the store lacks may be in the target page's prerendered payload, as on a static
+  // build. The store keys a route by its pathname alone, so a query string or a trailing slash still names the route
+  // it holds.
+  if (import.meta.client && store.routes[druxtRoutePath(to.fullPath)] === undefined) {
+    const payload = await loadPayload(to.path).catch(() => null) as { data?: Record<string, unknown> } | null
+    const route = payload?.data?.[routeKey(to.path)] as DruxtStoredRoute | undefined
+    if (route) store.addRoute({ path: to.fullPath, route })
+    else if (useDruxtStaticBuild().enabled) {
+      const manifest = await loadPrerenderManifest(useRuntimeConfig().app.baseURL || '/')
+      const path = manifestPath(to.path)
+
+      // A redirect page that the build wrote, such as the front page's alias, is followed as the build followed it.
+      const redirect = manifest?.redirects[path]
+      if (redirect) return navigateTo(redirect, { redirectCode: 301, external: isExternal(redirect) })
+
+      unbuilt = !!manifest && !manifest.routes.includes(path)
+
+      // The manifest decides. A page the build did not generate is a 404, with no request to Drupal, which a static
+      // site's visitors may not reach at all. With `druxt.static.hybrid`, Drupal is asked instead, for a static site
+      // beside a live one.
+      if (unbuilt && !useDruxtStaticBuild().hybrid) return abortNavigation(notFound())
+    }
+  }
+
+  const result = await store.get(to.fullPath)
+
+  // A hybrid static build asked Drupal about a page it did not generate, and Drupal is out of reach. The page does not
+  // exist here, so the error becomes a 404.
+  if (unbuilt && result.error && result.error.statusCode >= 500) result.error = { statusCode: 404, message: REASONS[404]! }
+
+  // A prerender keeps the route in the page's payload, for client navigation on the static build. It is keyed by the
+  // path, as a page's payload is. A query string or a hash does not change the page.
+  if (import.meta.prerender && !result.error) nuxtApp.payload.data[routeKey(to.path)] = result.route
+
+  if (result.error) {
+    const { statusCode, message, details } = result.error
+
+    // The text goes in `message`, never in `statusMessage`. h3 warns on a long `statusMessage` and will sanitize it.
+    // Text that names the backend stays out of a production response.
+    return abortNavigation(createError({
+      statusCode,
+      statusMessage: REASONS[statusCode] || 'Error',
+      message: message || REASONS[statusCode] || 'Error',
+      data: import.meta.dev && details ? { details } : undefined,
+      // The error is fatal in the browser, so a client navigation shows the error page. Otherwise Nuxt cancels the
+      // navigation silently. It is not fatal on the server, where Nitro hides a fatal error's message behind
+      // "Server Error".
+      fatal: import.meta.client,
+    }))
+  }
+
+  if (result.redirect) {
+    const { to, status } = result.redirect
+    const external = isExternal(to)
+
+    // A prerender writes the source as a meta refresh, so the target must be written too. Only a path of this site is
+    // added. An external target is not ours to write.
+    if (import.meta.prerender && !external) prerenderRoutes(to)
+
+    // Nuxt refuses a navigation to another host unless it is marked external.
+    return navigateTo(to, { redirectCode: status, external })
+  }
+})
+
+export default druxtRouterMiddleware
