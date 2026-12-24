@@ -39,10 +39,16 @@ export const indexPath = (href: string, baseUrl: string): string => {
  *
  * @param href - The URL.
  * @param endpoint - The JSON:API endpoint's path.
- * @returns The resource type the URL reads, and the id when it names one. Empty when it reads no resource type.
+ * @returns The resource type the URL reads, and the id when it names one. Empty when it reads no resource type, or
+ *   does not parse.
  */
 export const resourceOf = (href: string, endpoint = '/jsonapi'): { type?: string, id?: string } => {
-  const path = new URL(href, 'http://druxt.invalid').pathname
+  let path: string
+  try {
+    path = new URL(href, 'http://druxt.invalid').pathname
+  } catch {
+    return {}
+  }
   const at = path.indexOf(`${endpoint}/`)
   const [entityType, bundle, id] = at === -1 ? [] : path.slice(at + endpoint.length + 1).split('/')
   return entityType && bundle ? { type: `${entityType}--${bundle}`, ...(id ? { id } : {}) } : {}
