@@ -1,111 +1,203 @@
-/* global globalThis */
-// The generation druxt moves on each cache clear, shared across module copies
-// through this symbol.
-const GENERATION = Symbol.for('druxt.processCacheGeneration')
-const clears = () => (globalThis[GENERATION] || { value: 0 }).value
+import type { Storage } from 'unstorage'
+import { MISSING } from '../missing'
+import type { Schema as SchemaData } from '../types'
+
+export { MISSING }
 
 /**
- * The parts of a schema ID, `<entity type>--<bundle>--<mode>--<view|form>`.
+ * What the hold generates schemas with.
  *
- * @param {string} id - The schema ID.
- *
- * @returns {object|boolean} The entity type, bundle, mode and schema type, or false for any other string.
+ * A new generator is made after each clear, because a generator keeps the configuration it has read.
  */
-export const parseSchemaId = (id) => {
-  const match = /^([a-z0-9_]+)--([a-z0-9_]+)--([a-z0-9_]+)--(view|form)$/.exec(
-    String(id),
-  )
-  if (!match) return false
-  const [, entityType, bundle, mode, schemaType] = match
-  return { entityType, bundle, mode, schemaType }
+export interface SchemaGenerator {
+  getSchemaById(id: string): Promise<SchemaData | undefined>
+}
+
+/** What `createSchemaHold()` takes. */
+export interface SchemaHoldOptions {
+  /** Nitro storage: memory, or a driver that a site shares across instances. */
+  storage: Storage
+
+  /** The build this hold serves. A new deploy never reads an old one's schemas. */
+  buildId: string
+
+  /**
+   * Makes a new generator for a language's URL prefix, which is empty for the default language.
+   *
+   * A generator is made again after each clear.
+   */
+  create: (prefix: string) => Promise<SchemaGenerator>
+
+  /** Called with each failed generation, whether or not a held schema covers the failure. */
+  onError?: (id: string, error: unknown) => void
+
+  /**
+   * The seconds a failed generation stands for its schema. Requests in that time do not read Drupal again.
+   *
+   * A failure does not stand when this is not set.
+   */
+  failureMaxAge?: number
+}
+
+/** The schema hold: the schemas regenerated since the last clear. */
+export interface SchemaHold {
+  /**
+   * Gets the schema regenerated since the last clear.
+   *
+   * With a prefix, the schema is in that prefix's language. Without one, it is the default language's.
+   *
+   * @returns The schema, MISSING when Drupal has no such display, or undefined when nothing is held, which is before
+   *   any clear.
+   */
+  get(id: string, prefix?: string): Promise<SchemaData | typeof MISSING | undefined>
+
+  /** Moves the epoch on, so every instance that shares the storage regenerates. It also sweeps other builds' schemas. */
+  clear(): Promise<void>
+
+  /** Reads this build's clear count from storage. It is 0 before the first clear, when nothing is held. */
+  epoch(): Promise<number>
+}
+
+/** A held schema and the epoch it was generated at. */
+interface HeldSchema {
+  epoch: number
+  schema: SchemaData
+}
+
+/** A generation in flight, which the callers of its schema share. */
+interface SharedGeneration {
+  request: Promise<SchemaData | typeof MISSING | undefined>
+  /** The epoch when the generation started. */
+  epoch: Promise<number>
 }
 
 /**
- * The langcode of a labels path, `labels/<langcode>`: where the build writes a
- * language's translated field labels beside the schemas, and where the schema
- * route serves them. It is not a schema ID.
+ * Creates a hold for the schemas regenerated from Drupal after a Druxt cache clear.
  *
- * A langcode is one Drupal accepts: one to eight letters, then any number of
- * hyphenated parts of one to eight letters or digits.
+ * Until the first clear for this build, `get()` answers undefined and the build's schemas stand.
  *
- * @param {string} path - The labels path.
+ * Each clear moves an epoch in storage, so every instance that shares the storage regenerates on its next request.
+ * A schema held from an earlier epoch stays as the fallback if regeneration fails.
  *
- * @returns {string|boolean} The langcode, or false for any other string.
+ * A failed generation stands for `failureMaxAge` seconds, so a failing Drupal is not read again on every request. A
+ * clear ends it, any instance's.
+ *
+ * This process keeps the generator for each language's URL prefix, and the generations in flight. So concurrent
+ * requests for one id share a generation, but a request after a clear shares none from before it. A generation that
+ * spans a clear is handed to its callers but not held.
+ *
+ * @param options - The storage, the build, the generator factory and the error report.
+ * @returns The hold.
  */
-export const parseLabelsPath = (path) => {
-  const match = /^labels\/([a-z]{1,8}(?:-[a-z0-9]{1,8})*)$/i.exec(String(path))
-  return match ? match[1] : false
-}
+export const createSchemaHold = ({ storage, buildId, create, onError, failureMaxAge = 0 }: SchemaHoldOptions): SchemaHold => {
+  const base = `schema:${buildId}`
+  const epochKey = `${base}:epoch`
 
-/**
- * A hold for schemas, and each language's field labels, regenerated from one
- * Drupal site and kept until the next cache clear.
- *
- * Each hold has its own schemas and generator, so refreshes for different sites
- * never share them. Each clear starts a new generator, as a generator keeps the
- * configuration it has read. Concurrent calls for one ID share one generation.
- * A schema generated across a clear is returned to its callers but not held. A
- * failed or empty generation is not held, so the next call tries again.
- *
- * @param {Function} createDruxtSchema - Returns a new schema generator for the site.
- *
- * @returns {{ get: Function, getLabels: Function, clear: Function }} `get(id)` resolves to the schema, and
- *   `getLabels(langcode)` to the language's labels. Each resolves to false when
- *   Drupal has none. `clear()` empties the hold.
- */
-export const createHold = (createDruxtSchema) => {
-  const hold = {
-    generation: undefined,
-    generator: null,
-    schemas: new Map(),
-    pending: new Map(),
+  // The storage key of a schema. The default language's is under its id, and another language's under its prefix too.
+  const key = (id: string, prefix: string) => `${base}:${prefix ? `${prefix}:` : ''}${id}`
+
+  // A generator for each language, by its URL prefix.
+  const generators = new Map<string, Promise<SchemaGenerator>>()
+
+  // The stored epoch that this process's generators belong to.
+  let seen: number | undefined
+
+  // The generations in flight, by storage key. A clear takes a generation out of here, and it is then not held.
+  const pending = new Map<string, SharedGeneration>()
+
+  // Each schema's last failed generation, when it stops standing, and its epoch. They are kept in this process.
+  const failures = new Map<string, { error: unknown, until: number, epoch: number }>()
+
+  const readEpoch = async (): Promise<number> => Number(await storage.getItem(epochKey)) || 0
+
+  const useGenerator = (prefix: string): Promise<SchemaGenerator> => {
+    if (!generators.has(prefix)) {
+      const made = create(prefix)
+      generators.set(prefix, made)
+
+      // A generator that could not be made, such as after a failed sign-in, is made again next time.
+      made.catch(() => {
+        if (generators.get(prefix) === made) generators.delete(prefix)
+      })
+    }
+    return generators.get(prefix)!
   }
 
-  const clear = () => {
-    hold.schemas.clear()
-    hold.pending.clear()
-    hold.generator = null
-    hold.generation = undefined
+  const clear = async () => {
+    generators.clear()
+    pending.clear()
+    failures.clear()
+    await storage.setItem(epochKey, (await readEpoch()) + 1)
+
+    // The other builds' keys are removed one by one, not with `storage.clear()`. A driver may ignore the base and
+    // empty everything.
+    const old = (await storage.getKeys('schema:')).filter((k) => k.split(':')[1] !== buildId)
+    await Promise.all(old.map((k) => storage.removeItem(k)))
   }
 
-  // What `generate` reads from the generator, cached by ID.
-  const held = (id, generate) => {
-    const now = clears()
-    if (hold.generation !== now) {
-      clear()
-      hold.generation = now
+  const generate = async (id: string, prefix: string, started: Promise<number>, isCurrent: () => boolean): Promise<SchemaData | typeof MISSING | undefined> => {
+    const epoch = await started
+    if (!epoch) return undefined
+
+    // An entry from an older build is never read. The keys carry the build id, and a clear sweeps older builds.
+    const held = await storage.getItem<HeldSchema>(key(id, prefix))
+    if (held && held.epoch === epoch) return held.schema
+
+    // Another instance cleared, so the generators are dropped. A new generator reads fresh configuration.
+    if (epoch !== seen && isCurrent()) {
+      generators.clear()
+      seen = epoch
     }
 
-    if (hold.schemas.has(id)) return Promise.resolve(hold.schemas.get(id))
-
-    if (!hold.pending.has(id)) {
-      if (!hold.generator) hold.generator = createDruxtSchema()
-      const request = generate(hold.generator)
-        .then((schema) => {
-          // A request from before a clear is no longer the pending one, and its
-          // schema isn't cached.
-          if (
-            schema &&
-            hold.generation === now &&
-            clears() === now &&
-            hold.pending.get(id) === request
-          )
-            hold.schemas.set(id, schema)
-          return schema
-        })
-        .finally(() => {
-          if (hold.pending.get(id) === request) hold.pending.delete(id)
-        })
-      hold.pending.set(id, request)
+    // A failure that still stands answers as it did. Drupal is not read, and the failure is not reported again.
+    const failed = failures.get(key(id, prefix))
+    if (failed && failed.epoch === epoch && failed.until > Date.now()) {
+      if (held) return held.schema
+      throw failed.error
     }
 
-    return hold.pending.get(id)
+    try {
+      const schema = await (await useGenerator(prefix)).getSchemaById(id)
+      if (isCurrent()) {
+        failures.delete(key(id, prefix))
+        if (schema) await storage.setItem<HeldSchema>(key(id, prefix), { epoch, schema })
+        else await storage.removeItem(key(id, prefix))
+      }
+      return schema || MISSING
+    } catch (error) {
+      onError?.(id, error)
+      if (failureMaxAge && isCurrent()) failures.set(key(id, prefix), { error, until: Date.now() + failureMaxAge * 1000, epoch })
+      if (held) return held.schema
+      throw error
+    }
   }
 
-  const get = (id) => held(id, (generator) => generator.getSchemaById(id))
-  // No schema ID has a slash. A labels key never matches a schema ID.
-  const getLabels = (langcode) =>
-    held(`labels/${langcode}`, (generator) => generator.getLabels(langcode))
+  // Starts a generation, for the callers of its schema to share.
+  const start = (id: string, prefix: string): SharedGeneration['request'] => {
+    const at = key(id, prefix)
+    const epoch = readEpoch()
+    // The generation rejects with a storage that fails, so its callers hear of it there.
+    epoch.catch(() => {})
+    const shared: SharedGeneration = {
+      epoch,
+      request: generate(id, prefix, epoch, () => pending.get(at) === shared).finally(() => {
+        if (pending.get(at) === shared) pending.delete(at)
+      }),
+    }
+    pending.set(at, shared)
+    return shared.request
+  }
 
-  return { get, getLabels, clear }
+  const get = async (id: string, prefix = ''): Promise<SchemaData | typeof MISSING | undefined> => {
+    const at = key(id, prefix)
+    for (let shared = pending.get(at); shared; shared = pending.get(at)) {
+      // Another instance's clear reaches this one only through the storage. A generation from before it is not joined.
+      const [now, then] = await Promise.all([readEpoch(), shared.epoch])
+      if (now === then) return shared.request
+      if (pending.get(at) === shared) pending.delete(at)
+    }
+    return start(id, prefix)
+  }
+
+  return { get, clear, epoch: readEpoch }
 }

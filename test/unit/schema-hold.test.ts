@@ -1,190 +1,274 @@
-/* global globalThis */
-import { createHold, parseSchemaId } from '../../src/utils/hold'
+import { describe, expect, it, vi } from 'vitest'
+import { createStorage } from 'unstorage'
+import type { Storage } from 'unstorage'
+import { MISSING, createSchemaHold } from '../../packages/schema/src/runtime/server/hold'
 
-const generation = Symbol.for('druxt.processCacheGeneration')
-const clear = () => {
-  globalThis[generation] = {
-    value: ((globalThis[generation] || {}).value || 0) + 1,
-  }
-}
+// A generator that has only getSchemaById(), the one method the hold calls.
+const generator = (getSchemaById: (id: string) => Promise<unknown>) => vi.fn(async () => ({ getSchemaById }) as never)
+const ID = 'node--page--default--view'
 
-// A hold per generator factory, as the refresh makes one.
-const holds = new Map()
-const hold = (create) => {
-  if (!holds.has(create)) holds.set(create, createHold(create))
-  return holds.get(create).get
-}
-
-const generator = (getSchemaById) => {
-  const create = jest.fn(() => ({ getSchemaById }))
-  return create
-}
-
-describe('schema hold', () => {
-  test('parseSchemaId', () => {
-    expect(parseSchemaId('node--page--default--view')).toStrictEqual({
-      entityType: 'node',
-      bundle: 'page',
-      mode: 'default',
-      schemaType: 'view',
-    })
-    expect(parseSchemaId('taxonomy_term--tags--teaser--form')).toStrictEqual({
-      entityType: 'taxonomy_term',
-      bundle: 'tags',
-      mode: 'teaser',
-      schemaType: 'form',
-    })
-    for (const id of [
-      '',
-      'node--page',
-      'node--page--default--edit',
-      'node--page--default--view--x',
-      '../node--page--default--view',
-      'Node--page--default--view',
-      undefined,
-    ]) {
-      expect(parseSchemaId(id)).toBe(false)
-    }
+describe('createSchemaHold()', () => {
+  it('answers undefined, meaning the build, until a clear, without generating', async () => {
+    const getSchemaById = vi.fn(async (id: string) => ({ id }))
+    const create = generator(getSchemaById)
+    const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create })
+    expect(await hold.get(ID)).toBeUndefined()
+    expect(create).not.toHaveBeenCalled()
+    expect(getSchemaById).not.toHaveBeenCalled()
   })
 
-  test('holds a schema until the next clear, with a new generator after it', async () => {
-    const getSchemaById = jest.fn(async (id) => ({ id }))
+  it('generates after a clear, holds the schema with the epoch, and serves it until the next clear', async () => {
+    const storage = createStorage()
+    const getSchemaById = vi.fn(async (id: string) => ({ id }))
     const create = generator(getSchemaById)
+    const hold = createSchemaHold({ storage, buildId: 'b1', create })
 
-    expect(await hold(create)('node--page--default--view')).toStrictEqual({
-      id: 'node--page--default--view',
-    })
-    await hold(create)('node--page--default--view')
+    await hold.clear()
+    expect(await hold.get(ID)).toEqual({ id: ID })
+    expect(await storage.getItem('schema:b1:epoch')).toBe(1)
+    expect(await storage.getItem(`schema:b1:${ID}`)).toEqual({ epoch: 1, schema: { id: ID } })
+    await hold.get(ID)
     expect(getSchemaById).toHaveBeenCalledTimes(1)
 
-    clear()
-    await hold(create)('node--page--default--view')
+    await hold.clear()
+    await hold.get(ID)
+    expect(await storage.getItem('schema:b1:epoch')).toBe(2)
     expect(getSchemaById).toHaveBeenCalledTimes(2)
     expect(create).toHaveBeenCalledTimes(2)
   })
 
-  test('concurrent calls share one generation', async () => {
-    let resolve
-    const getSchemaById = jest.fn(
-      () =>
-        new Promise((r) => {
-          resolve = r
-        }),
-    )
-    const create = generator(getSchemaById)
+  it('generates and holds a language\'s schema apart, through a generator for its prefix', async () => {
+    const storage = createStorage()
+    const create = vi.fn(async (prefix?: string) => ({ getSchemaById: async (id: string) => ({ id, prefix: prefix || null }) }) as never)
+    const hold = createSchemaHold({ storage, buildId: 'b1', create })
+    await hold.clear()
+    expect(await hold.get(ID)).toEqual({ id: ID, prefix: null })
+    expect(await hold.get(ID, 'es')).toEqual({ id: ID, prefix: 'es' })
+    expect(create.mock.calls).toEqual([[''], ['es']])
+    expect(await storage.getItem(`schema:b1:${ID}`)).toEqual({ epoch: 1, schema: { id: ID, prefix: null } })
+    expect(await storage.getItem(`schema:b1:es:${ID}`)).toEqual({ epoch: 1, schema: { id: ID, prefix: 'es' } })
+    // Held, so neither language generates again.
+    await hold.get(ID, 'es')
+    expect(create).toHaveBeenCalledTimes(2)
+  })
 
-    const calls = [
-      hold(create)('node--page--default--view'),
-      hold(create)('node--page--default--view'),
-    ]
+  it('reports 0 before any clear, and the count after', async () => {
+    const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create: generator(async (id: string) => ({ id })) })
+    expect(await hold.epoch()).toBe(0)
+    await hold.clear()
+    await hold.clear()
+    expect(await hold.epoch()).toBe(2)
+  })
+
+  it('regenerates with a fresh generator when another instance on the same storage clears', async () => {
+    const storage = createStorage()
+    const create = generator(async (id: string) => ({ id }))
+    const hold = createSchemaHold({ storage, buildId: 'b1', create })
+    const other = createSchemaHold({ storage, buildId: 'b1', create: generator(async () => ({ id: 'other' })) })
+
+    await hold.clear()
+    await hold.get(ID)
+    expect(create).toHaveBeenCalledTimes(1)
+
+    await other.clear()
+    expect(await hold.get(ID)).toEqual({ id: ID })
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  it('serves a schema another instance held in shared storage at this epoch', async () => {
+    const storage = createStorage()
+    await storage.setItem('schema:b1:epoch', 3)
+    await storage.setItem(`schema:b1:${ID}`, { epoch: 3, schema: { id: 'held elsewhere' } })
+    const getSchemaById = vi.fn(async () => ({ id: 'generated' }))
+    expect(await createSchemaHold({ storage, buildId: 'b1', create: generator(getSchemaById) }).get(ID)).toEqual({ id: 'held elsewhere' })
+    expect(getSchemaById).not.toHaveBeenCalled()
+  })
+
+  it('keeps the held schema when a regeneration after a clear fails', async () => {
+    const storage = createStorage()
+    const getSchemaById = vi.fn()
+      .mockResolvedValueOnce({ id: 'before' })
+      .mockRejectedValueOnce(new Error('Drupal is down'))
+      .mockResolvedValueOnce({ id: 'after' })
+    const onError = vi.fn()
+    const hold = createSchemaHold({ storage, buildId: 'b1', create: generator(getSchemaById), onError })
+
+    await hold.clear()
+    expect(await hold.get(ID)).toEqual({ id: 'before' })
+    await hold.clear()
+    expect(await hold.get(ID)).toEqual({ id: 'before' })
+    expect(onError).toHaveBeenCalledWith(ID, expect.objectContaining({ message: 'Drupal is down' }))
+    // Still stale, so the next request tries again.
+    expect(await hold.get(ID)).toEqual({ id: 'after' })
+  })
+
+  it('lets a failed generation stand for failureMaxAge, so a failing Drupal is not read on every request', async () => {
+    vi.useFakeTimers()
+    try {
+      const getSchemaById = vi.fn()
+        .mockResolvedValueOnce({ id: 'before' })
+        .mockRejectedValueOnce(new Error('Drupal is down'))
+        .mockResolvedValueOnce({ id: 'after' })
+      const onError = vi.fn()
+      const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create: generator(getSchemaById), onError, failureMaxAge: 60 })
+      await hold.clear()
+      expect(await hold.get(ID)).toEqual({ id: 'before' })
+      await hold.clear()
+      // The failure, then two requests it stands for: the held schema each time, and one read of Drupal, reported once.
+      expect(await hold.get(ID)).toEqual({ id: 'before' })
+      expect(await hold.get(ID)).toEqual({ id: 'before' })
+      expect(await hold.get(ID)).toEqual({ id: 'before' })
+      expect(getSchemaById).toHaveBeenCalledTimes(2)
+      expect(onError).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(60_000)
+      expect(await hold.get(ID)).toEqual({ id: 'after' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('rethrows a standing failure when nothing is held, and reads again after a clear', async () => {
+    const getSchemaById = vi.fn().mockRejectedValueOnce(new Error('Drupal is down')).mockResolvedValueOnce({ id: 'after' })
+    const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create: generator(getSchemaById), failureMaxAge: 60 })
+    await hold.clear()
+    await expect(hold.get(ID)).rejects.toThrow('Drupal is down')
+    await expect(hold.get(ID)).rejects.toThrow('Drupal is down')
+    expect(getSchemaById).toHaveBeenCalledTimes(1)
+    await hold.clear()
+    expect(await hold.get(ID)).toEqual({ id: 'after' })
+  })
+
+  it('rethrows a failed generation when nothing is held', async () => {
+    const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create: generator(async () => { throw new Error('Drupal is down') }) })
+    await hold.clear()
+    await expect(hold.get(ID)).rejects.toThrow('Drupal is down')
+  })
+
+  it('retries a generator that could not be made', async () => {
+    const create = vi.fn()
+      .mockRejectedValueOnce(new Error('sign-in failed'))
+      .mockResolvedValueOnce({ getSchemaById: async () => ({ id: 'signed in' }) })
+    const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create })
+    await hold.clear()
+    await expect(hold.get(ID)).rejects.toThrow('sign-in failed')
+    expect(await hold.get(ID)).toEqual({ id: 'signed in' })
+  })
+
+  it('removes the held schema when Drupal no longer has the display', async () => {
+    const storage = createStorage()
+    const getSchemaById = vi.fn().mockResolvedValueOnce({ id: 'held' }).mockResolvedValueOnce(undefined)
+    const hold = createSchemaHold({ storage, buildId: 'b1', create: generator(getSchemaById) })
+    await hold.clear()
+    await hold.get(ID)
+    await hold.clear()
+    expect(await hold.get(ID)).toBe(MISSING)
+    expect(await storage.hasItem(`schema:b1:${ID}`)).toBe(false)
+  })
+
+  it('tells a display Drupal does not have apart from nothing held', async () => {
+    const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create: generator(async () => undefined) })
+    expect(await hold.get('node--article--default--view')).toBeUndefined()
+    await hold.clear()
+    expect(await hold.get('node--article--invented--view')).toBe(MISSING)
+  })
+
+  it('shares one generation between concurrent calls', async () => {
+    let resolve!: (value: unknown) => void
+    const getSchemaById = vi.fn(() => new Promise((r) => { resolve = r }))
+    const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create: generator(getSchemaById) })
+    await hold.clear()
+
+    const calls = [hold.get(ID), hold.get(ID)]
+    await vi.waitFor(() => expect(getSchemaById).toHaveBeenCalled())
     resolve({ id: 'shared' })
-    expect(await Promise.all(calls)).toStrictEqual([
-      { id: 'shared' },
-      { id: 'shared' },
-    ])
+    expect(await Promise.all(calls)).toEqual([{ id: 'shared' }, { id: 'shared' }])
     expect(getSchemaById).toHaveBeenCalledTimes(1)
   })
 
-  test('a schema generated across a clear is returned but not held', async () => {
-    let resolve
-    const getSchemaById = jest.fn(
-      () =>
-        new Promise((r) => {
-          resolve = r
-        }),
-    )
-    const create = generator(getSchemaById)
-
-    const call = hold(create)('node--page--default--view')
-    clear()
-    resolve({ id: 'stale' })
-    expect(await call).toStrictEqual({ id: 'stale' })
-
-    getSchemaById.mockImplementation(async () => ({ id: 'fresh' }))
-    expect(await hold(create)('node--page--default--view')).toStrictEqual({
-      id: 'fresh',
-    })
+  it('generates again after another instance cleared, though a failure from before the clear still stands here', async () => {
+    const storage = createStorage()
+    const getSchemaById = vi.fn().mockRejectedValueOnce(new Error('Drupal is down')).mockResolvedValue({ id: 'after' })
+    const hold = createSchemaHold({ storage, buildId: 'b1', create: generator(getSchemaById), failureMaxAge: 60 })
+    const other = createSchemaHold({ storage, buildId: 'b1', create: generator(async () => ({ id: 'other' })) })
+    await hold.clear()
+    await expect(hold.get(ID)).rejects.toThrow('Drupal is down')
+    await other.clear()
+    expect(await hold.get(ID)).toEqual({ id: 'after' })
   })
 
-  test('a request from before clear() does not replace what a later one holds', async () => {
-    const releases = []
-    const getSchemaById = jest.fn(
-      () =>
-        new Promise((resolve) => {
-          releases.push(resolve)
-        }),
-    )
-    const held = createHold(generator(getSchemaById))
-
-    const before = held.get('node--page--default--view')
-    held.clear()
-    const after = held.get('node--page--default--view')
-    releases[1]({ id: 'fresh' })
-    expect(await after).toStrictEqual({ id: 'fresh' })
-    releases[0]({ id: 'stale' })
-    expect(await before).toStrictEqual({ id: 'stale' })
-
-    expect(await held.get('node--page--default--view')).toStrictEqual({
-      id: 'fresh',
-    })
+  it('generates again after another instance cleared, though its own generation from before the clear is still running', async () => {
+    const storage = createStorage()
+    let resolve!: (value: unknown) => void
+    const getSchemaById = vi.fn().mockImplementationOnce(() => new Promise((r) => { resolve = r })).mockResolvedValue({ id: 'fresh' })
+    const hold = createSchemaHold({ storage, buildId: 'b1', create: generator(getSchemaById) })
+    const other = createSchemaHold({ storage, buildId: 'b1', create: generator(async () => ({ id: 'other' })) })
+    await hold.clear()
+    const spanning = hold.get(ID)
+    await vi.waitFor(() => expect(getSchemaById).toHaveBeenCalledTimes(1))
+    await other.clear()
+    // Callers since the clear share one generation of their own, and wait for nothing from before it.
+    expect(await Promise.all([hold.get(ID), hold.get(ID)])).toEqual([{ id: 'fresh' }, { id: 'fresh' }])
+    expect(getSchemaById).toHaveBeenCalledTimes(2)
+    // The one from before the clear goes to its own caller, and does not replace what is held.
+    resolve({ id: 'stale' })
+    expect(await spanning).toEqual({ id: 'stale' })
+    expect(await hold.get(ID)).toEqual({ id: 'fresh' })
     expect(getSchemaById).toHaveBeenCalledTimes(2)
   })
 
-  test('a failed or empty generation is not held', async () => {
-    const getSchemaById = jest
-      .fn()
-      .mockRejectedValueOnce(new Error('Drupal is down'))
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce({ id: 'later' })
-    const create = generator(getSchemaById)
+  it('returns a schema generated across a clear to its callers, but does not hold it', async () => {
+    let resolve!: (value: unknown) => void
+    const getSchemaById = vi.fn(() => new Promise((r) => { resolve = r }))
+    const storage = createStorage()
+    const hold = createSchemaHold({ storage, buildId: 'b1', create: generator(getSchemaById) })
+    await hold.clear()
 
-    await expect(hold(create)('node--page--default--view')).rejects.toThrow(
-      'Drupal is down',
-    )
-    expect(await hold(create)('node--page--default--view')).toBe(false)
-    expect(await hold(create)('node--page--default--view')).toStrictEqual({
-      id: 'later',
-    })
+    const call = hold.get(ID)
+    await vi.waitFor(() => expect(getSchemaById).toHaveBeenCalled())
+    await hold.clear()
+    resolve({ id: 'stale' })
+    expect(await call).toEqual({ id: 'stale' })
+    expect(await storage.hasItem(`schema:b1:${ID}`)).toBe(false)
+
+    getSchemaById.mockImplementation(async () => ({ id: 'fresh' }))
+    expect(await hold.get(ID)).toEqual({ id: 'fresh' })
   })
 
-  test('holds for different sites stay apart, and clear() empties one', async () => {
-    const siteA = generator(jest.fn(async () => ({ site: 'a' })))
-    const siteB = generator(jest.fn(async () => ({ site: 'b' })))
-    const a = createHold(siteA)
-    const b = createHold(siteB)
-
-    expect(await a.get('node--page--default--view')).toStrictEqual({
-      site: 'a',
+  it('does not hold a generation whose held-schema read spanned a clear', async () => {
+    const storage = createStorage()
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const getItem = storage.getItem.bind(storage)
+    let reading = false
+    const slow: Storage = Object.assign(Object.create(storage), {
+      getItem: async (key: string) => {
+        if (key === `schema:b1:${ID}`) {
+          reading = true
+          await gate
+        }
+        return getItem(key)
+      },
     })
-    expect(await b.get('node--page--default--view')).toStrictEqual({
-      site: 'b',
-    })
+    const hold = createSchemaHold({ storage: slow, buildId: 'b1', create: generator(async () => ({ id: 'stale' })) })
+    await hold.clear()
 
-    a.clear()
-    await a.get('node--page--default--view')
-    await b.get('node--page--default--view')
-    expect(siteA).toHaveBeenCalledTimes(2)
-    expect(siteB).toHaveBeenCalledTimes(1)
+    const call = hold.get(ID)
+    await vi.waitFor(() => expect(reading).toBe(true))
+    await hold.clear()
+    release()
+    expect(await call).toEqual({ id: 'stale' })
+    expect(await storage.hasItem(`schema:b1:${ID}`)).toBe(false)
   })
 
-  test("holds a language's labels beside the schemas, read with getLabels", async () => {
-    const getSchemaById = jest.fn(async (id) => ({ id }))
-    const getLabels = jest.fn(async (langcode) => ({ langcode }))
-    const create = jest.fn(() => ({ getSchemaById, getLabels }))
-    const held = createHold(create)
+  it('ignores another build\'s schemas, and a clear sweeps them', async () => {
+    const storage = createStorage()
+    await storage.setItem('schema:b0:epoch', 4)
+    await storage.setItem(`schema:b0:${ID}`, { epoch: 4, schema: { id: 'old build' } })
+    const hold = createSchemaHold({ storage, buildId: 'b1', create: generator(async () => ({ id: 'new' })) })
 
-    expect(await held.getLabels('es')).toStrictEqual({ langcode: 'es' })
-    await held.getLabels('es')
-    expect(getLabels).toHaveBeenCalledTimes(1)
-    expect(getLabels).toHaveBeenCalledWith('es')
-    expect(getSchemaById).not.toHaveBeenCalled()
-
-    // One generator for both, so the labels and the schemas read one configuration.
-    await held.get('node--page--default--view')
-    expect(create).toHaveBeenCalledTimes(1)
-
-    clear()
-    await held.getLabels('es')
-    expect(getLabels).toHaveBeenCalledTimes(2)
+    expect(await hold.get(ID)).toBeUndefined()
+    await hold.clear()
+    expect(await hold.get(ID)).toEqual({ id: 'new' })
+    expect((await storage.getKeys('schema:')).sort()).toEqual(['schema:b1:epoch', `schema:b1:${ID}`])
   })
 })
