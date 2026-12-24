@@ -11,9 +11,10 @@
     "test/mixins.test.js",
     // Compat's copy of the 1.x sources, kept as 1.x laid them out.
     "packages/compat/src/legacy/**",
-    // 1.x examples, run on the 1.x line.
+    // 1.x examples, run on the 1.x line. The druxt-entity example is 2.x code, and is checked.
     "examples/**",
-    "test/__fixtures__/**"
+    "!examples/druxt-entity/**",
+    "test/__fixtures__/**",
   ],
   "workspaces": {
     ".": {
@@ -21,6 +22,10 @@
         "test/standalone/fixtures/*/app/app.vue",
         "test/standalone/fixtures/*/app/components/**/*.vue",
         "test/standalone/fixtures/*/app/pages/*.vue",
+        // The druxt-entity example: Nuxt loads its app and its components by path.
+        "examples/druxt-entity/nuxt.config.ts",
+        "examples/druxt-entity/app/app.vue",
+        "examples/druxt-entity/app/components/**/*.vue",
         // The component tests' Nuxt app.
         "test/nuxt/app/app.vue",
         "test/nuxt/setup.ts",
