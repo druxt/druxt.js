@@ -212,6 +212,18 @@ export const subIncludes = (include: string | string[] | undefined, key: string)
   includePaths(include).filter((path) => path.startsWith(`${key}.`)).map((path) => path.slice(key.length + 1)).join(',')
 
 /**
+ * The fields of a sparse fieldset that a stored copy lacks, as the fieldset to ask Drupal for.
+ *
+ * @param fields - The fieldset asked for, comma separated.
+ * @param stored - The copy the store holds.
+ * @returns The missing fields, comma separated, or `undefined` when the copy holds them all.
+ */
+const lackingFields = (fields: string, stored: StoredResource): string | undefined => {
+  const held = [...Object.keys(stored.data.attributes || {}), ...Object.keys(stored.data.relationships || {})]
+  return fields.split(',').filter((key) => !held.includes(key)).join(',') || undefined
+}
+
+/**
  * A type's sparse fieldset, with the relationships an include names added.
  *
  * Drupal leaves a relationship out of the document when the fieldset doesn't name it, so an include needs its
@@ -779,7 +791,10 @@ export const useDruxtStore = defineStore('druxt', {
         const holds = (key: string) => key in (held?.data.attributes || {}) || key in (held?.data.relationships || {})
         const answered = !!held && (!!held._druxt_full || (typeof asked === 'string' && asked.split(',').filter(Boolean).every(holds)))
         const { inFlight } = getRuntime(this)
-        const same = JSON.stringify(['resource', prefix, type, id, queryObject, false])
+        // The key of the request this read would send: beside a stored copy, that request asks only for the fields
+        // the copy lacks.
+        const sent = held && typeof asked === 'string' ? { ...queryObject, fields: { ...queryObject.fields, [type]: lackingFields(asked, held) } } : queryObject
+        const same = JSON.stringify(['resource', prefix, type, id, sent, false])
         if (!answered && !inFlight.has(same)) {
           const resourceKey = JSON.stringify(['resource', prefix, type, id]).slice(0, -1) + ','
           const pending = [...inFlight].filter(([key]) => key.startsWith(resourceKey)).map(([, request]) => request)
@@ -859,14 +874,9 @@ export const useDruxtStore = defineStore('druxt', {
       const isFull = typeof currentFields !== 'string'
       let fields: boolean | string | undefined = isFull ? true : currentFields
       if (storedResource && !isFull && fields && !bypassCache) {
-        const queryFields = String(fields).split(',')
-        const resourceFields = [
-          ...Object.keys(storedResource.data.attributes || {}),
-          ...Object.keys(storedResource.data.relationships || {}),
-        ]
-        const missingFields = queryFields.filter((key) => !resourceFields.includes(key))
-        fields = !!missingFields.length
-        queryObject.fields![type] = missingFields.join(',') || undefined
+        const missingFields = lackingFields(String(fields), storedResource)
+        fields = !!missingFields
+        queryObject.fields![type] = missingFields
       }
 
       let resource: JsonApiDocument<JsonApiResource> | undefined

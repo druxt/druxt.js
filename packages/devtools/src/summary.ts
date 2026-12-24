@@ -138,6 +138,9 @@ export function watchDruxtDevtoolsSummary(channel: DruxtDevtoolsChannel, options
     clearTimeout(timer)
     timer = setTimeout(print, options.delay ?? 1000)
   })
+  // A watcher started on a page that has settled gets no event to print after, so what the channel already holds
+  // prints after the same delay. A channel with nothing to report prints nothing.
+  timer = setTimeout(print, options.delay ?? 1000)
 
   return () => {
     clearTimeout(timer)
