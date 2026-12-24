@@ -1,5 +1,8 @@
-import DruxtRouter from 'druxt-router/dist/components/DruxtRouter.vue'
+import { defineComponent, h } from 'vue'
+import DruxtRouter from '../components/DruxtRouter'
 
-export default {
-  extends: DruxtRouter
-}
+// The wildcard route's page. It takes the place of 1.x's generated `components/druxt-router.js`.
+export default defineComponent({
+  name: 'DruxtRouterPage',
+  setup: () => () => h(DruxtRouter),
+})

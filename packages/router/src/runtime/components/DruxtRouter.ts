@@ -1,13 +1,29 @@
-<script>
-import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+import { computed, defineComponent, h, ref, toRaw, watch } from 'vue'
+import { joinURL } from 'ufo'
+import { useHead, useNuxtApp, useRoute, useRuntimeConfig } from '#imports'
+import { druxtModuleEmits, druxtModuleProps, useDruxtModule } from '@druxt/core/runtime'
+import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
+import { useDruxtSettings } from '@druxt/core/settings'
+import type { DruxtSlots } from '@druxt/core/types'
+import { druxtRoutePath, useDruxtRouterStore } from '../store'
+import type { DruxtStoredRoute } from '../store'
+import { trimEndSlashes } from '@druxt/core/routes'
+import { requestOrigin } from '../utils/origin'
+
+/** Whether this process has warned that siteUrl is unset. */
+let warnedSiteUrl = false
 
 /**
- * The DruxtRouter component renders a Drupal decoupled route, or path, using
- * the appropriate Druxt component.
+ * The DruxtRouter component renders the Drupal route for a path. The Vue router path is used if no path is given.
  *
- * The path `/node/1` renders a DruxtEntity component.
+ * It sets the page title from the route's label. It also sets a canonical link, for the resolved route, or for the
+ * home path on the front page. The canonical uses `druxt.siteUrl` when that is set, and the request origin otherwise.
+ * `druxt.router.canonical: false` turns it off.
  *
- * The Vue router path is used if no path is given.
+ * Both are the page's, so a router given a `path` that is not the page's own sets neither. It renders that route as
+ * a part of the page.
+ *
+ * @slot default { path, route } - The route's template, used in place of a wrapper component. It receives the wrapper's props.
  *
  * @example <caption>Render using the Vue router path</caption> @lang vue
  * <DruxtRouter />
@@ -18,397 +34,214 @@ import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
  * @example <caption>Render the result of the model, bypasses Drupal backend</caption> @lang vue
  * <DruxtRouter v-model="route" />
  *
- * @example <caption>DruxtRouter Wrapper component boilerplate</caption> @lang vue
+ * @example <caption>DruxtRouter wrapper component boilerplate</caption> @lang vue
+ * <script setup lang="ts">
+ * const props = defineProps(druxtRouterProps)
+ * </script>
+ *
  * <template>
  *   <DruxtDebug :json="route" />
  * </template>
  *
- * <script>
- * import { DruxtRouterMixin } from 'druxt-router'
- * export default {
- *   mixins: [DruxtRouterMixin]
- * }
- *
  * @example <caption>DruxtRouter default slot (template injection)</caption> @lang vue
  * <DruxtRouter>
  *   <template #default="{ route }">
- *     <!-- Do whatever you want here -->
  *     <DruxtDebug :json="route" open />
  *   </template>
  * </DruxtRouter>
  */
-export default {
+export default defineComponent({
   name: 'DruxtRouter',
 
-  extends: DruxtModule,
-
-  /**
-   * Nuxt middleware; gets and sets the current route, and processes redirects.
-   *
-   * A redirect saved in Drupal, such as one from the Redirect module, is sent
-   * with the status it was saved with. The router's own redirects, from an
-   * alias spelling or the front page's path, are sent as a 302.
-   *
-   * This can be disabled by setting the `druxt.router.middleware` option to
-   * `false` in `nuxt.config.js`
-   *
-   * @param {object} context - The Nuxt context.
-   * @param {object} context.$druxt - The Druxt Nuxt context plugin instance.
-   * @param {Function} context.error - The Nuxt error method.
-   * @param {Function} context.redirect - The Nuxt redirect method.
-   * @param {object} context.route - The current route.
-   * @param {object} context.store - The Vuex store.
-   * @example @lang js
-   * export default {
-   *   druxt: {
-   *     router: {
-   *       middleware: false
-   *     }
-   *   }
-   * }
-   */
-  async middleware({ $druxt, error, redirect, route, store }) {
-    // Ensure Router middleware is enabled.
-    if (
-      typeof ($druxt.settings.router || {}).middleware !== 'undefined' &&
-      !$druxt.settings.router.middleware
-    ) {
-      return
-    }
-
-    // Get and set the current route and redirect information.
-    const result = await store.dispatch('druxtRouter/get', route.fullPath)
-
-    // Render the Nuxt error page for route errors, e.g. 403 and 404.
-    if (result.error) {
-      return error(result.error)
-    }
-
-    // Process redirect. A redirect saved in Drupal is sent with the status it
-    // was saved with. The router's own redirects, to the canonical path, have
-    // none and keep Nuxt's default of 302.
-    if (result.redirect) {
-      const [saved] = (result.route || {}).redirect || []
-      const status =
-        saved && saved.to === result.redirect ? Number(saved.status) : NaN
-      if (status >= 300 && status < 400) {
-        return redirect(status, result.redirect)
-      }
-      redirect(result.redirect)
-    }
-  },
-
-  /** */
   props: {
+    ...druxtModuleProps,
     /**
-     * The Decoupled router path.
-     *
-     * If not set, the Vue router value will be used instead.
-     *
-     * @type {string}
+     * The Decoupled router path. If not set, the Vue router value is used.
      *
      * @example @lang vue
      * <DruxtRouter path="/node/1" />
      */
-    path: {
-      type: String,
-      default: undefined,
-    },
-
-    /**
-     * The Router object, used to determine the resolved route component.
-     *
-     * Setting this value will bypass the JSON:API.
-     *
-     * @type {object}
-     * @model
-     */
-    value: {
-      type: Object,
-      default: () => undefined,
-    },
+    path: { type: String, default: undefined },
   },
 
-  /**
-   * @param {object} vm - The component ViewModel.
-   * @param {object} [vm.value] - The Router object, used to bypass the JSON:API.
-   * @property {object|undefined} model - The route model, from the optional value prop.
-   */
-  data: ({ value }) => ({
-    debug: {
-      path: undefined,
-    },
-    model: value,
-  }),
+  // The list is spread, because Vue types `emits` as a mutable array.
+  emits: [...druxtModuleEmits],
 
-  /**
-   * Nuxt head method.
-   *
-   * - Sets the page title.
-   * - Sets the canonical link.
-   *
-   * @todo Improve metatag support.
-   */
-  head() {
-    const head = {
-      title: this.title,
-      link: [
-        {
-          hid: 'canonical',
-          rel: 'canonical',
-          href: this.canonical || (this.route || {}).canonical,
-        },
-      ],
+  setup(props) {
+    const vueRoute = useRoute()
+    const nuxtApp = useNuxtApp()
+    const store = useDruxtRouterStore()
+
+    /** The route object: the v-model value, or the resolved route. */
+    const route = ref<DruxtStoredRoute | undefined>(props.modelValue as DruxtStoredRoute | undefined)
+    const path = computed(() => props.path || vueRoute.fullPath)
+
+    /** The route module: the route component without its `druxt-` prefix, or undefined. */
+    const module = computed(() => {
+      const component = route.value?.component
+      return component && component.startsWith('druxt-') ? component.substring(6) : undefined
+    })
+
+    // The page title and the canonical link. A wrapper adds its own meta with `useHead` or `useSeoMeta`.
+    // The canonical names the page on this site. Drupal's own URL has the backend's host.
+    const settings = useDruxtSettings()
+    const baseURL = useRuntimeConfig().app.baseURL
+    const origin = requestOrigin(!!import.meta.server)
+
+    // The request's host comes from a client header, and a cached page keeps what the header named. So production
+    // sets `siteUrl`, and a production server warns once while it is unset.
+    if (!settings.siteUrl && import.meta.server && !import.meta.dev && !warnedSiteUrl) {
+      warnedSiteUrl = true
+      nuxtApp.$druxt.log.warn('druxt.siteUrl is not set, so the canonical link follows the request host. Set druxt.siteUrl or NUXT_PUBLIC_DRUXT_SITE_URL in production.')
     }
-
-    if (this.metatags) {
-      head.meta = this.metatags
-    }
-
-    return head
-  },
-
-  /** */
-  computed: {
-    /**
-     * The route module.
-     *
-     * @type {string}
-     */
-    module: ({ route }) =>
-      (route || {}).component && route.component.startsWith('druxt-')
-        ? route.component.substring(6)
-        : false,
-
-    /**
-     * The route object.
-     *
-     * @type {object}
-     */
-    route: ({ model }) => model,
-
-    /**
-     * Route title.
-     * @type {boolean|string}
-     * @default false
-     */
-    title: ({ route }) => (route || {}).label || false,
-
-    /**
-     * Route component property data.
-     * @type {object|string}
-     * @default false
-     */
-    props: ({ route }) => (route || {}).props || false,
-  },
-
-  /** */
-  watch: {
-    $route() {
-      const path = this.$route.fullPath
-      if (
-        this.$store.state.druxtRouter.routes[path] &&
-        this.$store.state.druxtRouter.route !==
-          this.$store.state.druxtRouter.routes[path]
-      ) {
-        this.$store.commit('druxtRouter/setRoute', path)
-      }
-    },
-
-    /**
-     * Re-fetch on update to Path prop.
-     */
-    async path() {
-      await this.$fetch()
-    },
-  },
-
-  /** DruxtModule settings */
-  druxt: {
-    /**
-     * Provides the available component naming options for the Druxt Wrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {string|false} context.module - The route module, or false where the route has none.
-     * @param {object} context.route - The route object.
-     * @returns {ComponentOptions}
-     */
-    componentOptions: ({ module, route }) => [
-      // @TODO - Add Path options.
-      [module || 'error', route.isHomePath ? 'front' : 'not-front'],
-      ['default'],
-    ],
-
-    /**
-     * Fetch the decoupled route.
-     */
-    async fetchConfig() {
-      // Use the v-model value if provided.
-      if (this.value) {
-        return
-      }
-
-      // Get the route from the Drupal decoupled router module via the
-      // druxtRouter store.
-      // Use the Path prop or the Vue Router as the route to lookup.
-      const path = this.debug.path || this.path || this.$route.fullPath
-      const lang = this.lang
-      const route = await this.$store.dispatch('druxtRouter/getRoute', path)
-      // A new path or language while the route was fetched leaves it for the
-      // fetch that follows.
-      if (!this.isFetchCurrent(lang)) return
-      this.model = route
-
-      // If this the path is the active Vue route, set the active route in the
-      // druxtRouter store for other modules to use.
-      // This is also done when via the middleware if in use.
-      const setActiveRoute = path === this.$route.fullPath
-      if (setActiveRoute) {
-        // A flush while the route was fetched keeps it out of the cache, so set
-        // the active route from the route itself rather than by path.
-        this.$store.commit('druxtRouter/setRoute', { path, route })
-      }
-    },
-
-    /**
-     * Says whether the route is still in the store, keyed by its path. After a
-     * flush, such as `druxt/clearCache` on a sign-out, the router resolves the
-     * path again. A route given by v-model is never resolved.
-     *
-     * @param {object} vm - The module component ViewModel.
-     * @returns {{key: string, held: boolean}}
-     */
-    stored: (vm) => {
-      const path = vm.debug.path || vm.path || vm.$route.fullPath
+    // The head is the page's. A router given another path is a part of the page, and sets nothing.
+    const own = computed(() => props.path === undefined || druxtRoutePath(props.path) === druxtRoutePath(vueRoute.fullPath))
+    useHead(computed(() => {
+      if (!own.value) return {}
+      // The front page's resolved path redirects to its home path, so the home path is the canonical one.
+      const current = route.value
+      const canonicalPath = current?.isHomePath ? nuxtApp.$druxtRouter().homePath(current) : current?.resolvedPath
+      const enabled = (settings.router as { canonical?: boolean } | undefined)?.canonical !== false
+      const site = settings.siteUrl ? trimEndSlashes(settings.siteUrl) : origin
       return {
-        key: path,
-        held: !vm.value && !!vm.$store.state.druxtRouter.routes[path],
+        title: route.value?.label || undefined,
+        link: enabled && canonicalPath ? [{ key: 'canonical', rel: 'canonical', href: `${site}${joinURL(baseURL, canonicalPath)}` }] : [],
       }
-    },
+    }))
 
-    /**
-     * Provides propsData for the DruxtWrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {object} context.$route - The current Vue Router route object.
-     * @param {string} [context.path] - The Decoupled router path.
-     * @param {object|undefined} context.model - The route model, from the optional value prop.
-     * @returns {PropsData}
-     */
-    propsData: ({ $route, path, model }) => ({
-      path: path || $route.fullPath,
-      route: model,
-    }),
+    // A route the store already holds becomes the active route when the Vue route reaches it.
+    watch(() => vueRoute.fullPath, (fullPath) => {
+      const held = store.routes[druxtRoutePath(fullPath)]
+      if (held && store.route !== held) store.setRoute(fullPath)
+    })
 
-    /**
-     * Provides the scoped slots object for the Module render function.
-     *
-     * - **debug**: A Debug component with a Path override field.
-     * - **default**: Default error handling.
-     *
-     * @example <caption>DruxtRouter**Module**.vue</caption> @lang vue
-     * <template>
-     *   <div>
-     *     <slot name="debug" />
-     *     {{ route.props }}
-     *   </div>
-     * </template>
-     *
-     * @param {Function} h - The Vue createElement function.
-     * @return {ScopedSlots} The Scoped slots object.
-     */
-    slots(h) {
-      const scopedSlots = {}
+    // The route this module last resolved. With it, the module's own v-model update is not read back as a given route.
+    //
+    // A parent that stores a copy of the route hands back a given route, and a path change then stops refetching. A
+    // JSON round trip or a structured clone makes such a copy. So does a bound parent whose own value is a separate
+    // deserialized copy, such as `useState()` restored from the payload.
+    let fetched: DruxtStoredRoute | undefined
 
-      // Provide default error message.
-      const { error } = this.model || {}
-      if (error) {
-        scopedSlots.default = () =>
-          h('div', [
-            h('h1', [`Error ${error.statusCode}`]),
-            h('p', [error.message]),
-          ])
-      }
+    // This moves on when the parent sets a route through v-model, so the pipeline runs again and renders the route.
+    const given = ref(0)
+    watch(() => props.modelValue, (value) => {
+      if (value && toRaw(value) !== toRaw(fetched)) given.value++
+    })
 
-      return scopedSlots
-    },
+    // The module's context, from the last read or the last restore. A flush reads again through it.
+    let context: DruxtModuleContext | undefined
 
-    /**
-     * Druxt development template tool configuration.
-     */
-    template: {
-      debug: '{ path, route }',
-      mixins: {
-        DruxtRouterMixin: 'druxt-router',
+    const contract: DruxtModuleContract = {
+      /**
+       * Fetches the decoupled route, unless a v-model value is set.
+       *
+       * It makes the route the active route when the path is the current Vue route.
+       */
+      async fetchConfig(ctx) {
+        context = ctx
+        const model = ctx.model.value as DruxtStoredRoute | undefined
+        if (model && toRaw(model) !== toRaw(fetched)) {
+          route.value = model
+          return
+        }
+
+        const resolved = await store.getRoute(path.value)
+        fetched = resolved
+        route.value = resolved
+        ctx.model.value = resolved
+
+        // A flush while the route was fetched keeps it out of the cache. So the active route is set from the route
+        // itself, not by path.
+        if (path.value === vueRoute.fullPath) store.setRoute({ path: path.value, route: resolved })
       },
-    },
+
+      /**
+       * The wrapper component naming options.
+       *
+       * @example <caption>Wrapper candidates for an entity route</caption> @lang js
+       * ['DruxtRouterEntityFrontEn', 'DruxtRouterEntityEn', 'DruxtRouterEntityFront', 'DruxtRouterDefaultEn', 'DruxtRouterEntity', 'DruxtRouterDefault']
+       *
+       * @example <caption>Wrapper candidates for an error route, without a language</caption> @lang js
+       * ['DruxtRouterErrorNotFront', 'DruxtRouterError', 'DruxtRouterDefault']
+       */
+      componentOptions: () => [
+        [module.value || 'error', route.value?.isHomePath ? 'front' : 'not-front'],
+        ['default'],
+      ],
+
+      /**
+       * The wrapper component's props: the route path and the Decoupled Router object.
+       *
+       * @example @lang js
+       * { path: '/node/1', route: { component: 'druxt-entity', isHomePath: false, label: 'Welcome' } }
+       */
+      // There is no langcode here. The wrapper's langcode is the module's language, which is the URL's prefix, not
+      // the entity's langcode.
+      propsData: () => ({ path: path.value, route: route.value }),
+
+      /**
+       * The wrapper component's scoped slots. `default` renders a route error.
+       *
+       * @example <caption>A wrapper rendering the error slot</caption> @lang vue
+       * <template>
+       *   <slot v-if="route.error" />
+       *   <DruxtDebug v-else :json="route" />
+       * </template>
+       */
+      slots: () => {
+        const slots: DruxtSlots = {}
+        const error = route.value?.error
+        if (error) {
+          slots.default = () => h('div', [h('h1', [`Error ${error.statusCode}`]), h('p', [error.message])])
+        }
+        return slots
+      },
+
+      /** What a wrapper created by the development template tool starts with. */
+      template: { debug: '{ path, route }', from: '@druxt/router/runtime', props: 'druxtRouterProps' },
+
+      /** The route, sent in the payload so the browser renders the route the server did. */
+      state: { route },
+
+      /**
+       * Sets the restored route on the model, as fetchConfig did on the server, unless the parent gave one.
+       *
+       * The route is recorded as fetched, never as given, so a later path change still fetches.
+       *
+       * It runs on hydration. It also runs in the browser whenever the data is already held, as another instance's
+       * entry or as a generated site's prerendered data.
+       */
+      restore(ctx) {
+        context = ctx
+        if (!route.value) return
+
+        // This is decided before `fetched` moves. The model is this module's own when it is empty, or when it is the
+        // route the module last set.
+        const own = !ctx.model.value || toRaw(ctx.model.value) === toRaw(fetched)
+        fetched = route.value
+        if (own) ctx.model.value = route.value
+      },
+
+      key: () => `DruxtRouter:${path.value}`,
+
+      /** Runs the pipeline again when the path changes, or when the parent sets a route through v-model. */
+      watch: () => [path.value, given.value],
+    }
+
+    const instance = useDruxtModule(props, contract)
+
+    // A flush, such as the one a sign-out makes, empties the store under a route that was resolved. The route is
+    // then resolved again, since Drupal may answer another visitor otherwise. Only a route that was held and then
+    // went counts: one restored from a prerendered page's own copy was never in the store. A route the parent gave
+    // is the parent's, and is left alone.
+    if (import.meta.client) {
+      watch(() => !!store.routes[druxtRoutePath(path.value)], (held, was) => {
+        const model = props.modelValue as DruxtStoredRoute | undefined
+        const given = !!model && toRaw(model) !== toRaw(fetched)
+        if (was && !held && !given && context) void context.refresh()
+      })
+    }
+
+    return instance
   },
-}
-
-/**
- * Provides the available naming options for the wrapper component.
- *
- * @typedef {array[]} ComponentOptions
- *
- * @example @lang js
- * [
- *   'DruxtRouter[Module][IsFront?][Langcode]',
- *   'DruxtRouter[Module][IsFront?]',
- *   'DruxtRouter[Module][Langcode]',
- *   'DruxtRouter[Module]',
- *   'DruxtRouter[Default][Langcode]',
- *   'DruxtRouter[Default]',
- * ]
- *
- * @example <caption>Entity route</caption> @lang js
- * [
- *   'DruxtRouterEntityFrontEn',
- *   'DruxtRouterEntityFront',
- *   'DruxtRouterEntityEn',
- *   'DruxtRouterEntity',
- *   'DruxtRouterDefaultEn',
- *   'DruxtRouterDefault'
- * ]
- */
-
-/**
- * Provides property data for use in the wrapper component.
- *
- * @typedef {object} PropsData
- * @param {string} path - The route path.
- * @param {object} route - The Decoupled Router object.
- *
- * @example @lang js
- * {
- *   path: '/',
- *   route: {
- *     canonical: 'https://api.umami.demo.druxtjs.org/en/node',
- *     component: 'druxt-view',
- *     error: false,
- *     isHomePath: true,
- *     jsonapi: {},
- *     label: 'Home',
- *     props: {},
- *     redirect: false,
- *     resolvedPath: '/en/node',
- *     type: 'views',
- *   }
- * }
- */
-
-/**
- * Provides scoped slots for use in the wrapper component.
- *
- * @typedef {object} ScopedSlots
- * @param {function} debug - A Debug component with a Path override field.
- * @param {function} default - Default error handling.
- *
- * @example <caption>DruxtRouter**Module**.vue</caption> @lang vue
- * <template>
- *   <div>
- *     <slot name="debug" />
- *     {{ route.props }}
- *   </div>
- * </template>
- */
-</script>
+})
