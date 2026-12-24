@@ -1,425 +1,221 @@
-import DruxtRouterNuxtModule from '../../src/nuxt'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadNuxt } from 'nuxt/kit'
+import type { Nuxt, NuxtPage } from 'nuxt/schema'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { catchAllPrefix, dropSitePages, routerPages } from '../../packages/router/src/utils/pages'
+import { druxtProxyRoutes } from '../../packages/core/src/kit'
+import { index, json } from './fake-drupal'
 
-// The source reads the manifest one level up, where the built module finds it.
-jest.mock('../../src/package.json', () => require('../../package.json'), {
-  virtual: true,
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+
+describe('catchAllPrefix', () => {
+  it('gives the path a catch-all page owns, empty at the root, and nothing for another page', () => {
+    expect(catchAllPrefix('/:slug(.*)*')).toBe('')
+    expect(catchAllPrefix('/:pathMatch(.*)*')).toBe('')
+    expect(catchAllPrefix('/writing/:slug(.*)*')).toBe('/writing')
+    expect(catchAllPrefix('/docs/guides/:path(.*)')).toBe('/docs/guides')
+    expect(catchAllPrefix('/about')).toBeUndefined()
+    expect(catchAllPrefix('/blog/:slug')).toBeUndefined()
+    expect(catchAllPrefix('/:lang/:slug(.*)*')).toBeUndefined()
+  })
 })
 
-const mock = {
-  addModule: jest.fn(),
-  addPlugin: jest.fn(),
-  addTemplate: jest.fn(),
-  extendRoutes: jest.fn((func) => {
-    const routes = []
-    const resolve = jest.fn()
-
-    func(routes, resolve)
-  }),
-  nuxt: {
-    hook: jest.fn((hook, fn) => {
-      const arg = {
-        'components:dirs': [],
-        'storybook:config': { stories: [] },
-      }
-      return fn(arg[hook])
-    }),
-    options: { build: {} },
-  },
-  DruxtRouterNuxtModule,
-}
-
-test('Nuxt module', async () => {
-  mock.options = {
-    buildDir: '',
-    dir: { pages: 'pages' },
-    druxt: { baseUrl: 'https://api.umami.demo.druxtjs.org' },
-    srcDir: __dirname,
-  }
-
-  mock.options.druxt.router = { pages: true }
-  await mock.DruxtRouterNuxtModule()
-  expect(mock.addPlugin).toHaveBeenCalledTimes(2)
-  expect(mock.addTemplate).toHaveBeenCalledTimes(2)
-  expect(mock.nuxt.hook).toHaveBeenCalledTimes(3)
-  jest.clearAllMocks()
-
-  mock.options.druxt.router = { wildcard: false }
-  await mock.DruxtRouterNuxtModule()
-  expect(mock.addPlugin).toHaveBeenCalledTimes(2)
-  expect(mock.addTemplate).toHaveBeenCalledTimes(1)
-  expect(mock.nuxt.hook).toHaveBeenCalledTimes(2)
-  jest.clearAllMocks()
-
-  mock.options.druxt.router = { pages: false }
-  await mock.DruxtRouterNuxtModule()
-  expect(mock.addPlugin).toHaveBeenCalledTimes(2)
-  expect(mock.addTemplate).toHaveBeenCalledTimes(2)
-  expect(mock.nuxt.hook).toHaveBeenCalledTimes(4)
-  expect(mock.nuxt.options.build.createRoutes()).toStrictEqual([])
-  jest.clearAllMocks()
+describe('dropSitePages', () => {
+  it('drops the pages of the site\'s pages directories, and keeps those a module registered', () => {
+    const pages = [
+      { path: '/callback', file: '/app/node_modules/@druxt/core/dist/runtime/pages/DruxtAuthCallback.vue' },
+      { path: '/', file: '/app/pages/index.vue' },
+      { path: '/about', file: '/app/pages/about.vue', children: [{ path: 'team', file: '/app/pages/about/team.vue' }] },
+      { path: '/layer', file: '/layer/pages/layer.vue' },
+      { path: '/pages-of-a-module', file: '/app/pages-module/page.vue' },
+      { path: '/no-file' },
+    ]
+    dropSitePages(pages, ['/app/pages', '/layer/pages/'])
+    expect(pages.map((page) => page.path)).toEqual(['/callback', '/pages-of-a-module', '/no-file'])
+  })
 })
 
-test('Components register synchronously', async () => {
-  const dirs = []
-  const hook = jest.fn((name, fn) => name === 'components:dirs' && fn(dirs))
-  await DruxtRouterNuxtModule.call({
-    ...mock,
-    addModule: jest.fn(),
-    nuxt: { ...mock.nuxt, hook },
-    options: {
-      buildDir: '',
-      dir: { pages: 'pages' },
-      druxt: { baseUrl: 'https://api.umami.demo.druxtjs.org' },
-      srcDir: __dirname,
-    },
-  })
-
-  // Expect every directory to mark its components as not async.
-  expect(dirs.length).toBeGreaterThan(0)
-  for (const dir of dirs) {
-    expect(dir.extendComponent({ isAsync: null })).toStrictEqual({
-      isAsync: false,
-    })
-  }
-})
-
-test("the routes are added once every module is in, so a module listed later, such as i18n, can't rewrite them", async () => {
-  const order = []
-  const hooks = {}
-  const args = { 'components:dirs': [], 'storybook:config': { stories: [] } }
-  await DruxtRouterNuxtModule.call({
-    ...mock,
-    extendRoutes: jest.fn(() => order.push('druxt')),
-    nuxt: {
-      ...mock.nuxt,
-      hook: jest.fn((name, fn) =>
-        name === 'modules:done' ? (hooks[name] = fn) : fn(args[name]),
-      ),
-    },
-    options: {
-      buildDir: '',
-      dir: { pages: 'pages' },
-      druxt: {
-        baseUrl: 'https://languages.test',
-        prefixes: { en: '', es: 'es' },
-        router: {},
-      },
-      srcDir: __dirname,
-    },
-  })
-
-  // A module after Druxt in the list, such as @nuxtjs/i18n, which rewrites the routes there are when it runs.
-  order.push('i18n')
-  await hooks['modules:done']()
-  expect(order).toStrictEqual(['i18n', 'druxt'])
-})
-
-test('a route for a language the options leave out, under the prefix read from Drupal', async () => {
-  const { stubLanguages } = require('../../../../test/languages')
-  // A site of its own, as one build reads each site's languages once.
-  const stub = stubLanguages({
-    baseUrl: 'https://overrides.test',
-    prefixes: { en: '', es: 'es', fr: 'fr' },
-  })
-  let routes
-  const extendRoutes = jest.fn((func) => {
-    routes = []
-    func(routes, jest.fn())
-  })
-  try {
-    await DruxtRouterNuxtModule.call({
-      ...mock,
-      extendRoutes,
-      options: {
-        buildDir: '',
-        dir: { pages: 'pages' },
-        druxt: {
-          baseUrl: 'https://overrides.test',
-          prefixes: { es: 'spanish' },
-          router: {},
-        },
-        srcDir: __dirname,
-      },
-    })
-  } finally {
-    stub.restore()
+describe('routerPages', () => {
+  const meta = { middleware: ['druxt-router'] }
+  // The route Vue Router picks for a path, as `[name, langcode]`.
+  const matcher = (languages: { langcode: string, prefix: string }[]) => {
+    const pages = routerPages(languages, '/page.vue', meta)
+    const router = createRouter({ history: createMemoryHistory(), routes: pages.map(({ name, path, alias, meta }) => ({ name, path, ...(alias ? { alias } : {}), meta, component: {} })) })
+    return { pages, routeFor: (path: string) => { const route = router.resolve(path); return [route.name, route.meta.langcode] } }
   }
 
-  expect(routes.map(({ name, path }) => [name, path])).toStrictEqual([
-    ['druxt-router__es__home', '/spanish'],
-    ['druxt-router__es', '/spanish/*'],
-    ['druxt-router__fr__home', '/fr'],
-    ['druxt-router__fr', '/fr/*'],
-    ['druxt-router', '*'],
-  ])
-})
-
-test('a route for each language under its prefix', async () => {
-  const { stubLanguages } = require('../../../../test/languages')
-  const stub = stubLanguages({
-    baseUrl: 'https://languages.test',
-    prefixes: { en: '', es: 'spanish' },
-    decoupled: true,
-  })
-  let routes
-  const extendRoutes = jest.fn((func) => {
-    routes = []
-    func(routes, jest.fn())
-  })
-  try {
-    await DruxtRouterNuxtModule.call({
-      ...mock,
-      extendRoutes,
-      options: {
-        buildDir: '',
-        dir: { pages: 'pages' },
-        druxt: { baseUrl: 'https://languages.test', router: {} },
-        srcDir: __dirname,
-      },
-    })
-  } finally {
-    stub.restore()
-  }
-
-  expect(routes.map(({ name, meta }) => [name, meta])).toStrictEqual([
-    ['druxt-router__es__home', { langcode: 'es' }],
-    ['druxt-router__es', { langcode: 'es' }],
-    ['druxt-router', undefined],
-  ])
-
-  // The prefix is a whole path segment, so an English path that starts with its letters stays on the wildcard route.
-  const VueRouter = require('vue-router')
-  const router = new (VueRouter.default || VueRouter)({
-    mode: 'abstract',
-    routes: routes.map(({ name, path }) => ({ name, path, component: {} })),
-  })
-  const routeFor = (path) => router.resolve(path).route.name
-  expect(routeFor('/spanish')).toBe('druxt-router__es__home')
-  expect(routeFor('/spanish/')).toBe('druxt-router__es__home')
-  expect(routeFor('/spanish/article')).toBe('druxt-router__es')
-  expect(routeFor('/spanish-food')).toBe('druxt-router')
-  expect(routeFor('/')).toBe('druxt-router')
-
-  // Vue Router builds the path again from the route's params for a navigation with params or a name, as a change to
-  // the query can be. The path survives it.
-  for (const path of [
-    '/spanish',
-    '/spanish/article',
-    '/spanish/recipes/a-recipe',
-  ]) {
-    const current = router.resolve(path).route
-    expect(
-      router.resolve({ params: {}, query: { page: '2' } }, current).route
-        .fullPath,
-    ).toBe(`${path}?page=2`)
-    expect(
-      router.resolve(
-        { name: current.name, params: current.params, query: { page: '2' } },
-        current,
-      ).route.fullPath,
-    ).toBe(`${path}?page=2`)
-  }
-})
-
-test('a prefix outside ASCII is matched as written and as a browser percent-encodes it', async () => {
-  const { stubLanguages } = require('../../../../test/languages')
-  const stub = stubLanguages({
-    baseUrl: 'https://encoded.test',
-    prefixes: { en: '', es: 'es', fr: 'français' },
-    decoupled: true,
-  })
-  let routes
-  const extendRoutes = jest.fn((func) => {
-    routes = []
-    func(routes, jest.fn())
-  })
-  try {
-    await DruxtRouterNuxtModule.call({
-      ...mock,
-      extendRoutes,
-      options: {
-        buildDir: '',
-        dir: { pages: 'pages' },
-        druxt: { baseUrl: 'https://encoded.test', router: {} },
-        srcDir: __dirname,
-      },
-    })
-  } finally {
-    stub.restore()
-  }
-
-  // Only a prefix that encodes differently gets the second path.
-  expect(
-    routes.map(({ name, path, alias }) => [name, path, alias]),
-  ).toStrictEqual([
-    ['druxt-router__es__home', '/es', undefined],
-    ['druxt-router__es', '/es/*', undefined],
-    ['druxt-router__fr__home', '/français', ['/fran%C3%A7ais']],
-    ['druxt-router__fr', '/français/*', ['/fran%C3%A7ais/*']],
-    ['druxt-router', '*', undefined],
-  ])
-
-  const VueRouter = require('vue-router')
-  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
-  const router = new (VueRouter.default || VueRouter)({
-    mode: 'abstract',
-    routes: routes.map(({ name, path, alias, meta }) => ({
-      name,
-      path,
-      alias,
-      meta,
-      component: {},
-    })),
-  })
-  warn.mockRestore()
-  const routeFor = (path) => {
-    const { route } = router.resolve(path)
-    return [route.name, route.meta.langcode]
-  }
-  expect(routeFor('/français')).toStrictEqual(['druxt-router__fr__home', 'fr'])
-  expect(routeFor('/fran%C3%A7ais')).toStrictEqual([
-    'druxt-router__fr__home',
-    'fr',
-  ])
-  expect(routeFor('/français/article')).toStrictEqual([
-    'druxt-router__fr',
-    'fr',
-  ])
-  expect(routeFor('/fran%C3%A7ais/article')).toStrictEqual([
-    'druxt-router__fr',
-    'fr',
-  ])
-  expect(routeFor('/fran%C3%A7ais-food')).toStrictEqual([
-    'druxt-router',
-    undefined,
-  ])
-})
-
-test('a prefix written partly percent-encoded is matched in each of its spellings', async () => {
-  const { stubLanguages } = require('../../../../test/languages')
-  const stub = stubLanguages({
-    baseUrl: 'https://partly.test',
-    prefixes: { en: '', fr: 'français-%C3%A9' },
-    decoupled: true,
-  })
-  let routes
-  const extendRoutes = jest.fn((func) => {
-    routes = []
-    func(routes, jest.fn())
-  })
-  try {
-    await DruxtRouterNuxtModule.call({
-      ...mock,
-      extendRoutes,
-      options: {
-        buildDir: '',
-        dir: { pages: 'pages' },
-        druxt: { baseUrl: 'https://partly.test', router: {} },
-        srcDir: __dirname,
-      },
-    })
-  } finally {
-    stub.restore()
-  }
-
-  // The prefix as text, and as a browser writes it, which is neither of them the spelling in the options.
-  expect(
-    routes.map(({ name, path, alias }) => [name, path, alias]),
-  ).toStrictEqual([
-    [
-      'druxt-router__fr__home',
-      '/français-%C3%A9',
-      ['/français-é', '/fran%C3%A7ais-%C3%A9'],
-    ],
-    [
-      'druxt-router__fr',
-      '/français-%C3%A9/*',
-      ['/français-é/*', '/fran%C3%A7ais-%C3%A9/*'],
-    ],
-    ['druxt-router', '*', undefined],
-  ])
-
-  const VueRouter = require('vue-router')
-  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
-  const router = new (VueRouter.default || VueRouter)({
-    mode: 'abstract',
-    routes: routes.map(({ name, path, alias, meta }) => ({
-      name,
-      path,
-      alias,
-      meta,
-      component: {},
-    })),
-  })
-  warn.mockRestore()
-  const routeFor = (path) => {
-    const { route } = router.resolve(path)
-    return [route.name, route.meta.langcode]
-  }
-  for (const spelling of [
-    '/français-%C3%A9',
-    '/français-é',
-    '/fran%C3%A7ais-%C3%A9',
-  ]) {
-    expect(routeFor(spelling)).toStrictEqual(['druxt-router__fr__home', 'fr'])
-    expect(routeFor(`${spelling}/article`)).toStrictEqual([
-      'druxt-router__fr',
-      'fr',
+  it('builds a route for each language under a prefix, then the wildcard', () => {
+    const { pages } = matcher([{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'spanish' }])
+    expect(pages).toEqual([
+      { name: 'druxt-router__es', path: '/spanish/:pathMatch(.*)*', file: '/page.vue', meta: { ...meta, langcode: 'es' } },
+      { name: 'druxt-router', path: '/:pathMatch(.*)*', file: '/page.vue', meta },
     ])
-  }
+  })
+
+  // A language's route takes its front page and every path below it. The prefix is a whole segment.
+  it('gives a path under a language\'s prefix that language\'s route', () => {
+    const { routeFor } = matcher([{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'spanish' }])
+    expect(routeFor('/spanish')).toEqual(['druxt-router__es', 'es'])
+    expect(routeFor('/spanish/')).toEqual(['druxt-router__es', 'es'])
+    expect(routeFor('/spanish/recetas/borscht')).toEqual(['druxt-router__es', 'es'])
+    expect(routeFor('/spanish-food')).toEqual(['druxt-router', undefined])
+    expect(routeFor('/')).toEqual(['druxt-router', undefined])
+    expect(routeFor('/recipes/borscht')).toEqual(['druxt-router', undefined])
+  })
+
+  // A browser percent-encodes a prefix outside ASCII, and Vue Router matches a path as it is written. 0.x gave such
+  // a prefix its other spellings as aliases (#1054).
+  it('matches a prefix outside ASCII as written and as the browser sends it', () => {
+    const { routeFor } = matcher([{ langcode: 'en', prefix: '' }, { langcode: 'fr', prefix: 'français' }])
+    expect(routeFor('/français')).toEqual(['druxt-router__fr', 'fr'])
+    expect(routeFor('/fran%C3%A7ais')).toEqual(['druxt-router__fr', 'fr'])
+    expect(routeFor('/français/article')).toEqual(['druxt-router__fr', 'fr'])
+    expect(routeFor('/fran%C3%A7ais/article')).toEqual(['druxt-router__fr', 'fr'])
+    expect(routeFor('/fran%C3%A7ais-food')).toEqual(['druxt-router', undefined])
+  })
+
+  it('matches a prefix Drupal wrote partly percent-encoded, in each spelling', () => {
+    const { routeFor } = matcher([{ langcode: 'fr', prefix: 'français-%C3%A9' }])
+    for (const path of ['/français-%C3%A9', '/français-é', '/fran%C3%A7ais-%C3%A9', '/fran%C3%A7ais-%C3%A9/article']) {
+      expect(routeFor(path)).toEqual(['druxt-router__fr', 'fr'])
+    }
+  })
+
+  // A prefix is matched as the text it is, so a character Vue Router reads as syntax is escaped.
+  it('reads a prefix as text, never as route syntax', () => {
+    const { routeFor } = matcher([{ langcode: 'fr', prefix: 'fr:ca' }, { langcode: 'de', prefix: 'de(x)' }])
+    expect(routeFor('/fr:ca/article')).toEqual(['druxt-router__fr', 'fr'])
+    expect(routeFor('/frank/article')).toEqual(['druxt-router', undefined])
+    expect(routeFor('/de(x)/article')).toEqual(['druxt-router__de', 'de'])
+    expect(routeFor('/dex/article')).toEqual(['druxt-router', undefined])
+  })
 })
 
-test('a prefix with a character Vue Router reads as syntax matches only itself', async () => {
-  const { stubLanguages } = require('../../../../test/languages')
-  const stub = stubLanguages({
-    baseUrl: 'https://syntax.test',
-    prefixes: { en: '', fr: 'fr%3Aca', de: 'd(e)+' },
-    decoupled: true,
+describe('the router module, when the site\'s languages cannot be read', () => {
+  const loaded: Nuxt[] = []
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
-  let routes
-  const extendRoutes = jest.fn((func) => {
-    routes = []
-    func(routes, jest.fn())
+  afterAll(async () => {
+    for (const nuxt of loaded) await nuxt.close()
   })
-  try {
-    await DruxtRouterNuxtModule.call({
-      ...mock,
-      extendRoutes,
-      options: {
-        buildDir: '',
-        dir: { pages: 'pages' },
-        druxt: { baseUrl: 'https://syntax.test', router: {} },
-        srcDir: __dirname,
-      },
+
+  // Drupal lists its languages to a visitor, and refuses the build's credentials, so the build cannot read them.
+  const refusing = () => {
+    vi.stubEnv('DRUXT_BUILD_CLIENT_ID', 'build')
+    vi.stubEnv('DRUXT_BUILD_CLIENT_SECRET', 'wrong-secret')
+    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/vnd.api+json', 'content-language': 'en' } })
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+      if (path === '/oauth/token') return reply({ error: 'invalid_client', message: 'Client authentication failed' }, 401)
+      if (path === '/jsonapi') {
+        return reply({ links: { 'self': { href: 'https://drupal.test/jsonapi' }, 'configurable_language--configurable_language': { href: 'https://drupal.test/jsonapi/configurable_language/configurable_language' } } })
+      }
+      return reply({}, 404)
+    }))
+  }
+  // The router alone, with its wildcard routes on, which read the languages.
+  const load = (dev: boolean) => loadNuxt({
+    cwd: join(root, 'test/unit/fixtures/prebundle/router'),
+    ready: true,
+    dev,
+    overrides: { druxt: { baseUrl: 'https://drupal.test', router: { wildcard: true } } } as Record<string, unknown>,
+  })
+
+  it('warns once in development and builds the wildcard route alone, so the site starts while Drupal is away', async () => {
+    refusing()
+    const written: string[] = []
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    try {
+      const nuxt = await load(true)
+      loaded.push(nuxt)
+      const pages: NuxtPage[] = []
+      await nuxt.callHook('pages:extend', pages)
+      // The module's own routes: the wildcard, and none under a language's prefix.
+      expect(pages.map((page) => page.name).filter((name) => name?.startsWith('druxt-router'))).toEqual(['druxt-router'])
+      const warnings = written.filter((line) => line.includes('no language-prefixed routes'))
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toContain('https://drupal.test')
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+
+  it('stops a production build Drupal refused, with core\'s own error', async () => {
+    refusing()
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    try {
+      const build = load(false)
+      build.then((nuxt) => loaded.push(nuxt), () => {})
+      await expect(build).rejects.toThrow(/DRUXT_E01008/)
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+
+  // A build with no way to Drupal is no mistake in the site: core warns and goes on, and so does the router.
+  it('builds in production with the wildcard route alone when Drupal gives no answer', async () => {
+    vi.stubEnv('DRUXT_BUILD_CLIENT_ID', 'build')
+    vi.stubEnv('DRUXT_BUILD_CLIENT_SECRET', 'secret')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed') }))
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    try {
+      const nuxt = await load(false)
+      loaded.push(nuxt)
+      const pages: NuxtPage[] = []
+      await nuxt.callHook('pages:extend', pages)
+      expect(pages.map((page) => page.name).filter((name) => name?.startsWith('druxt-router'))).toEqual(['druxt-router'])
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+})
+
+describe('the router module\'s proxy routes', () => {
+  const loaded: Nuxt[] = []
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+  afterAll(async () => {
+    for (const nuxt of loaded) await nuxt.close()
+  })
+
+  const languages = 'configurable_language--configurable_language'
+  const load = async (api: boolean) => {
+    // A Drupal with English unprefixed and Spanish under `/es`, as core's language read finds them.
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const path = new URL(input).pathname
+      if (path === '/jsonapi') return json(index('', [languages]), 200, { 'content-language': 'en' })
+      if (path === '/jsonapi/configurable_language/configurable_language') {
+        return json({ data: ['en', 'es'].map((id) => ({ type: languages, id, attributes: { drupal_internal__id: id } })), links: {} })
+      }
+      if (path === '/es/jsonapi') return json({ links: { self: { href: 'https://drupal.test/es/jsonapi' } } }, 200, { 'content-language': 'es' })
+      return json({}, 404)
+    }))
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/prebundle/router'),
+      ready: true,
+      overrides: { druxt: { baseUrl: 'https://drupal.test', proxy: { api }, router: { wildcard: true } } } as Record<string, unknown>,
     })
-  } finally {
-    stub.restore()
+    loaded.push(nuxt)
+    return druxtProxyRoutes(nuxt).filter((route) => route.includes('translate-path'))
   }
 
-  const VueRouter = require('vue-router')
-  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
-  const router = new (VueRouter.default || VueRouter)({
-    mode: 'abstract',
-    routes: routes.map(({ name, path, alias, meta }) => ({
-      name,
-      path,
-      alias,
-      meta,
-      component: {},
-    })),
-  })
-  warn.mockRestore()
-  const routeFor = (path) => {
-    const { route } = router.resolve(path)
-    return [route.name, route.meta.langcode]
-  }
-  // A `:` would start a parameter, and `/frank` would be French.
-  expect(routeFor('/fr:ca')).toStrictEqual(['druxt-router__fr__home', 'fr'])
-  expect(routeFor('/fr%3Aca/article')).toStrictEqual(['druxt-router__fr', 'fr'])
-  expect(routeFor('/fr:ca/article')).toStrictEqual(['druxt-router__fr', 'fr'])
-  expect(routeFor('/frank')).toStrictEqual(['druxt-router', undefined])
-  expect(routeFor('/frank/article')).toStrictEqual(['druxt-router', undefined])
-  // Brackets and a `+` would be a group that repeats.
-  expect(routeFor('/d(e)+/article')).toStrictEqual(['druxt-router__de', 'de'])
-  expect(routeFor('/de/article')).toStrictEqual(['druxt-router', undefined])
+  // The browser asks for a path under a language's prefix at that prefix, so the proxy has to answer there too.
+  it('proxies translate-path unprefixed and under each language prefix Drupal serves', async () => {
+    expect(await load(true)).toEqual(['/router/translate-path', '/es/router/translate-path'])
+  }, 120_000)
+
+  it('proxies nothing when druxt.proxy.api is off', async () => {
+    expect(await load(false)).toEqual([])
+  }, 120_000)
 })

@@ -20,6 +20,13 @@ describe('useDruxtSettings() with the modules\' settings', () => {
     fromDrupal().value = { schema: { refresh: false } }
     expect(useDruxtSettings().schema).toMatchObject({ refresh: false, filter: [] })
   })
+
+  it('uses a value only Drupal sets, and the config\'s value for a key both set', () => {
+    fromDrupal().value = { fromDrupal: 'drupal', router: { wildcard: true, canonical: false } }
+    const settings = useDruxtSettings()
+    expect(settings.fromDrupal).toBe('drupal')
+    expect(settings.router).toMatchObject({ wildcard: false, canonical: false })
+  })
 })
 
 describe('the client', () => {
