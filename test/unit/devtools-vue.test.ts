@@ -84,6 +84,21 @@ describe('the Vue DevTools plugin', () => {
     expect(api.addTimelineEvent.mock.calls.map(([options]) => options.event.title)).toEqual(['Server render, 42 ms: JSON:API /jsonapi'])
   })
 
+  // The plugin reports a navigation guard's request again on the page the navigation reaches, and the server render's
+  // on each return to its page. Vue DevTools' timeline is kept across pages, so each is added there once.
+  it('adds a request to the timeline once, though the channel reports it again', () => {
+    const channel = createDruxtDevtools()
+    const request = { id: 'browser:1', kind: 'jsonapi', path: '/router/translate-path', start: 2, duration: 9, source: 'network', side: 'browser', status: 200 } as const
+    channel.emit({ type: 'request', request })
+    setupDruxtVueDevtools(app, channel, new Map())
+    api.addTimelineEvent.mockClear()
+    channel.emit({ type: 'page', path: '/recipes' })
+    channel.emit({ type: 'request', request })
+    channel.emit({ type: 'request', request: { ...request, id: 'browser:2' } })
+    channel.emit({ type: 'request', request: { ...request, id: 'browser:2' } })
+    expect(api.addTimelineEvent).toHaveBeenCalledTimes(1)
+  })
+
   it('adds each request and restore to the timeline, titled by kind and path', () => {
     const channel = createDruxtDevtools()
     setupDruxtVueDevtools(app, channel, new Map())

@@ -24,6 +24,12 @@ export interface DruxtFileUrlOptions {
   staticFiles?: boolean
   /** The app's base URL, `/` unless the site is served under a path. Read with `staticFiles`. */
   appBaseURL?: string
+  /**
+   * The path Drupal is served under, such as `/drupal`. The path of `baseUrl` when not given.
+   *
+   * Drupal writes it into its file URLs. The site serves the files directory without it.
+   */
+  basePath?: string
 }
 
 /** A path in Drupal's public files, under a site directory. A private file, under `/system/files/`, is not one. */
@@ -61,7 +67,7 @@ export interface DruxtFileUrl {
  * resolveFileUrl('/sites/default/files/logo.png', { baseUrl: 'https://drupal.example.com', proxyFiles: true })
  * // { url: '/sites/default/files/logo.png', rewritten: false }
  */
-export function resolveFileUrl(url: string, { baseUrl, filesUrl, proxyFiles, static: isStatic, staticFiles, appBaseURL }: DruxtFileUrlOptions): DruxtFileUrl {
+export function resolveFileUrl(url: string, { baseUrl, filesUrl, proxyFiles, static: isStatic, staticFiles, appBaseURL, basePath }: DruxtFileUrlOptions): DruxtFileUrl {
   // An absolute or protocol-relative URL is left alone. So is anything else that is not a path on Drupal's origin.
   if (!url.startsWith('/') || url.startsWith('//')) return { url, rewritten: false }
   // A path under Druxt's own routes is the site's, such as the logo the settings route serves. It is not Drupal's.
@@ -69,16 +75,27 @@ export function resolveFileUrl(url: string, { baseUrl, filesUrl, proxyFiles, sta
     const base = trimEndSlashes(appBaseURL || '/')
     return { url: `${base}${url}`, rewritten: base !== '' }
   }
+  // A Drupal served under a path writes that path into a file's URL. The site serves the files directory from its
+  // own root, so the path on the site is the one without it.
+  let under = trimEndSlashes(basePath || '')
+  if (!under && baseUrl) {
+    try {
+      under = trimEndSlashes(new URL(baseUrl, 'http://druxt.invalid').pathname)
+    } catch {
+      under = ''
+    }
+  }
+  const local = under && url.startsWith(`${under}/`) ? url.slice(under.length) : url
   // The static build copied the file to the same path on the site.
-  if (isStatic && staticFiles && PUBLIC_FILES.test(url)) {
+  if (isStatic && staticFiles && PUBLIC_FILES.test(local)) {
     const base = trimEndSlashes(appBaseURL || '/')
-    return { url: `${base}${url}`, rewritten: base !== '' }
+    return { url: `${base}${local}`, rewritten: base !== '' || local !== url }
   }
   const site = typeof proxyFiles === 'string' ? proxyFiles : 'default'
   // The site serves the proxy under the app's base URL, as it serves its own routes.
-  if (proxyFiles && !isStatic && url.startsWith(`/sites/${site}/files/`)) {
+  if (proxyFiles && !isStatic && local.startsWith(`/sites/${site}/files/`)) {
     const base = trimEndSlashes(appBaseURL || '/')
-    return { url: `${base}${url}`, rewritten: base !== '' }
+    return { url: `${base}${local}`, rewritten: base !== '' || local !== url }
   }
   const origin = filesUrl || baseUrl
   if (!origin) return { url, rewritten: false }

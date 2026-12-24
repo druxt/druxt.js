@@ -20,6 +20,17 @@ describe('writtenResource()', () => {
     expect(stale(key('https://drupal.test/jsonapi/node/recipe/00000000-0000-4000-8000-000000000001'))).toBe(false)
   })
 
+  // The client keeps a URL's trailing slash, and Drupal reads the path with or without it.
+  it('names the type\'s collections that were read with a trailing slash too', () => {
+    const stale = writtenResource(`/jsonapi/node/recipe/${RECIPE}`, '/jsonapi')!
+    expect(stale(key('https://drupal.test/jsonapi/node/recipe/'))).toBe(true)
+    expect(stale(key('https://drupal.test/es/jsonapi/node/recipe/?page%5Blimit%5D=10'))).toBe(true)
+    expect(stale(key('/jsonapi/node/recipe//'))).toBe(true)
+    // Another recipe's document and another type's collection stay, with the slash as without it.
+    expect(stale(key('https://drupal.test/jsonapi/node/recipe/00000000-0000-4000-8000-000000000001/'))).toBe(false)
+    expect(stale(key('https://drupal.test/jsonapi/node/article/'))).toBe(false)
+  })
+
   // A response read with an include may hold the written resource in its `included`, which its URL does not name.
   it('names every response read with an include for a write to one resource, and not for a new one', () => {
     const stale = writtenResource('/jsonapi/user/user/00000000-0000-4000-8000-000000000002', '/jsonapi')!

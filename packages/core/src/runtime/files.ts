@@ -22,9 +22,18 @@ import type { DruxtPublicConfig } from './types'
 export function useDruxtFileUrl(): (url: string) => DruxtFileUrl {
   const runtimeConfig = useRuntimeConfig()
   const config = runtimeConfig.public.druxt as unknown as DruxtPublicConfig
+  // The path Drupal is served under, which Drupal writes into its file URLs. With Drupal's address left out of the
+  // pages, a page's `baseUrl` is that path alone.
+  let basePath: string | undefined
+  try {
+    basePath = config.baseUrl ? new URL(config.baseUrl, 'http://druxt.invalid').pathname : undefined
+  } catch {
+    basePath = undefined
+  }
   const options = {
     // When Drupal's address is left out of the pages, no file URL is made on it, on the server or in the browser.
     baseUrl: config.baseUrlHidden ? '' : config.baseUrl,
+    basePath,
     filesUrl: config.filesUrl || undefined,
     proxyFiles: config.proxy?.files,
     static: !!config.staticBuild,
