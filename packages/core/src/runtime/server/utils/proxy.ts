@@ -295,7 +295,8 @@ const isDrupalSessionCookie = (part: string, sessionCookie?: string): boolean =>
  * - When the site's server holds the session, its access token goes as the `Authorization` header. So the browser
  *   never holds the token.
  * - A request that sent its own `Authorization` keeps it.
- * - A request sent with `X-Druxt-Auth: none` gets no credentials. A request made without auth is sent that way.
+ * - A request sent with `X-Druxt-Auth: none` gets no access token from the session. A request made without auth is
+ *   sent that way. Drupal's own session cookie is the browser's, and is passed on as in every mode.
  * - `X-Druxt-Auth` is not passed on.
  * - A token cookie that does not decode, such as a bare `%`, is no token.
  *
@@ -358,7 +359,13 @@ export const writtenResource = (path: string, endpoint: string): ((url: string) 
   if (!entity || !bundle) return undefined
   const collection = `${endpoint}/${entity}/${bundle}`
   return (url) => {
-    const stored = url.split(/[?#]/)[0] || ''
+    // The kept URL's path as a URL resolves it, which is how Drupal read it. A dot segment in it names nothing.
+    let stored: string
+    try {
+      stored = new URL(url, 'http://druxt.invalid').pathname
+    } catch {
+      stored = url.split(/[?#]/)[0] || ''
+    }
     // A Views result names no entity, so any write may change any listing. Every Views result goes, and so does
     // every route lookup.
     if (stored.includes('/router/translate-path') || stored.includes(`${endpoint}/views/`)) return true
