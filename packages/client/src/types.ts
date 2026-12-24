@@ -246,6 +246,13 @@ export interface DruxtRequestOptions {
   validateStatus?: (status: number) => boolean
   /** Set to false to send the request without the signed-in user's token, and with no refresh or retry. */
   auth?: false
+  /**
+   * What fetch does with a redirect, as its own `redirect` option: `follow` by default.
+   *
+   * With `manual` the redirect is the answer, and no request goes to where it points. The client's token requests
+   * use it, so a sign-in's form is never sent on.
+   */
+  redirect?: 'follow' | 'error' | 'manual'
   /** Fetches from Drupal even when the server cache holds the URL, and keeps the fresh response. `get()` only. */
   bypassCache?: boolean
   /**
