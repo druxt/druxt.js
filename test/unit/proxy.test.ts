@@ -19,6 +19,23 @@ describe('proxyTarget()', () => {
   })
 })
 
+// A route is written as the site configures it, and a browser writes the same path percent-encoded.
+describe('proxyTarget(), for a language prefix a URL encodes', () => {
+  const routes = ['/français/jsonapi/**', '/日本/router/translate-path']
+
+  it('sends a request below the prefix to Drupal, however its path is written', () => {
+    expect(proxyTarget('/fran%C3%A7ais/jsonapi/node/page', 'https://drupal.test', routes)).toBe('https://drupal.test/fran%C3%A7ais/jsonapi/node/page')
+    expect(proxyTarget('/français/jsonapi/node/page', 'https://drupal.test/cms', routes)).toBe('https://drupal.test/cms/français/jsonapi/node/page')
+    expect(proxyTarget('/%E6%97%A5%E6%9C%AC/router/translate-path?path=/', 'https://drupal.test', routes)).toBe('https://drupal.test/%E6%97%A5%E6%9C%AC/router/translate-path?path=/')
+  })
+
+  it('keeps a path outside the routes out', () => {
+    for (const path of ['/fran%C3%A7ais/user/login', '/fran%C3%A7ais/jsonapi/%2e%2e/user/login', '/francais/jsonapi/node/page', '/%E6%97%A5%E6%9C%AC/router/translate-path/more']) {
+      expect(proxyTarget(path, 'https://drupal.test', routes), path).toBeUndefined()
+    }
+  })
+})
+
 describe('proxyTarget(), for a Drupal below a base path', () => {
   // The route check reads the path with its dot segments resolved, and the URL sent would resolve them after the base.
   it('refuses a path whose dot segments would leave the base path', () => {

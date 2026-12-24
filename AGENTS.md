@@ -134,8 +134,7 @@ one - it looks intentional and finished when it isn't.
 If a param is legitimately hard to give a real one-line description, prefer a
 type alias or interface over a half-documented inline breakdown. See
 `DruxtModuleSettings` and siblings in
-`packages/core/src/runtime/types.ts`) over a half-documented
-Consistency matters here more than most repos: the docs
+`packages/core/src/runtime/types.ts`. Consistency matters here more than most repos: the docs
 site is the entire public-facing reference for the framework.
 
 ## Skills
