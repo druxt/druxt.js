@@ -12,6 +12,19 @@ describe('filterFieldMarkup()', () => {
     expect(filterFieldMarkup(undefined)).toBe('')
   })
 
+  it('reads what a script or a style holds as text, up to its own closing tag', () => {
+    // A `<` and a letter in code, with a quote left open, is no tag that takes the closing tag with it.
+    expect(filterFieldMarkup('<script>const x = "<a title=\'";</script><b>after</b>')).toBe('<b>after</b>')
+    expect(filterFieldMarkup('<style>a::before{content:"<a title=\'"}</style><b>after</b>')).toBe('<b>after</b>')
+    expect(filterFieldMarkup('<script>/* <!-- */</script><b>after</b>')).toBe('<b>after</b>')
+    // The closing tag is the element's own, in any case, with space or attributes in it.
+    expect(filterFieldMarkup('<script>"</style></scripts></script-x>"</SCRIPT ><b>after</b>')).toBe('<b>after</b>')
+    expect(filterFieldMarkup('<script>x</script/><b>after</b>')).toBe('<b>after</b>')
+    // One that never closes takes the rest.
+    expect(filterFieldMarkup('Hi<script>x</script')).toBe('Hi')
+    expect(filterFieldMarkup('Hi<script>x</b>')).toBe('Hi')
+  })
+
   it('drops a script with its content, and any other tag Drupal does not allow, keeping its text', () => {
     expect(filterFieldMarkup('Hi<script>alert(1)</script> there')).toBe('Hi there')
     expect(filterFieldMarkup('<style>p{}</style><div><iframe src="/x"></iframe>Text</div>')).toBe('Text')
@@ -33,7 +46,7 @@ describe('filterFieldMarkup()', () => {
   })
 
   it('drops a protocol-relative URL, which names another host, and keeps a site-relative path', () => {
-    for (const href of ['//evil.com', '/\\evil.com', '\\\\evil.com', '\\/evil.com', ' //evil.com', '&#47;/evil.com', '/\t/evil.com']) {
+    for (const href of ['//evil.com', '/\\evil.com', '\\\\evil.com', '\\/evil.com', ' //evil.com', '&#47;/evil.com', '/\t/evil.com', '&bsol;&bsol;evil.com', '/&bsol;evil.com', '&sol;&bsol;evil.com']) {
       expect(filterFieldMarkup(`<a href="${href}">x</a>`), href).toBe('<a>x</a>')
     }
     expect(filterFieldMarkup('<img src="//evil.com/x" alt="a">')).toBe('<img alt="a">')
@@ -57,6 +70,8 @@ describe('filterFieldMarkup()', () => {
     expect(filterFieldMarkup('<img-slider src="/x.png">')).toBe('')
     // Nor is it a script, so its text is kept.
     expect(filterFieldMarkup('<script-x>shown</script-x> after')).toBe('shown after')
+    // A name that JavaScript's own objects have is a name like any other.
+    expect(filterFieldMarkup('<constructor>shown</constructor> after')).toBe('shown after')
     expect(filterFieldMarkup('<b>text</b>')).toBe('<b>text</b>')
   })
 
@@ -69,7 +84,7 @@ describe('filterFieldMarkup()', () => {
   })
 
   // Each character is read once, however the markup is built.
-  it.each(['<a', '<a"', '<a\'', '<!--', '<!', '</'])('reads %s repeated many times in good time', (piece) => {
+  it.each(['<a', '<a"', '<a\'', '<!--', '<!', '</', '<script>', '<script></script>', '<style></script>'])('reads %s repeated many times in good time', (piece) => {
     const started = Date.now()
     filterFieldMarkup(piece.repeat(40_000))
     expect(Date.now() - started).toBeLessThan(1000)

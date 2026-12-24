@@ -22,6 +22,7 @@ bootstrapvue
 bradlc
 browsable
 bsdtar
+bsol
 buildx
 bundlewatch
 canonicalises

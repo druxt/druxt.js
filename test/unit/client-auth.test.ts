@@ -781,6 +781,26 @@ describe('refresh and retry', () => {
     // The token requests alone: a read follows a redirect as before.
     expect(inits.map((init) => init.redirect)).toEqual(['manual', 'manual', undefined])
   })
+
+  // Node gives the redirect's own status. A browser hides it, and gives a response with the status 0.
+  it.each([308, 0])('says that the token URL redirects, and what to set, for a response with the status %i', async (status) => {
+    const answer = status ? new Response(null, { status, headers: { Location: 'https://drupal.test/oauth/token' } }) : Response.error()
+    const { auth, log } = new DruxtClient(BASE_URL, { fetch: async () => answer, auth: { clientId: 'druxt' } })
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {})
+    const error = await auth!.loginWithPassword({ username: 'editor', password: 'correct horse' }).catch((error: unknown) => error) as Error
+    expect(error).toMatchObject({ response: { status } })
+    expect(error.message).toContain(`${BASE_URL}/oauth/token answered with a redirect`)
+    expect(error.message).toContain('`auth.tokenUrl`')
+    expect(error.message).not.toContain('correct horse')
+    // The sign-in pages show a visitor none of this, so the developer reads it in the console.
+    expect(warn).toHaveBeenCalledExactlyOnceWith(error.message)
+  })
+
+  it('leaves the message of any other failed token request as it was', async () => {
+    const { fetch } = drupal({ 'POST /oauth/token': () => json({ error: 'invalid_grant' }, 401) })
+    const { auth } = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } })
+    await expect(auth!.loginWithPassword({ username: 'editor', password: 'pw' })).rejects.toThrow('Request failed with status code 401')
+  })
 })
 
 describe('DruxtAuth', () => {
@@ -865,6 +885,23 @@ describe('DruxtAuth', () => {
     expect(requested(calls)).toEqual(['POST /api/password-token', 'POST /oauth/token'])
     expect(form(calls[0])).toMatchObject({ client_id: 'druxt-password', client_secret: 'secret' })
     expect(form(calls[1])).toEqual({ grant_type: 'authorization_code', code: 'auth-code', code_verifier: 'pkce-verifier', redirect_uri: 'https://site.test/callback', client_id: 'druxt' })
+  })
+
+  // One public Consumer for both sign-ins, with the password grant's requests going to the site's own route.
+  it('makes the code grant at the token URL when one Consumer has both sign-ins', async () => {
+    const { fetch, calls } = drupal({
+      'POST /api/password-token': () => json({ access_token: 'password', refresh_token: 'refresh-2', expires_in: 300 }),
+      'POST /oauth/token': () => json({ access_token: 'code' }),
+      [`GET ${ARTICLE}`]: article,
+    })
+    const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt', passwordTokenUrl: '/api/password-token' } })
+    await client.auth!.exchangeCode({ code: 'auth-code', verifier: 'pkce-verifier', redirectUri: 'https://site.test/callback' })
+    expect(requested(calls)).toEqual(['POST /oauth/token'])
+    // The password grant and its refresh go to the route, as before.
+    await client.auth!.loginWithPassword({ username: 'editor', password: 'correct horse' })
+    expire(client)
+    await client.request(ARTICLE)
+    expect(requested(calls).slice(1)).toEqual(['POST /api/password-token', 'POST /api/password-token', `GET ${ARTICLE}`])
   })
 
   it('starts the authorization code grant with an S256 PKCE challenge', async () => {

@@ -209,9 +209,15 @@ describe('@druxt/core/edit', () => {
     // The same for another field, and for a field set back to what Drupal holds.
     expect(applySaved(editDraft(saving, 'status', false), sent)).toMatchObject({ status: 'idle', dirty: ['title', 'status'] })
     expect(applySaved(editDraft(saving, 'title', 'About'), sent)).toMatchObject({ status: 'idle', dirty: [] })
-    // A field the save may not send was never the destination's to take.
+    // One save sent the title alone. The draft may send the other field too, so it still has that one to send.
     const limited = startSave(editDraft(draft, 'status', false), 'review', sent)
-    expect(applySaved(limited, sent, undefined, ['title'])).toMatchObject({ status: 'staged', dirty: ['title', 'status'] })
+    expect(applySaved(limited, sent, undefined, ['title'])).toMatchObject({ status: 'idle', dirty: ['title', 'status'] })
+    // A field the draft itself may never send leaves nothing to send.
+    expect(applySaved({ ...limited, fields: ['title'] }, sent, undefined, ['title'])).toMatchObject({ status: 'staged', dirty: ['title', 'status'] })
+    // A new entity's save sends its form's fields. A default that nobody changed is nothing left to send.
+    const fresh = editDraft(createDraft({ type: 'node--page', local: '1' }, { type: 'node--page', attributes: { title: '', status: true } }), 'title', 'New')
+    const created = draftPayload(fresh, ['title'])
+    expect(applySaved(startSave(fresh, 'review', created), created, undefined, ['title'])).toMatchObject({ status: 'staged' })
   })
 
   it('keeps a field set back to its old value while its save ran, as an edit over the saved one', () => {

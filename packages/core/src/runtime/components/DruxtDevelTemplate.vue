@@ -96,7 +96,9 @@ export default defineComponent({
     template: { type: Object as PropType<DruxtTemplateConfig>, default: () => ({}) },
   },
 
-  setup: () => ({ id: useId() }),
+  // `operation` counts what the tool was last asked to do: a name chosen, a file created, a starter copied. An answer
+  // for an earlier one says nothing, even when the same name is shown again. The template never reads it.
+  setup: () => ({ id: useId(), operation: { newest: 0 } }),
 
   /**
    * The chosen name and the request's state.
@@ -140,6 +142,7 @@ export default defineComponent({
   watch: {
     // Another name is another file, so the tool goes back to that file's preview.
     name() {
+      this.operation.newest++
       this.state = 'idle'
       this.copied = 'idle'
     },
@@ -159,16 +162,16 @@ export default defineComponent({
     async create(): Promise<void> {
       // The module's candidates may change while the request runs, and another name be chosen. The answer is for the
       // name the request was sent with, so it says nothing about the name shown by then.
-      const name = this.name
+      const operation = ++this.operation.newest
       this.state = 'busy'
       this.message = ''
       try {
         const { file } = await $fetch<{ file: string }>(`${DRUXT_API_BASE}/template`, { method: 'POST', body: this.request })
-        if (this.name === name) this.state = 'done'
+        if (operation === this.operation.newest) this.state = 'done'
         // Vite's open-in-editor endpoint. Nothing is lost if there is none.
         await fetch(`/__open-in-editor?file=${encodeURIComponent(file)}`).catch(() => {})
       } catch (error) {
-        if (this.name !== name) return
+        if (operation !== this.operation.newest) return
         const { statusCode, statusMessage, message } = error as { statusCode?: number, statusMessage?: string, message?: string }
         this.message = statusCode === 403 && !/origin/i.test(statusMessage || '') ? REFUSED_HOST : statusMessage || message || ''
         // The file can still be made by hand when the request was refused for the host, or was never answered. Not
@@ -185,13 +188,13 @@ export default defineComponent({
      * selected instead.
      */
     async copy(): Promise<void> {
-      const name = this.name
+      const operation = ++this.operation.newest
       try {
         if (!navigator.clipboard) throw new Error('The clipboard is missing on this origin.')
         await navigator.clipboard.writeText(`${this.path}\n\n${this.starter}`)
-        if (this.name === name) this.copied = 'copied'
+        if (operation === this.operation.newest) this.copied = 'copied'
       } catch {
-        if (this.name !== name) return
+        if (operation !== this.operation.newest) return
         this.copied = 'manual'
         await this.$nextTick()
         const pre = this.$refs.manual as HTMLElement | undefined

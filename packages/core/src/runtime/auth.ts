@@ -48,7 +48,8 @@ export interface DruxtAuthComposable {
   /**
    * Fetches the signed-in user.
    *
-   * It also sets `user`. `user` holds null for no user, as Nuxt state does.
+   * It also sets `user`. `user` holds null for no user, as Nuxt state does. A read that fails while the session goes
+   * on leaves `user` as it was.
    *
    * @returns The user, or undefined when signed out or when the user could not be fetched.
    */
@@ -118,7 +119,8 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
 
   const fetchUser = async () => {
     const fetched = auth?.loggedIn ? await auth.getUser().catch(() => undefined) : undefined
-    user.value = fetched ?? null
+    // The session outlives a read that fails, as when Drupal can't be reached for a moment. Its user is still its user.
+    if (fetched || !auth?.loggedIn) user.value = fetched ?? null
     return fetched
   }
 
@@ -128,10 +130,12 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
     throw error
   }
 
+  // Empties the caches. The drafts are closed too, so the next user never sees this one's unsaved edits.
+  const forget = () => useDruxtStore(nuxtApp.$pinia).clearCache({ drafts: true })
+
   // Empties the caches and reloads the app on a path, after a sign-in or a sign-out.
   const after = async (path: string) => {
-    // The drafts are closed too, so the next user never sees this one's unsaved edits.
-    useDruxtStore(nuxtApp.$pinia).clearCache({ drafts: true })
+    forget()
     await reloadNuxtApp({ path: router.resolve(sitePath(path)).href, force: true })
   }
 
@@ -144,6 +148,10 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
 
     async loginWithPassword(credentials, redirect = '/') {
       await requireSignedOut().auth.loginWithPassword(credentials).catch(signedOut)
+      // The page is the new user's from here, and reading who they are can take a while. A session that ended with no
+      // sign-out leaves its user and its open drafts behind.
+      user.value = null
+      forget()
       await fetchUser()
       return after(redirect)
     },

@@ -89,6 +89,35 @@ describe('the decoupled settings plugin', () => {
     expect(answers).toHaveLength(0)
   })
 
+  it('keeps the files with the settings they came with when the settings cannot be stored', async () => {
+    const inner = createStorage()
+    let full = true
+    const storage = {
+      getItem: (key: string) => inner.getItem(key),
+      setItem: async (key: string, value: never) => {
+        if (full && key === 'settings:default') throw new Error('disk full')
+        return inner.setItem(key, value)
+      },
+      removeItem: (key: string) => inner.removeItem(key),
+    } as unknown as Storage
+    // The first read stores nothing of either.
+    runtime.answer = read
+    const again = await start(storage)
+    expect(await inner.getItem('decoupled-settings:assets')).toBeNull()
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('disk full'))
+
+    full = false
+    await again()
+    expect(await inner.getItem('decoupled-settings:assets')).toEqual({ logo: 'https://drupal.test/logo.svg' })
+
+    // A later read finds another logo and another name, and fails to store the name.
+    full = true
+    runtime.answer = { data: { data: { attributes: { consumer: null, settings: { 'system.site': { name: 'Renamed' }, 'olivero.settings': { logo: { url: '/new.svg' } } }, theme: null } } } }
+    await again()
+    expect(await inner.getItem('settings:default')).toMatchObject({ public: { site: { name: 'Partner Portal' } } })
+    expect(await inner.getItem('decoupled-settings:assets')).toEqual({ logo: 'https://drupal.test/logo.svg' })
+  })
+
   it('leaves another fetcher\'s settings alone on a Drupal that never published any', async () => {
     const storage = createStorage()
     await storage.setItem('settings:default', { public: { siteUrl: 'https://site.test' }, server: { apiKey: 'k' } })

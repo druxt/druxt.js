@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -81,6 +81,14 @@ describe('the files a static build copies', () => {
     ])
   })
 
+  it('reads minified CSS that names thousands of files in good time', () => {
+    const files = fileCollector('/')
+    const started = Date.now()
+    files.scan(Array.from({ length: 20_000 }, (_, i) => `.a${i}{background:url(/sites/default/files/${i}.png)}`).join(''))
+    expect(files.files).toHaveLength(20_000)
+    expect(Date.now() - started).toBeLessThan(1500)
+  })
+
   it('reads the paths under the app\'s base URL', () => {
     const files = fileCollector('/docs/')
     files.scan('<img src="/docs/sites/default/files/a.jpg"><img src="/sites/default/files/b.jpg">')
@@ -113,6 +121,21 @@ describe('the files a static build copies', () => {
       expect(warnings[0]).toMatch(/^DRUXT_E01005: \/sites\/default\/files\/missing\.png was not copied .* Drupal answered 404/)
       expect(warnings[1]).toContain('leaves the output directory')
       expect(requested.some((url) => url.includes('outside'))).toBe(false)
+    })
+
+    it('writes over no file of the build that a path climbs to, however it is spelled', async () => {
+      const publicDir = mkdtempSync(join(tmpdir(), 'druxt-static-'))
+      writeFileSync(join(publicDir, 'index.html'), 'the page')
+      const fetch = vi.fn(async () => new Response('from Drupal', { status: 200 }))
+      vi.stubGlobal('fetch', fetch)
+      const warnings: string[] = []
+      const climbing = ['/sites/default/files/../../../index.html', '/sites/default/files/%2e%2e/%2E%2E/../index.html', '/sites/default/files/..%2f..%2f../index.html', '/sites/default/files/..%5c..%5c../index.html', '/sites/default/files/./../../../index.html']
+      expect(await copyFiles(climbing.map((file) => ({ file, request: file })), { origin: 'http://drupal.test', publicDir, warn: (message) => warnings.push(message) })).toBe(0)
+      expect(readFileSync(join(publicDir, 'index.html'), 'utf8')).toBe('the page')
+      expect(fetch).not.toHaveBeenCalled()
+      expect(warnings).toHaveLength(climbing.length)
+      // Dots in a file's name climb nowhere.
+      expect(await copyFiles([{ file: '/sites/default/files/a..b/...c.png', request: '/sites/default/files/a..b/...c.png' }], { origin: 'http://drupal.test', publicDir, warn: (message) => warnings.push(message) })).toBe(1)
     })
   })
 })
