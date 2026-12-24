@@ -591,6 +591,17 @@ describe('lifetimeOf', () => {
 })
 
 describe('derive', () => {
+  it.each(['toString', 'constructor', '__proto__', 'hasOwnProperty'])('builds a value named %s once, as any other name', (name) => {
+    const entry = {} as HttpCacheEntry
+    const build = vi.fn(() => ({}))
+    const first = derive(name, [entry], build)
+    expect(derive(name, [entry], build)).toBe(first)
+    expect(build).toHaveBeenCalledTimes(1)
+    // Another name's value is another value, built from the same entry.
+    expect(derive('index', [entry], build)).not.toBe(first)
+    expect(derive(name, [entry], build)).toBe(first)
+  })
+
   it('builds once for the same cache entries, and again for any other', () => {
     const [a, b, c] = [{}, {}, {}] as [HttpCacheEntry, HttpCacheEntry, HttpCacheEntry]
     const build = vi.fn(() => ({}))
