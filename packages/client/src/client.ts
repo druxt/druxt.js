@@ -55,11 +55,16 @@ const READS = new Set(['GET', 'HEAD'])
 /**
  * Whether two URLs share an origin.
  *
- * A relative URL is resolved against a placeholder origin, so two relative URLs match.
+ * A relative URL is on the page's origin, so in a browser it is resolved against that. Where there is no page, such
+ * as on a server, it is resolved against an origin no URL has: two relative URLs still match, and a relative URL
+ * matches no absolute one.
  */
 const sameOrigin = (a: string, b: string): boolean => {
   try {
-    return new URL(a, 'http://localhost').origin === new URL(b, 'http://localhost').origin
+    // An opaque origin reads as the string `null`, which no URL resolves against.
+    const page = globalThis.location?.origin
+    const base = /^https?:\/\//.test(page || '') ? page : 'http://druxt.invalid'
+    return new URL(a, base).origin === new URL(b, base).origin
   } catch {
     return false
   }
@@ -533,7 +538,15 @@ export class DruxtClient {
       }
 
       const duration = now() - started
-      const text = await res.text()
+      let text: string
+      try {
+        text = await res.text()
+      } catch (error) {
+        // The response came and its body did not, as when the connection drops after the headers. The request still
+        // ends for its listeners: with the status it got, and as failed.
+        if (this.requestListeners.size) this.notify({ type: 'end', ...event, status: res.status, duration: now() - started, failed: true })
+        throw error
+      }
       const data = parse(text) as T
 
       const omitted = omittedResources(data, this.options.endpoint)
@@ -943,13 +956,35 @@ export class DruxtClient {
     const links = data.links!
 
     const baseUrl = this.options.baseUrl || ''
-    // Drupal's default language has no URL prefix unless the site gives it one. On such a site, the index served under
-    // another language's prefix lists its resources without that prefix. A read of such a link would fetch the
-    // default language. So a link on the unprefixed endpoint is put back under the prefix the index was asked under.
+    // Drupal's default language has no URL prefix unless the site gives it one. On such a site, Drupal's Dynamic Page
+    // Cache can answer one language's index with the links of another's: the index asked under `/es` lists its
+    // resources unprefixed, or the unprefixed one lists them under `/es`. A read of such a link would fetch the other
+    // language. So each link is put back under the prefix the index was asked under.
     const under = trimStartSlashes(trimEndSlashes(prefix))
     const endpoint = this.options.endpoint
-    const prefixed = (path: string): string =>
-      under && (path === endpoint || path.startsWith(`${endpoint}/`) || path.startsWith(`${endpoint}?`)) ? `/${under}${path}` : path
+    // Drupal writes a prefix such as `français` into its links as `fran%C3%A7ais`, so prefixes are compared decoded.
+    const decoded = (segment: string): string => {
+      try {
+        return decodeURIComponent(segment)
+      } catch {
+        return segment
+      }
+    }
+    // The prefixes the site's languages have. Only a known language's prefix is taken off a link, so a Drupal served
+    // under a path of its own keeps that path.
+    const known = new Set(Object.values(this.options.prefixes || {}).map((value) => decoded(trimStartSlashes(trimEndSlashes(value)))).filter(Boolean))
+    // The endpoint as whole path segments, so a prefix such as `jsonapi-es` is not taken for it.
+    const isEndpoint = (path: string): boolean => path.startsWith(endpoint) && /^(?:[/?#]|$)/.test(path.slice(endpoint.length))
+    const prefixed = (path: string): string => {
+      // A known prefix with the endpoint after it is looked for before the endpoint alone, so a prefix named
+      // `jsonapi` is a prefix.
+      const first = path.slice(1).split('/')[0] || ''
+      const at = known.has(decoded(first)) && isEndpoint(path.slice(first.length + 1)) ? first : isEndpoint(path) ? '' : first
+      // Cut by the segment as written, which is longer than its decoded text.
+      const rest = at ? path.slice(at.length + 1) : path
+      if (decoded(at) === decoded(under) || !isEndpoint(rest) || (at && !known.has(decoded(at)))) return path
+      return `${under ? `/${under}` : ''}${rest}`
+    }
     const hrefOf = (entry: JsonApiIndexEntry): string => prefixed(indexPath(entry.href, baseUrl))
 
     // Every response the index is built from. The merged index may be cached no longer than the shortest-lived one.

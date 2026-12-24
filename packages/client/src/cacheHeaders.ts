@@ -6,7 +6,7 @@ const DRUPAL_SESSION_COOKIE = 'S?SESS[0-9a-f]+'
 
 // Druxt's own token cookies, which the site's server sets when it holds the session. They are credentials whatever
 // the site's session cookie is named. So a `sessionCookie` pattern adds to them, and never replaces them.
-const DRUXT_TOKEN_COOKIE = 'druxt\\.auth\\.(?:access|refresh)_token'
+export const DRUXT_TOKEN_COOKIE = 'druxt\\.auth\\.(?:access|refresh)_token'
 
 type HeaderSet = Record<string, unknown> | Headers | undefined
 
