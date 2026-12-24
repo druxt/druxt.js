@@ -1,0 +1,7 @@
+---
+'@druxt/router': minor
+---
+
+feat(#982): a stored route holds pathnames only.
+
+Its `resolvedPath` is the pathname of its type's canonical URL. It also keeps `isHomePath`, `label`, `props`, the `redirect` data and `entity`, which has `type`, `id`, `uuid`, `bundle` and `langcode`. Decoupled Router's `jsonapi` links, the route's `canonical` and the entity's `canonical` name the backend, so `getRoute()` and the store's `addRoute()` drop them, and no page's payload contains them. Read the resource type from `route.props.type`. A redirect to the clean path compares the request with `resolvedPath`.
