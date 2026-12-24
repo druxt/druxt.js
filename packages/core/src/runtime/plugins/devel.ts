@@ -56,6 +56,11 @@ export default defineNuxtPlugin({
     // The page is emitted first, then the server render's requests from the payload, then the browser's as they
     // come. The server rendered this page, so its requests all show now. Later, they show again only on the page
     // each was made for.
+    //
+    // The page's start on the browser's clock is set before the channel is installed, as that runs the tasks that
+    // waited, and a timeline event among them is timed from it. It is the start of the latest navigation.
+    let origin = performance.now()
+    setDevtoolsOrigin(origin)
     installDruxtDevtools(channel, window.location.pathname + window.location.search)
     const serverRequests = useState<DruxtDevtoolsRequest[]>(DRUXT_DEVTOOLS_REQUESTS_KEY, () => [])
     const replayServerRequests = (page?: string) => {
@@ -64,9 +69,6 @@ export default defineNuxtPlugin({
       }
     }
     replayServerRequests()
-    // The page's start on the browser's clock. It is the start of the latest navigation.
-    let origin = performance.now()
-    setDevtoolsOrigin(origin)
     let count = 0
     setRequestRecorder(client, (record) => {
       channel.emit({ type: 'request', request: { id: `browser:${++count}`, side: 'browser', start: performance.now() - origin, duration: 0, ...record } })

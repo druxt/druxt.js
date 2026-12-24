@@ -165,6 +165,25 @@ describe('getLanguages()', () => {
     expect(fetchMock.mock.calls.length).toBe(calls)
   })
 
+  it('reads again for a caller whose prefixes option differs, as 1.x did, and once for each such option', async () => {
+    // Drupal serves Spanish under `/spanish`, and publishes no decoupled settings.
+    const fetchMock = stubDrupal('https://twice.test', { prefixed: [] })
+    expect(await getLanguagePrefixes(options('https://twice.test'))).toEqual(['/es'])
+    // A second caller, such as another build module or a script, gives the prefix. The first caller's read is not its.
+    const given = { ...options('https://twice.test'), prefixes: { es: 'spanish' } }
+    expect(await getLanguagePrefixes(given)).toEqual(['/spanish'])
+    expect(await getLanguagePrefixes(options('https://twice.test'))).toEqual(['/es'])
+    const calls = fetchMock.mock.calls.length
+    // Each of those is read once. The same prefixes in another object, and in another order of keys, share a read.
+    await getLanguagePrefixes({ ...given })
+    expect(fetchMock.mock.calls.length).toBe(calls)
+    expect(await getLanguagePrefixes({ ...options('https://twice.test'), prefixes: { es: 'spanish', en: '' } })).toEqual(['/spanish'])
+    const again = fetchMock.mock.calls.length
+    expect(again).toBeGreaterThan(calls)
+    await getLanguagePrefixes({ ...options('https://twice.test'), prefixes: { en: '', es: 'spanish' } })
+    expect(fetchMock.mock.calls.length).toBe(again)
+  })
+
   it('asks for the prefixes without credentials, and reads the languages with them', async () => {
     const fetchMock = stubDrupal('https://credentials.test', { defaultPrefix: 'english' })
     const credentialed = { ...options('https://credentials.test'), build: { auth: { clientId: 'build', clientSecret: 'secret' } } }

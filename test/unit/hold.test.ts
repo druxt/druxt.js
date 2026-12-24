@@ -43,8 +43,22 @@ describe('createDruxtConfigHold()', () => {
     expect(read).toHaveBeenCalledTimes(5)
   })
 
+  // A storage driver can refuse a key with a part of dots alone, as a path would climb with it. unstorage 1.17.6 does.
+  it('holds a key and a build id of dots alone, under a part no driver reads as a path', async () => {
+    const storage = createStorage()
+    const read = vi.fn(async (key: string) => ({ value: [{ ...FORMATS[0]!, id: `for:${key}` }] }))
+    const hold = createDateFormatHold({ storage, buildId: '..', read })
+    for (const key of ['.', '..', '%2E']) {
+      expect((await hold.get(key))[0]!.id).toBe(`for:${key}`)
+      expect((await hold.get(key))[0]!.id).toBe(`for:${key}`)
+    }
+    // Each is held apart, and read once.
+    expect(read).toHaveBeenCalledTimes(3)
+    for (const stored of await storage.getKeys()) expect(stored.split(':').filter((segment) => /^\.+$/.test(segment)), stored).toEqual([])
+  })
+
   it('refuses a name that would reach past its own entries', () => {
-    for (const name of ['?', 'a?b', 'a b', '*', '']) {
+    for (const name of ['?', 'a?b', 'a b', '*', '', '.', '..']) {
       expect(() => createDruxtConfigHold({ storage: createStorage(), buildId: 'b1', name, read: async () => ({ value: [] }) }), name).toThrow(TypeError)
     }
     expect(() => createDruxtConfigHold({ storage: createStorage(), buildId: 'b1', name: 'date-formats_2.x', read: async () => ({ value: [] }) })).not.toThrow()
