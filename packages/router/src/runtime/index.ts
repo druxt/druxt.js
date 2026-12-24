@@ -1,67 +1,32 @@
-/**
- * The DruxtRouter class.
- *
- * Core functionality for the DruxtRouter module.
- *
- * @type {class}
- * @exports DruxtRouter
- * @name DruxtRouter
- * @see {@link ./router|DruxtRouter}
- */
-export { DruxtRouter } from './router'
+// The runtime exports. They are kept apart from the Nuxt module, so the browser bundle never imports @nuxt/kit.
+
+// The router: the DruxtRouter class, a route's home path, and a route as the store keeps it.
+export { DruxtRouter, homePathFor, storedRoute } from './router'
+
+// Types: Decoupled Router's response, and the route that Druxt builds from it.
+export type { DecoupledRouterEntity, DecoupledRouterJsonApi, DecoupledRouterRedirect, DecoupledRouterResponse, DecoupledRouterView, DruxtRouterData, DruxtRouterOptions, DruxtRouterRedirectTarget, DruxtRouterRoute, DruxtRouterRouteEntity, DruxtRouterRouteError, DruxtRouterType } from './router'
+
+// The store, and the key it caches a path under.
+export { druxtRoutePath, useDruxtRouterStore } from './store'
+export type { DruxtRouterState, DruxtStoredRoute } from './store'
+
+// Wrapper components: the props they declare, and the composables they call.
+export { druxtRouterEntityProps, druxtRouterProps } from './props'
+export { useDruxtRouter, useDruxtRouterEntity } from './composables'
+export type { DruxtRouterWrapperProps } from './composables'
 
 /**
- * Vuex store module.
+ * The DruxtRouter component, for a component that registers it locally.
  *
- * @type {object}
- * @exports DruxtRouterStore
- * @name DruxtRouterStore
- * @see {@link ./stores/router|DruxtRouterStore}
- */
-export { DruxtRouterStore } from './stores/router'
-
-/**
- * Router Entity Vue.js Mixin.
- *
- * @type {object}
- * @exports DruxtRouterEntityMixin
- * @name DruxtRouterEntityMixin
- * @see {@link ./mixins/entity|DruxtRouterEntityMixin}
+ * The module registers it globally, so a local registration is a choice. 1.x exported it as DruxtRouterComponent.
  *
  * @example @lang vue
  * <script>
- * import { DruxtRouterEntityMixin } from 'druxt-router'
+ * import { DruxtRouterComponent } from '@druxt/router/runtime'
  *
  * export default {
- *   mixins: [DruxtRouterEntityMixin]
+ *   components: { DruxtRouterComponent }
  * }
  * </script>
  */
-export { DruxtRouterEntityMixin } from './mixins/entity'
-
-/**
- * Router Wrapper Vue.js Mixin.
- *
- * @type {object}
- * @exports DruxtRouterMixin
- * @name DruxtRouterMixin
- * @see {@link ./mixins/router|DruxtRouterMixin}
- *
- * @example @lang vue
- * <script>
- * import { DruxtRouterMixin } from 'druxt-router'
- *
- * export default {
- *   mixins: [DruxtRouterMixin]
- * }
- * </script>
- */
-export { DruxtRouterMixin } from './mixins/router'
-
-/**
- * Warns, once, that something this package has deprecated is in use. The
- * package's own components use it.
- *
- * @private
- */
-export { deprecated } from './deprecate'
+export { default as DruxtRouterComponent } from './components/DruxtRouter'
