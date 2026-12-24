@@ -1,65 +1,46 @@
 {
-  "name": "druxt-router",
-  "version": "0.33.0",
-  "description": "Drupal router for Nuxt, powered by the Drupal Decoupled Router module.",
-  "keywords": [
-    "cms",
-    "decoupled",
-    "drupal",
-    "druxt",
-    "druxtjs",
-    "headless",
-    "jsonapi",
-    "json:api",
-    "nuxt",
-    "nuxtjs",
-    "module",
-    "router",
-    "vue"
+  "name": "@druxt/router",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "description": "Druxt router for Nuxt 4: resolves Nuxt routes to Drupal entities and views through the Decoupled Router.",
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || ^24.11.0 || >=26.0.0"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/module.ts",
+      "types": "./dist/module.d.mts",
+      "import": "./dist/module.mjs"
+    },
+    "./runtime": {
+      "source": "./src/runtime/index.ts",
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/module.d.mts",
+  "files": [
+    "dist"
   ],
-  "homepage": "https://druxtjs.org",
-  "bugs": {
-    "url": "https://github.com/druxt/druxt.js/issues"
+  "scripts": {
+    "build": "nuxt-module-build build --sourcemap"
+  },
+  "dependencies": {
+    "@druxt/client": "workspace:^",
+    "@druxt/core": "workspace:^",
+    "@nuxt/kit": "^4.4.4",
+    "pinia": "^4.0.3",
+    "ufo": "^1.6.4"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.4.4"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/druxt/druxt.js",
     "directory": "packages/router"
   },
-  "license": "MIT",
-  "author": "Stuart Clark <stuart@druxtjs.org>",
-  "exports": {
-    "./package.json": "./package.json",
-    ".": {
-      "require": "./dist/druxt-router.ssr.js",
-      "import": "./dist/druxt-router.esm.js"
-    },
-    "./components/*": "./dist/components/*",
-    "./nuxt": "./nuxt/index.js"
-  },
-  "main": "dist/druxt-router.ssr.js",
-  "module": "dist/druxt-router.esm.js",
-  "files": [
-    "dist",
-    "nuxt",
-    "templates",
-    "icon.svg",
-    "banner.svg"
-  ],
-  "dependencies": {
-    "drupal-jsonapi-params": "^2.3.2",
-    "druxt": "^0.26.0",
-    "url-parse": "^1.5.10"
-  },
-  "devDependencies": {
-    "axios": "0.35.0",
-    "vue-router": "^3.6.5"
-  },
-  "peerDependencies": {
-    "vue": "^2.7.14",
-    "vuex": "^3.6.2"
-  },
-  "publishConfig": {
-    "access": "public"
-  }
+  "license": "MIT"
 }

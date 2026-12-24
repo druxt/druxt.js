@@ -1393,6 +1393,20 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@druxt/router@workspace:packages/router":
+  version: 0.0.0-use.local
+  resolution: "@druxt/router@workspace:packages/router"
+  dependencies:
+    "@druxt/client": "workspace:^"
+    "@druxt/core": "workspace:^"
+    "@nuxt/kit": "npm:^4.4.4"
+    pinia: "npm:^4.0.3"
+    ufo: "npm:^1.6.4"
+  peerDependencies:
+    nuxt: ^4.4.4
+  languageName: unknown
+  linkType: soft
+
 "@druxt/schema@workspace:packages/schema":
   version: 0.0.0-use.local
   resolution: "@druxt/schema@workspace:packages/schema"

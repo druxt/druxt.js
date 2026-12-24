@@ -1,194 +1,161 @@
-import { existsSync } from 'fs'
-import { join, resolve } from 'path'
-import { DruxtClient, getLanguages } from 'druxt'
+import { existsSync } from 'node:fs'
+import { resolve as joinPath } from 'node:path'
+import { addComponent, addImports, addPlugin, addRouteMiddleware, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, useLogger } from '@nuxt/kit'
+import { getLanguages } from '@druxt/core'
+import { addDruxtDefaults, addDruxtDevtoolsPlugin, addDruxtProxy, addPrebundle, corePrebundle } from '@druxt/core/kit'
+import type { DruxtOptions } from '@druxt/core'
+import { catchAllPrefix, dropSitePages, routerPages } from './utils/pages'
 
-// @nuxt/components ignores a false isAsync on the directory.
-const extendComponent = (component) => ({ ...component, isAsync: false })
+/** The `druxt.router` options in nuxt.config. */
+export interface DruxtRouterModuleOptions {
+  /** Whether to keep the site's own page routes. It is on when the site has a pages directory. */
+  pages: boolean
+
+  /** Whether to add the wildcard routes that DruxtRouter renders. */
+  wildcard: boolean
+
+  /** Whether to run the `druxt-router` route middleware. `false` turns it off. */
+  middleware?: boolean
+
+  /**
+   * Whether to emit the page's canonical link. `false` emits none. It is on by default.
+   *
+   * The link is built from `druxt.siteUrl`, or else from the request's origin.
+   */
+  canonical?: boolean
+}
 
 /**
- * The Nuxt.js module function.
+ * The Druxt router Nuxt module.
  *
- * - Extends the Vue router, adding the Druxt wildcard route.
- * - Adds the Druxt router plugin.
- * - Adds the Druxt router Vuex store.
+ * It adds a wildcard route that DruxtRouter renders. It also adds one route for each language that Drupal serves under
+ * a prefix, with the language's langcode in the route meta.
  *
- * The module function should not be used directly, but rather installed via
- * your Nuxt configuration file.
- *
- * Options are set on the root level `druxt` Nuxt config object.
- *
- * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal
- * module.
- *
- * @see https://druxtjs.org/modules/router
- * @see https://druxtjs.org/explanation/nuxt-for-drupal-developers
+ * 1.x's page `middleware` option is a named route middleware here. The settings are read from `druxt.router`.
  *
  * @example @lang js
- * // `nuxt.config.js`
- * module.exports = {
- *   buildModules: ['druxt-router/nuxt'],
+ * // `nuxt.config.ts`
+ * export default defineNuxtConfig({
+ *   modules: ['@druxt/router'],
  *   druxt: {
  *     baseUrl: 'https://api.umami.demo.druxtjs.org'
  *   }
- * }
- *
- * @param {object} moduleOptions - The Nuxt.js module options.
- * @property {object} options.druxt - Druxt root level options.
- * @property {string} options.druxt.baseUrl - Base URL of the Drupal JSON:API backend.
- * @property {string} [options.druxt.endpoint=/jsonapi] - The Drupal JSON:API endpoint path.
- * @property {object} [options.druxt.axios] - Axios settings for the DruxtRouter client.
- * @property {boolean} [options.druxt.proxy.api] - Proxy JSON:API requests on the client side.
- * @property {string} [options.druxt.router.render] - Name of the component used to render the
- *   resolved route.
+ * })
  */
-const DruxtRouterNuxtModule = async function (moduleOptions = {}) {
-  // Set default options.
-  const options = {
-    baseUrl: moduleOptions.baseUrl,
-    ...((this.options || {}).druxt || {}),
-    router: {
-      pages: await existsSync(
-        resolve(this.options.srcDir, this.options.dir.pages),
-      ),
-      wildcard: true,
-      ...((this.options || {}).druxt || {}).router,
-      ...moduleOptions,
-    },
-  }
+export default defineNuxtModule({
+  meta: {
+    name: '@druxt/router',
+  },
 
-  // Add dependant modules.
-  await this.addModule(['druxt', options])
+  async setup(_options, nuxt) {
+    const { resolve } = createResolver(import.meta.url)
+    const logger = useLogger('druxt')
 
-  // Register components directories.
-  this.nuxt.hook('components:dirs', (dirs) => {
-    dirs.push({ path: join(__dirname, '../dist/components'), extendComponent })
-  })
+    // Nuxt types a module's config key as its options or false.
+    nuxt.options.druxt = nuxt.options.druxt || {} as DruxtOptions
+    const options = nuxt.options.druxt as DruxtOptions & { router: DruxtRouterModuleOptions }
 
-  // Add Druxt router custom wildcard route.
-  if (options.router.wildcard) {
-    // Ignore page routes.
-    if (!options.router.pages) {
-      this.nuxt.hook(
-        'build:before',
-        () => (this.nuxt.options.build.createRoutes = () => []),
-      )
+    // `own` is the site's own options. At runtime the defaults rank below Drupal's settings. For the build they are
+    // merged here.
+    const own = options.router as Partial<DruxtRouterModuleOptions> | undefined
+    const defaults = { pages: existsSync(joinPath(nuxt.options.srcDir, nuxt.options.dir.pages)), wildcard: true }
+    addDruxtDefaults(nuxt, { router: defaults })
+    options.router = { ...defaults, ...own }
+
+    // Core's CommonJS browser dependencies are chained through this module, for an app that does not list core.
+    await addPrebundle(nuxt, corePrebundle('@druxt/router'))
+
+    if (!hasNuxtModule('@druxt/core')) {
+      await installModule('@druxt/core')
     }
 
-    // Add route template.
-    this.addTemplate({
-      src: resolve(__dirname, '../templates/component.js'),
-      fileName: 'components/druxt-router.js',
-      options,
+    // Only the site's own options go into the public runtime config.
+    const publicDruxt = nuxt.options.runtimeConfig.public.druxt as { router?: unknown }
+    if (own) publicDruxt.router = own
+    else delete publicDruxt.router
+
+    // The browser reaches the Decoupled Router endpoint through core's proxy, which reads the base URL at request time.
+    if (options.proxy?.api) addDruxtProxy(nuxt, '/router/translate-path')
+
+    // The site's URL prefix for each langcode, for the front page's home path. It is read below, with the wildcard
+    // routes. Without the wildcard it stays undefined, and a langcode then stands for its prefix.
+    let prefixes: Record<string, string> | undefined
+    const prefixTemplate = addTemplate({
+      filename: 'druxt/router-prefixes.mjs',
+      write: true,
+      getContents: () => `export default ${prefixes ? JSON.stringify(prefixes) : 'undefined'}\n`,
+    })
+    nuxt.options.alias['#druxt/router-prefixes'] = prefixTemplate.dst
+    addTypeTemplate({
+      filename: 'types/druxt-router-prefixes.d.ts',
+      getContents: () => [
+        `declare module '#druxt/router-prefixes' {`,
+        '  const prefixes: Record<string, string> | undefined',
+        '  export default prefixes',
+        '}',
+        '',
+      ].join('\n'),
     })
 
-    // Each language's URL prefix, read from Drupal, with the ones in the
-    // options over them.
-    const druxt = new DruxtClient(options.baseUrl, {
-      ...options,
-      // Disable API Proxy, as Proxies aren't available at build.
-      proxy: { ...(options.proxy || {}), api: false },
-    })
-    const languages = await getLanguages(druxt, {
-      build: this.nuxt,
-      endpoint: druxt.options.endpoint,
-      prefixes: options.prefixes,
-    })
+    addPlugin(await resolvePath(resolve('./runtime/plugins/router')))
 
-    // Extend routes once every module is in. A module that rewrites the routes
-    // there are when it runs, such as @nuxtjs/i18n, which adds a language
-    // prefix to each, then can't rewrite Druxt's, whatever order the modules
-    // are in.
-    this.nuxt.hook('modules:done', () =>
-      this.extendRoutes((routes) => {
-        // Routes for each language under its prefix: its front page, and every
-        // path below it. A language without a prefix, usually the default, is
-        // served by the wildcard route. The prefix is a whole path segment, so
-        // `/es-food` is not Spanish. Only a `*` keeps the slashes of a path
-        // when Vue Router builds it again from the route's params, so the paths
-        // below the prefix have their own route rather than an optional group.
-        // A browser percent-encodes a prefix outside ASCII, and Vue Router
-        // matches a path as it is written. Such a prefix gets its other
-        // spellings as aliases, so `/français` and `/fran%C3%A7ais` are the
-        // same route. A prefix is matched as the text it is, so a character Vue
-        // Router reads as syntax, such as `:`, is escaped.
-        const literal = (text) => text.replace(/[\\:*?+()]/g, '\\$&')
-        languages
-          .filter(({ prefix }) => prefix)
-          .forEach(({ langcode, prefix }) => {
-            let decoded = prefix
-            try {
-              decoded = decodeURIComponent(prefix)
-            } catch {
-              /* Not percent-encoded text, so it is used as written. */
-            }
-            const others = [...new Set([decoded, encodeURI(decoded)])].filter(
-              (spelling) => spelling !== prefix,
-            )
-            for (const [name, suffix] of [
-              [`druxt-router__${langcode}__home`, ''],
-              [`druxt-router__${langcode}`, '/*'],
-            ]) {
-              routes.push({
-                name,
-                path: `/${literal(prefix)}${suffix}`,
-                ...(others.length
-                  ? {
-                      alias: others.map(
-                        (other) => `/${literal(other)}${suffix}`,
-                      ),
-                    }
-                  : {}),
-                component: resolve(
-                  this.options.buildDir,
-                  'components/druxt-router.js',
-                ),
-                chunkName: 'druxt-router',
-                meta: { langcode },
-              })
-            }
-          })
+    // The Route section in the development tools. It is added in development only.
+    addDruxtDevtoolsPlugin(nuxt, await resolvePath(resolve('./runtime/plugins/devtools')))
+    addRouteMiddleware({ name: 'druxt-router', path: await resolvePath(resolve('./runtime/middleware/router')) })
 
-        // Add wildcard route.
-        routes.push({
-          name: 'druxt-router',
-          path: '*',
-          component: resolve(
-            this.options.buildDir,
-            'components/druxt-router.js',
-          ),
-          chunkName: 'druxt-router',
+    // The component is registered sync, as core registers its own, because it renders on every routed page.
+    addComponent({ name: 'DruxtRouter', filePath: await resolvePath(resolve('./runtime/components/DruxtRouter')), global: 'sync' })
+    addImports({ name: 'druxtRouterProps', from: await resolvePath(resolve('./runtime/props')) })
+    addImports({ name: 'druxtRouterEntityProps', from: await resolvePath(resolve('./runtime/props')) })
+    addImports({ name: 'useDruxtRouter', from: await resolvePath(resolve('./runtime/composables')) })
+    addImports({ name: 'useDruxtRouterEntity', from: await resolvePath(resolve('./runtime/composables')) })
+    addImports({ name: 'useDruxtRouterStore', from: await resolvePath(resolve('./runtime/store')) })
+
+    if (!options.router.wildcard) return
+
+    // Vue Router is on only when a site has pages, and the wildcard needs it.
+    nuxt.options.pages = true
+
+    // Each language that Drupal serves under a prefix gets a route at its configured prefix, such as `/english` for
+    // `en`.
+    //
+    // Core reads the languages first, and stops a production build that Drupal refused. So a failure that reaches this
+    // read is one that core let pass: a Drupal that is away, or any failure in development. It warns once and goes on
+    // with no languages.
+    const all = nuxt.options._prepare
+      ? []
+      : await getLanguages(options).catch((error: unknown) => {
+          logger.warn(`The site's languages could not be read from Drupal at ${options.baseUrl}, so no language-prefixed routes are built: a path under a language's prefix is resolved by the wildcard route, with no language of its own, until a restart reads them: ${(error as Error)?.message || error}`)
+          return []
         })
-      }),
-    )
-  }
 
-  // Add plugin.
-  this.addPlugin({
-    src: resolve(__dirname, '../templates/plugin.js'),
-    fileName: 'druxt-router.js',
-    options,
-  })
+    // A site with one language has no prefixes, so its front page is `/`.
+    if (!nuxt.options._prepare) prefixes = Object.fromEntries(all.map(({ langcode, prefix }) => [langcode, prefix]))
+    const languages = all.filter((language) => language.prefix)
+    // The router asks for a path under a language's prefix at that prefix, so the proxy answers there too.
+    if (options.proxy?.api) {
+      for (const language of languages) addDruxtProxy(nuxt, `/${language.prefix}/router/translate-path`)
+    }
+    const file = await resolvePath(resolve('./runtime/pages/DruxtRouterPage'))
+    const meta = { middleware: ['druxt-router'] }
 
-  // Add Vuex plugin.
-  this.addPlugin({
-    src: resolve(__dirname, '../templates/store.js'),
-    fileName: 'store/druxt-router.js',
-    options,
-  })
+    nuxt.hook('pages:extend', (pages) => {
+      // 1.x dropped the site's page routes when it had no pages directory. Only the site's own pages are dropped. A
+      // page that a module registered, such as core's sign-in and callback pages, stays.
+      if (!options.router.pages) dropSitePages(pages, nuxt.options._layers.map((layer) => joinPath(layer.config.srcDir, layer.config.dir?.pages || 'pages')))
 
-  // Nuxt Storybook.
-  this.nuxt.hook('storybook:config', async ({ stories }) => {
-    this.addTemplate({
-      src: resolve(__dirname, '../templates/druxt-router.stories.js'),
-      fileName: 'stories/druxt-router.stories.js',
-      options: {},
+      // A site's catch-all page wins over the wildcard below for the paths it takes, and those paths lose the
+      // wildcard's middleware. Each such page gets one warning line. A page that takes the paths under one of its own
+      // is fine when that is meant.
+      for (const page of pages) {
+        const owned = catchAllPrefix(page.path)
+        if (owned === undefined) continue
+        const name = page.file || page.path
+        if (owned === '') logger.warn(`Your page ${name} is a catch-all route, so it replaces the druxt-router wildcard route and its middleware: unresolved paths answer 200 and Drupal's redirects do not run. Remove it, or render DruxtRouter from a page at a specific path.`)
+        else logger.warn(`Your page ${name} takes every path under ${owned}, so Druxt resolves none of them and Drupal's redirects there do not run. Nothing to do when that is intended.`)
+      }
+
+      pages.push(...routerPages(languages, file, meta))
     })
-    stories.push(
-      resolve(this.options.buildDir, './stories/druxt-router.stories.js'),
-    )
-  })
-}
-
-DruxtRouterNuxtModule.meta = require('../package.json')
-
-export default DruxtRouterNuxtModule
+  },
+})

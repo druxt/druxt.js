@@ -14,7 +14,7 @@ globalThis.fetch = drupal({
   ['GET /jsonapi/field_config/field_config?' + query({ 'filter[entity_type]': 'node', 'filter[bundle]': 'article' })]: { data: [] },
 }).fetch
 
-// The component tests' app: @druxt/core and @druxt/schema, against the fake Drupal in test/unit/fake-drupal.ts. Each
+// The component tests' app: @druxt/core, @druxt/schema and @druxt/router, against the fake Drupal in test/unit/fake-drupal.ts. Each
 // package's port adds its module here.
 // `auth` registers DruxtAuthLogin as a global component and exposes the
 // password grant, for test/nuxt/auth-login.test.ts.
@@ -22,9 +22,11 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-10-01',
   // No app manifest: the test environment never builds one, so #app-manifest would point at a missing file in a fresh checkout.
   experimental: { appManifest: false },
-  modules: ['@druxt/core', '@druxt/schema'],
+  modules: ['@druxt/core', '@druxt/schema', '@druxt/router'],
   druxt: {
     baseUrl: 'https://drupal.test',
     auth: { clientId: 'druxt-test', passwordClientId: 'druxt-test-password' },
+    // No wildcard pages: their route middleware would resolve every test's navigation against the fake Drupal.
+    router: { wildcard: false },
   },
 })

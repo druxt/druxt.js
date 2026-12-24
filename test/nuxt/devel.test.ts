@@ -210,6 +210,30 @@ describe('the development tools', () => {
     }
   })
 
+  // The channel gets the copy that was made, so data whose JSON changes from one read to the next is read once.
+  it('hands the channel a copy of a section\'s data, and never reads the data again', async () => {
+    const { useDruxtDevtools: early } = await import('../../packages/core/src/runtime/devel/api')
+    const channels = await import('../../packages/core/src/runtime/devel/utils/channel')
+    const { createDruxtDevtools } = await import('@druxt/devtools')
+    let reads = 0
+    // A number first, then one that JSON has no form for.
+    const value = { toJSON: () => ++reads === 1 ? 1 : 1n }
+    const section = early().section({ id: 'once', label: 'Once' }, () => [{ type: 'tree', value }])
+    const channel = createDruxtDevtools()
+    try {
+      expect(() => channels.installDruxtDevtools(channel, '/recipes')).not.toThrow()
+      expect(channel.snapshot().sections.find((item) => item.id === 'once')?.blocks).toEqual([{ type: 'tree', value: 1 }])
+    } finally {
+      section.remove()
+      channels.setDruxtDevtools(undefined)
+    }
+  })
+
+  it('shows the router\'s Route section, from its development plugin', async () => {
+    const route = druxtDevtools().snapshot().sections.find((item) => item.id === 'route')
+    expect(route).toMatchObject({ label: 'Route', blocks: [{ type: 'pairs', items: expect.objectContaining({ 'path': expect.any(String), 'language prefix': expect.any(String) }) }] })
+  })
+
   it('gives the DevTools tab the channel and the create endpoint, and adds nothing to the page', async () => {
     const host = useNuxtApp().$druxtDevtools as { channel: DruxtDevtoolsChannel, createEndpoint: string, define: unknown }
     expect(host.channel.snapshot).toBeTypeOf('function')
@@ -409,6 +433,12 @@ describe('the development tools', () => {
     } finally {
       server.value = []
     }
+  })
+
+  it('reports the resolved settings with the tier each came from', () => {
+    const settings = druxtDevtools().snapshot().settings
+    expect(settings.find((s) => s.key === 'develMessages')).toEqual({ key: 'develMessages', value: 'devtools', tier: 'default' })
+    expect(settings.find((s) => s.key === 'router.wildcard')).toEqual({ key: 'router.wildcard', value: false, tier: 'site' })
   })
 
   it('reports the anchors state the build settled, and the modules that required it', () => {
