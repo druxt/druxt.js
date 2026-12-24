@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // No Vue and no Nuxt: a host that emits the model's events and embeds the element, as a React or Next.js host would.
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { DRUXT_DEVTOOLS_SECTION_EVENT, DRUXT_DEVTOOLS_TAG, createDruxtDevtools, defineDruxtDevtoolsElement } from '../../packages/devtools/src'
 import type { DruxtDevtoolsElement, DruxtDevtoolsRequest, DruxtDevtoolsSource } from '../../packages/devtools/src'
 import { DRUXT_API_BASE } from '../../packages/core/src/routes'
@@ -9,9 +9,11 @@ import { module, template } from './devtools-fixtures'
 beforeAll(() => { defineDruxtDevtoolsElement() })
 afterEach(() => { document.body.replaceChildren() })
 
-/** The element, connected to a channel, in the page. */
+/** The element, connected to a channel, in the page. The tag names its type, so a host writes no cast. */
 const mount = (channel: DruxtDevtoolsSource = createDruxtDevtools(), section?: string): DruxtDevtoolsElement => {
-  const element = document.createElement(DRUXT_DEVTOOLS_TAG) as DruxtDevtoolsElement
+  const element = document.createElement(DRUXT_DEVTOOLS_TAG)
+  expectTypeOf(element).toEqualTypeOf<DruxtDevtoolsElement>()
+  expectTypeOf(document.createElement('druxt-devtools')).toEqualTypeOf<DruxtDevtoolsElement>()
   if (section) element.setAttribute('section', section)
   document.body.append(element)
   element.connect(channel)
@@ -244,6 +246,30 @@ describe('a module\'s section', () => {
     expect($$(element, '.dt-tree-key').map(text)).toEqual(['filter', 'status', 'sort', '0'])
   })
 
+  it('keeps a tree\'s nodes open or closed across renders, and the keyboard\'s place in it', async () => {
+    const channel = createDruxtDevtools()
+    channel.emit({ type: 'section', section: { id: 'route', label: 'Route', blocks: [
+      { type: 'tree', title: 'Query', value: { filter: { status: { value: 1 } }, sort: ['-created'] } },
+    ] } })
+    const element = mount(channel, 'x-route')
+    await frame()
+    const node = (key: string) => $$(element, '.dt-tree details').find((details) => text(details.querySelector('summary')) === key) as HTMLDetailsElement
+    // The first level starts open, the levels below it closed.
+    expect([node('filter').open, node('status').open, node('sort').open]).toEqual([true, false, true])
+
+    for (const [key, open] of [['status', true], ['sort', false]] as const) {
+      node(key).open = open
+      node(key).dispatchEvent(new Event('toggle'))
+    }
+    // A request ends, and the element renders again.
+    channel.emit({ type: 'request', request: request('1') })
+    await frame()
+    expect([node('filter').open, node('status').open, node('sort').open]).toEqual([true, true, false])
+    // Each summary has the key the element puts the focus back by.
+    expect($$(element, '.dt-tree summary').every((summary) => !!summary.dataset.focus)).toBe(true)
+    expect(new Set($$(element, '.dt-tree summary').map((summary) => summary.dataset.focus)).size).toBe(3)
+  })
+
   it('renders a value as text, never as markup', () => {
     const channel = createDruxtDevtools()
     const html = '<img src=x onerror=alert(1)>'
@@ -397,6 +423,17 @@ describe('the create action\'s states', () => {
     expect(text($(element, '[role="status"]'))).toBe('Created components/druxt/entity/NodeArticle.vue. Hot reload will swap it in.')
     expect($(element, '.dt-preview')).toBeNull()
     expect(opened).toEqual(['/app/components/druxt/entity/NodeArticle.vue'])
+  })
+
+  it('still says the file was created when the host\'s editor can\'t open it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ file: '/app/components/druxt/entity/NodeArticleFull.vue' }), { status: 200 })))
+    const element = setup()
+    element.openInEditor = () => { throw new Error('No editor.') }
+    $(element, '.dt-create button')!.click()
+    await frame()
+    expect($(element, '.dt-create')!.dataset.state).toBe('done')
+    expect(text($(element, '[role="status"]'))).toBe('Created components/druxt/entity/NodeArticleFull.vue. Hot reload will swap it in.')
+    expect($(element, '[role="alert"]')).toBeNull()
   })
 
   it('announces a refusal off localhost as an alert, says what to do, and offers to copy', async () => {
