@@ -5,12 +5,170 @@
  * ---
  */
 
-import { DruxtClient } from 'druxt'
-import Url from 'url-parse'
-import { deprecated } from './deprecate'
+import { DruxtClient } from '@druxt/client'
+import type { DruxtClientOptions, JsonApiError, JsonApiResource } from '@druxt/client'
+import { parsePath, parseURL } from 'ufo'
 
-// A prefix decoded, or as written when it isn't valid percent-encoding.
-const decodePrefix = (text) => {
+/** Matches the scheme at the start of a URL, such as `https:`. */
+const SCHEME = /^[a-z][a-z\d+.-]*:/i
+
+/**
+ * Gets the pathname of a path or URL, as 1.x read it with url-parse.
+ *
+ * A URL with a host and no path has the path `/`. A path is never resolved against the current location, so this
+ * reads the same in the browser and on the server.
+ */
+const pathnameOf = (url: string): string => {
+  const trimmed = url.trimStart()
+  const scheme = SCHEME.exec(trimmed)?.[0]
+  if (!scheme) return parsePath(trimmed).pathname
+  const rest = trimmed.slice(scheme.length)
+  return rest.startsWith('//') ? parseURL(trimmed).pathname || '/' : parsePath(rest).pathname
+}
+
+/** Decoupled Router's entity data. */
+export interface DecoupledRouterEntity {
+  canonical: string
+  type: string
+  bundle: string
+  id: string
+  uuid: string
+  langcode?: string
+}
+
+/** Decoupled Router's JSON:API data. */
+export interface DecoupledRouterJsonApi {
+  individual: string
+  resourceName: string
+  pathPrefix: string
+  basePath: string
+  entryPoint: string
+}
+
+/** A redirect, from the Redirect module. */
+export interface DecoupledRouterRedirect {
+  from: string
+  to: string
+  status: string
+}
+
+/** Where a route sends the visitor, with the HTTP status to send it with. */
+export interface DruxtRouterRedirectTarget {
+  to: string
+  status: number
+}
+
+/** A Views route, from JSON:API Views. */
+export interface DecoupledRouterView {
+  display_id: string
+  langcode?: string
+  uuid: string
+  view_id: string
+}
+
+/** The known fields of Decoupled Router's `translate-path` response. */
+interface DecoupledRouterFields {
+  resolved?: string
+  isHomePath?: boolean
+  entity?: DecoupledRouterEntity
+  jsonapi?: Partial<DecoupledRouterJsonApi>
+  label?: string
+  redirect?: DecoupledRouterRedirect[]
+  view?: DecoupledRouterView
+  message?: string
+  details?: string
+  errors?: JsonApiError[]
+}
+
+/** Decoupled Router's `translate-path` response. */
+export interface DecoupledRouterResponse extends DecoupledRouterFields {
+  [key: string]: unknown
+}
+
+/** The response with the defaults getRoute() fills in. */
+export type DruxtRouterData = Omit<DecoupledRouterFields, 'isHomePath' | 'jsonapi'> & {
+  isHomePath: boolean
+  jsonapi: Partial<DecoupledRouterJsonApi>
+  [key: string]: unknown
+}
+
+/** A route type definition. */
+export interface DruxtRouterType {
+  type: string
+  canonical?: string | ((route: DruxtRouterData) => string | undefined)
+  component?: string
+  property?: string
+  props?: Record<string, unknown> | ((route: DruxtRouterData) => Record<string, unknown>)
+}
+
+/** A route error, as the router store records it. */
+export interface DruxtRouterRouteError {
+  statusCode: number
+  message?: string
+  /** Text that names the backend, such as the request URL. It is for logs, not for a public page. */
+  details?: string
+}
+
+/**
+ * A route's entity, as a stored route keeps it.
+ *
+ * It has the entity's ids and its language. It never has the entity's canonical URL on the backend.
+ */
+export type DruxtRouterRouteEntity = Omit<DecoupledRouterEntity, 'canonical'>
+
+/**
+ * A Druxt route. A page carries it in its payload, and the router store keeps one for each path.
+ *
+ * It holds pathnames only. Decoupled Router's JSON:API links and the entity's canonical URL name the backend, so they
+ * are not kept.
+ */
+export interface DruxtRouterRoute {
+  error?: DruxtRouterRouteError
+  type?: string
+  component?: string
+  isHomePath: boolean
+  label?: string
+  props?: Record<string, unknown>
+  redirect?: DecoupledRouterRedirect[]
+  /**
+   * The route's clean path.
+   *
+   * It is the pathname of its type's canonical URL, or else of Decoupled Router's resolved URL.
+   */
+  resolvedPath: string
+  entity?: DruxtRouterRouteEntity
+  /**
+   * The langcode of the language whose URL prefix the route's path is under. `getResourceByRoute()` reads the route's
+   * entity in it. A route on an unprefixed path has none.
+   */
+  prefix?: string
+}
+
+/**
+ * Makes a route as the router store keeps it.
+ *
+ * Decoupled Router's JSON:API links, its resolved URL and a canonical URL name the backend, so they are left out. The
+ * resolved path is kept as a pathname.
+ *
+ * A route given whole, such as one a module built from a Decoupled Router response, is stored the same way.
+ *
+ * @param route - The route.
+ * @returns The route, holding pathnames only.
+ */
+export const storedRoute = <T extends Partial<DruxtRouterRoute>>(route: T): T => {
+  const { jsonapi: _jsonapi, canonical: _canonical, resolved: _resolved, entity, resolvedPath, ...rest } = route as T & { jsonapi?: unknown, canonical?: unknown, resolved?: unknown, entity?: DecoupledRouterEntity }
+  const kept = { ...rest } as T
+
+  if (entity) {
+    const { canonical: _entityCanonical, ...ids } = entity
+    ;(kept as Partial<DruxtRouterRoute>).entity = ids
+  }
+  if (typeof resolvedPath === 'string') (kept as Partial<DruxtRouterRoute>).resolvedPath = resolvedPath ? pathnameOf(resolvedPath) : ''
+  return kept
+}
+
+/** Decodes a prefix. One that is not valid percent-encoding is given back as written. */
+const decodePrefix = (text: string): string => {
   try {
     return decodeURIComponent(text)
   } catch {
@@ -18,182 +176,149 @@ const decodePrefix = (text) => {
   }
 }
 
+/** The DruxtRouter options: the client's options, an optional client, the route types and the language prefixes. */
+export interface DruxtRouterOptions extends DruxtClientOptions {
+  /** A DruxtClient to reuse. Without it, the router creates its own. */
+  druxtClient?: DruxtClient
+
+  /** The route type definitions. They replace the default `entity` and `views` types. */
+  types?: DruxtRouterType[]
+
+  /**
+   * The site's URL prefix for each langcode. It is empty for a language served unprefixed.
+   *
+   * The router module reads the prefixes from Drupal at build. Without them, a route's langcode is taken as its
+   * prefix.
+   */
+  prefixes?: Record<string, string>
+}
+
 /**
- * DruxtRouter class.
+ * Gets the home path of a route's language.
  *
- * Provides core Drupal JSON:API query functionality.
+ * It is the language's prefixed root, `/<prefix>`, or `/` for a language served unprefixed. The front page and its
+ * alias redirect to it, and the front page's canonical link names it. So the front page has one URL.
  *
- * @example @lang js <caption>Inside a Nuxt component; the plugin injects a factory function, note the call.</caption>
- * const router = this.$druxtRouter()
- * const { route } = await router.get('/node/1')
+ * @param route - Druxt route object.
+ * @param prefixes - The site's URL prefix for each langcode. Without them, the route's langcode is its prefix.
+ * @returns The home path.
+ */
+export const homePathFor = (route: Partial<DruxtRouterRoute>, prefixes?: Record<string, string>): string => {
+  const langcode = (route.props?.langcode as string | undefined) || ''
+
+  // An entity route reports the entity's langcode. A site that serves the language unprefixed has no prefix for it.
+  const prefix = prefixes && langcode ? (prefixes[langcode] ?? '') : langcode
+  return prefix ? `/${prefix}` : '/'
+}
+
+/**
+ * The DruxtRouter class.
  *
- * @example @lang js <caption>Manual construction.</caption>
- * import { DruxtRouter } from 'druxt-router'
- * const router = new DruxtRouter('https://example.com', {})
- *
- * @example @lang js <caption>Adding a custom route type.</caption>
- * const router = new DruxtRouter('https://example.com', {
- *   types: [{
- *     type: 'entity',
- *     canonical: (route) => route.entity.canonical,
- *     component: 'my-entity-component',
- *     property: 'entity',
- *     props: (route) => ({ uuid: route.entity.uuid }),
- *   }],
- * })
+ * It resolves a path to a Druxt route through Drupal's Decoupled Router, and works out the route's redirect.
  *
  * @see https://druxtjs.org/modules/router
  */
 class DruxtRouter {
   /**
-   * DruxtRouter constructor.
-   *
-   * - Validates module options.
-   * - Sets up Axios instance.
-   * - Sets up options.
-   *
-   * @param {string} baseUrl - The Drupal base URL.
-   * @param {object} [options] - Druxt Router options.
-   * @param {object} [options.axios] - Axios instance settings.
-   * @param {DruxtClient} [options.druxtClient] - A DruxtClient to reuse. Without it the router
-   *   creates its own client. The Nuxt plugin passes `app.$druxt`.
-   * @param {string} [options.endpoint=jsonapi] - The JSON:API endpoint.
-   * @param {object[]} [options.types] - Druxt Router route type definitions. These are
-   *   constructor-only: the Nuxt module's plugin does not forward a `types`
-   *   option from `nuxt.config.js`.
-   * @param {string} [options.types[].type] - The type id, e.g. 'entity' or 'views'.
-   * @param {Function|string} [options.types[].canonical] - The canonical path, or a function of
-   *   the route data that returns it.
-   * @param {string} [options.types[].component] - Name of the component used to render the route.
-   * @param {string} [options.types[].property] - The route response property to extract; the
-   *   type matches only when this property is present in the response.
-   * @param {Function} [options.types[].props] - A function of the route data that returns the
-   *   props object for the component.
+   * The Druxt router options, with the default route types applied.
+   * @private
    */
-  constructor(baseUrl, options = {}) {
-    /**
-     * Druxt router options.
-     * @type {object}
-     * @private
-     */
+  options: DruxtRouterOptions & { types: DruxtRouterType[] }
+
+  /**
+   * The Druxt Client instance.
+   *
+   * It is the injected `druxtClient` when one is given. Otherwise the router creates its own.
+   *
+   * @see {@link https://druxtjs.org/api/packages/druxt/client}
+   */
+  druxt: DruxtClient
+
+  /**
+   * Creates a router for one Drupal site.
+   *
+   * It sets up the options, with the default `entity` and `views` route types, and the client.
+   *
+   * @param baseUrl - The Drupal base URL.
+   * @param options - The DruxtRouter options.
+   * @param options.headers - Headers sent with every request.
+   * @param options.druxtClient - A DruxtClient to reuse. Without it the router creates its own client. The Nuxt plugin
+   *   passes `app.$druxt`.
+   * @param options.endpoint - The JSON:API endpoint, `jsonapi` by default.
+   * @param options.types - The route type definitions. They are constructor-only: the Nuxt module's plugin does not
+   *   forward a `types` option from `nuxt.config.js`. Each definition has:
+   *   - `type`: an id, such as `entity` or `views`.
+   *   - `canonical`: a path, or a function of the route data that returns it.
+   *   - `component`: the component used to render the route.
+   *   - `property`: the route response property to extract. The type matches only when the response has it.
+   *   - `props`: a function of the route data that returns the props object for the component.
+   *
+   * @example @lang js <caption>Inside a Nuxt component; the plugin injects a factory function, note the call.</caption>
+   * const router = this.$druxtRouter()
+   * const { route } = await router.get('/node/1')
+   *
+   * @example @lang js <caption>Manual construction.</caption>
+   * import { DruxtRouter } from '@druxt/router/runtime'
+   * const router = new DruxtRouter('https://example.com', {})
+   *
+   * @example @lang js <caption>Adding a custom route type.</caption>
+   * const router = new DruxtRouter('https://example.com', {
+   *   types: [{
+   *     type: 'entity',
+   *     canonical: (route) => route.entity.canonical,
+   *     component: 'my-entity-component',
+   *     property: 'entity',
+   *     props: (route) => ({ uuid: route.entity.uuid }),
+   *   }],
+   * })
+   */
+  constructor (baseUrl: string, options: DruxtRouterOptions = {}) {
     this.options = {
       types: [
         {
           type: 'entity',
-          canonical: (route) => route.entity.canonical,
+          // This is called only when the response has the type's property.
+          canonical: route => route.entity!.canonical,
           component: 'druxt-entity',
           property: 'entity',
-          props: (route) => ({
-            langcode: route.entity.langcode,
+          props: route => ({
+            langcode: route.entity!.langcode,
             type: route.jsonapi.resourceName,
-            uuid: route.entity.uuid,
-          }),
+            uuid: route.entity!.uuid
+          })
         },
         {
           type: 'views',
-          canonical: (route) => route.resolved,
+          canonical: route => route.resolved,
           component: 'druxt-view',
           property: 'view',
-          props: (route) => ({
-            displayId: route.view.display_id,
-            langcode: route.view.langcode || undefined,
+          props: route => ({
+            displayId: route.view!.display_id,
+            langcode: route.view!.langcode || undefined,
             type: route.jsonapi.resourceName,
-            uuid: route.view.uuid,
-            viewId: route.view.view_id,
-          }),
-        },
+            uuid: route.view!.uuid,
+            viewId: route.view!.view_id
+          })
+        }
       ],
 
-      ...options,
+      ...options
     }
 
-    /**
-     * Instance of the Druxt Client.
-     *
-     * Uses the injected `druxtClient` if provided, else creates a new instance.
-     *
-     * @type {DruxtClient}
-     * @see {@link https://druxtjs.org/api/packages/druxt/client}
-     */
     this.druxt = options.druxtClient || new DruxtClient(baseUrl, this.options)
-
-    this.axios = this.druxt.axios
   }
 
   /**
-   * Add headers to the Axios instance.
-   *
-   * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-   *   Set headers via the DruxtClient axios options, or client.axios
-   *   interceptors instead.
-   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-addheaders
-   * @see {@link https://druxtjs.org/api/packages/druxt/client}
-   *
-   * @example @lang js
-   * router.druxt.addHeaders({ 'Authorization': `Basic ${token}` })
-   *
-   * @param {object} headers - An object containing HTTP headers.
-   */
-  addHeaders(headers) {
-    deprecated('druxtrouter-addheaders')
-    if (typeof headers === 'undefined') {
-      return false
-    }
-
-    this.druxt.addHeaders(headers)
-  }
-
-  /**
-   * Build query URL.
-   *
-   * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-   *   Use client.buildQueryUrl(url, query) instead.
-   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-buildqueryurl
-   * @see {@link https://druxtjs.org/api/packages/druxt/client}
-   *
-   * @example @lang js
-   * const query = new DrupalJsonApiParams()
-   * query.addFilter('status', '1')
-   * const queryUrl = router.druxt.buildQueryUrl(resourceUrl, query)
-   *
-   * @param {string} url - The base query URL.
-   * @param {string|object} [query] - A correctly formatted JSON:API query string or object.
-   *
-   * @return {string} The URL with query string.
-   */
-  buildQueryUrl(url, query) {
-    deprecated('druxtrouter-buildqueryurl')
-    return this.druxt.buildQueryUrl(url, query)
-  }
-
-  /**
-   * Check response for permissions.
-   *
-   * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-   *   Handle JSON:API meta.omitted links client-side instead.
-   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-checkpermissions
-   * @see {@link https://druxtjs.org/api/packages/druxt/client}
-   *
-   * @param {object} res - Axios GET request response object.
-   *
-   * @private
-   */
-  checkPermissions(res) {
-    deprecated('druxtrouter-checkpermissions')
-    return this.druxt.checkPermissions(res)
-  }
-
-  /**
-   * Returns route and redirect data for a given path.
+   * Gets the route and the redirect for a path.
    *
    * @example @lang js
    * const { redirect, route } = await router.get('/node/1')
    *
-   * @param {string} path - The route path.
+   * @param path - The route path.
    *
-   * @returns {object} The route and redirect data.
+   * @returns The route and redirect data.
    */
-  async get(path) {
+  async get (path: string): Promise<{ redirect?: DruxtRouterRedirectTarget, route: DruxtRouterRoute }> {
     const route = await this.getRoute(path)
     const redirect = this.getRedirect(path, route)
 
@@ -201,55 +326,10 @@ class DruxtRouter {
   }
 
   /**
-   * Get index of all available resources, or the optionally specified resource.
+   * Gets the redirect for a route.
    *
-   * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-   *   Use client.getIndex(resource) instead.
-   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-getindex
-   * @see {@link https://druxtjs.org/api/packages/druxt/client}
-   *
-   * @example @lang js
-   * const { href } = await router.druxt.getIndex('node--article')
-   *
-   * @param {string} resource - (Optional) A specific resource to query.
-   *
-   * @returns {object} The resource index object or the specified resource.
-   */
-  async getIndex(resource) {
-    deprecated('druxtrouter-getindex')
-    this.index = await this.druxt.getIndex(resource)
-    return this.index
-  }
-
-  /**
-   * The language URL prefix a path starts with, from the `prefixes` option, or
-   * an empty string.
-   *
-   * @example @lang js
-   * // With the prefixes { en: '', es: 'spanish' }:
-   * router.pathPrefix('/spanish/recipes') // 'spanish'
-   * router.pathPrefix('/recipes') // ''
-   *
-   * @param {string} path - The path.
-   * @returns {string} The prefix, as the path writes it.
-   */
-  pathPrefix(path) {
-    const prefixes =
-      (this.druxt.options || {}).prefixes || this.options.prefixes || {}
-    const segment = String(path).split(/[/?#]/)[1] || ''
-    // A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two
-    // are compared decoded. The prefix is returned as the path writes it.
-    return segment &&
-      Object.values(prefixes)
-        .filter((o) => o)
-        .map(decodePrefix)
-        .includes(decodePrefix(segment))
-      ? segment
-      : ''
-  }
-
-  /**
-   * Get redirect data for a given route.
+   * Drupal's own redirect comes first, with its status. The status is 302 when Drupal gives none, or gives one outside
+   * 300 to 399. Without a redirect from Drupal, it is a permanent redirect to the home path or to the clean path.
    *
    * @example @lang js
    * const route = await router.getRoute(path)
@@ -258,277 +338,212 @@ class DruxtRouter {
    * @todo Move this to a DruxtRouterRedirect class.
    * @todo Remove the path parameter.
    *
-   * @param {string} path - The route path.
-   * @param {object} route - Druxt route object.
+   * @param path - The route path.
+   * @param route - Druxt route object.
    *
-   * @returns {boolean|string} The redirect path or false.
+   * @returns The redirect target, or undefined when there is none.
    */
-  getRedirect(path, route = {}) {
-    // The URL prefix the route's language is served under, which needn't be its
-    // langcode. A released Decoupled Router doesn't report a langcode. It was
-    // asked under the path's own prefix, and that prefix is the route's.
-    const langcode = (route.props || {}).langcode || ''
-    const prefix = !langcode
-      ? this.pathPrefix(Url(path).pathname)
-      : typeof this.druxt.urlPrefix === 'function'
-        ? this.druxt.urlPrefix(langcode)
-        : langcode
-
-    // Redirect to route provided redirect.
-    if (((route.redirect || [])[0] || {}).to) {
-      return route.redirect[0].to
+  getRedirect (path: string, route: Partial<DruxtRouterRoute> = {}): DruxtRouterRedirectTarget | undefined {
+    // A redirect that the route provides comes first.
+    const drupal = (route.redirect || [])[0]
+    if (drupal?.to) {
+      const status = Number(drupal.status)
+      return { to: drupal.to, status: status >= 300 && status < 400 ? status : 302 }
     }
-    const url = Url(path)
-    // The route was found by the path alone. A redirect keeps the query and
-    // hash.
-    const rest = `${url.query || ''}${url.hash || ''}`
 
-    // Redirect to root if route is home path but path isn't root.
+    const pathname = pathnameOf(path)
+    // The route was found by the path alone. A redirect keeps the query and the hash, as written.
+    const at = path.search(/[?#]/)
+    const rest = at < 0 ? '' : path.slice(at)
+
+    // The front page redirects to its home path, unless the path is already the root or the home path.
     if (route.isHomePath) {
-      const homePath = prefix ? `/${prefix}` : '/'
-      // An unprefixed path reports the default langcode, so "/" is already the
-      // home path and redirecting it to "/<langcode>" is a redirect to itself.
-      // A browser percent-encodes the prefix that the options write as text, so
-      // the two are compared decoded.
-      if (
-        !['/', homePath, `${homePath}/`]
-          .map(decodePrefix)
-          .includes(decodePrefix(url.pathname))
-      ) {
-        return homePath + rest
+      // A route with no langcode, as an older Decoupled Router reports it, was asked under the path's own prefix. That
+      // prefix is the route's.
+      const own = route.props?.langcode ? '' : this.pathPrefix(pathname)
+      const homePath = own ? `/${own}` : this.homePath(route)
+
+      // An unprefixed path reports the default langcode. So `/` is already the home path, and a redirect from it to
+      // `/<langcode>` would be a redirect to itself. A browser percent-encodes a prefix that the options write as
+      // text, so the two are compared decoded.
+      if (!['/', homePath, `${homePath}/`].map(decodePrefix).includes(decodePrefix(pathname))) {
+        return { to: `${homePath}${rest}`, status: 301 }
       }
-      return false
+      return undefined
     }
 
-    // Redirect if path does not match resolved clean url path.
-    if (typeof route.canonical === 'string') {
-      const canonicalUrl = new Url(route.canonical)
-
-      if (url.pathname !== canonicalUrl.pathname) {
-        return canonicalUrl.pathname + rest
-      }
+    // Redirect when the path is not the clean path of a route that a type matched.
+    if (route.type && route.resolvedPath && pathname !== route.resolvedPath) {
+      return { to: `${route.resolvedPath}${rest}`, status: 301 }
     }
 
-    return false
+    return undefined
   }
 
   /**
-   * Get a JSON:API resource by type and ID.
+   * Gets the home path of a route's language on this site.
    *
-   * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-   *   Use client.getResource(type, id) instead.
-   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-getresource
-   * @see {@link https://druxtjs.org/api/packages/druxt/client}
+   * It is the language's prefixed root, or `/` for a language served unprefixed.
    *
-   * @example @lang js
-   * const data = await router.druxt.getResource('node--article', id)
+   * @param route - Druxt route object.
    *
-   * @param {object} query - The resource query.
-   * @param {string} query.type - The JSON:API resource type.
-   * @param {string} query.id - The Drupal resource UUID.
-   *
-   * @returns {object} The JSON:API resource data.
+   * @returns The home path.
    */
-  async getResource(query = {}) {
-    deprecated('druxtrouter-getresource')
-    const resource = await this.druxt.getResource(query.type, query.id)
-    return resource.data || false
+  homePath (route: Partial<DruxtRouterRoute>): string {
+    return homePathFor(route, this.options.prefixes)
   }
 
   /**
-   * Gets a collection of resources.
-   *
-   * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-   *   Use client.getCollectionAll(resource, query) instead.
-   * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-getresources
-   * @see {@link https://druxtjs.org/api/packages/druxt/client}
-   *
-   * @todo Add fine-grained pagination.
-   *
-   * @example @lang js
-   * // Load all currently published Articles.
-   * const query = new DrupalJsonApiParams()
-   * query.addFilter('status', '1')
-   * const resources = await router.druxt.getCollection('node--article', query)
-   *
-   * @param {string} resource - The JSON:API resource type.
-   * @param {string|object} query - A JSON:API query string or object.
-   * @param {object} [options] - Resource-loading options.
-   * @param {boolean} [options.all=false] - Load all results.
-   * @return {object[]} Array of resources.
-   */
-  async getResources(resource, query, options = {}) {
-    deprecated('druxtrouter-getresources')
-    let resources = { data: [] }
-    if (options.all) {
-      const collections = await this.druxt.getCollectionAll(resource, query)
-      collections.map((collection) => {
-        ;(collection.data || []).map((resource) => {
-          resources.data.push(resource)
-        })
-      })
-    } else {
-      resources = await this.druxt.getCollection(resource, query)
-    }
-    return resources.data || false
-  }
-
-  /**
-   * Get a JSON:API resource by Drupal route.
+   * Gets the JSON:API resource of a Drupal route.
    *
    * @example @lang js
    * const route = await router.getRoute('/')
    * const data = await router.getResourceByRoute(route)
    *
-   * @param {object} route - Druxt Router route object.
+   * @param route - Druxt Router route object.
    *
-   * @returns {object} The JSON:API resource data.
+   * @returns The JSON:API resource data, or undefined for a route with no entity.
    */
-  async getResourceByRoute(route) {
-    const resource = await this.druxt.getResource(
-      route.jsonapi.resourceName,
-      route.entity.uuid,
-      undefined,
-      route.prefix,
-    )
-    return resource.data || false
+  async getResourceByRoute (route: DruxtRouterRoute & { prefix?: string }): Promise<JsonApiResource | undefined> {
+    // A views route, an error route or any other route with no entity has no resource to fetch.
+    const type = route.props?.type
+    if (!route.entity?.uuid || typeof type !== 'string' || !type) return undefined
+
+    // The prefix is the fourth argument. 1.x passed it as the query.
+    const resource = await this.druxt.getResource(type, route.entity.uuid, undefined, route.prefix)
+    return resource?.data
   }
 
   /**
-   * Get routing data from Decoupled Router.
+   * Gets the language URL prefix a path starts with, from the `prefixes` option.
+   *
+   * A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two are compared decoded.
+   *
+   * @example @lang js
+   * // With the prefixes { en: '', es: 'spanish' }:
+   * router.pathPrefix('/spanish/recipes') // 'spanish'
+   * router.pathPrefix('/recipes') // ''
+   *
+   * @param path - The path. A query or a hash on it is not read.
+   * @returns The prefix, as the path writes it. It is empty for a path with no prefix.
+   */
+  pathPrefix (path: string): string {
+    const prefixes = this.options.prefixes || this.druxt.options.prefixes || {}
+    const segment = String(path).split(/[/?#]/)[1] || ''
+    if (!segment) return ''
+    const known = Object.values(prefixes).filter(Boolean).map(decodePrefix)
+    return known.includes(decodePrefix(segment)) ? segment : ''
+  }
+
+  /**
+   * Gets the routing data for a path from Decoupled Router.
    *
    * @example @lang js
    * const route = await router.getRoute('/')
    *
-   * @param {string} path - The route path.
+   * @param path - The route path.
    *
-   * @returns {object} The route object.
+   * @returns The route object.
+   * @throws When the request fails, or when Decoupled Router answers with an error, such as a 404.
    */
-  async getRoute(path = '/') {
+  async getRoute (path = '/'): Promise<DruxtRouterRoute> {
     // @TODO - Add validation/error handling.
-    // Only the path goes to Drupal. A query or hash isn't part of what it
-    // resolves, and would be read as the endpoint's own.
+    // The request goes under the path's language prefix, because Decoupled Router resolves an unprefixed request in
+    // the default language. The path keeps its prefix, as Drupal reads it with one. The endpoint's prefix is
+    // percent-encoded whichever way the path writes it: that is the spelling the API proxy forwards. It is encoded as
+    // one segment, so a `#` or a `?` in a prefix cannot end the request's path.
+    //
+    // Only the path goes to Drupal. A query or a hash is not part of what Drupal resolves, and would be read as the
+    // endpoint's own.
     const pathname = String(path).split(/[?#]/)[0] || '/'
-    // Asked under the path's language prefix, as Decoupled Router resolves an
-    // unprefixed request in the default language. The path keeps its prefix, as
-    // Drupal reads it with one. The endpoint's prefix is percent-encoded
-    // whichever way the path writes it, as that is the spelling the API proxy
-    // forwards and a server can send. It is encoded as one path segment, so a
-    // `#` or `?` in a prefix can't end the request's path.
     const prefix = encodeURIComponent(decodePrefix(this.pathPrefix(pathname)))
     const url = `${prefix ? `/${prefix}` : ''}/router/translate-path?path=${pathname}`
 
-    const response = await this.druxt.get(url, {
-      // Prevent invalid routes (404) from throwing validation errors.
-      validateStatus: (status) => status < 500,
+    const response = await this.druxt.get<DecoupledRouterResponse>(url, {
+      // A 404 for an invalid route does not throw here. It is handled below.
+      validateStatus: status => status < 500
     })
 
-    const data = {
+    const data: DruxtRouterData = {
       isHomePath: false,
       jsonapi: {},
-      label: false,
-      redirect: false,
 
-      ...response.data,
+      ...response.data
     }
 
-    let route = {
-      error: false,
-      type: false,
-      canonical: false,
-      component: false,
+    let route: DruxtRouterRoute = {
       isHomePath: data.isHomePath,
-      jsonapi: data.jsonapi,
-      label: data.label,
-      props: false,
-      redirect: data.redirect,
-      resolvedPath: Url(data.resolved).pathname,
-      entity: data.entity,
+      ...(data.label !== undefined ? { label: data.label } : {}),
+      ...(data.redirect !== undefined ? { redirect: data.redirect } : {}),
+      resolvedPath: pathnameOf(data.resolved ?? ''),
+      ...(data.entity ? { entity: data.entity } : {}),
     }
 
-    // Determine route type by configuration.
+    // The first type whose property the response has gives the route its type.
     // @TODO - Move type to Decoupled router.
     // @SEE  - https://www.drupal.org/project/decoupled_router/issues/3146024
-    for (const key in this.options.types) {
-      const type = {
-        ...this.options.types[key],
-      }
+    for (const definition of this.options.types) {
+      const { property, ...type } = definition
 
-      if (
-        typeof type.property !== 'string' ||
-        typeof data[type.property] === 'undefined'
-      ) {
+      if (typeof property !== 'string' || typeof data[property] === 'undefined') {
         continue
       }
-      delete type.property
 
-      // Construct canonical link.
-      if (typeof type.canonical === 'function') {
-        type.canonical = type.canonical(data)
-      }
-
-      // Construct props.
-      if (typeof type.props === 'function') {
-        type.props = type.props(data)
-      }
-
-      // Merge type
+      // Merge the type without its canonical. The route keeps the canonical URL's pathname as its resolved path.
+      const { canonical, ...merged } = type
+      const url = typeof canonical === 'function' ? canonical(data) : canonical
       route = {
         ...route,
-        ...type,
-      }
+        ...merged,
+        ...(typeof url === 'string' ? { resolvedPath: pathnameOf(url) } : {}),
+        ...(typeof type.props === 'function' ? { props: type.props(data) } : {}),
+      } as DruxtRouterRoute
       break
     }
 
-    // A path under its language's URL prefix, which needn't be the langcode,
-    // has its resource requested in that language. An unprefixed path can
-    // report the default langcode, and doesn't get a prefix.
-    const langcode = (route.props || {}).langcode
-    const languagePrefix =
-      langcode &&
-      (typeof this.druxt.urlPrefix === 'function'
-        ? this.druxt.urlPrefix(langcode)
-        : langcode)
-    if (
-      languagePrefix &&
-      decodePrefix(pathname.split('/')[1] || '') ===
-        decodePrefix(languagePrefix)
-    )
-      route.prefix = langcode
-
-    // Process Axios error.
+    // Process an error response.
     if (!(response.status >= 200 && response.status < 300)) {
-      // Handle 404 errors.
       if (response.status === 404) {
-        // Is the Decoupled Router installed?
-        if (typeof response.data !== 'object') {
-          response.data = {
-            errors: [
-              {
-                detail:
-                  'Please ensure the Decoupled Router module is installed and configured correctly.',
-              },
-            ],
-          }
+        // A 404 whose body is not an object did not come from Decoupled Router, so the module may not be installed.
+        if (typeof (response.data as unknown) !== 'object') {
+          response.data = { errors: [{
+            detail: 'Please ensure the Decoupled Router module is installed and configured correctly.'
+          }]}
         }
-        // Has the Decoupled Router provided an error message?
+        // Decoupled Router's own message and details become the error's detail.
         else if (response.data.message || response.data.details) {
-          response.data.errors = [
-            {
-              detail: [response.data.message, response.data.details]
-                .filter((s) => s)
-                .join('\n'),
-            },
-          ]
+          response.data.errors = [{ detail: [response.data.message, response.data.details].filter((s) => s).join('\n') }]
         }
       }
 
-      // Throw error.
+      // `error()` throws a formatted error.
       this.druxt.error({ response }, { url })
     }
 
-    return route
+    // A route under a language's prefix is that language's, and `getResourceByRoute()` reads its entity in it. An
+    // unprefixed path can report the default langcode, and gets no prefix.
+    const langcode = route.props?.langcode
+    if (typeof langcode === 'string' && langcode) {
+      const prefixes = this.options.prefixes || this.druxt.options.prefixes
+      const languagePrefix = prefixes ? (prefixes[langcode] ?? '') : langcode
+      if (languagePrefix && decodePrefix(pathname.split('/')[1] || '') === decodePrefix(languagePrefix)) route.prefix = langcode
+    }
+
+    return storedRoute(route)
   }
 }
 
 export { DruxtRouter }
+
+// The router factory that the plugin provides. It is declared as core declares `$druxt`.
+declare module '#app' {
+  interface NuxtApp {
+    $druxtRouter: () => DruxtRouter
+  }
+}
+
+declare module 'vue' {
+  interface ComponentCustomProperties {
+    $druxtRouter: () => DruxtRouter
+  }
+}

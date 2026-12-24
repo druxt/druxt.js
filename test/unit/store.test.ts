@@ -1,9 +1,11 @@
 // cspell:ignore fieldsets (JSON:API's sparse fieldsets)
 import { describe, expect, it, vi } from 'vitest'
 import { createApp, markRaw } from 'vue'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { DruxtClient } from '../../packages/client/src'
 import { useDruxtStore } from '../../packages/core/src/runtime/store'
+import { useDruxtRouterStore } from '../../packages/router/src/runtime/store'
+import { useDruxtSchemaStore } from '../../packages/schema/src/runtime/store'
 import { BASE_URL, drupal, index, individual, json, requested } from './fake-drupal'
 import type { Call } from './fake-drupal'
 
@@ -718,6 +720,23 @@ describe('useDruxtStore() rebuilding includes from stored resources', () => {
   })
 })
 
+describe('useDruxtStore().clearCache()', () => {
+  it('empties the other Druxt stores in its Pinia, and makes none that was not there', () => {
+    const { store } = storeFor()
+    const router = useDruxtRouterStore()
+    const schema = useDruxtSchemaStore()
+    router.addRoute({ path: '/about', route: { type: 'entity', jsonapi: { resourceName: 'node--page' } } as never })
+    schema.$patch({ schemas: { '': { 'node--page--default--view': { id: 'node--page--default--view' } as never } } })
+    expect([Object.keys(router.routes), Object.keys(schema.schemas)]).toEqual([['/about'], ['']])
+
+    store.clearCache()
+
+    expect([router.routes, schema.schemas]).toEqual([{}, {}])
+    // The views and menu stores were never used, and are not made by the flush.
+    expect(Object.keys(getActivePinia()!.state.value).sort()).toEqual(['druxt', 'druxtRouter', 'druxtSchema'])
+  })
+})
+
 // Rules the 1.x store gained in 0.25.x, which the 2.x store keeps. Each case is a 1.x test's, on the 2.x store.
 describe('useDruxtStore() rules carried from 0.25.x', () => {
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -883,3 +902,4 @@ describe('useDruxtStore() rules carried from 0.25.x', () => {
     expect(result.data).toBeUndefined()
   })
 })
+
