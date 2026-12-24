@@ -79,12 +79,13 @@ export default defineNuxtPlugin({
       channel.emit({ type: 'request', request: { id: `browser:${++count}`, side: 'browser', start: performance.now() - origin, duration: 0, ...record } })
     })
     captureRequests(client, () => origin)
-    // Where the navigation in flight began, by the count of the browser's requests. A guard's requests end before
-    // the page changes, and are for the page the navigation reaches. Nuxt calls the hook before its route
-    // middleware. A site with no pages has no such hook, and its middleware runs after this guard.
+    // When the navigation in flight began, on the browser's clock. A guard's requests begin before the page changes,
+    // and are for the page the navigation reaches. A request that began earlier is the page's before it, or that of a
+    // navigation this one replaced, whenever it ends. Nuxt calls the hook before its route middleware. A site with no
+    // pages has no such hook, and its middleware runs after this guard.
     let began: number | undefined
-    nuxtApp.hook('page:loading:start', () => { began = count })
-    nuxtApp.$router.beforeEach(() => { began ??= count })
+    nuxtApp.hook('page:loading:start', () => { began = performance.now() })
+    nuxtApp.$router.beforeEach(() => { began ??= performance.now() })
     // A read that the sign-in's scope refused, and that an anonymous visitor may make. It is named once in the
     // console, with the setting that fixes it.
     let scopeNoted = false
@@ -115,7 +116,7 @@ export default defineNuxtPlugin({
       // The requests this navigation's guards made, read before the page event clears the list.
       const during = since === undefined
         ? []
-        : channel.snapshot().requests.filter((request) => request.side === 'browser' && Number(request.id.slice('browser:'.length)) > since)
+        : channel.snapshot().requests.filter((request) => request.side === 'browser' && request.start >= since - origin)
       const last = origin
       origin = performance.now()
       setDevtoolsOrigin(origin)
