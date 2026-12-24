@@ -15,9 +15,10 @@ export type DruxtEntityModuleOptions = Partial<DruxtEntitySettings>
 /**
  * The Druxt entity Nuxt module.
  *
- * Works standalone: it installs @druxt/core, @druxt/schema and @druxt/router
- * itself, so an entity route renders through DruxtRouterEntity. Settings are
- * read from `druxt.entity`.
+ * It works standalone. It installs @druxt/core, @druxt/schema and @druxt/router itself, so an entity route renders
+ * through DruxtRouterEntity.
+ *
+ * Settings are read from `druxt.entity`.
  *
  * @see https://druxtjs.org/modules/entity
  *
@@ -37,7 +38,7 @@ export default defineNuxtModule({
   async setup(_options, nuxt) {
     const { resolve } = createResolver(import.meta.url)
 
-    // Through a plain view: Nuxt types `druxt` from whichever app was prepared.
+    // Read through a plain type, because Nuxt types `druxt` from whichever app was prepared.
     const nuxtOptions = nuxt.options as unknown as { druxt?: DruxtOptions & { entity?: DruxtEntityModuleOptions } }
     // Core, installed below, requires the baseUrl.
     nuxtOptions.druxt = nuxtOptions.druxt || {} as DruxtOptions
@@ -48,7 +49,7 @@ export default defineNuxtModule({
     for (const name of ['@druxt/core', '@druxt/schema', '@druxt/router']) {
       if (!hasNuxtModule(name)) await installModule(name)
     }
-    // The site's own options only, as core may have read them already.
+    // Only the site's own options are written, because core may have read them already.
     const publicConfig = nuxt.options.runtimeConfig.public as Record<string, Record<string, unknown>>
     if (own) publicConfig.druxt!.entity = own
     else delete publicConfig.druxt!.entity
@@ -56,20 +57,28 @@ export default defineNuxtModule({
     // getQuery() imports drupal-jsonapi-params, which is CommonJS.
     await addPrebundle(nuxt, [...corePrebundle('@druxt/entity'), '@druxt/entity > drupal-jsonapi-params'])
 
-    // Sync, as core registers its own: an entity renders a DruxtField per field, each of which would otherwise sit in an
-    // async wrapper instance.
-    for (const name of ['DruxtEntity']) {
+    // Registered sync, as core registers its own. An entity renders a DruxtField for each field, and each would
+    // otherwise sit in an async wrapper instance.
+    for (const name of ['DruxtEntity', 'DruxtField']) {
       addComponent({ name, filePath: await resolvePath(resolve(`./runtime/components/${name}`)), global: 'sync' })
     }
-    // The entity route wrapper, sync as it renders on every entity route. Below the site's own: a site's
-    // DruxtRouterEntity component replaces it.
+    // Registered lazy. A form renders on few pages, so its code loads with the page that uses it, not with the entry.
+    for (const name of ['DruxtEntityForm', 'DruxtEntityFormButtons']) {
+      addComponent({ name, filePath: await resolvePath(resolve(`./runtime/components/${name}`)), global: true })
+    }
+    // The entity route wrapper. It is sync because it renders on every entity route. Its priority is below the site's
+    // own, so a site's DruxtRouterEntity component replaces it.
     addComponent({ name: 'DruxtRouterEntity', filePath: await resolvePath(resolve('./runtime/components/DruxtRouterEntity')), global: 'sync', priority: -1 })
 
-    // The fields each Druxt component reads, from its source, so `query.schema: 'auto'` asks Drupal for them beside the
-    // display's. One outside the site's root, such as a layer's or a module's, is not scanned, and reads every field:
-    // an unknown read is never answered with less. Druxt's own packages' components are not wrappers, and are left out.
-    // Whether a file belongs to a Druxt package: its nearest package.json is an `@druxt/` package's. Decided by the
-    // package, not by where it sits, so a site laid out beside a vendored Druxt is still the site's.
+    // The fields each Druxt component reads are found in its source. `query.schema: 'auto'` then asks Drupal for them
+    // beside the display's.
+    //
+    // - A component outside the site's root, such as a layer's or a module's, is not scanned. It reads every field,
+    //   because an unknown read is never answered with less.
+    // - The components of Druxt's own packages are not wrappers, and are left out.
+    //
+    // A file belongs to a Druxt package when its nearest package.json is an `@druxt/` package's. The package decides,
+    // not where the file sits. So a site laid out beside a vendored Druxt is still the site's.
     const packageNames = new Map<string, string | undefined>()
     const packageOf = (dir: string): string | undefined => {
       if (packageNames.has(dir)) return packageNames.get(dir)
@@ -85,7 +94,7 @@ export default defineNuxtModule({
     }
     const ownedByDruxt = (file: string): boolean => !!packageOf(dirname(file))?.startsWith('@druxt/')
     let wrapperFields: Record<string, DruxtWrapperFields> = {}
-    // The scanned files, by path, so a change in development scans the one file again.
+    // The scanned files, by path. A change in development scans the one file again.
     let scanned: Record<string, string> = {}
     const scan = (name: string, file: string): void => {
       try {
@@ -121,7 +130,7 @@ export default defineNuxtModule({
       getContents: () => `export default ${JSON.stringify(wrapperFields)}\n`,
     })
     nuxt.options.alias['#druxt/wrapper-fields'] = wrapperTemplate.dst
-    // A wrapper edited in development is scanned again, and the map rewritten.
+    // A wrapper edited in development is scanned again, and the map is rewritten.
     nuxt.hook('builder:watch', async (event, path) => {
       const file = isAbsolute(path) ? path : join(nuxt.options.srcDir, path)
       if (event !== 'change' || !scanned[file]) return
@@ -140,11 +149,13 @@ export default defineNuxtModule({
     })
     addPlugin(await resolvePath(resolve('./runtime/plugins/wrapper-fields')))
 
-    // Drupal's date formats, held for the process and cleared with the Druxt caches.
+    // Drupal's date formats are held for the process, and cleared with the Druxt caches.
     addServerPlugin(await resolvePath(resolve('./runtime/server/plugins/entity')))
-    // The language prefixes the browser's route answers for, read from Drupal at build, and each langcode's prefix,
-    // empty for none: an unknown prefix is refused without a read, so no visitor can make the server read Drupal, or
-    // hold formats, for prefixes the site lacks.
+    // The language prefixes the browser's route answers for, and each langcode's prefix, which is empty for none.
+    // Both are read from Drupal at build.
+    //
+    // An unknown prefix is refused without a read. So no visitor can make the server read Drupal, or hold formats,
+    // for prefixes the site lacks.
     const prefixes = addTemplate({
       filename: 'druxt/date-format-prefixes.mjs',
       write: true,
@@ -178,7 +189,7 @@ export default defineNuxtModule({
         '',
       ].join('\n'),
     }, { nuxt: true, nitro: true })
-    // The held formats for the browser, which never reads them from Drupal.
+    // The route that gives the held formats to the browser, which never reads them from Drupal.
     addServerHandler({ route: `${DRUXT_API_BASE}/date-formats/:prefix`, method: 'get', handler: await resolvePath(resolve('./runtime/server/routes/date-formats')) })
 
     const imports: Array<[string, string]> = [
@@ -186,6 +197,8 @@ export default defineNuxtModule({
       ['druxtFieldProps', './runtime/props'],
       ['druxtEntityFormButtonsProps', './runtime/props'],
       ['useDruxtEntity', './runtime/composables'],
+      ['useDruxtField', './runtime/composables'],
+      ['useDruxtEntityForm', './runtime/form'],
     ]
     for (const [name, file] of imports) {
       addImports({ name, from: await resolvePath(resolve(file)) })

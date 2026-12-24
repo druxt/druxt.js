@@ -1,47 +1,125 @@
-import { DruxtEntityNuxtModule } from '../src/nuxtModule'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadNuxt } from 'nuxt/kit'
+import type { Nuxt } from 'nuxt/schema'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { druxtDefaults } from '../../packages/core/src/kit'
 
-jest.mock('../src/nuxtStorybook')
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
-const mock = {
-  addModule: jest.fn(),
-  nuxt: {
-    hook: (hook, fn) => {
-      const arg = {
-        'components:dirs': [],
-        'storybook:config': { stories: [] },
-      }
-      return fn(arg[hook])
-    },
-  },
-  DruxtEntityNuxtModule,
+interface Loaded { nuxt: Nuxt, components: string[], imports: string[], priorities: Record<string, number | undefined> }
+
+// addComponent() and addImports() extend the lists their hooks are called with.
+const load = async (app: string): Promise<Loaded> => {
+  const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures', app), ready: true, overrides: { _prepare: true } })
+  const components: Array<{ pascalName: string, filePath?: string, global?: boolean | 'sync', priority?: number }> = []
+  const imports: Array<{ name: string }> = []
+  await nuxt.callHook('components:extend', components as never)
+  await nuxt.callHook('imports:extend', imports as never)
+  return {
+    nuxt,
+    // The components the module adds are the ones whose file is in the entity package.
+    components: components.filter((component) => component.global && /packages\/entity\//.test(component.filePath || '')).map((component) => component.pascalName).sort(),
+    imports: imports.map((entry) => entry.name),
+    priorities: Object.fromEntries(components.filter((component) => /packages\/entity\//.test(component.filePath || '')).map((component) => [component.pascalName, component.priority])),
+  }
 }
 
-test('Nuxt module', () => {
-  mock.options = {
-    druxt: {},
-    modules: [],
-  }
-  mock.DruxtEntityNuxtModule()
+let alone: Loaded
+let withRouter: Loaded
+let reversed: Loaded
+let late: Loaded
+beforeAll(async () => {
+  alone = await load('entity-module')
+  withRouter = await load('entity-router')
+  reversed = await load('entity-router-reversed')
+  late = await load('entity-router-late')
+}, 120_000)
+afterAll(async () => {
+  await alone?.nuxt.close()
+  await withRouter?.nuxt.close()
+  await reversed?.nuxt.close()
+  await late?.nuxt.close()
 })
 
-test('Components register synchronously', async () => {
-  const dirs = []
-  const hook = jest.fn((name, fn) => name === 'components:dirs' && fn(dirs))
-  await DruxtEntityNuxtModule.call({
-    ...mock,
-    addModule: jest.fn(),
-    nuxt: { ...mock.nuxt, hook },
-    options: {
-      druxt: { entity: { components: { fields: true } } },
-      modules: [],
-    },
+describe('the entity module', () => {
+  it('installs core, schema and the router', () => {
+    const names = alone.nuxt.options._installedModules.map((module) => module.meta?.name)
+    expect(names).toEqual(expect.arrayContaining(['@druxt/core', '@druxt/schema', '@druxt/router', '@druxt/entity']))
+    // Once, listed before or after entity. A module that installs it by name itself, as `late` does, runs it again.
+    for (const [name, { nuxt }] of Object.entries({ withRouter, reversed })) {
+      expect(nuxt.options._installedModules.filter((module) => module.meta?.name === '@druxt/router'), name).toHaveLength(1)
+    }
   })
 
-  // Expect every directory to mark its components as not async.
-  expect(dirs).toHaveLength(2)
-  for (const dir of dirs) {
-    expect(dir.extendComponent({ isAsync: null })).toStrictEqual({
-      isAsync: false,
-    })
-  }
+  it('copies only the site\'s own druxt.entity into the public runtime config', () => {
+    expect((alone.nuxt.options.runtimeConfig.public.druxt as Record<string, unknown>).entity).toEqual({ query: { include: ['uid'] } })
+    expect((withRouter.nuxt.options.runtimeConfig.public.druxt as Record<string, unknown>)).not.toHaveProperty('entity')
+  })
+
+  it('registers its defaults, the query and the formatters empty and the label on, below Drupal and the site', () => {
+    for (const { nuxt } of [alone, withRouter]) {
+      expect(druxtDefaults(nuxt).entity).toEqual({ query: {}, label: true, labelFormatters: ['title_value_field_formatter'], formatters: {}, headingIds: true })
+    }
+  })
+
+  // DruxtRouterEntity renders the route's entity, below a site's own component of that name.
+  const FIVE = ['DruxtEntity', 'DruxtEntityForm', 'DruxtEntityFormButtons', 'DruxtField', 'DruxtRouterEntity']
+  it('registers five components globally, DruxtRouterEntity among them, however the router module comes in', () => {
+    for (const loaded of [alone, withRouter, reversed, late]) expect(loaded.components).toEqual(FIVE)
+    // A site's components dir registers at priority 0 or above, so its own DruxtRouterEntity wins.
+    expect(alone.priorities.DruxtRouterEntity).toBe(-1)
+  })
+
+  it('auto-imports every Druxt store: core\'s, the schema\'s and the router\'s', () => {
+    expect(withRouter.imports).toEqual(expect.arrayContaining(['useDruxtStore', 'useDruxtSchemaStore', 'useDruxtRouterStore']))
+  })
+
+  it('adds the prop objects and composables as imports', () => {
+    expect(alone.imports).toEqual(expect.arrayContaining(['druxtEntityProps', 'druxtFieldProps', 'druxtEntityFormButtonsProps', 'useDruxtEntity', 'useDruxtField', 'useDruxtEntityForm']))
+  })
+
+  // Druxt components by their source: what each reads, or `*` for a read the source does not show.
+  it('writes the fields each Druxt component reads to #druxt/wrapper-fields, a layer\'s as every field, and scans an edit again', async () => {
+    // Written for the test, inside the app's root, as a site's components dir holds them.
+    const wrappers = join(root, 'test/unit/fixtures/entity-module/.wrappers')
+    mkdirSync(wrappers, { recursive: true })
+    const article = join(wrappers, 'DruxtEntityNodeArticle.vue')
+    writeFileSync(article, '<template><p>{{ entity.attributes.field_subtitle }}</p></template>')
+    writeFileSync(join(wrappers, 'DruxtEntityNodePage.vue'), '<template><p v-for="key in keys" :key="key">{{ entity?.attributes[key] }}</p></template>')
+    onTestFinished(() => rmSync(wrappers, { recursive: true, force: true }))
+    await alone.nuxt.callHook('components:extend', [
+      { pascalName: 'DruxtEntityNodeArticle', filePath: article },
+      { pascalName: 'DruxtEntityNodePage', filePath: join(wrappers, 'DruxtEntityNodePage.vue') },
+      { pascalName: 'SiteHeader', filePath: article },
+      // A layer's wrapper, outside the site's root, and one a module ships: neither is scanned.
+      { pascalName: 'DruxtEntityNodeRecipe', filePath: join(root, '../layer/components/DruxtEntityNodeRecipe.vue') },
+      { pascalName: 'DruxtEntityMediaImage', filePath: join(root, 'node_modules/druxt-contrib/components/DruxtEntityMediaImage.vue') },
+      // A site laid out beside a vendored Druxt, its wrapper next to Druxt's packages: still not Druxt's, by its package.
+      { pascalName: 'DruxtEntityNodeBeside', filePath: join(root, 'packages/site-beside/components/DruxtEntityNodeBeside.vue') },
+      // Druxt's own components are not wrappers.
+      { pascalName: 'DruxtEntity', filePath: join(root, 'packages/entity/dist/runtime/components/DruxtEntity.js') },
+    ] as never)
+    const template = alone.nuxt.options.build.templates.find((entry) => entry.filename === 'druxt/wrapper-fields.mjs')!
+    const contents = () => template.getContents!({ nuxt: alone.nuxt, app: {} as never, options: {} })
+    expect(await contents()).toBe(`export default ${JSON.stringify({ DruxtEntityNodeArticle: ['field_subtitle'], DruxtEntityNodePage: '*', DruxtEntityNodeRecipe: '*', DruxtEntityMediaImage: '*', DruxtEntityNodeBeside: '*' })}\n`)
+    expect(alone.nuxt.options.alias['#druxt/wrapper-fields']).toBe(template.dst)
+
+    writeFileSync(article, '<template><p>{{ entity.attributes.field_kicker }}</p></template>')
+    await alone.nuxt.callHook('builder:watch', 'change', article)
+    expect(JSON.parse((await contents()).replace('export default ', '')).DruxtEntityNodeArticle).toEqual(['field_kicker'])
+
+    // A wrapper added or removed while the app runs: the components are scanned again, and the file is written again.
+    // Before the app's first templates exist, the scan alone is enough.
+    const rewrites: unknown[] = []
+    alone.nuxt.hook('builder:generateApp', (options) => { rewrites.push(options) })
+    await alone.nuxt.callHook('components:extend', [{ pascalName: 'DruxtEntityNodeArticle', filePath: article }] as never)
+    expect(rewrites).toHaveLength(0)
+    await alone.nuxt.callHook('app:templatesGenerated', {} as never, [], {})
+    await alone.nuxt.callHook('components:extend', [{ pascalName: 'DruxtEntityNodeArticle', filePath: article }] as never)
+    expect(rewrites).toHaveLength(1)
+    expect((rewrites[0] as { filter: (template: { filename: string }) => boolean }).filter({ filename: 'druxt/wrapper-fields.mjs' })).toBe(true)
+    expect(Object.keys(JSON.parse((await contents()).replace('export default ', '')))).toEqual(['DruxtEntityNodeArticle'])
+  })
 })
