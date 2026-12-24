@@ -225,10 +225,23 @@ describe('mergeDeep', () => {
     expect(merged.a).not.toBe(target.a)
   })
 
-  it('never writes a key the target only inherits', () => {
+  it('never writes a `__proto__` key, which would set the copy\'s prototype', () => {
     const merged = mergeDeep({}, JSON.parse('{"__proto__": {"polluted": true}}') as object)
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
     expect(Object.getPrototypeOf(merged)).toBe(Object.prototype)
+  })
+
+  // A Drupal field can be named `constructor`, and a setting can be too. Every object inherits a member of that name,
+  // and the key is still the data's own.
+  it('keeps a key named after a member every object inherits, from either side, and never reaches the prototype', () => {
+    expect(mergeDeep({}, { constructor: 'custom', toString: 'text', valueOf: 1, hasOwnProperty: true, kept: 3 })).toEqual({ constructor: 'custom', toString: 'text', valueOf: 1, hasOwnProperty: true, kept: 3 })
+    expect(mergeDeep({ a: { constructor: 'kept' } }, {})).toEqual({ a: { constructor: 'kept' } })
+    expect(mergeDeep({ attributes: { title: 'a' } }, { attributes: { constructor: 'Ferrari' } })).toEqual({ attributes: { title: 'a', constructor: 'Ferrari' } })
+    expect(mergeDeep({ constructor: { a: 1 } }, { constructor: { b: 2 } })).toEqual({ constructor: { a: 1, b: 2 } })
+    const merged = mergeDeep({}, JSON.parse('{"constructor":{"prototype":{"polluted":true}}}') as object) as Record<string, unknown>
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect(Object.prototype.hasOwnProperty.call(merged, 'constructor')).toBe(true)
+    expect(resolveDruxtSettings({ router: { constructor: 'custom' } } as never)).toMatchObject({ router: { constructor: 'custom' } })
   })
 
   it('never writes an own __proto__ of the target, as JSON.parse() makes one', () => {
