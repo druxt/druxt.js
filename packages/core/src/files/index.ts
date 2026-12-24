@@ -159,7 +159,8 @@ const parseUrl = (url: string): URL | undefined => {
  *   it, under a language prefix or not.
  * - An absolute `http` or `https` URL on one of the hosts is a route: its path, with its query and hash. The scheme
  *   is not compared, so `http:` and `https:` links to one host both match.
- * - Such a URL to a file is an `href`, as it is written.
+ * - Such a URL to a file is an `href`, as it is written. So is one whose path starts with `//`, which as a route would
+ *   be a link to another host.
  * - Any other link is the caller's to decide, and the answer is `undefined`.
  *
  * @param url - The link's URL: a path, or an absolute URL.
@@ -183,7 +184,7 @@ export function resolveSiteLink(url: string, { hosts = [], basePath, fileUrl }: 
   }
   const target = parseUrl(url)
   if (!target || !/^https?:$/.test(target.protocol) || !hosts.some((host) => !!host && host === target.host)) return undefined
-  if (isFilePath(target.pathname, basePath)) return { href: url }
+  if (isFilePath(target.pathname, basePath) || target.pathname.startsWith('//')) return { href: url }
   return { to: `${target.pathname}${target.search}${target.hash}` }
 }
 

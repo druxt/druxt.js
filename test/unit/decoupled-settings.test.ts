@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { runWithNuxtContext } from 'nuxt/kit'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveFileUrl } from '../../packages/core/src/files'
 import { readBuildDecoupledSettings, staticSettingsAssets } from '../../packages/core/src/module'
 import { readDecoupledSettings } from '../../packages/core/src/runtime/server/utils/decoupledSettings'
@@ -193,6 +194,8 @@ describe('staticSettingsAssets()', () => {
 
 // The site module's check and the static copy both need the settings at build. Drupal is asked once.
 describe('readBuildDecoupledSettings()', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
   it('reads once for a build, however many ask', async () => {
     const drupal = client({ data: { attributes: document() } })
     const options = { baseUrl: 'https://once.test', endpoint: '/jsonapi' } as never
@@ -203,8 +206,43 @@ describe('readBuildDecoupledSettings()', () => {
     expect(drupal.calls).toHaveLength(1)
   })
 
-  it('answers a client that fails as it would a Drupal that does not answer', async () => {
-    const answer = await readBuildDecoupledSettings({ baseUrl: 'https://down.test' } as never, client(undefined, new Error('fetch failed')) as never)
+  it('answers a client that fails as it would a Drupal that does not answer, and asks again after it', async () => {
+    const options = { baseUrl: 'https://down.test' } as never
+    const answer = await readBuildDecoupledSettings(options, client(undefined, new Error('fetch failed')) as never)
     expect(answer).toEqual({ status: 'unreachable', message: 'fetch failed' })
+    const drupal = client({ data: { attributes: document() } })
+    expect((await readBuildDecoupledSettings(options, drupal as never)).status).toBe('read')
+  })
+
+  it('reads again for another build in the same process', async () => {
+    const drupal = client({ data: { attributes: document() } })
+    const options = { baseUrl: 'https://builds.test' } as never
+    const build = {} as never
+    const read = (nuxt: never) => runWithNuxtContext(nuxt, () => readBuildDecoupledSettings(options, drupal as never))
+    await read(build)
+    await read(build)
+    expect(drupal.calls).toHaveLength(1)
+    await read({} as never)
+    expect(drupal.calls).toHaveLength(2)
+  })
+
+  // As the README says: the Consumer of the build's credentials, or else the one visitors sign in to.
+  it('reads the settings of the connection\'s Consumer, unless druxt.decoupledSettings names one', async () => {
+    const consumerOf = async (options: Record<string, unknown>) => {
+      const drupal = client({ data: { attributes: document() } })
+      await readBuildDecoupledSettings({ baseUrl: 'https://consumer.test', ...options } as never, drupal as never)
+      // The key holds the Consumer, so no case is answered from another's read.
+      expect(drupal.calls, JSON.stringify(options)).toHaveLength(1)
+      return (drupal.calls[0]?.[1] as { headers?: Record<string, string> })?.headers?.['X-Consumer-ID']
+    }
+    const build = { auth: { clientId: 'build' } }
+    const auth = { clientId: 'visitors' }
+    expect(await consumerOf({})).toBeUndefined()
+    expect(await consumerOf({ auth })).toBe('visitors')
+    expect(await consumerOf({ auth, build })).toBe('build')
+    expect(await consumerOf({ auth, build, decoupledSettings: { consumerId: 'frontend' } })).toBe('frontend')
+    // The build reads its credentials from the environment too.
+    vi.stubEnv('DRUXT_BUILD_CLIENT_ID', 'environment')
+    expect(await consumerOf({ auth })).toBe('environment')
   })
 })

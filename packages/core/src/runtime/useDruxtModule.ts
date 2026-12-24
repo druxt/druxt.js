@@ -1,4 +1,4 @@
-import { camelize, cloneVNode, computed, createCommentVNode, createTextVNode, Fragment, getCurrentInstance, h, inject, isVNode, onBeforeUnmount, onBeforeUpdate, onMounted, onServerPrefetch, provide, renderSlot, resolveDynamicComponent, shallowRef, toRaw, useAttrs, useId, useModel, watch } from 'vue'
+import { camelize, cloneVNode, computed, createCommentVNode, createTextVNode, Fragment, getCurrentInstance, h, inject, isVNode, onBeforeUnmount, onBeforeUpdate, onMounted, onScopeDispose, onServerPrefetch, provide, renderSlot, resolveDynamicComponent, shallowRef, toRaw, useAttrs, useId, useModel, watch } from 'vue'
 import type { Component, ComponentInternalInstance, Ref, Slot, VNode } from 'vue'
 import { createError, isNuxtError, useAsyncData, useNuxtApp, useRoute } from '#imports'
 import type { DruxtComponentOptionSets, DruxtModuleSettings, DruxtSlot, DruxtSlots, DruxtTemplateConfig } from './types'
@@ -260,14 +260,25 @@ const asSlot = (slot: DruxtSlot): Slot => (props?: Record<string, unknown>) => {
  */
 const producedByApp = new WeakMap<object, { generation: number, results: WeakSet<DruxtModulePayload> }>()
 
+/** One read of a module, as Nuxt's handler runs it. */
+type ModuleRead = () => Promise<DruxtModulePayload>
+
 /**
- * The read of the instance that is asking for a refresh, per app, while it asks.
+ * The modules of an app, and whose read each of Nuxt's runs is.
  *
  * Nuxt keeps one handler for an entry that instances share: the handler of the instance that made the entry. That
- * instance may have moved to other inputs since, or left the page. Nuxt calls the handler within `refresh()`, so the
- * handler finds here whose read the refresh is.
+ * instance may have moved to other inputs since, or left the page. Nuxt does not tell the handler which entry it
+ * runs for, so the handler finds that here.
  */
-const askingByApp = new WeakMap<object, { read?: () => Promise<DruxtModulePayload> }>()
+interface ModuleReads {
+  /** The read of the instance that is asking for a refresh, while it asks. */
+  asked?: ModuleRead
+  /** The key of each mounted instance's inputs, and its read. */
+  mounted: Set<{ key: () => string, read: ModuleRead }>
+  /** The Nuxt runs that have a read, each by its controller. */
+  started: WeakSet<AbortController>
+}
+const readsByApp = new WeakMap<object, ModuleReads>()
 
 /** What a module's name is read from: the component's `name`, or else the name `<script setup>` gets from its file. */
 interface ModuleType {
@@ -529,6 +540,10 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   // then the async data still holds the entry before.
   let owned: { key: string, result: DruxtModulePayload } | undefined
 
+  // Nuxt's newest run of an entry. Nuxt makes a controller for each run, so another one means a newer run, whichever
+  // instance asked for it.
+  const nuxtRun = (key: string): AbortController | undefined => nuxtApp._asyncData[key]?._abortController
+
   // The pipeline is one read, and what follows a read that was overtaken.
   //
   // A contract's hooks set the module's state themselves, after an await. A hook can ask its run whether it is still
@@ -537,16 +552,19 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   const pipeline = async (): Promise<DruxtModulePayload> => {
     const run = ++runs
     const key = dataKey()
-    const current = (): boolean => run === runs && dataKey() === key && !instance.isUnmounted
+    const started = nuxtRun(key)
+    if (started) reads().started.add(started)
+    const newest = (): boolean => run === runs && dataKey() === key && nuxtRun(key) === started
+    const current = (): boolean => newest() && !instance.isUnmounted
     busy = true
     owned = undefined
     try {
       const result = await read({ current })
-      if (run === runs && dataKey() === key) owned = { key, result }
+      if (newest()) owned = { key, result }
       return result
     } finally {
       if (run === runs) busy = false
-      if (run !== runs || dataKey() !== key) revert()
+      if (!newest()) revert()
     }
   }
 
@@ -565,34 +583,43 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   // `contract.watch()` builds is new on each run, and Vue compares watch sources by reference. Watching it directly
   // would run the pipeline again on every unrelated change too.
   const dataKey = (): string => moduleKey(name, lang.value, variant(), contract.key, contract.watch) ?? fallback()
-  const asking = (): { read?: () => Promise<DruxtModulePayload> } => {
-    let held = askingByApp.get(nuxtApp)
+  const reads = (): ModuleReads => {
+    let held = readsByApp.get(nuxtApp)
     if (!held) {
-      held = {}
-      askingByApp.set(nuxtApp, held)
+      held = { mounted: new Set(), started: new WeakSet() }
+      readsByApp.set(nuxtApp, held)
     }
     return held
   }
-  // What Nuxt runs for an entry this instance made. Another instance that shares the entry may be the one asking for
-  // a refresh, and then the read is that instance's: its inputs, its hooks and its state.
+  const mounted = { key: dataKey, read: () => pipeline() }
+  reads().mounted.add(mounted)
+  onScopeDispose(() => reads().mounted.delete(mounted))
+  // What Nuxt runs for an entry this instance made. The read is that of the instance asking for a refresh. When Nuxt
+  // runs the entry itself, as `refreshNuxtData()` does, it is that of an instance with the entry's inputs. The entry
+  // is the one whose run has no read yet, as Nuxt calls the handler as soon as it makes a run.
   const handler = (): Promise<DruxtModulePayload> => {
-    const held = asking()
-    const read = held.read
-    held.read = undefined
-    return read ? read() : pipeline()
+    const { asked, mounted: instances, started } = reads()
+    reads().asked = undefined
+    if (asked) return asked()
+    const waits = ({ key }: { key: () => string }): boolean => {
+      const run = nuxtRun(key())
+      return !!run && !started.has(run)
+    }
+    if (instances.has(mounted) && waits(mounted)) return pipeline()
+    return ([...instances].find(waits) ?? mounted).read()
   }
   const asyncData = useAsyncData(dataKey, handler, { dedupe: 'defer', watch: [lang, wantsWrapper, ...(contract.watch ? [() => JSON.stringify(contract.watch!())] : [])] })
   // The initial run defers, so instances that share a key share a fetch. An explicit refresh cancels, so a cache
   // clear always starts a new run. The refresh is this instance's read, whichever instance made the entry.
   refresh = () => {
-    const held = asking()
-    held.read = pipeline
+    const held = reads()
+    held.asked = pipeline
     try {
       return asyncData.refresh({ dedupe: 'cancel' })
     } finally {
       // Nuxt has called the handler by now. When it did not, as for an entry it answers from its cache, no later run
       // is taken for this one.
-      held.read = undefined
+      held.asked = undefined
     }
   }
 
@@ -618,15 +645,16 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   // data, would answer with the very entry that missed.
   //
   // The run carries its key and its number. A read that ends after the inputs or the language moved on is dropped, and
-  // so is one that ends after a newer run for the same key, such as a refresh. The pipeline has by then put the state
-  // its hooks set back from the current entry.
+  // so is one that ends after a newer run for the same key, such as a refresh by this instance or by another. The
+  // pipeline has by then put the state its hooks set back from the current entry.
   const rerun = async (): Promise<void> => {
     missed = false
     const key = dataKey()
+    const started = nuxtRun(key)
     const reading = pipeline()
     // The pipeline counts its run before its first `await`.
     const run = runs
-    const current = (): boolean => run === runs && dataKey() === key
+    const current = (): boolean => run === runs && dataKey() === key && nuxtRun(key) === started
     try {
       const result = await reading
       if (!current()) return
