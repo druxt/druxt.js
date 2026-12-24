@@ -663,7 +663,8 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
       asyncData.error.value = undefined
     } catch (err) {
       if (!current()) return
-      asyncData.error.value = err as typeof asyncData.error.value
+      // As Nuxt's own run does: a plain object a module throws becomes an error, with a message.
+      asyncData.error.value = createError(err as Parameters<typeof createError>[0]) as typeof asyncData.error.value
     }
   }
   // Restores the state from a payload, once per payload, and notes whether the restore missed.
