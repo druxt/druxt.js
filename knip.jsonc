@@ -5,7 +5,8 @@
     "packages/blocks/**",
     "packages/breadcrumb/**",
     "packages/docgen/**",
-    "packages/entity/**",
+    "packages/entity/templates/**",
+    "packages/entity/test/**",
     "packages/menu/**",
     "packages/site/**",
     "packages/views/**",
@@ -44,6 +45,11 @@
     "packages/client": {
       // The types of http-cache-semantics, which the cache imports as a type only and loads on first use.
       "ignoreDependencies": ["@types/http-cache-semantics"],
+    },
+    "packages/entity": {
+      "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
+      // nitropack: Nuxt's own server runtime, imported for defineNitroPlugin() and useStorage().
+      "ignoreDependencies": ["nitropack"],
     },
     "packages/schema": {
       "entry": [
