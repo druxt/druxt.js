@@ -124,9 +124,6 @@ export default defineEventHandler(async (event) => {
   // The grant is a string. A list of one would read as its item here, and then match none of the checks below.
   const fields = typeof body.grant_type === 'string' ? GRANTS.get(body.grant_type) : undefined
   if (!fields) throw createError({ statusCode: 400, statusMessage: 'Unsupported grant type' })
-  if (body.grant_type === 'password' && (!body.username || !body.password)) {
-    throw createError({ statusCode: 400, statusMessage: 'Invalid username or password' })
-  }
 
   const config = useRuntimeConfig(event)
   const { baseUrl, auth } = config.public.druxt as unknown as DruxtPublicConfig
@@ -143,6 +140,12 @@ export default defineEventHandler(async (event) => {
   // never leaves the browser signed in as the last user.
   if (session && body.grant_type !== 'refresh_token') clearSession(event)
 
+  // A sign-in with no user name or no password is a sign-in too, and one Drupal is not asked about. It comes after
+  // the line above, so it ends the session before it as any other refused sign-in does.
+  if (body.grant_type === 'password' && (!body.username || !body.password)) {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid username or password' })
+  }
+
   // The confidential Consumer. The secret belongs to this one.
   const confidential = auth.passwordClientId || auth.clientId
   const given: Record<string, string | undefined> = { ...body }
@@ -150,7 +153,12 @@ export default defineEventHandler(async (event) => {
   if (session && body.grant_type === 'refresh_token') {
     // The refresh token and the Consumer come from the session's own cookies, never from what the browser says.
     given.refresh_token = sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken)
-    if (!given.refresh_token) throw createError({ statusCode: 401, statusMessage: 'No session to refresh' })
+    if (!given.refresh_token) {
+      // A session with no refresh token, as a Consumer without the refresh grant issues it, can't go on once its
+      // access token is refused. Its cookies go, the marker among them, so the browser stops reading as signed in.
+      clearSession(event)
+      throw createError({ statusCode: 401, statusMessage: 'No session to refresh' })
+    }
     const issuer = sessionCookie(event, AUTH_STORAGE_KEYS.clientId)
     if (issuer && [auth.clientId, auth.passwordClientId].includes(issuer)) clientId = issuer
   }

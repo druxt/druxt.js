@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { defineComponent } from 'vue'
-import { useNuxtApp, useRouter } from '#imports'
-import { druxtLink } from '@druxt/core/runtime'
+import { defineComponent, h } from 'vue'
+import { useNuxtApp, useRouter, useRuntimeConfig } from '#imports'
+import { druxtLink, useDruxtSiteLink } from '@druxt/core/runtime'
 import { matchAnyPath, settle } from './helpers'
 
 /** The paths Nuxt was asked to prefetch, through its `link:prefetch` hook, while `run` runs. */
@@ -76,6 +76,29 @@ describe('druxtLink()', () => {
     }
   })
 
+  // A target other than this window is the browser's to follow: a parent frame, the top window or a named one. The
+  // router would change this frame's route in its place.
+  it.each(['_parent', '_TOP', 'preview'])('leaves a link with the target %s to the browser', async (target) => {
+    matchAnyPath()
+    const visited: string[] = []
+    let prevented: boolean | undefined
+    // The parent sees the click after the link has, and stops the test page from following it.
+    const onClick = (event: MouseEvent) => {
+      prevented = event.defaultPrevented
+      event.preventDefault()
+    }
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('div', { onClick }, [druxtLink('/en/articles', { class: 'link', target }, 'Articles')]) }), { route: '/' })
+    const stop = useRouter().beforeEach((to) => { visited.push(to.path) })
+    try {
+      await wrapper.find('a.link').trigger('click')
+      await settle()
+      expect(visited).toEqual([])
+      expect(prevented).toBe(false)
+    } finally {
+      stop()
+    }
+  })
+
   it.each(['pointerenter', 'focus'])('runs a %s handler the caller gives, then prefetches', async (event) => {
     matchAnyPath()
     const order: string[] = []
@@ -103,5 +126,30 @@ describe('druxtLink()', () => {
     })).toEqual(['/en/list'])
     expect(first).toHaveBeenCalledTimes(1)
     expect(second).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('useDruxtSiteLink()', () => {
+  // Drupal is served under a path, and its address is left out of the pages. A page is then given the path alone.
+  it('tells a file under Drupal\'s base path when Drupal\'s address is hidden', async () => {
+    const druxt = useRuntimeConfig().public.druxt as Record<string, unknown>
+    const before = { baseUrl: druxt.baseUrl, baseUrlHidden: druxt.baseUrlHidden, proxy: druxt.proxy }
+    Object.assign(druxt, { baseUrl: '/drupal', baseUrlHidden: true, proxy: { api: true, files: true } })
+    try {
+      let siteLink: ReturnType<typeof useDruxtSiteLink> = () => undefined
+      await mountSuspended(defineComponent({
+        setup: () => {
+          siteLink = useDruxtSiteLink()
+          return () => h('div')
+        },
+      }), { route: '/' })
+      for (const url of ['/drupal/sites/default/files/guide.pdf', 'http://localhost:3000/drupal/sites/default/files/guide.pdf']) {
+        // An `href`, which the browser follows, and no `to`, which the router would.
+        expect(siteLink(url), url).toEqual({ href: expect.stringMatching(/\/sites\/default\/files\/guide\.pdf$/) })
+      }
+    } finally {
+      Object.assign(druxt, before)
+      if (before.baseUrlHidden === undefined) delete druxt.baseUrlHidden
+    }
   })
 })
