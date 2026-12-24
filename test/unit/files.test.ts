@@ -103,6 +103,12 @@ describe('resolveFileUrlsInHtml()', () => {
     expect(resolveFileUrlsInHtml('<div data-note=\'src="x"\' SRC = "/sites/default/files/a.png"></div>', resolve({ baseUrl }))).toBe(`<div data-note='src="x"' SRC = "${baseUrl}/sites/default/files/a.png"></div>`)
   })
 
+  it('resolves what follows a comment, however HTML closes it, and what follows a self-closed tag in an SVG', () => {
+    const image = '<img src="/sites/default/files/a.png">'
+    const before = ['<!-- x -->', '<!-- x --!>', '<!---->', '<!-->', '<!--->', '<svg><script/></svg>', '<svg><style type="text/css" /></svg>']
+    for (const text of before) expect(resolveFileUrlsInHtml(`${text}${image}`, resolve({ baseUrl })), text).toBe(`${text}<img src="${baseUrl}/sites/default/files/a.png">`)
+  })
+
   it('reads long markup with unclosed tags and quotes in a moment', () => {
     const started = performance.now()
     for (const part of ['<a "', '<a \'', '<a', '<a src="/sites/default/files/', ' src=', '<!--', '<!-- -', '<script>', '<script ', '</script']) resolveFileUrlsInHtml(part.repeat(40_000), resolve({ baseUrl }))

@@ -437,7 +437,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   const produced = new WeakSet<DruxtModulePayload>()
   const nuxtApp = useNuxtApp()
   const druxtClient = useDruxtClient()
-  /** The results this app produced since the client's caches were last cleared. */
+  /** The results of the reads this app started since the client's caches were last cleared. */
   const producedHere = (): WeakSet<DruxtModulePayload> => {
     const generation = druxtClient.cacheGeneration || 0
     let held = producedByApp.get(nuxtApp)
@@ -501,6 +501,9 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
 
   // One read: load the config, choose the wrapper, read its settings, load the data, and build the payload.
   const read = async (run: DruxtModuleRun): Promise<DruxtModulePayload> => {
+    // Taken before the first `await`. The stores do not keep what a read brings back after a cache clear, so its result
+    // counts for the caches it started with.
+    const producedNow = producedHere()
     try {
       await contract.fetchConfig?.(ctx, run)
     } catch (err) {
@@ -528,7 +531,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
       state: Object.fromEntries(Object.entries(contract.state || {}).map(([key, state]) => [key, serializable(toRaw(state.value))])),
     }
     produced.add(result)
-    producedHere().add(result)
+    producedNow.add(result)
     return result
   }
 
