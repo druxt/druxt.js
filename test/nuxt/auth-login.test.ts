@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h, resolveComponent } from 'vue'
+import { defineComponent, h, nextTick, resolveComponent } from 'vue'
 import { useNuxtApp, useRouter, useState } from '#imports'
 // Auto-imported only when druxt.auth is set, which the typecheck app does not set.
 import { DRUXT_AUTH_SIGNED_IN, useDruxtAuth } from '../../packages/core/src/runtime/auth'
@@ -104,6 +104,47 @@ describe('DruxtAuthLogin', () => {
 
     const flow = JSON.parse(sessionStorage.getItem(FLOW_KEY) || '{}') as { redirect?: string }
     expect(flow.redirect).toBe('/')
+  })
+
+  it('shows a message and emits error when the Drupal sign-in could not start', async () => {
+    vi.stubGlobal('fetch', drupal({ 'GET /jsonapi': index() }).fetch)
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+    // A browser gives a page no Web Crypto on plain HTTP off localhost, and the sign-in needs it.
+    vi.spyOn(useNuxtApp().$druxt.auth!, 'authorize').mockRejectedValue(new TypeError('crypto.subtle is undefined'))
+
+    const onError = vi.fn()
+    const wrapper = await mountLogin({ onError })
+    await settle()
+    await wrapper.find('button.druxt-auth-login__drupal').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
+
+    expect(wrapper.find('[role="alert"]').text()).toBe('Sign in failed. Try again.')
+    expect(onError).toHaveBeenCalledWith('Sign in failed. Try again.')
+    expect(assign).not.toHaveBeenCalled()
+    // The visitor can try again.
+    expect(wrapper.find('button.druxt-auth-login__drupal').attributes('disabled')).toBeUndefined()
+  })
+
+  it('starts one Drupal sign-in however often the button is clicked, and holds the form while it starts', async () => {
+    vi.stubGlobal('fetch', drupal({ 'GET /jsonapi': index() }).fetch)
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
+    let start!: (flow: { url: string, state: string, verifier: string }) => void
+    const authorize = vi.spyOn(useNuxtApp().$druxt.auth!, 'authorize').mockImplementation(() => new Promise((resolve) => { start = resolve }))
+
+    const wrapper = await mountLogin()
+    await settle()
+    // Two clicks before the page has rendered again, as a double click sends them.
+    const button = wrapper.find('button.druxt-auth-login__drupal').element as HTMLButtonElement
+    button.click()
+    button.click()
+    await settle(() => expect(wrapper.find('button.druxt-auth-login__drupal').attributes('disabled')).toBeDefined())
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(authorize).toHaveBeenCalledTimes(1)
+
+    start({ url: `${BASE_URL}/oauth/authorize?state=one`, state: 'one', verifier: 'v' })
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(1))
+    // The form is usable again, for a visitor the browser brings back to this page from its cache.
+    await settle(() => expect(wrapper.find('button.druxt-auth-login__drupal').attributes('disabled')).toBeUndefined())
   })
 
   it('a redirect prop overrides the default target', async () => {
@@ -388,6 +429,20 @@ describe('useDruxtAuth()', () => {
     expect(tokenRequests()).toHaveLength(1)
     expect(useNuxtApp().$druxt.auth!.accessToken).toBe('second-access')
     expect(useState('druxt-auth-user').value).toMatchObject({ name: 'Other' })
+  })
+
+  it('gives no user once the session has ended on the page, though no one signed out', async () => {
+    signInAs('First')
+    const auth = await composable()
+    expect(auth.user.value).toMatchObject({ name: 'First' })
+    // The session ends, such as on a refused refresh. Nothing told the page's state.
+    useNuxtApp().$druxt.auth!.clearTokens()
+    await nextTick()
+    expect(auth.loggedIn.value).toBe(false)
+    expect(auth.user.value).toBeNull()
+    // A sign-in gives the next user.
+    await auth.loginWithPassword({ username: 'other', password: 'secret' })
+    expect(auth.user.value).toMatchObject({ name: 'Other' })
   })
 
   it('leaves no user from a session that ended on the page when a sign-in fails', async () => {

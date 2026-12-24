@@ -77,9 +77,20 @@ export default defineComponent({
         busy.value = false
       }
     }
+    // It holds the form while the sign-in starts, and no longer: the browser can bring a visitor back to this page
+    // from its cache, where the form must work. A sign-in that could not start is shown, as a failed password is.
     const signInWithDrupal = async (): Promise<void> => {
       if (busy.value || loggedIn.value) return
-      return auth.loginWithDrupal(target.value)
+      busy.value = true
+      errorMessage.value = null
+      try {
+        await auth.loginWithDrupal(target.value)
+      } catch (error) {
+        errorMessage.value = readError(error)
+        emit('error', errorMessage.value)
+      } finally {
+        busy.value = false
+      }
     }
     // Signing out goes back to the page the visitor is on, which then shows the form.
     const signOut = async (): Promise<void> => {

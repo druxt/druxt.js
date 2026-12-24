@@ -9,8 +9,10 @@ vi.mock('#imports', () => ({ useRuntimeConfig: () => ({ public: { druxt: { baseU
 vi.mock('../../packages/core/src/runtime/server/client', () => ({
   useDruxtServerClient: async () => ({
     get: async () => {
-      if (runtime.answer instanceof Error) throw runtime.answer
-      return runtime.answer
+      // A function answers each read in its own time.
+      const answer = typeof runtime.answer === 'function' ? await (runtime.answer as () => unknown)() : runtime.answer
+      if (answer instanceof Error) throw answer
+      return answer
     },
   }),
 }))
@@ -61,6 +63,30 @@ describe('the decoupled settings plugin', () => {
     await again()
     expect(await storage.getItem('decoupled-settings:assets')).toBeNull()
     expect(await storage.getItem('settings:default')).toEqual({ public: {}, server: {} })
+  })
+
+  it('reads one at a time, so two cache clears leave what the later read found', async () => {
+    // A driver that takes a moment over each operation, as one on a network does.
+    const inner = createStorage()
+    const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+    const slow = {
+      getItem: async (key: string) => { await wait(5); return inner.getItem(key) },
+      setItem: async (key: string, value: never) => { await wait(5); return inner.setItem(key, value) },
+      removeItem: async (key: string) => { await wait(5); return inner.removeItem(key) },
+    } as unknown as Storage
+    runtime.answer = read
+    const again = await start(slow)
+    expect(await inner.getItem('decoupled-settings:assets')).toEqual({ logo: 'https://drupal.test/logo.svg' })
+
+    // Drupal answers the first clear late, with the settings. It refuses the second, which asked after it, at once.
+    const answers = [async () => { await wait(9); return read }, async () => { await wait(2); return refused() }]
+    runtime.answer = () => answers.shift()!()
+    await Promise.all([again(), again()])
+    await wait(40)
+    // Without the wait for the first read, the logo's URL stayed in the settings while its file was gone.
+    expect(await inner.getItem('decoupled-settings:assets')).toBeNull()
+    expect(await inner.getItem('settings:default')).toEqual({ public: {}, server: {} })
+    expect(answers).toHaveLength(0)
   })
 
   it('leaves another fetcher\'s settings alone on a Drupal that never published any', async () => {

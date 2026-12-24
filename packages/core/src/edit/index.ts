@@ -58,8 +58,8 @@ export interface DruxtEditError {
 export type DruxtDraftStatus = 'idle' | 'saving' | 'saved' | 'staged' | 'failed'
 
 /**
- * Gets the status of a draft that has changed. A staged draft that changes is idle again, so a batch save sends it
- * again.
+ * Gets the status of a draft that has changed. A staged draft that changes is idle again, so a batch save sends the
+ * edits it then has. A draft set back to the pristine resource has none: the destination keeps what it took.
  */
 const restage = (status: DruxtDraftStatus): DruxtDraftStatus => (status === 'staged' ? 'idle' : status)
 
@@ -499,7 +499,7 @@ export function rebaseDraft(draft: DruxtDraft, pristine: DruxtEditResource): Dru
  *
  * Without one, the destination staged the change elsewhere. Drupal does not hold the edits, so they stay. The draft is
  * `staged` when it still holds what was sent. A draft that changed while the write ran is `idle`, so a batch save
- * sends it again.
+ * sends the edits it then has. One set back to the pristine resource has none, and the destination keeps what it took.
  *
  * @param draft - The draft, as it was while saving.
  * @param sent - What the save sent.
@@ -560,9 +560,10 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
  */
 export function findDraft(drafts: DruxtDrafts, anchor: DruxtAnchorDescriptor): DruxtDraftMatch | undefined {
   if (!anchor.entity) return undefined
-  const draft = Object.values(drafts).find((candidate) => candidate.id === anchor.entity
-    && (!anchor.type || candidate.type === anchor.type)
-    && (!anchor.langcode || !candidate.langcode || candidate.langcode === anchor.langcode))
+  const candidates = Object.values(drafts).filter((candidate) => candidate.id === anchor.entity && (!anchor.type || candidate.type === anchor.type))
+  // The draft in the anchor's language comes before one opened with no language, whichever was opened first.
+  const draft = (anchor.langcode && candidates.find((candidate) => candidate.langcode === anchor.langcode))
+    || candidates.find((candidate) => !anchor.langcode || !candidate.langcode)
   if (!draft) return undefined
   const field = anchor.field ? draftField(draft, anchor.field) : undefined
   if (!field || typeof anchor.delta !== 'number') return { draft, ...(field ? { field } : {}) }

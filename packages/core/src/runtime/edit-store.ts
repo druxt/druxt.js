@@ -467,6 +467,9 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * A new entity's draft that no editor holds is never sent, as no one can see what it would create. That holds for a
    * draft named in `keys` too, whose outcome is then `skipped: 'unheld'`.
    *
+   * Each draft is read again when its turn comes. With no `keys`, one that another save has sent by then is left out,
+   * so two batches that overlap send it once. A draft named in `keys` is always sent.
+   *
    * @param keys - The drafts' keys. Every changed draft when not given.
    * @param options - What `save()` takes, for each.
    * @returns How each went, in order.
@@ -479,6 +482,8 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
       // The draft is read when its turn comes. Its last editor may have left while an earlier draft was written.
       const draft = drafts[key]
       if (draft && !draft.pristine.id && !holders.get(key)?.size) outcomes.push({ ok: false, key, errors: [], skipped: 'unheld' })
+      // Another save took it while an earlier draft was written: it is clean, staged or gone. No one named it.
+      else if (!keys && !(draft && sendable(draft))) continue
       else outcomes.push(await save(key, options))
     }
     return outcomes

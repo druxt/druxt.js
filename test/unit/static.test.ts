@@ -68,6 +68,19 @@ describe('the files a static build copies', () => {
     ])
   })
 
+  it('finds a path that follows a closing bracket with nothing between them', () => {
+    const files = fileCollector('/')
+    // Minified CSS puts one rule straight after another, and a value can list two images.
+    files.scan('<style>.a{background:url(/sites/default/files/a.png)}.b{background:url(/sites/default/files/b.png)}</style>')
+    files.scan('<div style="background:url(/sites/default/files/c.png),url(/sites/default/files/d(1).png)"></div>')
+    expect(files.files.map((file) => file.file)).toEqual([
+      '/sites/default/files/a.png',
+      '/sites/default/files/b.png',
+      '/sites/default/files/c.png',
+      '/sites/default/files/d(1).png',
+    ])
+  })
+
   it('reads the paths under the app\'s base URL', () => {
     const files = fileCollector('/docs/')
     files.scan('<img src="/docs/sites/default/files/a.jpg"><img src="/sites/default/files/b.jpg">')

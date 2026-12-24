@@ -48,6 +48,24 @@ describe('the settings asset route', () => {
     expect(response.headers.get('cache-control')).toBe('public, max-age=3600')
   })
 
+  it('answers a file with a policy that runs no script in it, in place of the host\'s own', async () => {
+    stored.assets = { logo: 'https://cdn.test/logo.svg' }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.cookie)</script></svg>'
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(svg, { status: 200, headers: [['content-type', 'image/svg+xml'], ['content-security-policy', 'default-src *']] })))
+    const response = await (await serve())(visit('logo.svg'))
+    // The file is the host's, as it sent it. A visitor who opens its URL gets it in a sandbox, where its script never runs.
+    expect(await response.text()).toBe(svg)
+    expect(response.headers.get('content-security-policy')).toBe('sandbox; default-src \'none\'; style-src \'unsafe-inline\'')
+  })
+
+  it('keeps an answer that failed out of every cache', async () => {
+    stored.assets = { logo: 'https://cdn.test/logo.svg' }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503, headers: [['content-type', 'text/plain'], ['cache-control', 'public, max-age=86400']] })))
+    const response = await (await serve())(visit('logo.svg'))
+    expect(response.status).toBe(503)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+  })
+
   it('answers 404 for a name it does not know, and for a file the settings do not name', async () => {
     stored.assets = { logo: 'https://cdn.test/logo.svg' }
     const fetch = vi.fn()

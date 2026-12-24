@@ -5,6 +5,7 @@ import { useNuxtApp } from '#imports'
 // Auto-imported only when druxt.auth is set, which the typecheck app does not set.
 import { useDruxtAuth } from '../../packages/core/src/runtime/auth'
 import DruxtAuthCallback from '../../packages/core/src/runtime/pages/DruxtAuthCallback'
+import { sitePath } from '../../packages/core/src/runtime/utils/site-path'
 import { drupal, index, json } from '../unit/fake-drupal'
 import type { Call } from '../unit/fake-drupal'
 import { settle } from './helpers'
@@ -123,8 +124,24 @@ describe('useDruxtAuth().handleCallback(), for a visitor already signed in', () 
   })
 })
 
+describe('sitePath()', () => {
+  it.each(['/', '/account', '/account?tab=edits#latest', '/a b', '/ a', '/a\t/b', '/a//b'])('keeps %j, a path on this site', (path) => {
+    expect(sitePath(path)).toBe(path)
+  })
+
+  it.each(['https://elsewhere.example/account', '//elsewhere.example', '/\\elsewhere.example', 'account', ''])('gives the front page for %j, which is no path on this site', (path) => {
+    expect(sitePath(path)).toBe('/')
+  })
+
+  // A browser drops a tab or a line break from a URL, and Nuxt reads white space between two slashes as none. Either
+  // way the path names another host, and Nuxt refuses to go there.
+  it.each(['/\t/elsewhere.example', '/\n/elsewhere.example', '/\r\\elsewhere.example', '/ /elsewhere.example', '/\u00A0/elsewhere.example', '/\u2028/elsewhere.example', '/ \t /elsewhere.example'])('gives the front page for %j, whose two slashes have only white space between them', (path) => {
+    expect(sitePath(path)).toBe('/')
+  })
+})
+
 describe('the page a sign-in returns to', () => {
-  it.each(['https://elsewhere.example/account', '//elsewhere.example/account', '/\\elsewhere.example', 'account'])('is the front page for a redirect of %s, which is no path on this site', async (redirect) => {
+  it.each(['https://elsewhere.example/account', '//elsewhere.example/account', '/\\elsewhere.example', 'account', '/\t/elsewhere.example', '/ /elsewhere.example'])('is the front page for a redirect of %j, which is no path on this site', async (redirect) => {
     startFlow({ redirect })
     await (await auth()).handleCallback({ code: 'the-code', state: 'expected-state' })
     expect(useNuxtApp().$druxt.auth!.loggedIn).toBe(true)
