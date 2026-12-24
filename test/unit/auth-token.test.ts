@@ -247,7 +247,8 @@ describe('POST /api/_druxt/auth/token, holding the session', () => {
       answer(next())
       expect(await Promise.all([first, second])).toEqual([{ token_type: 'Bearer', expires_in: 300 }, { token_type: 'Bearer', expires_in: 300 }])
       clock.mockReturnValue(1_020_000)
-      expect(await handler(event())).toEqual({ token_type: 'Bearer', expires_in: 300 })
+      // Drupal answered nine seconds ago, so the token has that much less to run.
+      expect(await handler(event())).toEqual({ token_type: 'Bearer', expires_in: 291 })
       expect(drupal).toHaveBeenCalledTimes(1)
       clock.mockReturnValue(1_022_000)
       void handler(event())
@@ -268,7 +269,8 @@ describe('POST /api/_druxt/auth/token, holding the session', () => {
         expect(state.set['druxt.auth.session']?.value).toBe('1005000')
         state.set = {}
         clock.mockReturnValue(1_006_000)
-        expect(await handler(event())).toEqual({ token_type: 'Bearer', expires_in: 5 })
+        // The token has expired since, so none of its five seconds are left.
+        expect(await handler(event())).toEqual({ token_type: 'Bearer', expires_in: 0 })
         expect(drupal).toHaveBeenCalledTimes(1)
         expect(state.set['druxt.auth.session']?.value).toBe('1005000')
         expect(state.set['druxt.auth.expires_at']?.value).toBe('1005000')

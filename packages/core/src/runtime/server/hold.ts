@@ -45,6 +45,8 @@ interface Held<T> {
   value: T
   /** When it expires, in milliseconds. Not set for a value held until a clear. */
   expires?: number
+  /** The last clear when the read started. Not set before the hold's first clear. */
+  cleared?: string
 }
 
 /** Site configuration read from Drupal, held for the process, by key. */
@@ -60,9 +62,15 @@ export interface DruxtConfigHold<T> {
   clear(): Promise<void>
 }
 
-// The first part of the storage keys Druxt keeps Drupal's settings under: `settings:<connection>` for the two tiers, and
-// `decoupled-settings:assets` for the files they point at. No hold may take either as its name.
-const RESERVED_NAMES = ['settings', 'decoupled-settings']
+// The first part of the storage key that names a hold's last clear, `cleared:<name>`.
+const CLEARED = 'cleared'
+
+// The first part of the storage keys Druxt keeps its own entries under. No hold may take one as its name.
+//
+// - `settings:<connection>` is for the two tiers of Drupal's settings.
+// - `decoupled-settings:assets` is for the files they point at.
+// - `cleared:<name>` is for each hold's last clear.
+const RESERVED_NAMES = ['settings', 'decoupled-settings', CLEARED]
 
 /**
  * Holds site configuration read from Drupal, once per build and key.
@@ -72,10 +80,12 @@ const RESERVED_NAMES = ['settings', 'decoupled-settings']
  * everyone.
  *
  * - Concurrent reads of one key share a request.
- * - A read that spans a clear is handed to its callers but not held.
+ * - A read that spans a clear is handed to its callers but not held. With a storage that instances share, it can be
+ *   any instance's clear.
  * - A failed read stands for `failureMaxAge` seconds, so a failing Drupal is not read again on every render.
  * - Each value is stored under `<name>:<buildId>:<key>`, with `-` for an empty key.
- * - A clear removes every key under `<name>:`.
+ * - A clear removes every key under `<name>:`, and names itself under `cleared:<name>`. An entry read before the last
+ *   clear counts as none, even one that was stored after it.
  * - A read of `undefined` is held, and answered, as `null`.
  *
  * Each consumer clears its hold on the `druxt:cache:clear` Nitro hook, as entity's server plugin does for its date
@@ -101,8 +111,8 @@ export const createDruxtConfigHold = <T>({ storage, buildId, name, read, failure
   // Nor may it hold a character a driver reads as more than itself, such as a question mark.
   // A name of dots alone is a path segment to a driver, which may refuse it.
   if (!/^[\w.-]+$/.test(name || '') || /^\.+$/.test(name)) throw new TypeError(`[druxt] createDruxtConfigHold() needs a name of letters, digits, dots, dashes and underscores, such as 'date-formats', not '${name}'.`)
-  // Druxt keeps Drupal's settings in the same storage, under these names. A hold of either would sweep them on a clear.
-  if (RESERVED_NAMES.includes(name)) throw new TypeError(`[druxt] createDruxtConfigHold() can't take the name '${name}', which Druxt keeps Drupal's settings under. Give the hold a name of its own, such as 'date-formats'.`)
+  // Druxt keeps entries of its own in the same storage, under these names. A hold of one would sweep them on a clear.
+  if (RESERVED_NAMES.includes(name)) throw new TypeError(`[druxt] createDruxtConfigHold() can't take the name '${name}', which Druxt keeps its own entries under. Give the hold a name of its own, such as 'date-formats'.`)
   // One part of a storage key. The empty part is held as a dash, and a part that starts with a dash gains one. Any
   // character a driver reads as a separator, or drops, is encoded. So no two parts share an entry.
   //
@@ -113,6 +123,7 @@ export const createDruxtConfigHold = <T>({ storage, buildId, name, read, failure
     return /^\.\.?$/.test(encoded) ? encoded.replace(/\./g, '%2E') : encoded
   }
   const storageKey = (key: string) => `${name}:${part(buildId)}:${part(key)}`
+  const clearedKey = `${CLEARED}:${name}`
   // Each clear moves this on, so a read that started before the clear is not held.
   let generation = 0
   const pending = new Map<string, Promise<DruxtHeld<T>>>()
@@ -121,8 +132,9 @@ export const createDruxtConfigHold = <T>({ storage, buildId, name, read, failure
 
   // Reads a key: from storage, else from a failure that still stands, else from Drupal.
   const fetch = async (key: string, since: number): Promise<DruxtHeld<T>> => {
-    const held = await storage.getItem<Held<DruxtHeld<T>>>(storageKey(key))
-    if (held && typeof held === 'object' && 'value' in held && (held.expires === undefined || held.expires > Date.now())) return held.value
+    // The last clear is read before Drupal is. It may be another instance's, on a storage that instances share.
+    const [held, cleared] = await Promise.all([storage.getItem<Held<DruxtHeld<T>>>(storageKey(key)), storage.getItem<string>(clearedKey)])
+    if (held && typeof held === 'object' && 'value' in held && held.cleared === (cleared ?? undefined) && (held.expires === undefined || held.expires > Date.now())) return held.value
     const failed = failures.get(key)
     if (failed && failed.until > Date.now()) throw failed.error
     let result: DruxtConfigRead<T>
@@ -137,7 +149,7 @@ export const createDruxtConfigHold = <T>({ storage, buildId, name, read, failure
     const { maxAge } = result
     // `undefined` is held as null, so a JSON driver keeps the key and the entry counts as held.
     const value = (result.value === undefined ? null : result.value) as DruxtHeld<T>
-    if (since === generation) await storage.setItem<Held<DruxtHeld<T>>>(storageKey(key), { value, ...(maxAge ? { expires: Date.now() + maxAge * 1000 } : {}) })
+    if (since === generation) await storage.setItem<Held<DruxtHeld<T>>>(storageKey(key), { value, ...(maxAge ? { expires: Date.now() + maxAge * 1000 } : {}), ...(cleared ? { cleared } : {}) })
     return value
   }
 
@@ -155,6 +167,9 @@ export const createDruxtConfigHold = <T>({ storage, buildId, name, read, failure
       generation += 1
       pending.clear()
       failures.clear()
+      // The clear is named first. A read that started before it, here or on another instance, may still be stored after
+      // the keys are removed, and then counts as none.
+      await storage.setItem(clearedKey, crypto.randomUUID())
       // Every build's keys are removed. A driver may ignore the base, so only this hold's keys are removed.
       const keys = await storage.getKeys(`${name}:`)
       await Promise.all(keys.map((k) => storage.removeItem(k)))

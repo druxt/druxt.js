@@ -45,6 +45,7 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  *   site.
  * - A cookie for Drupal's host is set for this site's host.
  * - A cookie for a path below Drupal's base path is set for the same path on this site.
+ * - Below an `app.baseURL` such as `/app/`, a moved `Location` and a cookie's path are below it too.
  * - The response's encoding and length headers are recomputed. The rest come back as Drupal sent them.
  * - The body is written no faster than the browser takes it. So a large file is not queued in memory for a slow
  *   browser.
@@ -82,6 +83,8 @@ export default defineEventHandler((event) => {
   }, trust, getRequestHeader(event, 'connection')), holdsSession(event) && !event.path.startsWith('/oauth/token'), proxy?.sessionCookie)
   const stream = payloadMethods.has(event.method)
   const site = hostname(host)
+  // Nitro takes the app's base URL off the path before this handler. So it goes back on what the browser follows.
+  const mount = useRuntimeConfig(event).app?.baseURL || ''
   return sendProxy(event, target, {
     fetchOptions: {
       method: event.method,
@@ -98,9 +101,9 @@ export default defineEventHandler((event) => {
       for (const name of responseHopHeaders(response.headers.get('connection'))) removeResponseHeader(event, name)
       // The `Location` is read from the response as it stands, so one that was just removed stays out.
       const location = getResponseHeader(event, 'location')
-      if (location) setResponseHeader(event, 'location', proxyLocation(String(location), baseUrl))
+      if (location) setResponseHeader(event, 'location', proxyLocation(String(location), baseUrl, mount))
       const cookies = getResponseHeader(event, 'set-cookie')
-      if (cookies) setResponseHeader(event, 'set-cookie', (Array.isArray(cookies) ? cookies : [String(cookies)]).map((cookie) => proxyCookie(cookie, backend, site, basePath)))
+      if (cookies) setResponseHeader(event, 'set-cookie', (Array.isArray(cookies) ? cookies : [String(cookies)]).map((cookie) => proxyCookie(cookie, backend, site, basePath, mount)))
       // The headers are final by now. h3 would write the body without waiting for the browser. So the body is written
       // and the response ended here, and h3 then sends nothing more.
       await sendProxyBody(event.node.res, response.body as AsyncIterable<Uint8Array> | null)

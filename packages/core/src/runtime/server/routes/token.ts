@@ -40,31 +40,6 @@ const GRANTS = new Map<string, string[]>([
   ['authorization_code', ['code', 'code_verifier', 'redirect_uri']],
 ])
 
-/**
- * POST /api/_druxt/auth/token: the token requests the browser makes for the password grant.
- *
- * A confidential Consumer's secret is added here, where the browser never sees it. It comes from the private runtime
- * config or `DRUXT_AUTH_CLIENT_SECRET`. With no secret, as for a public Consumer, none is sent and Drupal decides.
- *
- * A refused request answers with Drupal's status, and only its error and message. With `auth.password: false` the
- * password grant is refused with a 400.
- *
- * When the site's server holds the session, as behind the proxy with `exposeToken` off, the route does more:
- *
- * - It also makes the authorization code grant.
- * - It keeps the tokens in httpOnly cookies on the site, and answers none of them.
- * - It refreshes with the refresh token and the Consumer that its cookies hold. A refused refresh clears the
- *   session.
- * - A sign-in, by password or by code, ends the session the browser had as it asks Drupal. So a sign-in that fails
- *   leaves no session.
- * - Its answer sets the session, so it takes requests from the site's own pages only. A request whose `Origin` names
- *   another site answers 403. So does one with no `Origin` whose `Sec-Fetch-Site` names another site. Drupal is not
- *   asked, and no cookie is changed.
- *
- * A token too large for a browser's cookie, past 4096 bytes, sets no cookie. The route answers 502 with
- * `DRUXT_E01007`, because the deployment's Drupal issued a token the site cannot keep. An oversized refresh ends
- * the session.
- */
 /** Drupal's answer to a token request. */
 interface Redeemed {
   status: number
@@ -117,6 +92,31 @@ const redeemOnce = (key: string, redeem: () => Promise<Redeemed>): Promise<Redee
   return answer
 }
 
+/**
+ * POST /api/_druxt/auth/token: the token requests the browser makes for the password grant.
+ *
+ * A confidential Consumer's secret is added here, where the browser never sees it. It comes from the private runtime
+ * config or `DRUXT_AUTH_CLIENT_SECRET`. With no secret, as for a public Consumer, none is sent and Drupal decides.
+ *
+ * A refused request answers with Drupal's status, and only its error and message. With `auth.password: false` the
+ * password grant is refused with a 400.
+ *
+ * When the site's server holds the session, as behind the proxy with `exposeToken` off, the route does more:
+ *
+ * - It also makes the authorization code grant.
+ * - It keeps the tokens in httpOnly cookies on the site, and answers none of them.
+ * - It refreshes with the refresh token and the Consumer that its cookies hold. A refused refresh clears the
+ *   session.
+ * - A sign-in, by password or by code, ends the session the browser had as it asks Drupal. So a sign-in that fails
+ *   leaves no session.
+ * - Its answer sets the session, so it takes requests from the site's own pages only. A request whose `Origin` names
+ *   another site answers 403. So does one with no `Origin` whose `Sec-Fetch-Site` names another site. Drupal is not
+ *   asked, and no cookie is changed.
+ *
+ * A token too large for a browser's cookie, past 4096 bytes, sets no cookie. The route answers 502 with
+ * `DRUXT_E01007`, because the deployment's Drupal issued a token the site cannot keep. An oversized refresh ends
+ * the session.
+ */
 export default defineEventHandler(async (event) => {
   const session = holdsSession(event)
   if (session) requireSameOrigin(event)
@@ -204,8 +204,9 @@ export default defineEventHandler(async (event) => {
       setResponseStatus(event, 502)
       return { error: 'server_error', message }
     }
-    // The browser learns when the session expires. It never gets a token.
-    return Object.fromEntries(Object.entries({ token_type: data.token_type, expires_in: data.expires_in }).filter(([, value]) => value !== undefined))
+    // The browser learns when the session expires. It never gets a token. A kept answer has the seconds that are left.
+    const left = data.expires_in == null ? undefined : Math.max(0, Number(data.expires_in) - Math.floor((Date.now() - response.at) / 1000))
+    return Object.fromEntries(Object.entries({ token_type: data.token_type, expires_in: left }).filter(([, value]) => value !== undefined))
   }
   // A 200 with no token, such as an HTML page, signed nobody in.
   if (response.ok && session) {

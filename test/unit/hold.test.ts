@@ -116,6 +116,42 @@ describe('createDruxtConfigHold()', () => {
     expect(await storage.getItem('date-formats:b1:en')).toBeNull()
   })
 
+  // Two instances of a site share one storage. Drupal's clear reaches one of them.
+  it('reads again after another instance cleared, though a read from before the clear was stored after it', async () => {
+    const storage = createStorage()
+    const stale = [{ ...FORMATS[0]!, id: 'stale' }]
+    let finish: (read: { value: typeof FORMATS }) => void = () => {}
+    const read = vi.fn<(prefix: string) => Promise<{ value: typeof FORMATS }>>().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve })).mockResolvedValue({ value: FORMATS })
+    const reader = createDateFormatHold({ storage, buildId: 'b1', read })
+    const cleared = createDateFormatHold({ storage, buildId: 'b1', read: async () => ({ value: FORMATS }) })
+    const spanning = reader.get('en')
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    await cleared.clear()
+    finish({ value: stale })
+    expect(await spanning).toEqual(stale)
+    expect(await cleared.get('en')).toEqual(FORMATS)
+    expect(await reader.get('en')).toEqual(FORMATS)
+    // What was read since the clear is held as before.
+    await reader.get('en')
+    expect(read.mock.calls.length).toBeLessThanOrEqual(2)
+  })
+
+  it('reads again after a clear, though the driver was still writing an entry from before it', async () => {
+    const storage = createStorage()
+    const setItem = storage.setItem.bind(storage)
+    let write: () => void = () => {}
+    vi.spyOn(storage, 'setItem').mockImplementationOnce((...args: Parameters<typeof setItem>) => new Promise((resolve) => { write = () => resolve(setItem(...args)) }))
+    const stale = [{ ...FORMATS[0]!, id: 'stale' }]
+    const read = vi.fn<(prefix: string) => Promise<{ value: typeof FORMATS }>>().mockResolvedValueOnce({ value: stale }).mockResolvedValue({ value: FORMATS })
+    const hold = createDateFormatHold({ storage, buildId: 'b1', read })
+    const first = hold.get('en')
+    await vi.waitFor(() => expect(storage.setItem).toHaveBeenCalledTimes(1))
+    await hold.clear()
+    write()
+    await first
+    expect(await hold.get('en')).toEqual(FORMATS)
+  })
+
   it('keys a language prefix left empty', async () => {
     const storage = createStorage()
     const hold = createDateFormatHold({ storage, buildId: 'b1', read: async () => ({ value: FORMATS }) })
@@ -196,7 +232,7 @@ describe('createDruxtConfigHold()', () => {
     expect(await blocks.get('olivero:en')).toEqual(['olivero:en'])
     expect((await storage.getKeys()).sort()).toEqual(['blocks:b1:olivero%3Aen', 'date-formats:b1:en'])
     await blocks.clear()
-    expect(await storage.getKeys()).toEqual(['date-formats:b1:en'])
+    expect((await storage.getKeys()).sort()).toEqual(['cleared:blocks', 'date-formats:b1:en'])
   })
 
   it('reads again over a stored entry that holds no value', async () => {
