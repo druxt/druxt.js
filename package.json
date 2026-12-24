@@ -17,6 +17,7 @@
     "build": "yarn workspaces foreach -A -t --include '@druxt/*' run build",
     "changeset": "changeset",
     "clean": "rimraf --glob 'packages/*/dist'",
+    "dev:example": "node scripts/dev-example.mjs",
     "lint": "eslint .",
     "lint:audit": "yarn npm audit --all --recursive --environment production --severity high",
     "lint:audit:full": "yarn npm audit --all --recursive",
