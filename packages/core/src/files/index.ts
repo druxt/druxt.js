@@ -188,14 +188,17 @@ export function resolveSiteLink(url: string, { hosts = [], basePath, fileUrl }: 
   return { to: `${target.pathname}${target.search}${target.hash}` }
 }
 
-// A tag, from its name to its end. A quoted value is read whole, so a `>` inside one does not end the tag. Text between
-// tags is not part of one, so words in it that look like an attribute are left alone.
-const TAG = /<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi
+// A comment, an element whose content is text (its tag, then its name and the content), or any other tag. A quoted value
+// is read whole, so a `>` inside one does not end the tag. Text between tags is not part of one, so words in it that look
+// like an attribute are left alone. A comment or a text element with no end runs to the end of the markup.
+const MARKUP = /<!--[\s\S]*?(?:-->|$)|(<(script|style|textarea)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(?=<\/\2[\s/>]|$)|<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi
 
-// A `src` or `href` attribute, in double or single quotes, whose value is a path in Drupal's files. The path is in the
-// public files, under a site directory, or in the private files. The value runs to the quote that opened it, so a file
-// name may hold the other quote.
-const FILE_ATTRIBUTE = /(\s(?:src|href)\s*=\s*)(?:"(\/(?:sites\/[^/"\s]+\/files|system\/files)\/[^"]*)"|'(\/(?:sites\/[^/'\s]+\/files|system\/files)\/[^']*)')/gi
+// An attribute and its value, from the space before it. The value runs to the quote that opened it, so a file name may
+// hold the other quote, and words in the value that look like an attribute are not read as one.
+const ATTRIBUTE = /(\s([^\s"'<>/=]+)\s*=\s*)(?:"([^"]*)"|'([^']*)'|[^\s"'>][^\s>]*)/g
+
+// An attribute's value that is a path in Drupal's files: the public files, under a site directory, or the private files.
+const FILE_VALUE = /^\/(?:sites\/[^/\s]+\/files|system\/files)\//i
 
 /**
  * Resolves the file URLs inside markup, such as an editor's inline image in a text field's processed HTML.
@@ -204,7 +207,8 @@ const FILE_ATTRIBUTE = /(\s(?:src|href)\s*=\s*)(?:"(\/(?:sites\/[^/"\s]+\/files|
  * `resolve`.
  * `resolve` is, for example, `resolveFileUrl()` with the site's options.
  *
- * The rest of the markup is left byte for byte, so the server and the browser render the same.
+ * The rest of the markup is left byte for byte, so the server and the browser render the same. That includes comments,
+ * and the text of a `<script>`, `<style>` or `<textarea>`.
  *
  * @param html - The markup.
  * @param resolve - What a file path becomes.
@@ -215,6 +219,14 @@ const FILE_ATTRIBUTE = /(\s(?:src|href)\s*=\s*)(?:"(\/(?:sites\/[^/"\s]+\/files|
  * // '<img src="https://drupal.example.com/sites/default/files/a.png">'
  */
 export function resolveFileUrlsInHtml(html: string, resolve: (url: string) => string): string {
-  return html.replace(TAG, (tag) => tag.replace(FILE_ATTRIBUTE, (_match, lead: string, double: string | undefined, single: string | undefined) =>
-    double === undefined ? `${lead}'${resolve(single!)}'` : `${lead}"${resolve(double)}"`))
+  const resolveTag = (tag: string): string => tag.replace(ATTRIBUTE, (attribute: string, lead: string, name: string, double?: string, single?: string) => {
+    const value = double ?? single
+    if (value === undefined || !/^(?:src|href)$/i.test(name) || !FILE_VALUE.test(value)) return attribute
+    const quote = double === undefined ? '\'' : '"'
+    return `${lead}${quote}${resolve(value)}${quote}`
+  })
+  return html.replace(MARKUP, (match: string, textTag?: string, _name?: string, text?: string) => {
+    if (match.startsWith('<!--')) return match
+    return textTag === undefined ? resolveTag(match) : `${resolveTag(textTag)}${text}`
+  })
 }

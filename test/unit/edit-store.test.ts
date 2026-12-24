@@ -373,6 +373,23 @@ describe('useDruxtEditStore()', () => {
     }
   })
 
+  it('keeps a staged draft staged when an editor opens it with the same save settings, written another way', async () => {
+    const { edits } = setup({ destination: 'review' })
+    const save = vi.fn(async () => {})
+    edits.addDestination(defineDruxtEditDestination({ name: 'review', save }))
+    const key = edits.open(target, pristine, { fields: ['title', 'status'] })
+    edits.edit(key, 'title', 'Edited')
+    expect(await edits.save(key)).toMatchObject({ ok: true, status: 'staged' })
+
+    // A save sends the same fields in any order. The destination named here is the site's own, which it was sent to.
+    for (const options of [{ fields: ['status', 'title'] }, { fields: ['title', 'status', 'title'] }, { destination: 'review' }]) {
+      edits.open(target, pristine, options)
+      expect(edits.get(key), JSON.stringify(options)).toMatchObject({ status: 'staged', dirty: ['title'] })
+    }
+    await edits.saveAll()
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
   it('sends the fields a limited save left out in the next batch, when the destination staged the rest', async () => {
     const { edits } = setup()
     const sent: unknown[] = []
