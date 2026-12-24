@@ -57,11 +57,15 @@ export function useDruxtSiteLink(): (url: string) => DruxtSiteLink | undefined {
   const config = useRuntimeConfig().public.druxt as unknown as DruxtPublicConfig
   const fileUrl = useDruxtFileUrl()
   let drupal: URL | undefined
+  let basePath: string | undefined
   try {
+    // The path Drupal is served under is read apart from its host. With Drupal's address hidden, a page is given that
+    // path alone, such as `/drupal`, and a file under it is still one of Drupal's.
+    basePath = config.baseUrl ? new URL(config.baseUrl, 'http://druxt.invalid').pathname : undefined
     drupal = config.baseUrl && !config.baseUrlHidden ? new URL(config.baseUrl) : undefined
   } catch {
     drupal = undefined
   }
-  const options = { hosts: [drupal?.host, useRequestURL().host], basePath: drupal?.pathname, fileUrl: (url: string) => fileUrl(url).url }
+  const options = { hosts: [drupal?.host, useRequestURL().host], basePath, fileUrl: (url: string) => fileUrl(url).url }
   return (url) => resolveSiteLink(url, options)
 }

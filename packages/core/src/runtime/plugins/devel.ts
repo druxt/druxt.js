@@ -7,7 +7,7 @@ import anchors, { site as siteAnchors } from '#build/druxt/anchors.mjs'
 import { nuxtDevtools, vueDevtools } from '#build/druxt/devtools.mjs'
 import { refreshDevtoolsSections, setDevtoolsOrigin } from '../devel/utils/sections'
 import { anchorsSettings, moduleInstances, settingsWithTiers } from '../devel/utils/devtools'
-import { setDruxtDevtools } from '../devel/utils/channel'
+import { installDruxtDevtools } from '../devel/utils/channel'
 import { captureRequests, createPageGuard, recordRequest, requestKind, requestPath, setRequestRecorder } from '../devel/utils/requests'
 import { DRUXT_DEVTOOLS_REQUESTS_KEY } from './devel-requests'
 import { DRUXT_E_AUTH_SCOPE, watchScopeRefusals } from '../devel/utils/scope'
@@ -51,13 +51,12 @@ export default defineNuxtPlugin({
   dependsOn: ['druxt'],
   setup(nuxtApp) {
     const channel = createDruxtDevtools()
-    setDruxtDevtools(channel)
     const client = nuxtApp.$druxt
 
     // The page is emitted first, then the server render's requests from the payload, then the browser's as they
     // come. The server rendered this page, so its requests all show now. Later, they show again only on the page
     // each was made for.
-    channel.emit({ type: 'page', path: window.location.pathname + window.location.search })
+    installDruxtDevtools(channel, window.location.pathname + window.location.search)
     const serverRequests = useState<DruxtDevtoolsRequest[]>(DRUXT_DEVTOOLS_REQUESTS_KEY, () => [])
     const replayServerRequests = (page?: string) => {
       for (const request of serverRequests.value) {

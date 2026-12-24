@@ -146,6 +146,23 @@ describe('the development tools', () => {
     }
   })
 
+  // A plugin that runs before core's can report a timeline event. The first page a channel is told of clears its
+  // timeline, so the channel is told the page before the tasks that waited run.
+  it('keeps a timeline event that was reported before the tools were ready', async () => {
+    const { useDruxtDevtools: early } = await import('../../packages/core/src/runtime/devel/api')
+    const channels = await import('../../packages/core/src/runtime/devel/utils/channel')
+    const { createDruxtDevtools } = await import('@druxt/devtools')
+    early().event('early', 'from a plugin that ran first')
+    const channel = createDruxtDevtools()
+    try {
+      channels.installDruxtDevtools(channel, '/recipes')
+      expect(channel.snapshot().page).toBe('/recipes')
+      expect(channel.snapshot().timeline.map((event) => event.label)).toEqual(['early'])
+    } finally {
+      channels.setDruxtDevtools(undefined)
+    }
+  })
+
   it('gives the DevTools tab the channel and the create endpoint, and adds nothing to the page', async () => {
     const host = useNuxtApp().$druxtDevtools as { channel: DruxtDevtoolsChannel, createEndpoint: string, define: unknown }
     expect(host.channel.snapshot).toBeTypeOf('function')
