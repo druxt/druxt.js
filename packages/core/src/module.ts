@@ -291,7 +291,8 @@ const warnOnce = (message: string): void => {
  * Drupal's languages and their URL prefixes, read at build through the build
  * client. Drupal keeps the prefixes in `language.negotiation`, which no
  * JSON:API resource holds, so they are read from Drupal's own answers, asked
- * for without signing in, so no negotiator by user or session takes part:
+ * for without signing in. No negotiator by user or session then takes part,
+ * unless `druxt.headers` holds credentials:
  *
  * - An unprefixed request is answered in the default language, which Drupal
  *   names in its `Content-Language` header, and the index's `self` link
