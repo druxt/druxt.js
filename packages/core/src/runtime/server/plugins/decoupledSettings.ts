@@ -62,7 +62,24 @@ export default defineNitroPlugin(async (nitroApp) => {
     }
   }
 
-  await read()
+  // One read at a time. A read stores in several steps, and two that overlap could leave the settings of one with the
+  // files of the other. A clear that arrives while a read runs is answered by one more read after it, so what is
+  // stored is what the last read to ask Drupal found.
+  let running: Promise<void> | undefined
+  let next: Promise<void> | undefined
+  const refresh = (): Promise<void> => {
+    if (!running) {
+      running = read().finally(() => { running = undefined })
+      return running
+    }
+    next ||= running.then(() => {
+      next = undefined
+      return refresh()
+    })
+    return next
+  }
+
+  await refresh()
   // A Druxt cache clear reads them again, so a change in Drupal reaches the site without a restart.
-  nitroApp.hooks.hook('druxt:cache:clear', read)
+  nitroApp.hooks.hook('druxt:cache:clear', refresh)
 })

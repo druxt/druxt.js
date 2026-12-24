@@ -41,7 +41,7 @@ interface Flow {
 export interface DruxtAuthComposable {
   /** Whether the visitor is signed in. */
   loggedIn: ComputedRef<boolean>
-  /** The signed-in user, or null when there is none or it has not been fetched. */
+  /** The signed-in user, or null when there is none or it has not been fetched. It is null once the session has ended. */
   user: Ref<UserInfo | null>
   /** Whether the password grant is offered. */
   password: boolean
@@ -91,7 +91,13 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
   const auth = nuxtApp.$druxt.auth
   // The client's auth options. The public config adds the login path, the callback path and the password flag.
   const settings = nuxtApp.$druxt.options.auth as DruxtPublicAuthOptions | undefined
-  const user = useState<UserInfo | null>('druxt-auth-user', () => null)
+  const state = useState<UserInfo | null>('druxt-auth-user', () => null)
+  // A session can end with no sign-out, such as on a refused refresh. Its user is then no one's, whatever the state
+  // still holds.
+  const user = computed<UserInfo | null>({
+    get: () => (auth?.loggedIn ? state.value : null),
+    set: (value) => { state.value = value },
+  })
   // The router gives a route's address under the app's `baseURL`. A reload and Drupal's redirect leave the app, so
   // they need that whole address.
   const router = useRouter()

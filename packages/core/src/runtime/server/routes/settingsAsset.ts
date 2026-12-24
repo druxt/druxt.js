@@ -8,6 +8,8 @@ import { DRUXT_SETTINGS_ASSETS_KEY } from '../utils/decoupledSettings'
  *
  * The route knows those two files and nothing else. Each one's URL on Drupal comes from the decoupled settings the
  * server read, never from the request. Any other name, and a file the settings do not name, is a 404.
+ *
+ * The file is answered with a `Content-Security-Policy` of `sandbox`, in place of any the file's host sent.
  */
 export default defineEventHandler(async (event) => {
   // The path carries the file's extension, such as `logo.svg`. The name before it picks the file.
@@ -20,10 +22,14 @@ export default defineEventHandler(async (event) => {
   // Accept header, and nothing else of the visitor's: no cookie and no token. `proxyRequest()` would forward both.
   return sendProxy(event, target, {
     headers: { accept: getRequestHeader(event, 'accept') || '*/*' },
-    onResponse: (event) => {
-      // No cookie from the file's host reaches the visitor, and the file is cached for an hour whatever the host says.
+    onResponse: (event, response) => {
+      // No cookie from the file's host reaches the visitor. The file is cached for an hour whatever the host says, and
+      // an answer that failed is not cached at all.
       removeResponseHeader(event, 'set-cookie')
-      setResponseHeader(event, 'cache-control', 'public, max-age=3600')
+      setResponseHeader(event, 'cache-control', response.ok ? 'public, max-age=3600' : 'no-store')
+      // The file is another host's, served from the site's own origin. An image in a page runs no script. A visitor
+      // who opens the file's URL gets it in a sandbox, so a script in an SVG never runs with the site's cookies.
+      setResponseHeader(event, 'content-security-policy', 'sandbox; default-src \'none\'; style-src \'unsafe-inline\'')
     },
   })
 })
