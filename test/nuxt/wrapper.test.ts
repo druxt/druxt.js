@@ -63,12 +63,37 @@ describe('Druxt core components', () => {
     expect(both.find('div').attributes()).toMatchObject({ id: 'module', class: 'card module', style: 'margin: 0px;' })
   })
 
+  // A wrapper with no root of its own has no element to take a listener, so the module's element takes it.
+  it('gives the element around a rootless wrapper the site\'s listeners, once', async () => {
+    const Rootless = defineComponent({ druxtRootless: true, setup: () => () => [h('span', 'one'), h('span', 'two')] } as never)
+    const onClick = vi.fn()
+    const alone = await mountSuspended(nest(Module), { attrs: { class: 'hero', onClick }, global: { components: { DruxtTestDefault: Rootless } } })
+    await settle(() => expect(alone.find('.hero').exists()).toBe(true))
+    await alone.find('.hero').trigger('click')
+    expect(onClick).toHaveBeenCalledTimes(1)
+    // With an element of the module's own, from the `wrapper` prop, the listener is still heard once.
+    const onInner = vi.fn()
+    const framed = await mountSuspended(nest(Module), { props: { wrapper: { component: 'section' } }, attrs: { class: 'hero', onClick: onInner }, global: { components: { DruxtTestDefault: Rootless } } })
+    await settle(() => expect(framed.find('span').exists()).toBe(true))
+    await framed.find('span').trigger('click')
+    expect(onInner).toHaveBeenCalledTimes(1)
+  })
+
   it('<Druxt> renders a module by name, with modelValue only', async () => {
     const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(resolveComponent('Druxt'), { module: 'test', modelValue: 'm' }) }), {
       global: { components: { DruxtTest: Module, DruxtTestDefault: defineComponent({ props: { modelValue: String }, setup: (p) => () => h('p', p.modelValue) }) } },
     })
     await settle()
     expect(wrapper.text()).toBe('m')
+  })
+
+  // A page builder hands `wrapper` straight from its data, where no wrapper is `null`. 1.x read that as none.
+  it('<Druxt> renders its module alone for a wrapper of null, as for none', async () => {
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(resolveComponent('Druxt'), { module: 'test', modelValue: 'm', wrapper: null }) }), {
+      global: { components: { DruxtTest: Module, DruxtTestDefault: defineComponent({ props: { modelValue: String }, setup: (p) => () => h('p', p.modelValue) }) } },
+    })
+    await settle()
+    expect(wrapper.html()).toContain('<p>m</p>')
   })
 
   // Vue reads `''` as `true` for a prop that lists Boolean before String.

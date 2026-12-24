@@ -75,6 +75,10 @@ export function validateTemplateRequest(request: unknown): DruxtTemplateRequest 
   if (template.composable !== undefined) {
     const { name, use } = (template.composable || {}) as { name?: unknown, use?: unknown }
     if (typeof name !== 'string' || !IDENTIFIER.test(name) || !Array.isArray(use) || !use.every((u) => typeof u === 'string' && IDENTIFIER.test(u))) fail('Unsupported composable.')
+    // The script declares each value the composable hands back. One named as something the script declares or
+    // imports already would be declared twice, and the component would not compile.
+    const taken: unknown[] = ['props', 'model', name, template.props]
+    if ((use as string[]).some((u) => taken.includes(u))) fail('Unsupported composable.')
   }
   if (template.slots !== undefined && typeof template.slots !== 'boolean') fail('Unsupported slots setting.')
   if (template.druxt !== undefined && (!template.druxt || typeof template.druxt !== 'object' || Array.isArray(template.druxt))) fail('Unsupported druxt settings.')
@@ -96,11 +100,21 @@ export function validateTemplateRequest(request: unknown): DruxtTemplateRequest 
  * DruxtEntity's `DruxtEntityNodePageDefaultView` is `druxt/entity/NodePageDefaultView.vue`. Nuxt names that file
  * `DruxtEntityNodePageDefaultView` again.
  *
+ * Nuxt drops the leading words of a file's name that the end of its directory already has, and reads `index` as the
+ * directory itself. So `druxt/menu/MenuFooter.vue` would be `DruxtMenuFooter`, another wrapper. A wrapper whose name
+ * goes on with the directory's last words is written under its whole name, `druxt/menu/DruxtMenuMenuFooter.vue`,
+ * which Nuxt names `DruxtMenuMenuFooter`.
+ *
  * @param request - A checked request.
  */
 export function templatePath({ component, name }: DruxtTemplateRequest): string {
-  const prefix = component.replace(/^Druxt/, '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().split('-')
-  return ['druxt', ...prefix, `${name.slice(component.length)}.vue`].join('/')
+  const words = (text: string): string[] => text.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().split('-')
+  const prefix = words(component.replace(/^Druxt/, ''))
+  const rest = name.slice(component.length)
+  const suffix = words(rest)
+  const collapses = rest.toLowerCase() === 'index'
+    || prefix.some((_, at) => prefix.slice(at).every((word, i) => suffix[i] === word))
+  return ['druxt', ...prefix, `${collapses ? name : rest}.vue`].join('/')
 }
 
 /**
