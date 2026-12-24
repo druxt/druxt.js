@@ -231,7 +231,10 @@ export class DruxtAuth {
     }
 
     this.storage.set(KEYS.accessToken, data.access_token)
+    // The Consumer that issued the tokens refreshes them. Tokens given with no Consumer are the client's own
+    // Consumer's, never the one that issued the session before. A refresh keeps the Consumer the session has.
     if (clientId) this.storage.set(KEYS.clientId, clientId)
+    else if (!refreshed) this.storage.remove(KEYS.clientId)
 
     // RFC 6749 section 6: a refresh that issues no new refresh token keeps the old one. A sign-in that issues none
     // has none, so the last user's refresh token is removed.
@@ -327,7 +330,10 @@ export class DruxtAuth {
     const url = confidential && this.options.passwordTokenUrl ? this.options.passwordTokenUrl : this.options.tokenUrl
 
     // Sent with `auth: false`, because a token request must not carry the user's token.
-    const { data } = await this.client.request<TokenResponse>(url, { method: 'POST', body, auth: false })
+    //
+    // No redirect is followed. A 307 or a 308 would send the form again, with the password or the Consumer's secret,
+    // wherever the redirect points. The redirect is this request's answer, and the request fails with it.
+    const { data } = await this.client.request<TokenResponse>(url, { method: 'POST', body, auth: false, redirect: 'manual' })
     return data
   }
 
