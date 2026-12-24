@@ -2,7 +2,7 @@
 '@druxt/core': minor
 ---
 
-feat(#980): a module's data is keyed by its name, language and inputs, so `nuxt generate` gives every page its own data and two modules with the same inputs share one request.
+feat(#980): a module's data is keyed by its name, language and inputs. Modules with the same inputs share one request, on a page or across the pages of `nuxt generate`. Data that depends on the page needs an input that does.
 
 They share it when both render through a wrapper, or neither does. A module whose contract has neither `watch()` nor `key()` shares with no other.
 

@@ -3,10 +3,11 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineAsyncComponent, defineComponent, h, ref, resolveComponent, toRaw, useModel } from 'vue'
 import type { Component, VNode } from 'vue'
-import { createError, refreshNuxtData, useNuxtApp, useState } from '#imports'
+import { createError, isNuxtError, refreshNuxtData, useNuxtApp, useState } from '#imports'
 import { DRUXT_LANGUAGES_STATE, druxtModuleEmits, druxtModuleProps, useDruxtLanguages, useDruxtModule, useDruxtModuleContext } from '@druxt/core/runtime'
 import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleProps, DruxtModuleRun } from '@druxt/core/runtime'
 import { useDruxtStore } from '@druxt/core/store'
+import type { DruxtDevtoolsChannel } from '@druxt/devtools'
 import { matchAnyPath, nest, payloadKeys, settle } from './helpers'
 import DruxtTestScriptSetup from './components/DruxtTestScriptSetup.vue'
 import DruxtTestLanguages from './components/DruxtTestLanguages.vue'
@@ -805,6 +806,31 @@ describe('useDruxtModule()', () => {
     await settle()
     expect([first.text(), second.text(), third.text()]).toEqual(['shown', 'shown', 'shown'])
     for (const mounted of [first, second, third]) mounted.unmount()
+  })
+
+  // Nuxt makes an error of what a read throws, and a module can throw a plain object with a status.
+  it('gives the error of a read again the shape of a first read\'s, with its status and a message', async () => {
+    const held = new Set<string>()
+    let failing = false
+    const fetchData = () => {
+      if (failing) throw { statusCode: 403, statusMessage: 'Forbidden' }
+      held.add('read')
+    }
+    const Probe = testModule({ ...article, fetchData, key: () => 'refused', restore: () => held.has('read') }, { DruxtTestDefault: defineComponent({ setup: () => () => h('p', 'shown') }) })
+    const first = await mountSuspended(Probe)
+    await settle(() => expect(first.text()).toBe('shown'))
+    useDruxtStore().clearCache()
+    held.clear()
+    failing = true
+    const second = await mountSuspended(Probe)
+    const errors = useNuxtApp().payload._errors as Record<string, unknown>
+    const failure = () => Object.entries(errors).find(([key, error]) => key.includes('refused') && error)?.[1]
+    await settle(() => expect(failure()).toBeTruthy())
+    expect(isNuxtError(failure())).toBe(true)
+    expect(failure()).toMatchObject({ statusCode: 403, message: 'Forbidden' })
+    const channel = (useNuxtApp().$druxtDevtools as { channel: DruxtDevtoolsChannel }).channel
+    await settle(() => expect(channel.snapshot().modules.find((m) => m.key?.includes('refused') && m.status === 'error')).toMatchObject({ statusCode: 403, error: 'Forbidden' }))
+    for (const mounted of [first, second]) mounted.unmount()
   })
 
   it('drops a read again whose key changed while it ran, as a language switch mid-flight gives', async () => {

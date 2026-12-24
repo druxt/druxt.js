@@ -223,8 +223,11 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     return next
   }
 
-  // Where and how a draft saves, to compare by value.
-  const saveSettings = ({ destination, prefix, fields }: DruxtDraft): string => JSON.stringify([destination, prefix, fields])
+  // The destination a draft saves to: its own, else the site's, else JSON:API.
+  const destinationOf = ({ destination }: DruxtDraft): string => destination || settings().destination || DRUXT_JSONAPI_DESTINATION
+
+  // Where and how a draft saves, to compare by value. A save reads the fields as a set, in no order.
+  const saveSettings = (draft: DruxtDraft): string => JSON.stringify([destinationOf(draft), draft.prefix, draft.fields && [...new Set(draft.fields)].sort()])
 
   /**
    * Opens the draft of an entity. It is created with the pristine resource given.
@@ -407,7 +410,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     const draft = drafts[key]
     if (!draft) return { ok: false, key, errors: [], skipped: 'missing' }
     if (draft.status === 'saving') return { ok: false, key, errors: [], skipped: 'saving' }
-    const name = draft.destination || settings().destination || DRUXT_JSONAPI_DESTINATION
+    const name = destinationOf(draft)
     const destination = destinations.get(name)
     if (!destination) {
       if (import.meta.dev) console.error(`[druxt] ${DRUXT_E_EDIT_DESTINATION}: The draft of ${draft.type} saves to the ${name} destination, which no module added, so it did not save. Add it with useDruxtEditStore().addDestination(), or set druxt.editing.destination to one that exists.`)

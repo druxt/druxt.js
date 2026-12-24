@@ -83,9 +83,31 @@ describe('resolveFileUrlsInHtml()', () => {
     expect(resolveFileUrlsInHtml('<img alt="1 > 0" src="/sites/default/files/a.png">', resolve({ baseUrl }))).toBe(`<img alt="1 > 0" src="${baseUrl}/sites/default/files/a.png">`)
   })
 
+  it('leaves markup quoted in another attribute, a comment, a script, a style or a text area alone', () => {
+    const image = '<img src="/sites/default/files/a.png">'
+    const quoted = [
+      '<div data-note=\'use src="/sites/default/files/a.png" here\'></div>',
+      '<div data-note=" href=\'/sites/default/files/a.pdf\'"></div>',
+      '<div data-note = \'x src="/sites/default/files/a.png"\'></div>',
+      `<!-- ${image} -->`,
+      `<script type="text/template">${image}</script>`,
+      `<STYLE>/* ${image} */</style >`,
+      `<textarea rows="2">${image}</textarea>`,
+      `<!-- ${image}`,
+    ]
+    for (const text of quoted) expect(resolveFileUrlsInHtml(text, resolve({ baseUrl })), text).toBe(text)
+    // The markup around them is still resolved, a script's own `src` included.
+    const resolved = `<img src="${baseUrl}/sites/default/files/a.png">`
+    for (const text of quoted.slice(0, -1)) expect(resolveFileUrlsInHtml(`${image}${text}${image}`, resolve({ baseUrl })), text).toBe(`${resolved}${text}${resolved}`)
+    expect(resolveFileUrlsInHtml('<script src="/sites/default/files/a.js"></script>', resolve({ baseUrl }))).toBe(`<script src="${baseUrl}/sites/default/files/a.js"></script>`)
+    expect(resolveFileUrlsInHtml('<div data-note=\'src="x"\' SRC = "/sites/default/files/a.png"></div>', resolve({ baseUrl }))).toBe(`<div data-note='src="x"' SRC = "${baseUrl}/sites/default/files/a.png"></div>`)
+  })
+
   it('reads long markup with unclosed tags and quotes in a moment', () => {
     const started = performance.now()
-    for (const part of ['<a "', '<a \'', '<a', '<a src="/sites/default/files/', ' src=']) resolveFileUrlsInHtml(part.repeat(40_000), resolve({ baseUrl }))
+    for (const part of ['<a "', '<a \'', '<a', '<a src="/sites/default/files/', ' src=', '<!--', '<!-- -', '<script>', '<script ', '</script']) resolveFileUrlsInHtml(part.repeat(40_000), resolve({ baseUrl }))
+    // One tag with a long name, a long space or many attributes.
+    for (const part of ['a', ' ', ' a', ' a=', ' a="']) resolveFileUrlsInHtml(`<a ${part.repeat(40_000)}>`, resolve({ baseUrl }))
     expect(performance.now() - started).toBeLessThan(500)
   })
 

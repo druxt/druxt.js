@@ -342,6 +342,48 @@ describe('the development tools', () => {
     expect(requests.map((request) => request.path)).toEqual(['/jsonapi'])
   })
 
+  // The replaced navigation's request ends once the newer one is under way, and is for a page nobody reaches.
+  it('leaves out a request the replaced navigation\'s guard began, though it ends after the newer one began', async () => {
+    matchAnyPath()
+    const router = useRouter()
+    const nuxtApp = useNuxtApp()
+    await router.push('/owner-from')
+    await settle()
+    let answer: () => void = () => {}
+    const answered = new Promise<void>((resolve) => { answer = resolve })
+    const stubbed = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      if (String(input instanceof Request ? input.url : input).endsWith('/owner/older')) await answered
+      return new Response(JSON.stringify({ data: [] }), { headers: { 'content-type': 'application/vnd.api+json' } })
+    })
+    let release: () => void = () => {}
+    const released = new Promise<void>((resolve) => { release = resolve })
+    const paths = () => druxtDevtools().snapshot().requests.map((r) => r.path)
+    const stop = router.beforeEach(async (to) => {
+      if (to.path === '/owner-older') await nuxtApp.$druxt.request('/jsonapi/owner/older')
+      if (to.path === '/owner-newer') {
+        await nuxtApp.$druxt.request('/jsonapi/owner/newer')
+        await released
+      }
+    })
+    try {
+      const first = router.push('/owner-older')
+      await settle()
+      const second = router.push('/owner-newer')
+      await settle(() => expect(paths()).toContain('/jsonapi/owner/newer'))
+      answer()
+      expect(await first).toMatchObject({ type: 8 })
+      expect(paths()).toContain('/jsonapi/owner/older')
+      release()
+      await second
+    } finally {
+      stop()
+      vi.stubGlobal('fetch', stubbed)
+    }
+    expect(druxtDevtools().snapshot().page).toBe('/owner-newer')
+    expect(paths()).toEqual(['/jsonapi/owner/newer'])
+  })
+
   // A page with no visitor input, such as a kiosk, a carousel or a timer, navigates by itself: the server render's
   // requests belong to the page it rendered, and show only there.
   it('shows the server render\'s requests only on the page they were made for, whoever navigates', async () => {
