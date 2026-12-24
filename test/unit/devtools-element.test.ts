@@ -466,4 +466,52 @@ describe('the create action\'s states', () => {
     expect(text($(element, '.dt-button-secondary'))).toBe('Copy unavailable: select and copy below')
     expect($(element, 'pre[data-select]')!.getAttribute('aria-label')).toBe('Starter for components/druxt/entity/NodeArticleFull.vue, selected to copy')
   })
+
+  it('selects the starter of the entry whose copy was asked for, with another entry\'s still shown', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('Denied')) } })
+    const channel = createDruxtDevtools()
+    channel.emit({ type: 'module:missing', module: module('1', { templates: [template('DruxtEntityNodeArticleFull')] }) })
+    channel.emit({ type: 'module:missing', module: module('2', { candidates: ['DruxtEntityNodePageFull', 'DruxtEntityDefault'], templates: [template('DruxtEntityNodePageFull')] }) })
+    const element = mount(channel)
+    element.createEndpoint = createEndpoint
+    element.render()
+    // Only the first entry starts open.
+    $$(element, 'details').forEach((details) => { (details as HTMLDetailsElement).open = true })
+
+    // Each entry's create is refused, and each then offers to copy. A render replaces the forms, so each is found anew.
+    for (const entry of [0, 1]) {
+      $$(element, 'form.dt-create')[entry]!.querySelector<HTMLElement>('button[type="submit"]')!.click()
+      await frame()
+    }
+    expect($$(element, '.dt-button-secondary')).toHaveLength(2)
+    $$(element, '.dt-button-secondary')[0]!.click()
+    await frame()
+    $$(element, '.dt-button-secondary')[1]!.click()
+    await frame()
+
+    // Both starters are shown to copy by hand. The second entry's is the one in focus, as its copy was the last asked for.
+    expect($$(element, 'pre[data-select]')).toHaveLength(2)
+    expect(element.shadowRoot!.activeElement?.getAttribute('aria-label')).toBe('Starter for components/druxt/entity/NodePageFull.vue, selected to copy')
+  })
+
+  it('keeps a create\'s state through a new connection, as the file is written whichever channel is attached', async () => {
+    let answer: (response: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
+    const element = setup()
+    $(element, '.dt-create button')!.click()
+    await frame()
+    expect($(element, '.dt-create')!.dataset.state).toBe('busy')
+
+    // The host connects again for the same app, as it does when the app reloads. The write is still in flight.
+    const again = createDruxtDevtools()
+    again.emit({ type: 'module:missing', module: module('1', { templates: [template('DruxtEntityNodeArticleFull'), template('DruxtEntityNodeArticle')] }) })
+    element.connect(again)
+    await frame()
+    // Create is not offered a second time for a file the first click is making.
+    expect($(element, '.dt-create')!.dataset.state).toBe('busy')
+    answer(new Response(JSON.stringify({ file: '/app/components/druxt/entity/NodeArticleFull.vue' }), { status: 200 }))
+    await frame()
+    expect(text($(element, '[role="status"]'))).toBe('Created components/druxt/entity/NodeArticleFull.vue. Hot reload will swap it in.')
+  })
 })

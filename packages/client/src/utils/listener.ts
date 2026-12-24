@@ -2,7 +2,7 @@
 import type { DruxtLogger } from '../types'
 
 // The query keys whose values a request listener never sees: the tokens, codes and secrets a URL can carry.
-const SECRET_QUERY_KEYS = new Set(['token', 'access_token', 'code', 'password', 'client_secret'])
+const SECRET_QUERY_KEYS = new Set(['token', 'access_token', 'refresh_token', 'code', 'code_verifier', 'password', 'client_secret'])
 
 /**
  * Removes the secrets from a URL before a request listener sees it.

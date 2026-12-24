@@ -26,11 +26,19 @@ class ListParams extends DrupalJsonApiParams {
  * The query can be a query string, a query object or another params object. An `include` or `sort` given as a list
  * reads as its comma list.
  *
+ * It reads what the client reads. A query string may start with a `?`. An object that has `getQueryString()` and no
+ * `getQueryObject()` is read through its string: the library would take it for a query object, and read it as empty.
+ *
  * @param query - The query, or nothing for an empty one.
  *
  * @example @lang ts
  * getDrupalJsonApiParams({ include: ['uid', 'field_tags'] }).getQueryString() // 'include=uid%2Cfield_tags'
  */
 export const getDrupalJsonApiParams = (query?: DruxtClientQuery | Record<string, unknown>): DrupalJsonApiParams => {
-  return new ListParams().initialize(query as Parameters<DrupalJsonApiParams['initialize']>[0])
+  const source = query as { getQueryString?: unknown, getQueryObject?: unknown } | undefined
+  const given = source && typeof source === 'object' && typeof source.getQueryString === 'function' && typeof source.getQueryObject !== 'function'
+    ? String((source.getQueryString as () => string)())
+    : query
+  const read = typeof given === 'string' ? given.replace(/^\?/, '') : given
+  return new ListParams().initialize(read as Parameters<DrupalJsonApiParams['initialize']>[0])
 }
