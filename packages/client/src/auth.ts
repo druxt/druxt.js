@@ -6,6 +6,7 @@
 //
 // The behaviour follows druxt-auth 0.x: its @nuxtjs/auth-next schemes and its refresh plugin.
 import type { DruxtClient } from './client'
+import type { RequestError } from './errors'
 import type { AuthStorage, DruxtAuthOptions } from './types'
 import { withQuery } from './utils/query'
 import { supersededError } from './utils/superseded'
@@ -327,13 +328,26 @@ export class DruxtAuth {
       client_id: clientId,
       ...(confidential && this.options.clientSecret ? { client_secret: this.options.clientSecret } : {}),
     })
-    const url = confidential && this.options.passwordTokenUrl ? this.options.passwordTokenUrl : this.options.tokenUrl
+    // The code grant is always made at `tokenUrl`. One Consumer can have both sign-ins, and a site's route for the
+    // password grant refuses a code when the browser holds the tokens.
+    const code = fields.grant_type === 'authorization_code'
+    const url = confidential && !code && this.options.passwordTokenUrl ? this.options.passwordTokenUrl : this.options.tokenUrl
 
     // Sent with `auth: false`, because a token request must not carry the user's token.
     //
     // No redirect is followed. A 307 or a 308 would send the form again, with the password or the Consumer's secret,
     // wherever the redirect points. The redirect is this request's answer, and the request fails with it.
     const { data } = await this.client.request<TokenResponse>(url, { method: 'POST', body, auth: false, redirect: 'manual' })
+      .catch((error: RequestError) => {
+        const status = error.response?.status
+        // A browser gives the status 0 for a redirect it was told not to follow, and says nothing of where it points.
+        if (status === 0 || (status && status >= 300 && status < 400)) {
+          error.message = `${this.client.url(url)} answered with a redirect, which a token request does not follow. Set \`auth.tokenUrl\`, or the Drupal base URL, to the address it redirects to.`
+          // A sign-in page shows its visitor none of this, so it is logged for the site's developer.
+          this.client.log.warn(error.message)
+        }
+        throw error
+      })
     return data
   }
 

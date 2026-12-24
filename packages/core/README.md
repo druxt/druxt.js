@@ -531,6 +531,7 @@ The read:
 - The whole document goes to the server tier, under `decoupled`. A signed-in read can hold settings a visitor may not see, so only the `site` keys and the objects named in `decoupledSettings.public` reach the browser.
 - Each of the two files keeps its extension in its path on the site, such as `/api/_druxt/settings/assets/logo.svg`.
 - Each file is served with a `Content-Security-Policy` of `sandbox`. A script in an SVG logo then never runs on the site's origin, even when a visitor opens the file's URL.
+- A redirect from the file's host goes on to the browser, as with a proxied file. The server never follows one.
 - A static build has no server to serve them. With `static.files`, the build copies the logo and favicon to those paths, where the static host sets the headers. Without it, they point at Drupal.
 
 Each answer from Drupal has a log line and a fallback:
@@ -596,6 +597,7 @@ Core reads Drupal's decoupled settings itself. A module that reads settings from
 - It registers its own option with `addDruxtDefaults()` from `@druxt/core/kit`.
 - For a source that resolves by Consumer, it falls back to the connection's Consumer, which the client exposes as `consumer.id`.
 - The module writes what it reads with `storeDrupalSettings()`, as above.
+- Core's own read stores the `default` connection's settings whole, and clears them once Drupal publishes none. A site whose own fetcher stores them sets `druxt.decoupledSettings: false`.
 
 ## Signing in
 

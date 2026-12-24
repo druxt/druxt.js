@@ -55,8 +55,16 @@ export default defineNitroPlugin(async (nitroApp) => {
       // A static build has no server for the asset route. With `static.files` the build copies the two files to the
       // route's paths. Without it, their URLs point at Drupal.
       const tiers = druxtSettingsFromDecoupled(answer.document, { baseUrl: druxt?.baseUrl || '', proxyAssets: options.assets !== false && (!druxt?.staticBuild || !!druxt.staticFiles), publish: options.public })
-      await useStorage('druxt').setItem(DRUXT_SETTINGS_ASSETS_KEY, tiers.assets)
-      await storeDrupalSettings('default', { public: tiers.public as Record<string, unknown>, server: tiers.server as Record<string, unknown> })
+      const storage = useStorage('druxt')
+      const assets = await storage.getItem(DRUXT_SETTINGS_ASSETS_KEY)
+      await storage.setItem(DRUXT_SETTINGS_ASSETS_KEY, tiers.assets)
+      try {
+        await storeDrupalSettings('default', { public: tiers.public as Record<string, unknown>, server: tiers.server as Record<string, unknown> })
+      } catch (error) {
+        // The settings stay as they were, and so do the files they came with.
+        await (assets === null ? storage.removeItem(DRUXT_SETTINGS_ASSETS_KEY) : storage.setItem(DRUXT_SETTINGS_ASSETS_KEY, assets))
+        throw error
+      }
     } catch (error) {
       log('warn', `The decoupled settings could not be read, so the settings stay as they were: ${(error as Error)?.message || error}`)
     }

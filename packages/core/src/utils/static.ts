@@ -117,15 +117,21 @@ export interface DruxtStaticFile {
 /** Escapes a text for use in a regular expression. */
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-// A path up to the first `)` that no `(` in it opened. A file name may hold brackets, as `a(1).jpg` does. A path inside
-// CSS `url(...)`, or in brackets in a text, ends before the bracket that closes those.
-const beforeUnopenedBracket = (path: string): string => {
+/**
+ * Where a path that starts at an index ends: at a quote, a space, an angle bracket, a backslash, or a `)` that no `(` in
+ * the path opened.
+ *
+ * A file name may hold brackets, as `a(1).jpg` does. A path inside CSS `url(...)`, or in brackets in a text, ends before
+ * the bracket that closes those.
+ */
+const pathEnd = (text: string, start: number): number => {
   let open = 0
-  for (let at = 0; at < path.length; at++) {
-    if (path[at] === '(') open++
-    else if (path[at] === ')' && open-- === 0) return path.slice(0, at)
+  let at = start
+  for (; at < text.length && !/["'\s<>\\]/.test(text[at]!); at++) {
+    if (text[at] === '(') open++
+    else if (text[at] === ')' && open-- === 0) break
   }
-  return path
+  return at
 }
 
 /**
@@ -141,16 +147,19 @@ const beforeUnopenedBracket = (path: string): string => {
  */
 export const fileCollector = (appBaseURL = '/') => {
   const base = trimEndSlashes(appBaseURL)
-  const pattern = new RegExp(`(?<=^|["'=,(\\s])${escapeRegExp(base)}(/sites/[^/"'\\s<>]+/files/[^"'\\s<>\\\\]+)`, 'g')
+  // The start of a path, up to its file's name. The name is read from there, so each character is read once.
+  const pattern = new RegExp(`(?<=^|["'=,(\\s])${escapeRegExp(base)}(/sites/[^/"'\\s<>()]+/files/)`, 'g')
   const found = new Map<string, string>()
   return {
     scan(text: string): void {
       pattern.lastIndex = 0
       for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
-        const path = beforeUnopenedBracket(match[1]!)
-        // The search goes on from the end of the path that was kept. What a closing bracket cut off can hold the next
-        // path, as two `url()` in minified CSS do.
-        pattern.lastIndex = match.index + match[0].length - (match[1]!.length - path.length)
+        const start = pattern.lastIndex
+        // The search goes on from the end of the path. What a closing bracket cut off can hold the next path, as two
+        // `url()` in minified CSS do.
+        pattern.lastIndex = pathEnd(text, start)
+        if (pattern.lastIndex === start) continue
+        const path = `${match[1]!}${text.slice(start, pattern.lastIndex)}`
         const request = path.replace(/&amp;/g, '&')
         const file = request.split(/[?#]/)[0]!
         if (!found.has(file)) found.set(file, request)
@@ -183,10 +192,14 @@ export const copyFiles = async (files: DruxtStaticFile[], { origin, publicDir, w
     for (let next = queue.shift(); next; next = queue.shift()) {
       const url = `${trimEndSlashes(origin)}${next.request}`
       try {
-        const target = resolve(root, ...decodeURIComponent(next.file).split('/').filter(Boolean))
+        const parts = decodeURIComponent(next.file).split('/').filter(Boolean)
+        const target = resolve(root, ...parts)
         // The path from the output directory to the file, in the platform's own separators.
         const inside = relative(root, target)
         if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) throw new Error('its path leaves the output directory')
+        // A path that climbs and stays in the output would write what Drupal answers over one of the build's own files,
+        // such as a page. Drupal names no file this way. A backslash climbs on Windows.
+        if (parts.some((part) => part === '.' || part === '..' || part.includes('\\'))) throw new Error('its path climbs out of its directory')
         const response = await globalThis.fetch(url)
         if (!response.ok) throw new Error(`Drupal answered ${response.status}`)
         await mkdir(dirname(target), { recursive: true })

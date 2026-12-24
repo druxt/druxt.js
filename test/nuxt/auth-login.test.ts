@@ -3,6 +3,7 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, resolveComponent } from 'vue'
 import { useNuxtApp, useRouter, useState } from '#imports'
+import { useDruxtEditStore } from '@druxt/core/edit-store'
 // Auto-imported only when druxt.auth is set, which the typecheck app does not set.
 import { DRUXT_AUTH_SIGNED_IN, useDruxtAuth } from '../../packages/core/src/runtime/auth'
 import DruxtAuthLoginPage from '../../packages/core/src/runtime/pages/DruxtAuthLoginPage'
@@ -383,6 +384,41 @@ describe('useDruxtAuth()', () => {
     expect(reload).toHaveBeenCalledWith({ path: '/account', force: true })
   })
 
+  it('closes the last session\'s drafts as soon as the sign-in is through, before the new user is read', async () => {
+    let answer!: () => void
+    const waiting = new Promise<void>((resolve) => { answer = resolve })
+    const fake = drupal({
+      'GET /jsonapi': index(),
+      [`POST ${TOKEN_URL}`]: () => json({ access_token: 'second-access', token_type: 'Bearer' }),
+      'GET /oauth/userinfo': async () => {
+        await waiting
+        return json({ sub: '2', name: 'Other' })
+      },
+    })
+    vi.stubGlobal('fetch', fake.fetch)
+    const edits = useDruxtEditStore()
+    const key = edits.open({ type: 'node--page', id: 'draft' }, { type: 'node--page', id: 'draft', attributes: { title: 'About' } })
+    edits.edit(key, 'title', 'The last user\'s edit')
+    const auth = await composable()
+    const signingIn = auth.loginWithPassword({ username: 'other', password: 'secret' })
+    await vi.waitFor(() => expect(fake.calls.some((call) => call.url.includes('/oauth/userinfo'))).toBe(true))
+    expect(auth.loggedIn.value).toBe(true)
+    expect(edits.get(key)).toBeUndefined()
+    answer()
+    await signingIn
+  })
+
+  it('keeps the drafts when the sign-in fails', async () => {
+    vi.stubGlobal('fetch', drupal({ 'GET /jsonapi': index(), [`POST ${TOKEN_URL}`]: () => json({ error: 'invalid_grant' }, 400) }).fetch)
+    const edits = useDruxtEditStore()
+    const key = edits.open({ type: 'node--page', id: 'draft' }, { type: 'node--page', id: 'draft', attributes: { title: 'About' } })
+    edits.edit(key, 'title', 'Kept')
+    const auth = await composable()
+    await expect(auth.loginWithPassword({ username: 'other', password: 'wrong' })).rejects.toThrow()
+    expect(edits.get(key)).toMatchObject({ dirty: ['title'] })
+    edits.closeAll()
+  })
+
   it('starts the Drupal sign-in with loginWithDrupal() while signed out', async () => {
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     const auth = await composable()
@@ -443,6 +479,34 @@ describe('useDruxtAuth()', () => {
     // A sign-in gives the next user.
     await auth.loginWithPassword({ username: 'other', password: 'secret' })
     expect(auth.user.value).toMatchObject({ name: 'Other' })
+  })
+
+  // The access token is refused and Drupal can't refresh it for a moment, so the tokens stay and the visitor with them.
+  it('keeps the user when reading them again fails and the session goes on', async () => {
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index(),
+      [`POST ${TOKEN_URL}`]: () => json({ message: 'Service unavailable' }, 503),
+      'GET /oauth/userinfo': () => json({ message: 'Unauthorized' }, 401),
+    }).fetch)
+    signInAs()
+    const auth = await composable()
+    expect(await auth.fetchUser()).toBeUndefined()
+    expect(auth.loggedIn.value).toBe(true)
+    expect(auth.user.value).toEqual({ sub: '1', name: 'Editor' })
+  })
+
+  it('never gives the last session\'s user under a new sign-in, though the new user can\'t be read', async () => {
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index(),
+      [`POST ${TOKEN_URL}`]: () => json({ access_token: 'second-access', token_type: 'Bearer' }),
+      'GET /oauth/userinfo': () => json({ message: 'Service unavailable' }, 503),
+    }).fetch)
+    // The session ended on the page, which still holds its user.
+    useState('druxt-auth-user').value = { sub: '1', name: 'First' }
+    const auth = await composable()
+    await auth.loginWithPassword({ username: 'other', password: 'secret' })
+    expect(auth.loggedIn.value).toBe(true)
+    expect(auth.user.value).toBeNull()
   })
 
   it('leaves no user from a session that ended on the page when a sign-in fails', async () => {

@@ -6,4 +6,4 @@ feat(#979): druxt-auth's OAuth flows are in the client now: PKCE, the password a
 
 `auth.refresh.share` shares a refresh between clients holding one session, as a server's renders of one browser do.
 
-A token request follows no redirect, so a sign-in's form is never sent on to where a redirect points. The sign-in now fails when the token URL redirects: set `auth.tokenUrl` to the URL it redirects to. `request()` takes fetch's `redirect` option for any other request.
+A token request follows no redirect, so a sign-in's form is never sent on to where a redirect points. The sign-in now fails when the token URL redirects, and the client logs what to set: `auth.tokenUrl`, to the URL it redirects to. `request()` takes fetch's `redirect` option for any other request.

@@ -20,6 +20,13 @@ const TAGS = new Set(FIELD_MARKUP_TAGS)
 // Whether a character is a letter a tag's name can start with.
 const letter = (character: string | undefined): boolean => character !== undefined && ((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z'))
 
+// A tag's name, at the start of what follows its `<` or `</`. A hyphen is part of it, as in a custom element's name, so
+// `<b-custom>` is not a `<b>`. Drupal's filter reads a name the same way.
+const NAME = /^[a-z][a-z\d-]*/i
+
+// The closing tag that ends each element whose content is code. It is the only tag a browser reads in there.
+const CLOSING = new Map([...DROPPED].map((name) => [name, new RegExp(`</${name}(?=[\\s/>])`, 'gi')]))
+
 /**
  * Splits markup into its tokens, as Drupal's `Xss::filter()` splits it, each with where it starts. The text between
  * them is not a token.
@@ -30,6 +37,8 @@ const letter = (character: string | undefined): boolean => character !== undefin
  * - A tag, up to its `>` or the end of the markup. Its quoted values are taken whole, so a `>` inside an attribute's
  *   quotes never ends the tag. A quote that never closes takes the rest of the markup, as a browser reads it.
  * - A stray `>`.
+ *
+ * What a `<script>` or a `<style>` holds is code, so no token is read in it. The next token is its own closing tag.
  *
  * It reads each character once, so markup built to be slow to read costs no more than its length.
  *
@@ -81,19 +90,21 @@ const tokens = function* (source: string): Generator<[index: number, token: stri
         at += 1
       }
     }
-    yield [start, source.slice(start, at), closed]
+    const token = source.slice(start, at)
+    yield [start, token, closed]
+    const code = closed && next !== '/' ? CLOSING.get(NAME.exec(token.slice(1))![0].toLowerCase()) : undefined
+    if (code) {
+      code.lastIndex = at
+      at = code.exec(source)?.index ?? end
+    }
   }
 }
-
-// A tag's name, at the start of what follows its `<` or `</`. A hyphen is part of it, as in a custom element's name, so
-// `<b-custom>` is not a `<b>`. Drupal's filter reads a name the same way.
-const NAME = /^[a-z][a-z\d-]*/i
 
 // One attribute of a tag: its name, and its value in double quotes, in single quotes, or bare.
 const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
 
 // The named character references that `decode()` reads.
-const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', colon: ':', tab: '\t', newline: '\n', sol: '/', lpar: '(', rpar: ')' }
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', colon: ':', tab: '\t', newline: '\n', sol: '/', bsol: '\\', lpar: '(', rpar: ')' }
 
 /** Escapes text: each `&` that starts no character reference, and each `<` and `>`. */
 const escapeText = (text: string): string => text
