@@ -195,6 +195,8 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
       this.disconnect()
       this.source = source
       this.connection += 1
+      // An action ran on the last source, so its state goes with it. A create's state stays: the file is written
+      // through the element's own endpoint, whichever source is attached, and a host connects again for the same app.
       this.actionUi.clear()
       this.unsubscribe = source.subscribe?.(() => this.schedule())
       this.render()
@@ -526,7 +528,8 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
       const busy = ui.state === 'busy'
       const preview = (selected = false) => this.h('div', { class: 'dt-preview' },
         this.h('div', { class: 'dt-path' }, template.path),
-        this.h('pre', { 'tabindex': 0, 'data-select': selected ? '' : null, 'aria-label': `Starter for ${template.path}${selected ? ', selected to copy' : ''}` }, template.starter))
+        // The entry's key marks its starter, so a copy selects its own and never another entry's that is still shown.
+        this.h('pre', { 'tabindex': 0, 'data-select': selected ? key : null, 'aria-label': `Starter for ${template.path}${selected ? ', selected to copy' : ''}` }, template.starter))
 
       let result: Child = null
       if (ui.state === 'done') {
@@ -620,7 +623,8 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
       this.creates.set(key, { ...this.creates.get(key)!, copied })
       this.render()
 
-      const pre = this.root.querySelector<HTMLElement>('pre[data-select]')
+      // A key holds characters a selector would need escaped, so the starters are compared by their key.
+      const pre = [...this.root.querySelectorAll<HTMLElement>('pre[data-select]')].find((shown) => shown.dataset.select === key)
       if (copied === 'manual' && pre) {
         pre.focus()
         const range = this.ownerDocument.createRange()

@@ -83,7 +83,7 @@ Notes on the options:
 
 - The client's `Authorization`, `Proxy-Authorization` and `Cookie` headers are sent only to Drupal's origin, as the access token is. A header passed to one request, in its own options, is sent as given.
 - With `proxy.api`, `url()` joins a path to the page's origin. A server has no page, so there it returns the path alone, under `proxy.base`.
-- An `onRequest` listener gets each request's method and URL when it starts, and its status and duration when it ends. When the response never came, or its body could not be read, the request ends as `failed`. It never gets headers or a body. The URL has no user name or password, and the values of the `token`, `access_token`, `code`, `password` and `client_secret` query keys are emptied.
+- An `onRequest` listener gets each request's method and URL when it starts, and its status and duration when it ends. When the response never came, or its body could not be read, the request ends as `failed`. It never gets headers or a body. The URL has no user name or password, and the values of the `token`, `access_token`, `refresh_token`, `code`, `code_verifier`, `password` and `client_secret` query keys are emptied.
 - The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.
 
 ## JSON:API index
@@ -91,7 +91,7 @@ Notes on the options:
 The client reads Drupal's JSON:API index to find the URL of each resource type.
 
 - The index is fetched once for each prefix. Concurrent calls share one fetch.
-- Each link is used as a path under `baseUrl`, whatever host Drupal reports. When Drupal reports an internal host from behind a proxy, the client doesn't send a request to it.
+- Each link is used as a path under `baseUrl`, whatever host Drupal reports. When Drupal reports an internal host from behind a proxy, the client doesn't send a request to it. A link outside `baseUrl`'s own path goes under `baseUrl` with the path it has.
 - A type the index does not list is read from its conventional URL, such as `/jsonapi/node/recipe`.
 - When JSON:API Extras' resource config can be read, each entry also has its `resourceType`, `entityType`, `bundle` and `resourceFields`. When it cannot be read, the client logs a warning and uses the index as it is.
 
@@ -138,12 +138,12 @@ With `auth: { clientId }`, the client signs in through Drupal's [Simple OAuth](h
 - A 401 from Drupal's origin is refreshed, and the request is sent again once. A 401 from another host is returned as it is.
 - When Drupal refuses the refresh token, the session ends and a read is repeated as the anonymous visitor. A write is never repeated, and one that was waiting on the refresh is not sent.
 - With no refresh token, a 401 to a read ends the session and the read is repeated as the anonymous visitor. A 401 to a write does neither.
-- A refresh that fails any other way, such as a timeout, keeps the session, and the 401 is returned.
+- A refresh that fails any other way, such as a timeout, keeps the session. When it failed before the request, the request is sent with the token it has. When it failed after a 401, that 401 is returned.
 - A stream body is never sent twice. A 401 to it still refreshes the session, and the caller sends a new stream.
 
 A sign-in ends the session held as it starts, so the client is signed out after a sign-in that fails. A later sign-in, or a sign-out, replaces a sign-in or a refresh that is still running. The replaced one doesn't store anything, and rejects with an error that `isSuperseded(error)` tells from a failure. A request that waits on a refresh while another session signs in rejects the same way, and is not sent.
 
-With `auth.session`, the site's server stores the tokens in httpOnly cookies and the client has none. `logout()` then calls the site's `auth.logoutUrl` route first, when one is set. When that route fails, `logout()` rejects and the session is kept.
+With `auth.session`, the site's server stores the tokens in httpOnly cookies and the client has only a marker. Set `auth.logoutUrl` to the site's route that clears those cookies. `logout()` calls it first, and when it fails, `logout()` rejects and the session is kept. Without a `logoutUrl`, `logout()` forgets the marker alone, and the server's cookies stay. A sign-in forgets only the marker as it starts too, and the cookies hold the last session until the `tokenUrl` route answers.
 
 ## Errors
 
