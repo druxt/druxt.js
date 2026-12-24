@@ -1,250 +1,447 @@
-import axios from 'axios'
-import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
+// cspell:ignore Bdrupal Bentity Bbundle (percent-encoded brackets in the route keys)
+import { describe, expect, it, vi } from 'vitest'
+import { DruxtClient } from '../../packages/client/src'
+import { DruxtSchema, revive } from '../../packages/schema/src/runtime/generator'
+import { Schema } from '../../packages/schema/src/runtime/utils/schema'
+import { BASE_URL, display, displays, drupal, index, json, requested } from './fake-drupal'
 
-import { DruxtSchema } from '../src'
+const schemaFor = (types?: string[]) => {
+  const { fetch, calls } = drupal({ 'GET /jsonapi': index('', types) })
+  return { calls, druxtSchema: new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) }) }
+}
 
-jest.mock('axios')
-
-const baseUrl = 'https://api.umami.demo.druxtjs.org'
-const options = { axios }
-
-let schema
+// A plain Node script imports the generator by this subpath, so it must stay free of Nuxt's imports.
+describe('@druxt/schema/generator', () => {
+  it('is an entry point of the package, with no framework import in what it loads', async () => {
+    const { readFileSync } = await import('node:fs')
+    const read = (path: string) => readFileSync(new URL(`../../packages/schema/${path}`, import.meta.url), 'utf8')
+    const { exports } = JSON.parse(read('package.json')) as { exports: Record<string, { source: string }> }
+    expect(exports['./generator']?.source).toBe('./src/runtime/generator.ts')
+    for (const file of ['src/runtime/generator.ts', 'src/runtime/utils/schema.ts', 'src/runtime/utils/schemaId.ts']) {
+      expect(read(file)).not.toMatch(/from '(#imports|#app|nuxt|vue|h3|nitropack)[/']/)
+    }
+  })
+})
 
 describe('DruxtSchema', () => {
-  beforeEach(() => {
-    schema = new DruxtSchema(baseUrl, options)
+  it('generates no schemas when the index does not list the display types', async () => {
+    const { calls, druxtSchema } = schemaFor()
+    expect((await druxtSchema.get()).schemas).toEqual({})
+    expect(calls.map((call) => call.url)).toEqual([`${BASE_URL}/jsonapi`])
   })
 
-  test('constructor', () => {
-    // Throw error if 'baseURL' not provided.
-    expect(() => {
-      new DruxtSchema()
-    }).toThrow("The 'baseUrl' parameter is required.")
-
-    // Ensure class type.
-    expect(new DruxtSchema(baseUrl)).toBeInstanceOf(DruxtSchema)
+  it('reads an unlisted configuration type as unavailable', async () => {
+    const { calls, druxtSchema } = schemaFor()
+    const schema = new Schema({ entityType: 'node', bundle: 'article' }, { druxtSchema })
+    expect(await schema.getResources('field_config--field_config', {})).toBeUndefined()
+    expect(calls.map((call) => call.url)).toEqual([`${BASE_URL}/jsonapi`])
   })
+})
 
-  test('get', async () => {
-    const { schemas } = await schema.get()
-
-    // Not a total: the number of schemas moves with the site's display modes.
-    // Nor a named type, which moves with the site too. Each schema has a
-    // resource type of the shape the client builds its requests from.
-    expect(Object.keys(schemas).length).toBeGreaterThan(0)
-    expect(
-      Object.values(schemas).filter(
-        (s) => !/^[a-z0-9_]+--[a-z0-9_]+$/.test(s.resourceType),
-      ),
-    ).toStrictEqual([])
-
-    expect(Object.values(schemas)[0]).toHaveProperty('id')
-    expect(Object.values(schemas)[0]).toHaveProperty('resourceType')
-
-    expect(Object.values(schemas)[0].config).toHaveProperty('entityType')
-    expect(Object.values(schemas)[0].config).toHaveProperty('bundle')
-    expect(Object.values(schemas)[0].config).toHaveProperty('mode')
-    expect(Object.values(schemas)[0].config).toHaveProperty('schemaType')
-
-    expect(schemas).toMatchSnapshot()
-  })
-
-  describe('a site that answers 500 past the first page of a config collection', () => {
-    // Drupal Canvas 1.12.0 does: its config entity query takes JSON:API's page
-    // offset as a string under strict types. This site has one more page of
-    // displays than it can serve, and more than one page of node displays.
-    const pagedSite = ({ pagedBundle } = {}) => {
-      const real = schema.druxt.getCollection.bind(schema.druxt)
-      const requests = []
-      jest
-        .spyOn(schema.druxt, 'getCollection')
-        .mockImplementation(async (type, query, ...rest) => {
-          const q = decodeURIComponent(
-            typeof query === 'string'
-              ? query
-              : new DrupalJsonApiParams().initialize(query).getQueryString(),
-          )
-          // Only the listing of every display, the way the schema build reads it.
-          const listing =
-            /^sort=drupal_internal__id(&|$)/.test(q) ||
-            q.includes('page[offset]') ||
-            q.includes('filter[targetEntityType]')
-          if (!/^entity_(view|form)_display--/.test(type) || !listing)
-            return real(type, query, ...rest)
-          requests.push(q)
-          if (q.includes('page[offset]')) {
-            const error = new Error('500: Internal Server Error')
-            error.response = { status: 500 }
-            throw error
-          }
-
-          const entityType = (/filter\[targetEntityType\]=([^&]+)/.exec(q) ||
-            [])[1]
-          const bundle = (/filter\[bundle\]=([^&]+)/.exec(q) || [])[1]
-          const res = await real(
-            type,
-            new DrupalJsonApiParams().addSort('drupal_internal__id'),
-            ...rest,
-          )
-          // Drupal's next link keeps the request's filters and sort.
-          const next = {
-            next: {
-              href: `${baseUrl}/jsonapi/${type.replace('--', '/')}?${q}&page[offset]=50`,
-            },
-          }
-          if (!entityType) return { ...res, links: { ...res.links, ...next } }
-
-          const data = res.data.filter(
-            (display) =>
-              display.attributes.targetEntityType === entityType &&
-              (!bundle || display.attributes.bundle === bundle),
-          )
-          const paged =
-            entityType === 'node' && (!bundle || bundle === pagedBundle)
-          return { ...res, data, links: paged ? next : {} }
-        })
-      return requests
-    }
-
-    test('builds the same schemas, with no other request carrying an offset', async () => {
-      const { schemas: expected } = await schema.get()
-      schema = new DruxtSchema(baseUrl, options)
-      const requests = pagedSite()
-
-      const { schemas } = await schema.get()
-
-      expect(schemas).toStrictEqual(expected)
-      // One failed page per kind of display.
-      expect(requests.filter((q) => q.includes('page[offset]'))).toHaveLength(2)
-      // Node displays were read by bundle.
-      expect(
-        requests.some(
-          (q) =>
-            q.includes('filter[targetEntityType]=node') &&
-            q.includes('filter[bundle]=page'),
-        ),
-      ).toBe(true)
+describe('DruxtSchema.getSchemaById()', () => {
+  const site = (filter?: Array<string | RegExp>) => {
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', ['node--article', 'entity_view_display--entity_view_display', 'entity_form_display--entity_form_display', 'field_config--field_config']),
+      'GET /jsonapi/entity_view_display/entity_view_display?sort=drupal_internal__id': displays('view', [display('node', 'article', 'default', true), display('node', 'article', 'teaser', false)]),
+      'GET /jsonapi/entity_form_display/entity_form_display?sort=drupal_internal__id': displays('form', []),
+      'GET /jsonapi/entity_view_display/entity_view_display?filter%5Bdrupal_internal__id%5D=node.article.default': displays('view', [display('node', 'article', 'default', true)]),
+      // Drupal answers a filter that matches no display with an empty collection.
+      'GET /jsonapi/entity_view_display/entity_view_display?filter%5Bdrupal_internal__id%5D=node.article.missing': { data: [] },
+      'GET /jsonapi/field_config/field_config?filter%5Bentity_type%5D=node&filter%5Bbundle%5D=article': { data: [] },
     })
+    return { calls, druxtSchema: new DruxtSchema(BASE_URL, { schema: { filter }, druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) }) }
+  }
 
-    test('fails, rather than leave displays out, when one bundle has more than a page', async () => {
-      const requests = pagedSite({ pagedBundle: 'page' })
-
-      await expect(schema.get()).rejects.toThrow('500')
-      // The bundle's next page was asked for.
-      expect(
-        requests.some(
-          (q) =>
-            q.includes('filter[bundle]=page') && q.includes('page[offset]'),
-        ),
-      ).toBe(true)
-    })
-
-    test('still fails when the first page fails', async () => {
-      jest
-        .spyOn(schema.druxt, 'getCollection')
-        .mockRejectedValue(new Error('403: Forbidden'))
-
-      await expect(schema.get()).rejects.toThrow('403: Forbidden')
-    })
+  it('generates a schema the build could have generated', async () => {
+    const { druxtSchema } = site()
+    const schema = await druxtSchema.getSchemaById('node--article--default--view')
+    expect(schema && schema.id).toBe('node--article--default--view')
   })
 
-  test('getSchemaById', async () => {
-    const { schemas } = await schema.get()
-    const built = schemas['node--page--default--view']
-
-    expect(
-      await schema.getSchemaById('node--page--default--view'),
-    ).toStrictEqual(built)
+  // 1.x answered `false` here (#836). A caller tests the answer before it reads `.schema`.
+  it('getSchema() answers undefined for a mode the bundle has no display for', async () => {
+    const { druxtSchema } = site()
+    const index = await druxtSchema.druxt.getIndex()
+    expect(await druxtSchema.getSchema({ entityType: 'node', bundle: 'article', mode: 'missing', ...index['node--article'] })).toBeUndefined()
+    expect((await druxtSchema.getSchema({ entityType: 'node', bundle: 'article', mode: 'default', ...index['node--article'] }))?.schema?.id).toBe('node--article--default--view')
   })
 
-  test('getSchemaById - only IDs the index can build', async () => {
-    schema.druxt.getIndex = jest.fn(schema.druxt.getIndex.bind(schema.druxt))
-
-    expect(await schema.getSchemaById('../../etc/passwd')).toBe(false)
-    expect(await schema.getSchemaById('node--page--default--edit')).toBe(false)
-    expect(schema.druxt.getIndex).not.toHaveBeenCalled()
-
-    expect(await schema.getSchemaById('node--missing--default--view')).toBe(
-      false,
-    )
+  it('refuses an id the index cannot build, without asking Drupal', async () => {
+    const { calls, druxtSchema } = site()
+    expect(await druxtSchema.getSchemaById('node--page--default--view')).toBeUndefined()
+    expect(await druxtSchema.getSchemaById('not an id')).toBeUndefined()
+    expect(calls.map((c) => c.url)).toEqual([`${BASE_URL}/jsonapi`])
   })
 
-  test('getSchemaById - an invented or disabled mode never reaches Drupal', async () => {
-    await schema.getSchemaById('node--page--default--view')
-    const getCollection = jest.spyOn(schema.druxt, 'getCollection')
-
-    for (let i = 0; i < 5; i++) {
-      expect(
-        await schema.getSchemaById(`node--page--invented_${i}--view`),
-      ).toBe(false)
-    }
-    expect(getCollection).not.toHaveBeenCalled()
+  it('refuses an invented or disabled mode, reading the display list once', async () => {
+    const { calls, druxtSchema } = site()
+    expect(await druxtSchema.getSchemaById('node--article--card--view')).toBeUndefined()
+    expect(await druxtSchema.getSchemaById('node--article--teaser--view')).toBeUndefined()
+    expect(requested(calls).filter((r) => r.includes('sort=drupal_internal__id'))).toHaveLength(2)
   })
 
-  test('getDisplayIds - a failed read is tried again, not kept', async () => {
-    const getDisplays = schema.getDisplays.bind(schema)
-    schema.getDisplays = jest
-      .fn()
-      .mockRejectedValueOnce(new Error('500: Internal Server Error'))
-      .mockImplementation(getDisplays)
-
-    await expect(schema.getDisplayIds()).rejects.toThrow('500')
-    expect(
-      (await schema.getDisplayIds()).has('node--page--default--view'),
-    ).toBe(true)
+  it('refuses a display the build\'s filter excludes, without generating it', async () => {
+    const { calls, druxtSchema } = site(['node--page'])
+    expect(await druxtSchema.getSchemaById('node--article--default--view')).toBeUndefined()
+    expect(requested(calls).filter((r) => r.includes('field_config'))).toEqual([])
   })
 
-  test('get - mock error', async () => {
-    const mock = {
-      druxt: {
-        checkPermissions: jest.fn(() => {
-          throw new Error('Mock error')
-        }),
-        error: jest.fn((err) => {
-          throw err
-        }),
-        getCollectionAll: jest.fn(async () => [{}]),
-        getIndex: jest.fn(() => ({})),
+  it('records the ids of the displays the filter excluded, apart from the schemas it built', async () => {
+    const { druxtSchema } = site(['node--article--default'])
+    const { schemas, excluded } = await druxtSchema.get()
+    // The default form display Drupal stores none of is synthesized.
+    expect(Object.keys(schemas).sort()).toEqual(['node--article--default--form', 'node--article--default--view'])
+    // The disabled teaser is not a display Drupal shows, so it is neither built nor excluded.
+    expect(excluded).toEqual([])
+    const { excluded: all } = await site(['node--page']).druxtSchema.get()
+    expect(all.sort()).toEqual(['node--article--default--form', 'node--article--default--view'])
+  })
+
+  it('reads the display collections once across get() and getSchemaById()', async () => {
+    const { calls, druxtSchema } = site()
+    await druxtSchema.get()
+    await druxtSchema.getSchemaById('node--article--default--view')
+    expect(requested(calls).filter((r) => r.includes('sort=drupal_internal__id'))).toHaveLength(2)
+  })
+})
+
+describe('view schemas', () => {
+  const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
+  const recipe = {
+    ...display('node', 'recipe', 'full', true),
+    attributes: {
+      ...display('node', 'recipe', 'full', true).attributes,
+      content: {
+        field_tags: { type: 'entity_reference_label', label: 'above', weight: 1, settings: { link: true }, third_party_settings: {} },
+        field_difficulty: { type: 'list_default', label: 'inline', weight: 2, settings: {}, third_party_settings: {} },
       },
+      third_party_settings: { layout_builder: { enabled: true, allow_custom: false } },
+    },
+  }
+  const storage = {
+    data: [
+      { type: 'field_storage_config--field_storage_config', id: 's1', attributes: { field_name: 'field_tags', type: 'entity_reference', cardinality: -1, settings: { target_type: 'taxonomy_term' } } },
+      { type: 'field_storage_config--field_storage_config', id: 's2', attributes: { field_name: 'field_difficulty', type: 'list_string', cardinality: 1, settings: { allowed_values: { easy: 'Easy', hard: 'Hard' }, allowed_values_function: '' } } },
+    ],
+  }
+  const site = (types = ['node--recipe', 'node--article', 'entity_view_display--entity_view_display', 'field_config--field_config', 'field_storage_config--field_storage_config']) => {
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', types),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ sort: 'drupal_internal__id' })]: displays('view', [recipe, display('node', 'article', 'default', true)]),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ 'filter[drupal_internal__id]': 'node.recipe.full' })]: displays('view', [recipe]),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ 'filter[drupal_internal__id]': 'node.article.default' })]: displays('view', [display('node', 'article', 'default', true)]),
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'recipe' })]: { data: [] },
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'article' })]: { data: [] },
+      ['GET /jsonapi/field_storage_config/field_storage_config?' + q({ 'filter[entity_type]': 'node' })]: storage,
+    })
+    return { calls, druxtSchema: new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) }) }
+  }
+
+  it('carry the field storage settings and cardinality, as form schemas do', async () => {
+    const { druxtSchema } = site()
+    const { schemas } = await druxtSchema.get()
+    const fields = Object.fromEntries(schemas['node--recipe--full--view']!.fields.map((field) => [field.id, field]))
+    expect(fields.field_tags!.settings.storage).toEqual({ target_type: 'taxonomy_term' })
+    expect(fields.field_tags!.cardinality).toBe(-1)
+    expect(fields.field_difficulty!.settings.storage!.allowed_values).toEqual({ easy: 'Easy', hard: 'Hard' })
+    expect(fields.field_difficulty!.cardinality).toBe(1)
+  })
+
+  it('carry the display\'s third-party settings, such as Layout Builder\'s', async () => {
+    const { druxtSchema } = site()
+    const { schemas } = await druxtSchema.get()
+    expect(schemas['node--recipe--full--view']!.config.thirdPartySettings).toEqual({ layout_builder: { enabled: true, allow_custom: false } })
+    expect(schemas['node--article--default--view']!.config.thirdPartySettings).toEqual({})
+  })
+
+  it('read the field storage once per entity type, however many bundles', async () => {
+    const { calls, druxtSchema } = site()
+    await druxtSchema.get()
+    expect(requested(calls).filter((r) => r.includes('field_storage_config'))).toHaveLength(1)
+  })
+
+  it('carry each field\'s translatable flag, from its field config, else a base field override, else true', async () => {
+    const view = {
+      ...display('node', 'article', 'default', true),
+      attributes: { ...display('node', 'article', 'default', true).attributes, content: Object.fromEntries(['field_tags', 'field_body', 'title', 'created'].map((id, weight) => [id, { type: 'string', label: 'above', weight, settings: {} }])) },
     }
-    mock.defaultPrefix = async () => {}
-    mock.getDisplays = schema.getDisplays.bind(mock)
-    mock.getConfigAll = schema.getConfigAll.bind(mock)
+    const config = (field_name: string, translatable: boolean) => ({ type: 'field_config--field_config', id: field_name, attributes: { field_name, translatable, label: field_name, settings: {} } })
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['node--article', 'entity_view_display--entity_view_display', 'entity_form_display--entity_form_display', 'field_config--field_config', 'base_field_override--base_field_override']),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ sort: 'drupal_internal__id' })]: displays('view', [view]),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ 'filter[drupal_internal__id]': 'node.article.default' })]: displays('view', [view]),
+      ['GET /jsonapi/entity_form_display/entity_form_display?' + q({ sort: 'drupal_internal__id' })]: displays('form', []),
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'article' })]: { data: [config('field_tags', false), config('field_body', true)] },
+      ['GET /jsonapi/base_field_override/base_field_override?' + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'article' })]: { data: [
+        { type: 'base_field_override--base_field_override', id: 'o1', attributes: { field_name: 'created', translatable: false } },
+        // The bundle labels its title, as Umami's recipe does with "Recipe Name".
+        { type: 'base_field_override--base_field_override', id: 'o2', attributes: { field_name: 'title', label: 'Article name', description: 'The headline.', required: true, translatable: true } },
+      ] },
+    })
+    const { schemas } = await new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) }).get()
+    const flags = Object.fromEntries(schemas['node--article--default--view']!.fields.map((field) => [field.id, field.settings.translatable]))
+    expect(flags).toEqual({ field_tags: false, field_body: true, title: true, created: false })
+    // The override's label, description and required flag reach the base field; a field with no override keeps none.
+    const title = schemas['node--article--default--view']!.fields.find((field) => field.id === 'title')!
+    expect([title.label.text, title.description, title.required]).toEqual(['Article name', 'The headline.', true])
+    expect(schemas['node--article--default--view']!.fields.find((field) => field.id === 'created')!.label.text).toBeNull()
+  })
+
+  it('warns once per type when Drupal omits the base field overrides for the reader, and labels nothing from them', async () => {
+    const view = {
+      ...display('node', 'article', 'default', true),
+      attributes: { ...display('node', 'article', 'default', true).attributes, content: { title: { type: 'string', label: 'above', weight: 0, settings: {} } } },
+    }
+    const omitted = { data: [], meta: { omitted: { detail: 'Some resources have been omitted because of insufficient authorization.', links: {} } } }
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['node--article', 'entity_view_display--entity_view_display', 'entity_form_display--entity_form_display', 'field_config--field_config', 'base_field_override--base_field_override']),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ sort: 'drupal_internal__id' })]: displays('view', [view]),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ 'filter[drupal_internal__id]': 'node.article.default' })]: displays('view', [view]),
+      ['GET /jsonapi/entity_form_display/entity_form_display?' + q({ sort: 'drupal_internal__id' })]: displays('form', []),
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'article' })]: { data: [] },
+      ['GET /jsonapi/base_field_override/base_field_override?' + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'article' })]: omitted,
+    })
+    const warn = vi.fn()
+    const client = new DruxtClient(BASE_URL, { fetch, cache: {} })
+    client.log = { ...client.log, warn } as never
+    const { schemas } = await new DruxtSchema(BASE_URL, { druxtClient: client }).get()
+    expect(schemas['node--article--default--view']!.fields[0]!.label.text).toBeNull()
+    const warnings = warn.mock.calls.map(([message]) => String(message)).filter((message) => message.startsWith('DRUXT_E02002'))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('node--article')
+    expect(warnings[0]).toContain('administer node fields')
+  })
+
+  it('still build, with no storage, when Drupal does not list field storage', async () => {
+    const { druxtSchema } = site(['node--recipe', 'node--article', 'entity_view_display--entity_view_display', 'field_config--field_config'])
+    const { schemas } = await druxtSchema.get()
+    const tags = schemas['node--recipe--full--view']!.fields.find((field) => field.id === 'field_tags')!
+    expect(tags.settings.storage).toBeUndefined()
+    expect(tags.cardinality).toBeUndefined()
+  })
+})
+
+describe('DruxtSchema under a language prefix', () => {
+  it('reads the displays and the field config under the prefix, in the language Drupal answers there', async () => {
+    const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
+    const field = (label: string) => ({ data: [{ type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_tags', label, settings: {} } }] })
+    const article = { ...display('node', 'article', 'default', true), attributes: { ...display('node', 'article', 'default', true).attributes, content: { field_tags: { type: 'entity_reference_label', label: 'above', weight: 0, settings: {} } } } }
+    const routes = (prefix: string, label: string) => ({
+      [`GET ${prefix}/jsonapi`]: index(prefix, ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+      [`GET ${prefix}/jsonapi/entity_view_display/entity_view_display?` + q({ sort: 'drupal_internal__id' })]: displays('view', [article]),
+      [`GET ${prefix}/jsonapi/entity_view_display/entity_view_display?` + q({ 'filter[drupal_internal__id]': 'node.article.default' })]: displays('view', [article]),
+      [`GET ${prefix}/jsonapi/field_config/field_config?` + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'article' })]: field(label),
+    })
+    const { fetch, calls } = drupal({ ...routes('', 'Tags'), ...routes('/es', 'Etiquetas') })
+    const druxtClient = new DruxtClient(BASE_URL, { fetch, cache: {} })
+    const es = new DruxtSchema(BASE_URL, { druxtClient, prefix: 'es' })
+    const { schemas } = await es.get()
+    expect(schemas['node--article--default--view']!.fields[0]!.label.text).toBe('Etiquetas')
+    expect(await es.getSchemaById('node--article--default--view')).toMatchObject({ fields: [{ label: { text: 'Etiquetas' } }] })
+    expect(requested(calls).every((r) => r.startsWith('GET /es/jsonapi'))).toBe(true)
+    const { schemas: base } = await new DruxtSchema(BASE_URL, { druxtClient }).get()
+    expect(base['node--article--default--view']!.fields[0]!.label.text).toBe('Tags')
+  })
+})
+
+describe('revive()', () => {
+  it('rebuilds a serialized RegExp, and leaves a plain string alone', () => {
+    const round = revive(String(/^node--.*--teaser/i))
+    expect(round).toEqual(/^node--.*--teaser/i)
+    expect(revive('/node')).toBe('/node')
+    expect(revive('node--page')).toBe('node--page')
+    const regex = /a/
+    expect(revive(regex)).toBe(regex)
+  })
+})
+
+describe('a bundle with no stored view display', () => {
+  const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
+  // A vocabulary made in the UI: no display of its own, while another vocabulary has one.
+  const site = () => {
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', ['taxonomy_term--tags', 'taxonomy_term--topics', 'entity_view_display--entity_view_display', 'entity_form_display--entity_form_display', 'field_config--field_config', 'field_storage_config--field_storage_config']),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ sort: 'drupal_internal__id' })]: displays('view', [display('taxonomy_term', 'tags', 'default', true)]),
+      ['GET /jsonapi/entity_form_display/entity_form_display?' + q({ sort: 'drupal_internal__id' })]: displays('form', []),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ 'filter[drupal_internal__id]': 'taxonomy_term.topics.default' })]: displays('view', []),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ 'filter[drupal_internal__id]': 'taxonomy_term.tags.default' })]: displays('view', [display('taxonomy_term', 'tags', 'default', true)]),
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'taxonomy_term', 'filter[bundle]': 'topics' })]: {
+        data: [
+          { type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_icon', field_type: 'image', label: 'Icon', required: false, settings: {} } },
+          { type: 'field_config--field_config', id: 'f2', attributes: { field_name: 'field_related', field_type: 'entity_reference', label: 'Related', required: false, settings: {} } },
+          { type: 'field_config--field_config', id: 'f3', attributes: { field_name: 'field_custom', field_type: 'some_contrib_type', label: 'Custom', required: false, settings: {} } },
+        ],
+      },
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'taxonomy_term', 'filter[bundle]': 'tags' })]: { data: [] },
+      ['GET /jsonapi/field_storage_config/field_storage_config?' + q({ 'filter[entity_type]': 'taxonomy_term' })]: {
+        data: [{ type: 'field_storage_config--field_storage_config', id: 's1', attributes: { field_name: 'field_related', cardinality: -1, settings: { target_type: 'taxonomy_term' } } }],
+      },
+    })
+    return { calls, druxtSchema: new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) }) }
+  }
+
+  it('gets a default display synthesized from its fields, in field order, each with its type\'s default formatter', async () => {
+    const { druxtSchema } = site()
+    const schema = await druxtSchema.getSchemaById('taxonomy_term--topics--default--view')
+    expect(schema?.synthesized).toBe(true)
+    expect(schema?.fields.map((field) => [field.id, field.type, field.label])).toEqual([
+      ['description', 'text_default', { text: 'Description', position: 'hidden' }],
+      ['field_icon', 'image', { text: 'Icon', position: 'above' }],
+      ['field_related', 'entity_reference_label', { text: 'Related', position: 'above' }],
+    ])
+    expect(schema?.fields[2]).toMatchObject({ cardinality: -1, settings: { storage: { target_type: 'taxonomy_term' } } })
+  })
+
+  it('never synthesizes over a stored display, nor for another mode', async () => {
+    const { druxtSchema } = site()
+    expect((await druxtSchema.getSchemaById('taxonomy_term--tags--default--view'))?.synthesized).toBeUndefined()
+    expect(await druxtSchema.getSchemaById('taxonomy_term--topics--teaser--view')).toBeUndefined()
+    // Neither vocabulary stores a form display, so both get one synthesized.
+    expect(Object.keys((await druxtSchema.get()).schemas).sort()).toEqual(['taxonomy_term--tags--default--form', 'taxonomy_term--tags--default--view', 'taxonomy_term--topics--default--form', 'taxonomy_term--topics--default--view'])
+  })
+
+  it('leaves a display it could not generate out of the schemas, so every id listed has a schema', async () => {
+    const generate = Schema.prototype.generate
+    const spy = vi.spyOn(Schema.prototype, 'generate').mockImplementation(function (this: Schema) {
+      return this.id.endsWith('--form') ? Promise.resolve(false) : generate.call(this)
+    } as never)
     try {
-      await schema.get.call(mock)
-    } catch (err) {
-      expect(err.message).toBe('Mock error')
+      const { schemas } = await site().druxtSchema.get()
+      expect(Object.keys(schemas).sort()).toEqual(['taxonomy_term--tags--default--view', 'taxonomy_term--topics--default--view'])
+      expect(Object.values(schemas).every(Boolean)).toBe(true)
+    } finally {
+      spy.mockRestore()
     }
   })
+})
 
-  test('getSchema', async () => {
-    let config = {
-      entityType: 'node',
-      bundle: 'page',
+// Drupal Canvas 1.12.0 answers 500 to every page of a config collection after the first.
+describe('a Drupal that fails past the first page of the displays', () => {
+  const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
+  const path = '/jsonapi/entity_view_display/entity_view_display'
+  const paged = (data: ReturnType<typeof display>[], next: boolean) => ({
+    ...displays('view', data),
+    links: { self: { href: `${BASE_URL}${path}` }, ...(next ? { next: { href: `${BASE_URL}${path}?${q({ sort: 'drupal_internal__id', 'page[offset]': '50' })}` } } : {}) },
+  })
+  const broken = () => json({ errors: [{ status: '500', title: 'Internal Server Error' }] }, 500)
+  const site = (firstPage: 'ok' | 'fails', bigBundle = false) => {
+    // What Drupal answers by the request's filters: an entity type whose displays fit one page, one with more, read
+    // by bundle, and an empty collection for a type with no displays, as the display type itself is.
+    const answers: Record<string, () => object> = {
+      '': () => paged([display('media', 'image', 'default')], true),
+      media: () => paged([display('media', 'image', 'default')], false),
+      node: () => paged([display('node', 'article', 'default')], true),
+      'node/article': () => paged([display('node', 'article', 'default'), display('node', 'article', 'teaser')], false),
+      'node/page': () => paged([display('node', 'page', 'default')], bigBundle),
     }
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', ['node--article', 'node--page', 'media--image', 'entity_view_display--entity_view_display']),
+      [`GET ${path}`]: ({ url }) => {
+        const params = new URL(url).searchParams
+        const filters = [params.get('filter[targetEntityType]'), params.get('filter[bundle]')].filter(Boolean).join('/')
+        if (params.has('page[offset]') || (firstPage === 'fails' && !filters)) return broken()
+        return json((answers[filters] || (() => paged([], false)))())
+      },
+    })
+    return { calls, druxtSchema: new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) }) }
+  }
 
-    const result = await schema.getSchema(config)
-    expect(result).toHaveProperty('config')
-    expect(result).toHaveProperty('data')
-    expect(result).toHaveProperty('displayId')
-    expect(result).toHaveProperty('druxtSchema')
-    expect(result).toHaveProperty('fields')
-    expect(result).toHaveProperty('id')
-    expect(result).toHaveProperty('isValid')
-    expect(result).toHaveProperty('resourceType')
-
-    // Ensure we don't get a filtered schema.
-    config.filter = ['node--article--default--view']
-    expect(await schema.getSchema(config)).toBe(false)
+  it('reads the displays again by entity type, and by bundle for a type with more than a page', async () => {
+    const { druxtSchema, calls } = site('ok')
+    expect([...(await druxtSchema.getDisplayIds())].sort()).toEqual([
+      'media--image--default--view',
+      'node--article--default--view',
+      'node--article--teaser--view',
+      'node--page--default--view',
+    ])
+    // After the failed page, no request asks for a page offset.
+    const after = requested(calls).slice(requested(calls).findIndex((request) => request.includes('offset')) + 1)
+    expect(after.filter((request) => request.includes('offset'))).toEqual([])
   })
 
-  test('getSchema - a bundle with no display', async () => {
-    expect(
-      await schema.getSchema({
-        entityType: 'node',
-        bundle: 'page',
-        mode: 'missing',
-      }),
-    ).toBe(false)
+  it('fails, and leaves no display out, when one bundle has more than a page of displays', async () => {
+    await expect(site('ok', true).druxtSchema.getDisplayIds()).rejects.toThrow('500')
+  })
+
+  it('still fails when the first page does, as a missing permission must be reported', async () => {
+    await expect(site('fails').druxtSchema.getDisplayIds()).rejects.toThrow()
+  })
+})
+
+describe('a form display with a moderation state', () => {
+  const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
+  const form = { ...display('node', 'article', 'default', true), type: 'entity_form_display--entity_form_display', attributes: { ...display('node', 'article', 'default', true).attributes, content: { moderation_state: { type: 'moderation_state_default', weight: 0, settings: {} } } } }
+  const workflow = { type: 'workflow--workflow', id: 'w1', attributes: { drupal_internal__id: 'editorial', type: 'content_moderation', type_settings: { states: { draft: { label: 'Draft' } }, transitions: {}, entity_types: { node: ['article'] }, default_moderation_state: 'draft' } } }
+  const site = (workflows: object) => {
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['node--article', 'entity_form_display--entity_form_display', 'field_config--field_config', 'field_storage_config--field_storage_config', 'workflow--workflow']),
+      ['GET /jsonapi/entity_form_display/entity_form_display?' + q({ 'filter[drupal_internal__id]': 'node.article.default' })]: { data: [form] },
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'article' })]: { data: [] },
+      ['GET /jsonapi/field_storage_config/field_storage_config?' + q({ 'filter[entity_type]': 'node' })]: { data: [] },
+      'GET /jsonapi/workflow/workflow': workflows,
+    })
+    return new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) })
+  }
+
+  it('carries the workflow that moderates the bundle, read with the build\'s credentials', async () => {
+    const schema = await site({ data: [workflow] }).getSchema({ entityType: 'node', bundle: 'article', schemaType: 'form', resourceType: 'node--article' })
+    expect(schema!.schema!.fields[0]!.settings.workflow).toEqual(workflow.attributes.type_settings)
+  })
+
+  it('leaves the build user\'s own permitted transitions out of the copy', async () => {
+    const own = { ...workflow, attributes: { ...workflow.attributes, type_settings: { ...workflow.attributes.type_settings, permitted_transitions: ['publish'] } } }
+    const schema = await site({ data: [own] }).getSchema({ entityType: 'node', bundle: 'article', schemaType: 'form', resourceType: 'node--article' })
+    expect(schema!.schema!.fields[0]!.settings.workflow).toEqual(workflow.attributes.type_settings)
+  })
+
+  it('carries none when the build cannot read the workflow, and logs why with DRUXT_E04007', async () => {
+    const warnings: string[] = []
+    const druxtSchema = site({ data: [] })
+    druxtSchema.druxt.log = { ...druxtSchema.druxt.log, warn: (message: string) => warnings.push(message) } as typeof druxtSchema.druxt.log
+    const schema = await druxtSchema.getSchema({ entityType: 'node', bundle: 'article', schemaType: 'form', resourceType: 'node--article' })
+    expect(schema!.schema!.fields[0]!.settings.workflow).toBeUndefined()
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatch(/^DRUXT_E04007: .*node--article/)
+    expect(warnings[0]).toContain('"administer workflows"')
+    expect(warnings[0]).toContain('DRUXT_BUILD_AUTH_CLIENT_ID')
+  })
+})
+
+describe('an entity type with no stored display at all', () => {
+  const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
+  const site = () => {
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['taxonomy_term--tags', 'user--user', 'oauth2_token--access_token', 'path_alias--path_alias', 'field_config--field_config', 'field_storage_config--field_storage_config', 'entity_view_display--entity_view_display', 'entity_form_display--entity_form_display']),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ sort: 'drupal_internal__id' })]: displays('view', []),
+      ['GET /jsonapi/entity_form_display/entity_form_display?' + q({ sort: 'drupal_internal__id' })]: displays('form', []),
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'taxonomy_term', 'filter[bundle]': 'tags' })]: {
+        data: [{ type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_colour', field_type: 'list_string', label: 'Colour', required: true, settings: {} } }],
+      },
+      ['GET /jsonapi/field_storage_config/field_storage_config?' + q({ 'filter[entity_type]': 'taxonomy_term' })]: { data: [] },
+    })
+    return new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) })
+  }
+
+  it('synthesizes none for a type the site names in druxt.schema.withoutPages', async () => {
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['taxonomy_term--tags', 'field_config--field_config', 'field_storage_config--field_storage_config', 'entity_view_display--entity_view_display', 'entity_form_display--entity_form_display']),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ sort: 'drupal_internal__id' })]: displays('view', []),
+      ['GET /jsonapi/entity_form_display/entity_form_display?' + q({ sort: 'drupal_internal__id' })]: displays('form', []),
+    })
+    const generator = new DruxtSchema(BASE_URL, { schema: { withoutPages: ['taxonomy_term'] }, druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) })
+    expect(Object.keys((await generator.get()).schemas)).toEqual([])
+  })
+
+  it('synthesizes a bundle\'s view and form displays from the index, and none for a type with no bundles or no pages', async () => {
+    const { schemas } = await site().get()
+    expect(Object.keys(schemas).sort()).toEqual(['taxonomy_term--tags--default--form', 'taxonomy_term--tags--default--view'])
+    expect(schemas['taxonomy_term--tags--default--view']!.fields.map((field) => [field.id, field.type])).toEqual([['description', 'text_default'], ['field_colour', 'list_default']])
+    const form = schemas['taxonomy_term--tags--default--form']!
+    expect(form.synthesized).toBe(true)
+    expect(form.fields.map((field) => [field.id, field.type, field.label.text, field.required])).toEqual([
+      ['name', 'string_textfield', 'Name', true],
+      ['description', 'text_textarea', 'Description', false],
+      ['field_colour', 'options_select', 'Colour', true],
+    ])
   })
 })
