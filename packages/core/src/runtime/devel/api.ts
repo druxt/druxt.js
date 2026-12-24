@@ -88,8 +88,10 @@ export function useDruxtDevtools(): DruxtDevtoolsApi {
       }
     },
     event(label, detail) {
-      const time = devtoolsTime()
-      whenDruxtDevtools((channel) => channel.emit({ type: 'timeline', event: { id: `${label}:${time}`, label, ...(detail ? { detail } : {}), time } }))
+      // The moment is read now. It is placed on the page's clock once the tools are ready, as the page's start is
+      // not known before. The id has the moment itself, so two events at the page's start are still two.
+      const at = performance.now()
+      whenDruxtDevtools((channel) => channel.emit({ type: 'timeline', event: { id: `${label}:${at}`, label, ...(detail ? { detail } : {}), time: devtoolsTime(at) } }))
     },
     action(action, handler) {
       let withdraw = noop

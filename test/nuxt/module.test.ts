@@ -485,6 +485,77 @@ describe('useDruxtModule()', () => {
     expect(fetchConfig).toHaveBeenCalledTimes(2)
   })
 
+  // Nuxt keeps one handler for an entry that instances share: the one of the instance that made the entry. A refresh
+  // is the read of the instance that asks for it.
+  describe('refresh() on an entry that instances share', () => {
+    const listing = (reads: string[], contexts: Array<ReturnType<typeof useDruxtModuleContext>>) => nest(defineComponent({
+      name: 'DruxtShared',
+      props: { ...druxtModuleProps, name: String },
+      emits: [...druxtModuleEmits],
+      components: {
+        DruxtSharedDefault: defineComponent({
+          props: { label: String },
+          setup: (p) => {
+            contexts.push(useDruxtModuleContext())
+            return () => h('p', { class: 'label' }, p.label)
+          },
+        }),
+      },
+      setup: (p) => {
+        const label = ref<string>()
+        return useDruxtModule(p, {
+          componentOptions: () => [['default']],
+          // The hook checks its run, as a contract's hook should.
+          fetchData: async (_ctx, _settings, run) => {
+            reads.push(String(p.name))
+            await Promise.resolve()
+            if (run.current()) label.value = `Fetched ${p.name} (read ${reads.length})`
+          },
+          propsData: () => ({ label: label.value }),
+          state: { label },
+          watch: () => [p.name],
+        })
+      },
+    }))
+
+    it('reads for the instance that asked, when the one that made the entry has moved to other inputs', async () => {
+      const reads: string[] = []
+      const contexts: Array<ReturnType<typeof useDruxtModuleContext>> = []
+      const Shared = listing(reads, contexts)
+      const name = ref('main')
+      // The first instance makes the entry for "main", and then moves to "footer".
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h('div', [h(Shared, { name: name.value }), h(Shared, { name: 'main' })]),
+      }))
+      const labels = () => wrapper.findAll('p.label').map((label) => label.text())
+      await settle(() => expect(labels()).toEqual(['Fetched main (read 1)', 'Fetched main (read 1)']))
+      name.value = 'footer'
+      await settle(() => expect(labels()).toEqual(['Fetched footer (read 2)', 'Fetched main (read 1)']))
+      await contexts[1]!.refresh()
+      await settle()
+      expect(reads).toEqual(['main', 'footer', 'main'])
+      expect(labels()).toEqual(['Fetched footer (read 2)', 'Fetched main (read 3)'])
+    })
+
+    it('reads for the instance that asked, when the one that made the entry has left the page', async () => {
+      const reads: string[] = []
+      const contexts: Array<ReturnType<typeof useDruxtModuleContext>> = []
+      const Shared = listing(reads, contexts)
+      const shown = ref(true)
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h('div', [shown.value ? h(Shared, { name: 'main', key: 'first' }) : null, h(Shared, { name: 'main', key: 'second' })]),
+      }))
+      const labels = () => wrapper.findAll('p.label').map((label) => label.text())
+      await settle(() => expect(labels()).toEqual(['Fetched main (read 1)', 'Fetched main (read 1)']))
+      shown.value = false
+      await settle(() => expect(labels()).toEqual(['Fetched main (read 1)']))
+      await contexts[1]!.refresh()
+      await settle()
+      expect(reads).toEqual(['main', 'main'])
+      expect(labels()).toEqual(['Fetched main (read 2)'])
+    })
+  })
+
   it('refresh() starts a fresh run while the first is still in flight', async () => {
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })

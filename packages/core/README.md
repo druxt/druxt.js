@@ -368,6 +368,7 @@ Many Drupal sites serve JSON:API at `/api`. Set `endpoint: '/api'` with `proxy.a
 Drupal gives a file's URL as a path on its own origin, such as `/sites/default/files/logo.png`. The default output resolves it with `resolveFileUrl()`, from `@druxt/core/files`:
 
 - With `proxy.files` on, a path in the proxied files directory stays on the site.
+- A Drupal served under a path, such as `/drupal`, writes that path into a file's URL. The file's URL on the site is the one without it.
 - With it off, or for a path outside that directory, the path is made absolute on `druxt.filesUrl`. That is the origin Drupal's files are served from, such as a CDN's. Without it, the path is made absolute on `druxt.baseUrl`. `NUXT_PUBLIC_DRUXT_FILES_URL` sets `filesUrl` at runtime.
 - A static build, as `nuxt generate` makes it, has no server to proxy the files. Its file URLs are absolute, unless `druxt.static.files` keeps a public file on the site. [Static builds](#static-builds) describes that option. With `proxy.files` on and no `static.files`, the build warns once with `DRUXT_E01002`.
 
@@ -1082,6 +1083,7 @@ A wrapper is the component a module resolves and hands its data. It is an ordina
 
 - Druxt's bundled block wrappers have no root element of their own. Such a wrapper declares `druxtRootless: true`. The module then renders its element around the wrapper. It puts its classes and anchors, and a class the site sets, on that one element.
 - A contract hook reads the wrapper the module resolved from `ctx.wrapper`.
+- With the `wrapper` prop, the module has an element of its own, and the attributes set on the module are on that element alone. `ctx.ownElement` is then true.
 - A module renders its default output in place, as `DruxtWrapper` rendered it, when the site gives it neither a wrapper nor attributes and it has no root attributes of its own. The markup is the same either way.
 
 Druxt's components register in two ways. Both resolve by name:

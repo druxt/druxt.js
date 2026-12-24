@@ -106,6 +106,9 @@ describe('the development template tool', () => {
     // A word that only starts like the directory's is another word.
     ['DruxtMenu', 'DruxtMenuMenusFooter', 'druxt/menu/MenusFooter.vue'],
     ['DruxtMenu', 'DruxtMenuMain', 'druxt/menu/Main.vue'],
+    // Nuxt gives each word of a directory one capital letter, so `druxt/api` is DruxtApi, never DruxtAPI.
+    ['DruxtAPI', 'DruxtAPIDefault', 'druxt/api/DruxtAPIDefault.vue'],
+    ['DruxtAPI', 'DruxtAPINodePage', 'druxt/api/DruxtAPINodePage.vue'],
   ])('writes %s\'s %s to %s, where Nuxt names it the wrapper again', (component, name, path) => {
     expect(templatePath(validateTemplateRequest({ component, name }))).toBe(path)
   })
