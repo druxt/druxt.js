@@ -27,6 +27,43 @@ afterAll(async () => {
   for (const nuxt of loaded) await nuxt.close()
 })
 
+describe('the core module\'s client headers', () => {
+  // `druxt.headers` is a client option. Both sides' clients are built from the public config, so every page holds it.
+  it('warns at build with DRUXT_E01009 when druxt.headers names a credential, and still gives the client its headers', async () => {
+    const written: string[] = []
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    const headersOf = async (headers?: Record<string, string>) => {
+      const nuxt = await loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: true,
+        overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', ...(headers ? { headers } : {}) } } as Record<string, unknown>,
+      })
+      loaded.push(nuxt)
+      return (nuxt.options.runtimeConfig.public.druxt as { headers?: Record<string, string> }).headers
+    }
+    try {
+      const set = { authorization: 'Basic 0123456789', Cookie: 'gate=open', 'X-Site': 'docs' }
+      expect(await headersOf(set)).toEqual(set)
+      const text = written.join('')
+      expect(written.filter((line) => line.includes('DRUXT_E01009'))).toHaveLength(1)
+      expect(text).toContain('druxt.headers.authorization')
+      expect(text).toContain('druxt.headers.Cookie')
+      expect(text).not.toContain('X-Site')
+      // The warning names the headers, never their values.
+      expect(text).not.toContain('0123456789')
+      expect(text).not.toContain('gate=open')
+      written.length = 0
+      expect(await headersOf({ 'X-Site': 'docs' })).toEqual({ 'X-Site': 'docs' })
+      await headersOf()
+      expect(written.join('')).not.toContain('DRUXT_E01009')
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+})
+
 describe('the core module', () => {
   it('registers the password route for password: true with no secret at build', async () => {
     const { routes, password } = await load({ clientId: 'site', password: true })

@@ -58,6 +58,13 @@ export interface DruxtDevtoolsElement extends HTMLElement {
   render: () => void
 }
 
+declare global {
+  interface HTMLElementTagNameMap {
+    /** The Druxt development tools' element, so `document.createElement('druxt-devtools')` has its type. */
+    'druxt-devtools': DruxtDevtoolsElement
+  }
+}
+
 type CreateState = 'idle' | 'busy' | 'done' | 'refused'
 interface ActionUi { state: 'idle' | 'busy' | 'done' | 'failed', message: string }
 interface CreateUi { name: string, state: CreateState, message: string, byHand: boolean, copied: 'idle' | 'copied' | 'manual' }
@@ -385,20 +392,25 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
      * Shows a value as a tree.
      *
      * An object or an array opens to its children, and the first level starts open. A plain value shows in one line.
+     * A node the developer opens or closes stays that way across renders: it is a disclosure like the others, kept by
+     * its block's key and its path in the value.
      */
-    private tree(value: unknown, depth = 0): HTMLElement {
+    private tree(value: unknown, key: string, path: string[] = []): HTMLElement {
       if (!isTree(value)) return this.h('span', { class: 'dt-tree-value' }, show(value))
       const entries = Object.entries(value)
       if (!entries.length) return this.h('span', { class: 'dt-tree-value' }, Array.isArray(value) ? '[]' : '{}')
-      return this.h('ul', { class: 'dt-tree' }, entries.map(([key, child]) => this.h('li', {},
-        isTree(child) && Object.keys(child).length
-          ? this.h('details', { open: depth < 1 }, this.h('summary', {}, this.h('span', { class: 'dt-tree-key' }, key)), this.tree(child, depth + 1))
-          : [this.h('span', { class: 'dt-tree-key' }, key), ' ', this.tree(child, depth + 1)],
-      )))
+      return this.h('ul', { class: 'dt-tree' }, entries.map(([name, child]) => {
+        const at = [...path, name]
+        return this.h('li', {},
+          isTree(child) && Object.keys(child).length
+            ? this.details(`tree:${key}:${JSON.stringify(at)}`, path.length < 1, 'dt-tree-node', [this.h('span', { class: 'dt-tree-key' }, name)], [this.tree(child, key, at)])
+            : [this.h('span', { class: 'dt-tree-key' }, name), ' ', this.tree(child, key, at)],
+        )
+      }))
     }
 
-    /** Renders a module's block of data: a list of keys and values, a table or a tree. */
-    private block(block: DruxtDevtoolsBlock): HTMLElement {
+    /** Renders a module's block of data: a list of keys and values, a table or a tree. The key is the block's own. */
+    private block(block: DruxtDevtoolsBlock, key: string): HTMLElement {
       const title = block.title ? this.h('h3', { class: 'dt-caption' }, block.title) : null
       if (block.type === 'pairs') return this.h('div', { class: 'dt-block' }, title, this.pairs(block.items))
       if (block.type === 'table') {
@@ -406,7 +418,7 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
           this.h('thead', {}, this.h('tr', {}, block.columns.map((column) => this.h('th', { scope: 'col' }, column)))),
           this.h('tbody', {}, block.rows.map((row) => this.h('tr', {}, row.map((cell) => this.h('td', {}, show(cell))))))))
       }
-      return this.h('div', { class: 'dt-block' }, title, this.tree(block.value))
+      return this.h('div', { class: 'dt-block' }, title, this.tree(block.value, key))
     }
 
     /**
@@ -446,7 +458,7 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
             this.h('button', { 'type': 'button', 'class': 'dt-button dt-button-secondary', 'disabled': ui.state === 'busy', 'data-focus': `action-${action.id}`, 'onClick': () => { void this.run(action.id) } }, ui.state === 'busy' ? [this.svg(icons.spinner), action.label] : action.label),
             ui.state === 'done' || ui.state === 'failed' ? this.h('span', { class: 'dt-result', role: ui.state === 'failed' ? 'alert' : 'status' }, ui.message) : null)
         })) : null,
-        section.blocks.map((block) => this.block(block)),
+        section.blocks.map((block, index) => this.block(block, `${section.id}:${index}`)),
       )]
     }
 
@@ -564,12 +576,13 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
 
       const view = this.ownerDocument.defaultView!
       let next: Partial<CreateUi>
+      let created: string | undefined
       try {
         const response = await view.fetch(this.createEndpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(template.request) })
         const body = await response.json().catch(() => ({})) as { file?: string, statusMessage?: string, message?: string }
         if (response.ok) {
           next = { state: 'done' }
-          if (body.file) this.openInEditor?.(body.file)
+          created = body.file
         } else {
           const reason = body.statusMessage || body.message || response.statusText
           next = { state: 'refused', message: response.status === 403 && !/origin/i.test(reason) ? REFUSED_HOST : reason, byHand: response.status === 403 }
@@ -580,6 +593,14 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
       }
       this.creates.set(key, { ...this.creates.get(key)!, copied: 'idle', ...next })
       this.render()
+      // The file exists by now. A host whose editor can't open it changes nothing about that.
+      if (created) {
+        try {
+          this.openInEditor?.(created)
+        } catch {
+          // The developer opens the file by hand, from the path the outcome names.
+        }
+      }
     }
 
     /**

@@ -52,8 +52,10 @@ const login = async (client: DruxtClient, auth: Credentials): Promise<void> => {
   else await client.auth.loginWithClientCredentials()
 }
 
-// The client credentials grant issues no refresh token, so an expired token needs a new sign-in.
-const needsLogin = (client: DruxtClient): boolean => !!client.auth && client.auth.expired && !client.auth.refreshToken
+// The client credentials grant issues no refresh token, so an expired token needs a new sign-in. So does a session the
+// client dropped: Drupal refused its token or its refresh, and a dropped session has no expiry to read.
+const needsLogin = (client: DruxtClient): boolean =>
+  !!client.auth && (!client.auth.loggedIn || (client.auth.expired && !client.auth.refreshToken))
 
 /**
  * The key a client is kept under.

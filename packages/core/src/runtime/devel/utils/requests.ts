@@ -43,12 +43,22 @@ export const recordRequest = (client: object, request: DruxtRequestRecord): void
  * @param origin - The page's start on this side's clock, read when each request ends.
  * @returns The function that stops recording.
  */
-export const captureRequests = (client: DruxtClient, origin: () => number): () => void =>
-  client.onRequest((event) => {
-    if (event.type !== 'end') return
-    const start = (globalThis.performance?.now() ?? Date.now()) - event.duration - origin()
-    recordRequest(client, { kind: requestKind(event.url, client.options.endpoint), path: requestPath(event.url), source: 'network', start, duration: event.duration, ...(event.status ? { status: event.status } : {}), ...(event.omitted !== undefined ? { partial: event.omitted } : {}) })
+export const captureRequests = (client: DruxtClient, origin: () => number): () => void => {
+  const now = () => globalThis.performance?.now() ?? Date.now()
+  // When each request started, by its id. A request's `duration` ends at the response's headers and its `end` event
+  // comes once the body is read, so a start worked back from the end would be late by the body's read.
+  const started = new Map<number, number>()
+  return client.onRequest((event) => {
+    if (event.type === 'start') {
+      started.set(event.id, now())
+      return
+    }
+    // A recorder that began listening during the request has no start to read.
+    const start = (started.get(event.id) ?? now() - event.duration) - origin()
+    started.delete(event.id)
+    recordRequest(client, { kind: requestKind(event.url, client.options.endpoint), path: requestPath(event.url), source: 'network', start, duration: event.duration, ...(event.status && !event.failed ? { status: event.status } : {}), ...(event.omitted !== undefined ? { partial: event.omitted } : {}) })
   })
+}
 
 /**
  * What a request was for, from its URL.
@@ -58,12 +68,15 @@ export const captureRequests = (client: DruxtClient, origin: () => number): () =
  * @returns `schema`, `date-formats`, `jsonapi` or `other`.
  */
 export const requestKind = (url: string, endpoint = '/jsonapi'): DruxtDevtoolsRequest['kind'] => {
-  if (url.includes(`${DRUXT_API_BASE}/schema/`) || /\/entity_(?:view|form)_display\/|\/field_config\//.test(url)) return 'schema'
-  if (url.includes(`${DRUXT_API_BASE}/date-formats/`) || /\/date_format\//.test(url)) return 'date-formats'
+  // The path alone says what a request is for. A query's values, such as a filter on a path, name nothing.
   const path = requestPath(url).split('?')[0]!
+  if (path.includes(`${DRUXT_API_BASE}/schema/`) || /\/entity_(?:view|form)_display\/|\/field_config\//.test(path)) return 'schema'
+  if (path.includes(`${DRUXT_API_BASE}/date-formats/`) || /\/date_format\//.test(path)) return 'date-formats'
   // Druxt's other routes are `other`, even when JSON:API is at a path they sit under, such as `/api`.
   if (path === DRUXT_API_BASE || path.startsWith(`${DRUXT_API_BASE}/`)) return 'other'
-  return path.includes(endpoint) ? 'jsonapi' : 'other'
+  // The endpoint is matched as whole path segments, so `/api` is not found in `/apiary`. It can follow a language
+  // prefix, or the path Drupal is served under.
+  return `${path}/`.includes(`${endpoint}/`) ? 'jsonapi' : 'other'
 }
 
 /**
