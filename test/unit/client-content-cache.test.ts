@@ -278,7 +278,8 @@ describe('the content cache', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1000)
     const ordinary = client(deferred()).get<{ data: { attributes: { sent: number } } }>(page)
     const bypass = client(deferred()).get<{ data: { attributes: { sent: number } } }>(page, { bypassCache: true })
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    // Both requests have reached the transport. The cache loads its libraries first, which can take longer than a tick.
+    await vi.waitFor(() => expect(pending).toHaveLength(2))
     pending[1]!()
     expect((await bypass).data.data.attributes.sent).toBe(1)
     pending[0]!()
@@ -296,7 +297,8 @@ describe('the content cache', () => {
     }
     const ordinary = client(deferred(200)).get(page)
     const bypass = client(deferred(404)).get(page, { bypassCache: true })
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    // Both requests have reached the transport. The cache loads its libraries first, which can take longer than a tick.
+    await vi.waitFor(() => expect(pending).toHaveLength(2))
     pending[1]!()
     await expect(bypass).rejects.toMatchObject({ response: { status: 404 } })
     pending[0]!()

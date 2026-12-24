@@ -29,11 +29,11 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@types/http-cache-semantics": "^4.0.4",
     "http-cache-semantics": "^4.3.0",
     "lru-cache": "^11.6.0"
   },
   "devDependencies": {
-    "@types/http-cache-semantics": "^4.0.4",
     "unbuild": "^3.6.1"
   }
 }
