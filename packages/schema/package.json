@@ -1,62 +1,64 @@
 {
-  "name": "druxt-schema",
-  "version": "0.13.0",
-  "description": "Drupal Content Entity schema generator for Druxt with support for View and Form displays.",
-  "keywords": [
-    "cms",
-    "decoupled",
-    "drupal",
-    "druxt",
-    "druxtjs",
-    "headless",
-    "jsonapi",
-    "json:api",
-    "nuxt",
-    "nuxtjs",
-    "module",
-    "schema"
+  "name": "@druxt/schema",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "description": "Druxt schema for Nuxt 4: builds component schemas from Drupal display configuration at build time.",
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || ^24.11.0 || >=26.0.0"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/module.ts",
+      "types": "./dist/module.d.mts",
+      "import": "./dist/module.mjs"
+    },
+    "./runtime": {
+      "source": "./src/runtime/index.ts",
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./types": {
+      "source": "./src/runtime/types.ts",
+      "types": "./dist/runtime/types.d.ts",
+      "import": "./dist/runtime/types.js"
+    },
+    "./server": {
+      "source": "./src/runtime/server/hold.ts",
+      "types": "./dist/runtime/server/hold.d.ts",
+      "import": "./dist/runtime/server/hold.js"
+    },
+    "./generator": {
+      "source": "./src/runtime/generator.ts",
+      "types": "./dist/runtime/generator.d.ts",
+      "import": "./dist/runtime/generator.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/module.d.mts",
+  "files": [
+    "dist"
   ],
-  "homepage": "https://druxtjs.org",
-  "bugs": {
-    "url": "https://github.com/druxt/druxt.js/issues"
+  "scripts": {
+    "build": "nuxt-module-build build --sourcemap"
+  },
+  "dependencies": {
+    "@druxt/client": "workspace:^",
+    "@druxt/core": "workspace:^",
+    "@nuxt/kit": "^4.4.4",
+    "consola": "^3.4.2",
+    "drupal-jsonapi-params": "^2.3.2",
+    "h3": "^1.15.11",
+    "pinia": "^4.0.3",
+    "unstorage": "^1.17.5"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.4.4"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/druxt/druxt.js",
     "directory": "packages/schema"
   },
-  "license": "MIT",
-  "author": "Stuart Clark <stuart@druxtjs.org>",
-  "exports": {
-    "./package.json": "./package.json",
-    ".": {
-      "require": "./dist/druxt-schema.ssr.js",
-      "import": "./dist/druxt-schema.esm.js"
-    },
-    "./components/*": "./dist/components/*"
-  },
-  "main": "dist/druxt-schema.ssr.js",
-  "module": "dist/druxt-schema.esm.js",
-  "files": [
-    "dist",
-    "templates",
-    "icon.svg",
-    "banner.svg"
-  ],
-  "dependencies": {
-    "consola": "^2.15.3",
-    "drupal-jsonapi-params": "^2.3.2",
-    "druxt": "^0.26.0"
-  },
-  "devDependencies": {
-    "axios": "0.35.0",
-    "lodash": "^4.18.1"
-  },
-  "peerDependencies": {
-    "vue": "^2.7.14",
-    "vuex": "^3.6.2"
-  },
-  "publishConfig": {
-    "access": "public"
-  }
+  "license": "MIT"
 }
