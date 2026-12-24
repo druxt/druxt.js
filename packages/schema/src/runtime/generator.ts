@@ -1,487 +1,333 @@
-import consola from 'consola'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
-import { DruxtClient, getLanguages } from 'druxt'
+import { DruxtClient } from '@druxt/client'
+import type { DruxtClientOptions, DruxtError, JsonApiCollection, JsonApiIndex } from '@druxt/client'
 
 import { Schema } from './utils/schema'
-import { parseSchemaId } from './utils/hold'
-import { withLabels } from './utils/labels'
+import type { SchemaConfiguration } from './utils/schema'
+import type { Schema as SchemaData } from './types'
+import { parseSchemaId } from './utils/schemaId'
+
+/** The DruxtSchema options: the client's options, the schema options and an optional client. */
+export interface DruxtSchemaOptions extends DruxtClientOptions {
+  /** The schema filter, and the entity types with no page of their own. */
+  schema?: { filter?: Array<string | RegExp>, withoutPages?: string[] }
+
+  /**
+   * The URL prefix of the language to read Drupal's configuration under, such as `es`.
+   *
+   * The schemas then carry Drupal's translation of the labels and settings. Without a prefix, the default language is
+   * read, unprefixed.
+   */
+  prefix?: string
+
+  /** A client to use, such as the signed-in build client. */
+  druxtClient?: DruxtClient
+}
 
 /**
- * Druxt Schema configuration object.
+ * Rebuilds a filter that the server route received as a string.
  *
- * @typedef {object} SchemaConfiguration
- * @see {@link ./typedefs/schemaConfiguration|SchemaConfiguration}
+ * A RegExp serialized as `/pattern/flags` is rebuilt. Any other string stays a pattern string.
+ *
+ * @param filter - A filter pattern.
+ * @returns The RegExp, or the filter as it was given.
  */
+export const revive = (filter: string | RegExp): string | RegExp => {
+  const match = typeof filter === 'string' ? /^\/(.*)\/([dgimsuvy]*)$/.exec(filter) : null
+  return match ? new RegExp(match[1]!, match[2]) : filter
+}
+
+/**
+ * Core and common contrib content entity types with no page of their own.
+ *
+ * Such a type has no canonical route, and Drupal never renders it through a display. So no display is synthesized for
+ * it.
+ *
+ * The JSON:API index does not say which types have pages, so a site adds its own with `druxt.schema.withoutPages`.
+ */
+export const WITHOUT_PAGES = ['consumer', 'content_moderation_state', 'crop', 'menu_link_content', 'oauth2_token', 'path_alias', 'redirect', 'shortcut']
+
+/** The parts of an enabled display. */
+interface DisplayParts {
+  entityType: string
+  bundle: string
+  mode: string
+  schemaType: 'view' | 'form'
+  /** Set for a default display that Drupal does not store. The generator builds it from the bundle's fields. */
+  synthesized?: boolean
+}
 
 /**
  * The DruxtSchema class.
  *
- * Builds Druxt Schema objects using Drupal JSON:API Entity Form and View
- * Display mode data.
+ * It builds Druxt Schema objects from the Entity Form Display and Entity View Display data in Drupal's JSON:API.
+ *
+ * The schema Nuxt module runs it at build time. 2.x does not export it from a package entry.
+ *
+ * @example @lang js
+ * const druxtSchema = new DruxtSchema('https://example.com', {})
+ * const { schemas } = await druxtSchema.get()
  */
 class DruxtSchema {
+  // The properties are declared, not initialized, so an instance has the same own properties as in 1.x.
+
+  /** The options, with the defaults applied and each filter rebuilt. */
+  declare options: DruxtSchemaOptions & { schema: { filter?: Array<string | RegExp>, withoutPages?: string[] } }
+
   /**
-   * DruxtSchema constructor.
+   * The Druxt Client instance.
    *
-   * - Validates module options.
-   * - Sets up options.
-   * - Sets up a DruxtClient instance.
+   * @see {@link https://druxtjs.org/api/packages/druxt/client|DruxtClient}
+   */
+  declare druxt: DruxtClient
+
+  /** The read of the enabled displays, shared by every caller. Null after a read that failed. */
+  declare displays?: Promise<DisplayParts[]> | null
+
+  /**
+   * Creates a schema generator for one Drupal site.
+   *
+   * It sets up the options, and a DruxtClient when none is given.
    *
    * @example @lang js
    * const schema = new DruxtSchema('https://example.com', {})
    *
-   * @param {string} baseUrl - The Drupal base URL.
-   * @param {object} [options] - Druxt Router options.
-   * @param {object} [options.axios] - Axios instance settings.
-   * @param {string} [options.endpoint=jsonapi] - The JSON:API endpoint.
+   * @param baseUrl - The Drupal base URL.
+   * @param options - The DruxtSchema options.
+   * @param options.headers - Headers sent with every request.
+   * @param options.endpoint - The JSON:API endpoint, `jsonapi` by default.
+   * @throws When `baseUrl` is empty.
    *
    * @todo Document DruxtSchema authentication options.
    * @todo Document DruxtSchema filter options.
    */
-  constructor(baseUrl, options = {}) {
-    // Check for URL.
-    if (!baseUrl) throw new Error("The 'baseUrl' parameter is required.")
+  constructor(baseUrl: string, options: DruxtSchemaOptions = {}) {
+    if (!baseUrl) throw new Error('The \'baseUrl\' parameter is required.')
 
     this.options = {
       auth: {
-        type: false,
+        type: false
       },
       schema: {
         filter: [],
       },
 
-      ...options,
+      ...options
     }
 
-    /**
-     * Instance of the Druxt Client.
-     *
-     * @type {DruxtClient}
-     * @see {@link https://druxtjs.org/api/packages/druxt/client|DruxtClient}
-     */
-    this.druxt = new DruxtClient(baseUrl, this.options)
+    // The server route gets its filter as strings, with a RegExp serialized as `/pattern/flags`. Each is rebuilt here.
+    this.options.schema = {
+      ...this.options.schema,
+      filter: (this.options.schema.filter || []).map((f) => revive(f)),
+    }
+
+    // Use the client that was given, such as the signed-in build client. 1.x always made its own.
+    this.druxt = options.druxtClient || new DruxtClient(baseUrl, this.options)
   }
 
   /**
-   * Reads every display of one kind: entity view or entity form displays.
+   * Gets every available schema, for the entity view displays and the entity form displays.
    *
-   * The collection is read as `getConfigAll()` reads one.
-   *
-   * @param {string} resourceType - The display resource type, such as `entity_view_display--entity_view_display`.
-   *
-   * @returns {object[]} The collection responses.
-   */
-  async getDisplays(resourceType) {
-    return this.getConfigAll(
-      resourceType,
-      () => new DrupalJsonApiParams().addSort('drupal_internal__id'),
-      { entityType: 'targetEntityType', bundle: 'bundle' },
-    )
-  }
-
-  /**
-   * Reads every item of a configuration collection, such as displays or field
-   * config.
-   *
-   * The collection is read page by page. When a page after the first fails,
-   * it is read again filtered by entity type, and by bundle for an entity type
-   * with more than one page of items. Each of those requests is for a
-   * first page. Drupal Canvas 1.12.0 answers 500 to any page of a
-   * configuration collection after the first. A bundle with more than one
-   * page of items of its own is still read to its last page, so on such a
-   * site it fails the build rather than leaving items out.
-   *
-   * @private
-   * @param {string} resourceType - The configuration resource type.
-   * @param {Function} query - Returns a new query for the collection.
-   * @param {object} filters - The collection's attributes for the entity type and the bundle.
-   * @param {string} filters.entityType - The entity type attribute, such as `targetEntityType`.
-   * @param {string} filters.bundle - The bundle attribute.
-   * @param {string} [prefix] - (Optional) The langcode or URL prefix to read the collection under.
-   *
-   * @returns {object[]} The collection responses.
-   */
-  async getConfigAll(resourceType, query, filters, prefix) {
-    try {
-      return await this.druxt.getCollectionAll(resourceType, query(), prefix)
-    } catch (err) {
-      // A first page that fails is an error of its own, such as a permission
-      // the site has not granted, and it is thrown from here.
-      await this.druxt.getCollection(resourceType, query(), prefix)
-    }
-
-    const index = await this.druxt.getIndex()
-    const bundles = {}
-    for (const key of Object.keys(index || {})) {
-      const [entityType, bundle] = key.split('--')
-      if (entityType && bundle)
-        (bundles[entityType] = bundles[entityType] || []).push(bundle)
-    }
-
-    return (
-      await Promise.all(
-        Object.keys(bundles).map(async (entityType) => {
-          const byType = await this.druxt.getCollection(
-            resourceType,
-            query().addFilter(filters.entityType, entityType),
-            prefix,
-          )
-          if (!((byType.links || {}).next || {}).href) return [byType]
-
-          return (
-            await Promise.all(
-              bundles[entityType].map((bundle) =>
-                this.druxt.getCollectionAll(
-                  resourceType,
-                  query()
-                    .addFilter(filters.entityType, entityType)
-                    .addFilter(filters.bundle, bundle),
-                  prefix,
-                ),
-              ),
-            )
-          ).flat()
-        }),
-      )
-    ).flat()
-  }
-
-  /**
-   * Gets all available schemas for Entity Views and Form modes.
-   *
-   * @param {object} [options] - The options.
-   * @param {object} [options.build] - The build reading the languages, as `getLanguages()` takes it.
-   *
-   * @returns {object} The JSON:API Resource index and processed schemas.
+   * @returns The JSON:API resource index, the generated schemas by id, and the ids of the displays the filter excluded.
    *
    * @example @lang js
    * const { schemas } = await schema.get()
    *
    * @todo Rename the `get()` method to `getAll()`.
    */
-  async get({ build } = {}) {
-    await this.defaultPrefix({ build })
-    const index = await this.druxt.getIndex()
+  async get(): Promise<{ index: JsonApiIndex, schemas: Record<string, SchemaData | undefined>, excluded: string[] }> {
+    const index = await this.druxt.getIndex(null, this.prefix)
 
-    const displays = (
-      await Promise.all([
-        ...['view', 'form'].map(async (schemaType) => {
-          const resourceType = `entity_${schemaType}_display--entity_${schemaType}_display`
-          const result = await this.getDisplays(resourceType)
+    const displays: SchemaConfiguration[] = (await this.getDisplays()).map((display) => ({
+      ...display,
+      filter: this.options.schema.filter,
+      ...index[[display.entityType, display.bundle].join('--')]
+    }))
 
-          // Check permissions.
-          try {
-            result.forEach((collection) =>
-              this.druxt.checkPermissions({ data: collection }),
-            )
-          } catch (err) {
-            this.druxt.error(err)
-          }
-
-          return result.map((collection) =>
-            collection.data
-              .filter((data) => !!data.attributes.status)
-              .map((data) => ({
-                entityType: data.attributes.targetEntityType,
-                bundle: data.attributes.bundle,
-                mode: data.attributes.mode,
-                schemaType,
-                filter: this.options.schema.filter,
-                ...index[
-                  [
-                    data.attributes.targetEntityType,
-                    data.attributes.bundle,
-                  ].join('--')
-                ],
-              })),
-          )
-        }),
-      ])
-    ).flat(2)
-
+    // Each display's schema is generated, unless the filter excludes it. The excluded ids are recorded, so the runtime
+    // can tell a display the filter left out from a display Drupal does not have.
+    const configured = displays.map((config) => new Schema(config, { druxtSchema: this }))
+    const excluded = configured.filter((schema) => !schema.isValid).map((schema) => schema.id)
     const schemas = Object.fromEntries(
-      (await Promise.all(displays.map((config) => this.getSchema(config))))
-        .filter((o) => o)
-        .map((schema) => [schema.id, schema.schema]),
+      (await Promise.all(configured.filter((schema) => schema.isValid).map(async (schema) => {
+        await schema.generate()
+        return schema
+      })))
+        // A display that could not be generated has no schema. It is left out, so every id listed has a schema.
+        .filter((schema) => !!schema.schema)
+        .map((schema) => ([schema.id, schema.schema]))
     )
 
-    return { index, schemas }
+    return { index, schemas, excluded }
   }
 
   /**
-   * The IDs of every enabled display, as the build reads them.
+   * Gets the enabled view and form displays, as the build reads them.
    *
-   * Read once for the life of this instance, which the schema refresh replaces
-   * on each cache clear.
-   *
-   * @returns {Promise<Set<string>>} Schema IDs, `<entity type>--<bundle>--<mode>--<view|form>`.
+   * They are checked for permissions, and read once for the life of this instance.
    */
-  getDisplayIds() {
-    if (!this.displayIds) {
-      this.displayIds = Promise.all(
-        ['view', 'form'].map(async (schemaType) => {
-          const resourceType = `entity_${schemaType}_display--entity_${schemaType}_display`
-          const result = await this.getDisplays(resourceType)
-          return result.flatMap((collection) =>
-            (collection.data || [])
-              .filter((data) => !!data.attributes.status)
-              .map((data) =>
-                [
-                  data.attributes.targetEntityType,
-                  data.attributes.bundle,
-                  data.attributes.mode,
-                  schemaType,
-                ].join('--'),
-              ),
-          )
-        }),
-      ).then((ids) => new Set(ids.flat()))
+  private getDisplays(): Promise<DisplayParts[]> {
+    if (!this.displays) {
+      this.displays = this.readDisplays()
       // A failed read is not kept, so the next call tries again.
-      this.displayIds.catch(() => {
-        this.displayIds = null
-      })
+      this.displays.catch(() => { this.displays = null })
     }
-    return this.displayIds
+    return this.displays
+  }
+
+  /** The URL prefix of the language this generator reads under. It is empty for the default language. */
+  get prefix(): string {
+    return this.options.prefix || ''
   }
 
   /**
-   * Generates one schema by its ID, with its field labels in a language when
-   * `langcode` is given.
+   * Reads every display of one kind, entity view displays or entity form displays, page by page.
    *
-   * The ID's entity type and bundle must be a resource type in the JSON:API
-   * index, so only schemas the build could have generated are generated.
+   * A first page that fails throws, so a permission the site has not granted is still reported.
    *
-   * A schema is generated in Drupal's default language. With a `langcode`, the
-   * labels and descriptions that language translates replace the schema's own,
-   * as `getLabels()` gives them.
+   * When a page after the first fails, the displays are read again in requests that each ask for a first page:
    *
-   * @example @lang js
-   * const schema = await druxtSchema.getSchemaById('node--page--default--view')
-   * const spanish = await druxtSchema.getSchemaById(
-   *   'node--page--default--view',
-   *   { langcode: 'es' },
-   * )
+   * - The displays are filtered by entity type, with the entity types taken from the index.
+   * - An entity type with more than a page of displays is filtered by bundle too.
+   * - A bundle with more than a page of its own is read to its last page. That read fails on such a site, so the
+   *   build fails and never leaves displays out.
    *
-   * @param {string} id - The schema ID, `<entity type>--<bundle>--<mode>--<view|form>`.
-   * @param {object} [options] - The options.
-   * @param {string} [options.langcode] - The language for the field labels and descriptions.
+   * Drupal Canvas 1.12.0 answers 500 to any page of a configuration collection after the first.
    *
-   * @returns {Promise<object|boolean>} The schema, or false when the ID, its display or the language is unavailable.
-   *   Rejects with a `langcode` while no languages can be read.
+   * @param resourceType - The display resource type, such as `entity_view_display--entity_view_display`.
+   * @param index - The JSON:API index, for the entity types and their bundles.
+   * @returns The collections, one for each page read.
    */
-  async getSchemaById(id, { langcode } = {}) {
+  private async readDisplayCollections(resourceType: string, index: JsonApiIndex): Promise<JsonApiCollection[]> {
+    const query = () => new DrupalJsonApiParams().addSort('drupal_internal__id')
+    try {
+      return await this.druxt.getCollectionAll(resourceType, query(), this.prefix)
+    } catch {
+      // This read of the first page throws when the first page is the one that fails.
+      await this.druxt.getCollection(resourceType, query(), this.prefix)
+    }
+
+    const bundles: Record<string, string[]> = {}
+    for (const key of Object.keys(index)) {
+      const [entityType, bundle] = key.split('--')
+      if (entityType && bundle) (bundles[entityType] ||= []).push(bundle)
+    }
+    return (await Promise.all(Object.entries(bundles).map(async ([entityType, names]) => {
+      const byType = await this.druxt.getCollection(resourceType, query().addFilter('targetEntityType', entityType), this.prefix)
+      if (!byType.links?.next?.href) return [byType]
+
+      // Each bundle is read to its last page. A bundle with more than a page of displays then fails the build, and
+      // never loses some of them.
+      return (await Promise.all(names.map((bundle) => this.druxt.getCollectionAll(resourceType, query().addFilter('targetEntityType', entityType).addFilter('bundle', bundle), this.prefix)))).flat()
+    }))).flat()
+  }
+
+  /**
+   * Reads the enabled displays from Drupal, and adds a default display for each bundle that stores none.
+   *
+   * @returns The enabled displays, then the synthesized ones.
+   * @throws When Drupal omitted displays for lack of permissions.
+   */
+  private async readDisplays(): Promise<DisplayParts[]> {
+    const index = await this.druxt.getIndex(null, this.prefix)
+
+    // The id of every stored display, enabled or not. It shows which bundles have no stored default display.
+    const stored = new Set<string>()
+    const entityTypes = new Set<string>()
+    const read = (await Promise.all((['view', 'form'] as const).map(async (schemaType) => {
+      const resourceType = `entity_${schemaType}_display--entity_${schemaType}_display`
+      if (!index[resourceType]) return []
+      const result = await this.readDisplayCollections(resourceType, index)
+
+      // Throw when Drupal omitted displays for lack of permissions.
+      try {
+        result.forEach((collection) => this.druxt.checkPermissions({ data: collection }))
+      } catch(err) {
+        // `checkPermissions` throws an error in the client's shape.
+        this.druxt.error(err as DruxtError)
+      }
+
+      for (const data of result.flatMap((collection) => collection.data)) {
+        // Display config entities always carry their attributes.
+        stored.add([schemaType, data.attributes!.targetEntityType, data.attributes!.bundle, data.attributes!.mode].join('.'))
+        entityTypes.add(data.attributes!.targetEntityType as string)
+      }
+
+      return result.flatMap((collection) =>
+        collection.data
+          .filter((data) => !!data.attributes!.status)
+          .map((data) => ({
+            entityType: data.attributes!.targetEntityType as string,
+            bundle: data.attributes!.bundle as string,
+            mode: data.attributes!.mode as string,
+            schemaType,
+          })))
+    }))).flat()
+
+    // The types no display is synthesized for: Druxt's list, and the site's.
+    const withoutPages = new Set([...WITHOUT_PAGES, ...(this.options.schema.withoutPages || [])])
+
+    // A display is synthesized for a content entity bundle that the index lists, and that has no stored default view
+    // or form display. A vocabulary made in the UI is such a bundle. Drupal renders and edits it through an implicit
+    // default display, and so does Druxt.
+    //
+    // A bundle's type differs from its entity type. A type with no bundles repeats its entity type's name, and a
+    // configuration entity type repeats its name too. So such a type counts only when its entity type has stored
+    // displays.
+    const bundles = Object.keys(index)
+      .map((type) => type.split('--'))
+      .filter((parts): parts is [string, string] => parts.length === 2 && !withoutPages.has(parts[0]!) && (parts[0] !== parts[1] || entityTypes.has(parts[0]!)))
+    const synthesized: DisplayParts[] = (['view', 'form'] as const)
+      .filter((schemaType) => !!index[`entity_${schemaType}_display--entity_${schemaType}_display`])
+      .flatMap((schemaType) => bundles
+        .filter(([entityType, bundle]) => !stored.has([schemaType, entityType, bundle, 'default'].join('.')))
+        .map(([entityType, bundle]) => ({ entityType, bundle, mode: 'default', schemaType, synthesized: true })))
+
+    return [...read, ...synthesized]
+  }
+
+  /** Gets the id of every enabled display, as the build reads them. */
+  async getDisplayIds(): Promise<Set<string>> {
+    return new Set((await this.getDisplays()).map((d) => [d.entityType, d.bundle, d.mode, d.schemaType].join('--')))
+  }
+
+  /**
+   * Generates one schema by its id.
+   *
+   * Only a schema the build could have generated is generated, so an invented id never reaches Drupal's
+   * configuration:
+   *
+   * - The id's entity type and bundle must be a resource type in the JSON:API index.
+   * - Its display must exist and be enabled.
+   *
+   * @param id - The schema id, `<entity type>--<bundle>--<mode>--<view|form>`.
+   * @returns The schema, or undefined when the id or its display is unavailable.
+   */
+  async getSchemaById(id: string): Promise<SchemaData | undefined> {
     const parts = parseSchemaId(id)
-    if (!parts) return false
+    if (!parts) return undefined
 
-    await this.defaultPrefix()
-    const index = await this.druxt.getIndex()
+    const index = await this.druxt.getIndex(null, this.prefix)
     const resource = index[[parts.entityType, parts.bundle].join('--')]
-    if (!resource) return false
+    if (!resource) return undefined
 
-    // Only a display that exists and is enabled, so an invented mode never
-    // reaches Drupal.
-    if (!(await this.getDisplayIds()).has(id)) return false
+    const display = (await this.getDisplays()).find((d) => [d.entityType, d.bundle, d.mode, d.schemaType].join('--') === id)
+    if (!display) return undefined
 
-    const { schema } =
-      (await this.getSchema({
-        ...parts,
-        filter: this.options.schema.filter,
-        ...resource,
-      })) || {}
-    if (!schema || !langcode) return schema || false
-
-    const labels = await this.getLabels(langcode)
-    if (!labels) return false
-    const translated = labels[[parts.entityType, parts.bundle].join('--')]
-    return translated ? withLabels(schema, translated) : schema
+    const schema = await this.getSchema({ ...parts, filter: this.options.schema.filter, ...resource, ...(display.synthesized ? { synthesized: true } : {}) })
+    return schema?.schema
   }
 
   /**
-   * Reads the languages before a schema is generated. That read can give the
-   * default language's URL prefix. The schemas are generated under that prefix,
-   * because the labels are compared with the default language's. A read that
-   * fails leaves the prefixes the options give.
+   * Generates the schema that a configuration names.
    *
-   * @param {object} [options] - The options, as `getPrefixes()` takes them.
+   * @param config - The Schema configuration object.
+   * @param config.entityType - The Drupal entity type.
+   * @param config.bundle - The entity bundle.
+   * @param options - Optional. More schema generation options, such as preloaded JSON:API resource data.
    *
-   * @returns {Promise<void>}
-   * @private
-   */
-  async defaultPrefix(options) {
-    await this.getPrefixes(options).catch(() => {})
-  }
-
-  /**
-   * Each language's URL prefix, read from Drupal once, with the prefixes in the
-   * `prefixes` option over them, as `getLanguages()` gives them. A read that
-   * returns an empty list isn't cached, because an unreachable Drupal returns
-   * one too. The next call reads again.
-   *
-   * @param {object} [options] - The options.
-   * @param {object} [options.build] - The build reading them, as `getLanguages()` takes it. The modules of one build share one read.
-   *
-   * @returns {Promise<object>} The URL prefix of each langcode, empty for a site with one language.
-   */
-  getPrefixes({ build } = {}) {
-    if (!this.prefixesRead) {
-      const { endpoint, prefixes } = this.druxt.options
-      const read = getLanguages(this.druxt, { endpoint, build, prefixes }).then(
-        (languages) => {
-          if (!languages.length) {
-            if (this.prefixesRead === read) this.prefixesRead = null
-            return {}
-          }
-          // The client requests each language under these too.
-          this.druxt.options.prefixes = Object.fromEntries(
-            languages.map((language) => [language.langcode, language.prefix]),
-          )
-          return this.druxt.options.prefixes
-        },
-      )
-      this.prefixesRead = read
-      read.catch(() => {
-        if (this.prefixesRead === read) this.prefixesRead = null
-      })
-    }
-    return this.prefixesRead
-  }
-
-  /**
-   * The field labels each of the site's languages translates, as `getLabels()`
-   * gives them. A language whose labels can't be read is left out, with a
-   * warning.
-   *
-   * @example @lang js
-   * const { es } = await schema.getAllLabels()
-   *
-   * @param {object} [options] - The options.
-   * @param {object} [options.build] - The build reading the languages, as `getLanguages()` takes it.
-   *
-   * @returns {Promise<object>} The labels of each langcode.
-   */
-  async getAllLabels({ build } = {}) {
-    const langcodes = Object.keys(await this.getPrefixes({ build }))
-    const reads = await Promise.allSettled(
-      langcodes.map((langcode) => this.getLabels(langcode)),
-    )
-
-    // One language that can't be read, a wrong prefix in the options for one,
-    // is no reason to lose the rest.
-    const labels = {}
-    reads.forEach(({ status, value, reason }, index) => {
-      if (status === 'fulfilled') {
-        labels[langcodes[index]] = value
-        return
-      }
-      consola.warn(
-        `Druxt could not read the field labels for the language "${langcodes[index]}", so its fields keep the default language's labels: ${(reason || {}).message || reason}`,
-      )
-    })
-    return labels
-  }
-
-  /**
-   * The field labels and descriptions a language translates, read from Drupal
-   * under the language's URL prefix.
-   *
-   * Drupal applies config translations to the field config it serves under a
-   * language's prefix. A label or description is given where it differs from
-   * the default language's, which the schemas are built in.
-   *
-   * @example @lang js
-   * const labels = await schema.getLabels('es')
-   * // {
-   * //   'node--recipe': {
-   * //     field_preparation_time: {
-   * //       label: 'Tiempo de preparación',
-   * //       description: null,
-   * //     },
-   * //   },
-   * // }
-   *
-   * @param {string} langcode - The langcode.
-   *
-   * @returns {Promise<object|boolean>} Each translated field's `label` and `description`, by resource type and field
-   *   name, empty for a language served under the default language's prefix.
-   *   False for a langcode the site doesn't have. Rejects while no languages
-   *   can be read.
-   */
-  async getLabels(langcode) {
-    const prefixes = await this.getPrefixes()
-    // No languages can be a Drupal that did not answer, which says nothing
-    // about this one. Failing sends a refresh to the labels it was built with,
-    // where false would tell it the site has no such language.
-    if (!Object.keys(prefixes).length)
-      throw new Error('The languages could not be read from Drupal.')
-    if (!Object.prototype.hasOwnProperty.call(prefixes, langcode)) return false
-    // The schemas are built under the default language's prefix, so that
-    // language translates nothing.
-    if (this.druxt.urlPrefix(langcode) === this.druxt.urlPrefix()) return {}
-
-    const type = 'field_config--field_config'
-    const query = () =>
-      new DrupalJsonApiParams().addFields(type, [
-        'entity_type',
-        'bundle',
-        'field_name',
-        'label',
-        'description',
-      ])
-    const read = async (prefix) =>
-      (
-        (await this.getConfigAll(
-          type,
-          query,
-          { entityType: 'entity_type', bundle: 'bundle' },
-          prefix,
-        )) || []
-      )
-        .flatMap((collection) => (collection || {}).data || [])
-        .map(({ attributes = {} }) => attributes)
-    const [index, built, translated] = await Promise.all([
-      this.druxt.getIndex(),
-      read(),
-      read(langcode),
-    ])
-
-    const key = ({ entity_type, bundle, field_name }) =>
-      [entity_type, bundle, field_name].join('.')
-    const defaults = Object.fromEntries(
-      built.map((field) => [key(field), field]),
-    )
-
-    const labels = {}
-    for (const field of translated) {
-      const original = defaults[key(field)] || {}
-      if (
-        field.label === original.label &&
-        field.description === original.description
-      )
-        continue
-
-      const resourceType = [field.entity_type, field.bundle].join('--')
-      const resourceField =
-        (((index || {})[resourceType] || {}).resourceFields || {})[
-          field.field_name
-        ] || {}
-      labels[resourceType] = labels[resourceType] || {}
-      labels[resourceType][resourceField.publicName || field.field_name] = {
-        label: field.label,
-        description: field.description,
-      }
-    }
-    return labels
-  }
-
-  /**
-   * Gets a matching schema as per the provided configuration.
-   *
-   * @param {SchemaConfiguration} config - The Schema configuration object.
-   * @param {string} config.entityType - The Drupal Entity type.
-   * @param {string} config.bundle - The Entity bundle.
-   * @param {object} [options] - (Optional) Additional Schema generation options, e.g. preloaded JSON:API resource data.
-   *
-   * @returns {Schema|boolean} The generated Schema, or false when the configuration is invalid or has no display.
+   * @returns The generated Schema, or undefined when the filter excludes the configuration or the bundle has no display
+   *   for the mode.
    *
    * @example @lang js
    * const config = {
@@ -492,18 +338,15 @@ class DruxtSchema {
    *
    * @see {@link ./typedefs/schema|Schema}
    */
-  async getSchema(config, options = {}) {
+  async getSchema(config: SchemaConfiguration, options: Partial<ConstructorParameters<typeof Schema>[1]> = {}): Promise<Schema | undefined> {
     const schema = new Schema(config, { druxtSchema: this, ...options })
 
     if (!schema.isValid) {
-      return false
+      return undefined
     }
 
-    // No display for the bundle and mode.
-    if (!(await schema.generate())) {
-      return false
-    }
-
+    // A bundle with no display for the mode has no schema. 1.x answered `false` here.
+    if (!(await schema.generate())) return undefined
     return schema
   }
 }
