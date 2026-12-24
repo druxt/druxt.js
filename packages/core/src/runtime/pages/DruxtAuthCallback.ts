@@ -1,12 +1,6 @@
 import { defineComponent, h } from 'vue'
 import { useRoute } from '#imports'
-import { DRUXT_AUTH_CALLBACK_REFUSED, DRUXT_AUTH_SIGN_IN_REFUSED, useDruxtAuth } from '../auth'
-
-/** Gets the visitor's message for a sign-in that failed. None of them has Drupal's own text. */
-const failure = ({ name, message }: Error): string => {
-  if (name === DRUXT_AUTH_CALLBACK_REFUSED) return message
-  return name === DRUXT_AUTH_SIGN_IN_REFUSED ? 'Drupal refused the sign-in.' : 'Sign in failed. Try again.'
-}
+import { DRUXT_AUTH_CALLBACK_REFUSED, useDruxtAuth } from '../auth'
 
 /**
  * The callback page of the authorization code grant, as druxt-auth 0.x's `/callback`.
@@ -31,7 +25,9 @@ export default defineComponent({
     try {
       await this.auth.handleCallback(this.route.query)
     } catch (err) {
-      this.error = failure(err as Error)
+      // A refused callback says why. Any other failure, such as Drupal refusing the code, shows none of Drupal's
+      // text.
+      this.error = (err as Error).name === DRUXT_AUTH_CALLBACK_REFUSED ? (err as Error).message : 'Sign in failed. Try again.'
     }
   },
 

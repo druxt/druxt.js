@@ -19,7 +19,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest()
  * middleware did the same.
  *
  * It answers 404 with no secret set, 405 to a method other than `POST`, 401 to a wrong secret, and 204 once the
- * caches are cleared. A module whose clear fails still lets the others clear, and the route then answers 500.
+ * caches are cleared.
  */
 export default defineEventHandler(async (event) => {
   const secret = (useRuntimeConfig(event).druxt as Partial<DruxtPrivateConfig> | undefined)?.cache?.secret
@@ -43,19 +43,8 @@ export default defineEventHandler(async (event) => {
   clearHttpCache()
   // Each of the server routes' clients keeps a JSON:API index.
   await clearServerClients()
-  // The modules' own holds, such as regenerated schemas, are cleared with it. Each is told in turn, after one that
-  // failed too, and the first failure then answers.
-  await useNitroApp().hooks.callHookWith(async (hooks) => {
-    const failed: unknown[] = []
-    for (const hook of hooks) {
-      try {
-        await hook()
-      } catch (error) {
-        failed.push(error)
-      }
-    }
-    if (failed.length) throw failed[0]
-  }, 'druxt:cache:clear')
+  // The modules' own holds, such as regenerated schemas, are cleared with it.
+  await useNitroApp().hooks.callHook('druxt:cache:clear')
   setResponseStatus(event, 204)
   return ''
 })

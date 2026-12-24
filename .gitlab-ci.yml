@@ -584,12 +584,26 @@ test:release:
 .provision-backend:
   script:
     - section_start "backend" "Provisioning the examples/drupal backend (SQLite, Docker-free)"
-    # The one description of the provisioning, which GitHub's real-Drupal job
-    # and a person run too. It assembles, provisions and starts the backend on
-    # WEBSERVER_HOST and WEBSERVER_PORT, and fails unless Drupal then serves
-    # its front page. DRUPAL_CORE_VERSION, SIMPLE_OAUTH_VERSION and
-    # DECOUPLED_ROUTER_VERSION, when set, test another version.
-    - examples/drupal/.devtools/serve
+    - |
+      set -euo pipefail
+      cd examples/drupal
+      .devtools/assemble
+      .devtools/provision
+      # In the foreground. The script starts the server in the background
+      # itself, waits until it serves a page, and fails when the port is
+      # taken or the server does not come up. Its status is this step's, so
+      # the tests never run against a server this job did not start.
+      .devtools/start > /tmp/drupal-start.log 2>&1 || { cat /tmp/drupal-start.log; exit 1; }
+      tail -n 12 /tmp/drupal-start.log
+      cd "$CI_PROJECT_DIR"
+    - |
+      for i in $(seq 1 60); do
+        if curl -fsS "http://${WEBSERVER_HOST}:${WEBSERVER_PORT}/" >/dev/null 2>&1; then echo "backend up"; break; fi
+        sleep 5
+      done
+      # Not just the loop: a loop that times out still falls through, so
+      # assert once more and fail rather than continue against no backend.
+      curl -fsS "http://${WEBSERVER_HOST}:${WEBSERVER_PORT}/" >/dev/null
     - section_end "backend"
 
 # The sources against Nuxt's generated types, then a consumer against the
@@ -628,54 +642,6 @@ test:standalone:
     - section_start "standalone" "Each module installed alone"
     - yarn test:standalone
     - section_end "standalone"
-
-# The built-site tests against other versions of what the backend runs, started
-# by hand and never in a pipeline's way. Each cell changes one of
-# DRUPAL_CORE_VERSION, SIMPLE_OAUTH_VERSION and DECOUPLED_ROUTER_VERSION, a
-# Composer constraint, and leaves the other two empty: the version the lock
-# file pins. examples/drupal/.devtools/serve requires the cell's version before
-# the install. Decoupled Router's development branch is a cell because its next
-# release changes how a path with no prefix finds its language, which the
-# language handling reads.
-#
-# Drupal 12 has no cell yet: Consumers, Simple OAuth and its password grant,
-# Decoupled Settings and JSON:API Menu Items declare Drupal 11 at most in the
-# versions the lock file pins, and so does this backend's own module.
-#
-# Run a cell from the pipeline's page, or the job with the variables of your
-# own choice. A failure is a finding, never a red pipeline.
-test:standalone:versions:
-  extends: test:standalone
-  stage: test
-  when: manual
-  allow_failure: true
-  variables:
-    DRUPAL_CORE_VERSION: ''
-    SIMPLE_OAUTH_VERSION: ''
-    DECOUPLED_ROUTER_VERSION: ''
-  parallel:
-    matrix:
-      - DRUPAL_CORE_VERSION: ['~11.5.0']
-      - SIMPLE_OAUTH_VERSION: ['~6.0.0', '6.1.x-dev']
-      - DECOUPLED_ROUTER_VERSION: ['~2.0.7', '2.x-dev']
-  # A version the cell requires changes the lock file, so this job reads the
-  # backend's Composer cache and never writes it.
-  cache:
-    - key:
-        files:
-          - yarn.lock
-        prefix: php83-node24
-      paths:
-        - .yarn/cache/
-        - node_modules/
-      policy: pull
-    - key:
-        files:
-          - examples/drupal/composer.lock
-        prefix: php83
-      paths:
-        - examples/drupal/vendor/
-      policy: pull
 
 #
 # --- VS Code tunnel (manual) ---

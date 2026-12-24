@@ -25,10 +25,5 @@ export { druxtLink } from './link'
 // The page's title and the site's languages.
 export { DRUXT_PAGE_TITLE_STATE, useDruxtPageTitle } from './page'
 export type { DruxtPageTitle } from './page'
-export { DRUXT_LANGUAGES_STATE, useDruxtLanguages, useDruxtPageLangcode } from './languages'
+export { DRUXT_LANGUAGES_STATE, useDruxtLanguages } from './languages'
 export type { DruxtSiteLanguage, UseDruxtLanguages } from './languages'
-
-// Sign-in, on a site with `druxt.auth`, where the build auto-imports `useDruxtAuth()`. A site's own callback page
-// finishes a sign-in with its `handleCallback()`.
-export { DRUXT_AUTH_CALLBACK_REFUSED, DRUXT_AUTH_SIGNED_IN, DRUXT_AUTH_SIGN_IN_REFUSED, useDruxtAuth } from './auth'
-export type { DruxtAuthComposable } from './auth'

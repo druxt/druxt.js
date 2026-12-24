@@ -291,7 +291,7 @@ describe('cachedRequest', () => {
     expect(send).toHaveBeenCalledTimes(2)
   })
 
-  it('a URL has MAX_VARIANTS answers at most, read or not', async () => {
+  it(`a URL has ${MAX_VARIANTS} answers at most, read or not`, async () => {
     const send = sender({ headers: { 'Cache-Control': 'public, max-age=300', Vary: 'X-N' } })
     for (let n = 0; n < MAX_VARIANTS; n++) {
       await cachedRequest(options, request({ 'x-n': String(n) }), send)
@@ -305,7 +305,7 @@ describe('cachedRequest', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('keeps MAX_VARIANTS answers for a URL at most, the newest', async () => {
+  it(`keeps ${MAX_VARIANTS} answers for a URL at most, the newest`, async () => {
     const send = sender({ headers: { 'Cache-Control': 'public, max-age=300', Vary: 'X-N' } })
     for (let n = 0; n <= MAX_VARIANTS; n++) await cachedRequest(options, request({ 'x-n': String(n) }), send)
     expect(kept()).toHaveLength(MAX_VARIANTS)
@@ -429,19 +429,6 @@ describe('cachedRequest', () => {
     const send = sender({ statusText: 'OK' })
     await cachedRequest(options, request(), send)
     expect((await cachedRequest(options, request(), send)).statusText).toBe('OK')
-  })
-
-  // An entry is matched by more headers than Drupal named, the consumer's among them. A hit names Drupal's alone.
-  it('a hit has the Vary header Drupal sent, and none when Drupal sent none', async () => {
-    const send = sender({ headers: { 'cache-control': 'public, max-age=300', 'vary': 'Cookie' } })
-    await cachedRequest(options, request(), send)
-    expect((await cachedRequest(options, request(), send)).headers.vary).toBe('Cookie')
-    const other = request({}, 'https://drupal.test/jsonapi/node/2')
-    const plain = sender()
-    await cachedRequest({ ...options, vary: ['Accept-Language'] }, other, plain)
-    const hit = await cachedRequest({ ...options, vary: ['Accept-Language'] }, other, plain)
-    expect(plain).toHaveBeenCalledTimes(1)
-    expect(hit.headers).not.toHaveProperty('vary')
   })
 })
 

@@ -1,32 +1,6 @@
 // This file imports nothing from `#imports`, because the app plugin and the server routes both use it.
 import { AUTH_STORAGE_KEYS } from '@druxt/client'
 import type { AuthStorage } from '@druxt/client'
-import type { DruxtAuthSessionOptions } from '../types'
-
-/**
- * Whether the site's server opens a Drupal session for the browser, beside the tokens.
- *
- * The sign-out route then ends it, so the route is there whoever holds the tokens.
- *
- * @param auth - The `druxt.auth` options.
- *
- * @example @lang ts
- * opensDrupalSession({ passwordSession: true }) // true
- */
-export const opensDrupalSession = (auth: DruxtAuthSessionOptions | undefined): boolean => auth?.passwordSession === true || auth?.credentials === true
-
-/**
- * Whether an option's value is a path on Drupal: one that starts with one slash.
- *
- * A URL and a protocol-relative one name a host, and a value with no slash at its start would join the host's name.
- *
- * @param value - The option's value.
- *
- * @example @lang ts
- * isDrupalPath('/user/logout?_format=json') // true
- * isDrupalPath('user/logout?_format=json') // false
- */
-export const isDrupalPath = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
 
 /**
  * Whether the session's cookies are `Secure`.

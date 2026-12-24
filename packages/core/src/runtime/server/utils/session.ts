@@ -3,10 +3,8 @@ import type { H3Event } from 'h3'
 import { parse, serialize } from 'cookie-es'
 import { AUTH_STORAGE_KEYS, byteSize } from '@druxt/client'
 import { useRuntimeConfig } from '#imports'
-import { endRefreshes } from '../../utils/refresh'
 import { decodeCookie, secureSite } from '../../utils/session'
-import type { DruxtPublicAuthOptions } from '@druxt/client'
-import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
+import type { DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
 
 /** The cookies that hold a session's tokens. Only the site's server can read them. */
 export const TOKEN_COOKIES = [AUTH_STORAGE_KEYS.accessToken, AUTH_STORAGE_KEYS.refreshToken, AUTH_STORAGE_KEYS.clientId, AUTH_STORAGE_KEYS.expiresAt] as const
@@ -23,41 +21,6 @@ const MAX_AGE = 60 * 60 * 24 * 30
  */
 export const holdsSession = (event: H3Event): boolean =>
   !!((useRuntimeConfig(event).public.druxt as unknown as DruxtPublicConfig | undefined)?.auth as { session?: boolean } | undefined)?.session
-
-/** What a server route reads of the site's config to ask Drupal for the browser, and to set its cookies. */
-export interface DruxtSessionConfig {
-  /** Drupal's base URL, as the runtime config has it. */
-  baseUrl: string
-  /** The site's public origin, `druxt.siteUrl`. Empty when the deployment names none. */
-  siteUrl: string
-  /** The public `druxt.auth` options. Empty when the site sets none. */
-  auth: Partial<DruxtPublicAuthOptions> & DruxtAuthSessionOptions
-  /** Whether the forwarding headers of a front proxy are trusted, with `proxy.trustForwarded`. */
-  trustForwarded: boolean
-  /** The site's pattern for Drupal's session cookie, `cache.sessionCookie`. Empty for Drupal's own name. */
-  sessionCookie: string
-  /** The path the site is served below, its `app.baseURL`. */
-  mount: string
-}
-
-/**
- * Reads the config a server route needs to ask Drupal for the browser.
- *
- * @param event - The request.
- */
-export const sessionConfig = (event: H3Event): DruxtSessionConfig => {
-  const config = useRuntimeConfig(event)
-  const druxt = config.public.druxt as unknown as DruxtPublicConfig
-  const proxy = (config.druxt as Partial<DruxtPrivateConfig> | undefined)?.proxy
-  return {
-    baseUrl: String(druxt.baseUrl || ''),
-    siteUrl: String(druxt.siteUrl || ''),
-    auth: (druxt.auth || {}) as DruxtSessionConfig['auth'],
-    trustForwarded: proxy?.trustForwarded === true,
-    sessionCookie: proxy?.sessionCookie || '',
-    mount: (config.app as { baseURL?: string } | undefined)?.baseURL || '',
-  }
-}
 
 /**
  * A session cookie's options.
@@ -228,27 +191,11 @@ export const setSession = (event: H3Event, tokens: DruxtSessionTokens, clientId:
 /**
  * Clears every cookie of the session.
  *
- * It is for a refresh that failed. The session's other refreshes go on: a server render that Drupal gave the new tokens
- * still brings them to the browser.
- *
- * @param event - The request.
- */
-export const clearSessionCookies = (event: H3Event): void => {
-  for (const name of TOKEN_COOKIES) deleteCookie(event, name, sessionCookieOptions(event, true))
-  deleteCookie(event, AUTH_STORAGE_KEYS.session, sessionCookieOptions(event, false))
-}
-
-/**
- * Ends the session, for a sign-out or a sign-in: every cookie of it is cleared.
- *
- * A refresh of it that still waits on Drupal then changes no cookie. The same goes for a server render of its page that
- * has not finished.
- *
  * @param event - The request.
  */
 export const clearSession = (event: H3Event): void => {
-  endRefreshes(sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken))
-  clearSessionCookies(event)
+  for (const name of TOKEN_COOKIES) deleteCookie(event, name, sessionCookieOptions(event, true))
+  deleteCookie(event, AUTH_STORAGE_KEYS.session, sessionCookieOptions(event, false))
 }
 
 /**

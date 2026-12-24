@@ -4,9 +4,7 @@ import type { IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { fetch, setup, url } from '@nuxt/test-utils/e2e'
-import { DruxtClient } from '../../packages/client/src'
-import { sessionMarkerStorage } from '../../packages/core/src/runtime/utils/session'
+import { fetch, setup } from '@nuxt/test-utils/e2e'
 import { hasDrush } from './drush'
 import { testEditor } from './editor'
 import { installPackages } from './installed'
@@ -157,47 +155,6 @@ describe.skipIf(!hasDrush)('@druxt/core, a browser session the site\'s server ho
     const rotated = setCookies(response)
     expect(valueOf(rotated['druxt.auth.refresh_token'])).not.toBe(valueOf(cookies['druxt.auth.refresh_token']))
     expect(rotated['druxt.auth.access_token']).toMatch(/; HttpOnly/i)
-  })
-
-  // The browser's client, with a jar for the browser's cookies. As in a browser, an answer's cookies are in the jar
-  // before the client reads the answer, and the client sees only the ones that are not httpOnly.
-  it('refreshes the session for the browser\'s client, and sends a write the first time its token has expired', async () => {
-    const cookies = setCookies(await signIn())
-    const marker = 'druxt.auth.session'
-    const requests: string[] = []
-    const druxt = new DruxtClient(url('/'), {
-      fetch: async (input, options) => {
-        const response = await globalThis.fetch(input, { ...options, headers: { ...options?.headers, cookie: cookieHeader(cookies) } } as RequestInit)
-        Object.assign(cookies, setCookies(response))
-        requests.push(`${options?.method || 'GET'} ${response.status} ${new URL(String(input)).pathname}`)
-        return response
-      },
-      auth: {
-        clientId: CLIENT_ID,
-        session: true,
-        tokenUrl: url('/api/_druxt/auth/token'),
-        storage: sessionMarkerStorage(() => cookieHeader(Object.fromEntries(Object.entries(cookies).filter(([, cookie]) => !/; HttpOnly/i.test(cookie)))), { value: undefined }),
-      },
-    })
-
-    const token = valueOf(cookies['druxt.auth.access_token'])
-    expect(await druxt.auth!.refresh()).toEqual({ token_type: 'Bearer', expires_in: 300 })
-    expect(druxt.auth!.loggedIn).toBe(true)
-
-    // A marker in the past stands for the wait until the token has expired. The refresh's grace has to be over too.
-    cookies[marker] = `${marker}=1000`
-    druxt.auth!.refreshedAt = 0
-    requests.length = 0
-    const path = `/jsonapi/node/page/${created.uuid}`
-    const response = await druxt.request(path, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/vnd.api+json' },
-      body: JSON.stringify({ data: { type: 'node--page', id: created.uuid, attributes: { title: TITLE } } }),
-    })
-    expect(response.status).toBe(200)
-    expect(requests).toEqual(['POST 200 /api/_druxt/auth/token', `PATCH 200 ${path}`])
-    expect(valueOf(cookies['druxt.auth.access_token'])).not.toBe(token)
-    expect(druxt.auth!.expired).toBe(false)
   })
 
   it('clears the session on sign-out', async () => {

@@ -1,4 +1,4 @@
-import { createApp, createRouter, eventHandler, setResponseHeader, toWebHandler } from 'h3'
+import { createApp, createRouter, toWebHandler } from 'h3'
 import type { EventHandler } from 'h3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -6,11 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const stored = vi.hoisted(() => ({ assets: {} as Record<string, string> }))
 vi.mock('nitropack/runtime', () => ({ useStorage: () => ({ getItem: async () => stored.assets }) }))
 
-/** The asset route served alone, as Nitro serves it, after the headers the site sets on each of its answers. */
-const serve = async (site: Record<string, string> = {}) => {
+/** The asset route served alone, as Nitro serves it. */
+const serve = async () => {
   const handler = (await import('../../packages/core/src/runtime/server/routes/settingsAsset')).default as EventHandler
-  const headers = eventHandler((event) => { for (const [name, value] of Object.entries(site)) setResponseHeader(event, name, value) })
-  return toWebHandler(createApp().use(headers).use(createRouter().get('/api/_druxt/settings/assets/:name', handler)))
+  return toWebHandler(createApp().use(createRouter().get('/api/_druxt/settings/assets/:name', handler)))
 }
 
 /** A visitor's request for an asset, signed in on the site. */
@@ -57,21 +56,6 @@ describe('the settings asset route', () => {
     // The file is the host's, as it sent it. A visitor who opens its URL gets it in a sandbox, where its script never runs.
     expect(await response.text()).toBe(svg)
     expect(response.headers.get('content-security-policy')).toBe('sandbox; default-src \'none\'; style-src \'unsafe-inline\'')
-  })
-
-  it('passes on the headers that describe the file, and no other of its host\'s', async () => {
-    stored.assets = { logo: 'https://cdn.test/logo.svg' }
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('<svg/>', { status: 200, headers: {
-      'content-type': 'image/svg+xml', 'etag': '"1"', 'last-modified': 'Sat, 26 Dec 2026 00:00:00 GMT', 'vary': 'Accept',
-      'clear-site-data': '"cookies", "storage"', 'strict-transport-security': 'max-age=0', 'access-control-allow-origin': '*', 'refresh': '0;url=https://cdn.test/', 'x-served-by': 'cdn',
-    } })))
-    const response = await (await serve({ 'strict-transport-security': 'max-age=31536000', 'x-site': 'mine' }))(visit('logo.svg'))
-    expect(Object.fromEntries(response.headers)).toEqual({
-      'content-type': 'image/svg+xml', 'etag': '"1"', 'last-modified': 'Sat, 26 Dec 2026 00:00:00 GMT', 'vary': 'Accept',
-      'cache-control': 'public, max-age=3600', 'content-security-policy': 'sandbox; default-src \'none\'; style-src \'unsafe-inline\'',
-      // The site's own headers stay as the site set them.
-      'strict-transport-security': 'max-age=31536000', 'x-site': 'mine',
-    })
   })
 
   it('keeps an answer that failed out of every cache', async () => {

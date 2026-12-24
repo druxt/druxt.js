@@ -101,8 +101,7 @@ const readOnlyView = (resolved: ComputedRef<DruxtSettings>): DruxtSettings => ne
  *    with `setDrupalSettings()`.
  * 4. The `druxt` config, from `nuxt.config` or the environment.
  *
- * A config key left `undefined`, or set to an empty string, does not erase a Drupal value. An array in the config
- * replaces Drupal's whole, an empty one too.
+ * A config key left `undefined` or empty does not erase a Drupal value.
  *
  * The client's options, such as `baseUrl`, `proxy` and `auth`, are not settings. Read those from
  * `useNuxtApp().$druxt.options`.
@@ -163,10 +162,7 @@ export interface DruxtStaticBuild {
   enabled: boolean
   /** Whether the build serves Drupal's files under the app's base URL. */
   files: boolean
-  /**
-   * Whether the browser may still ask Drupal, for a page the build did not generate and for a view with
-   * `query.bypassCache`. Set by `druxt.static.hybrid`.
-   */
+  /** Whether `@druxt/router` still asks Drupal about a page the build did not generate. Set by `druxt.static.hybrid`. */
   hybrid: boolean
 }
 
@@ -218,11 +214,8 @@ export interface SetDrupalSettingsOptions {
  *
  * @example <caption>A server-only plugin, over the tiers a Nitro plugin stored</caption> @lang ts
  * // plugins/drupal-settings.server.ts
- * // The fetcher's own reader, from Nuxt's `shared/` directory. Core neither exports nor imports it.
- * import { readDrupalSettings } from '#shared/read-drupal-settings'
- *
  * export default defineNuxtPlugin(async () => {
- *   const { publicSettings, serverSettings } = await readDrupalSettings(useDruxtClient())
+ *   const { publicSettings, serverSettings } = await readDrupalSettings()
  *   setDrupalSettings('default', { public: publicSettings, server: serverSettings })
  * })
  *

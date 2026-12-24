@@ -3,7 +3,7 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { defineComponent, h } from 'vue'
 import { useNuxtApp } from '#imports'
 // Auto-imported only when druxt.auth is set, which the typecheck app does not set.
-import { DRUXT_AUTH_CALLBACK_REFUSED, DRUXT_AUTH_SIGN_IN_REFUSED, useDruxtAuth } from '../../packages/core/src/runtime/auth'
+import { useDruxtAuth } from '../../packages/core/src/runtime/auth'
 import DruxtAuthCallback from '../../packages/core/src/runtime/pages/DruxtAuthCallback'
 import { sitePath } from '../../packages/core/src/runtime/utils/site-path'
 import { drupal, index, json } from '../unit/fake-drupal'
@@ -80,16 +80,6 @@ describe('useDruxtAuth().handleCallback()', () => {
     expect(reload).not.toHaveBeenCalled()
     expect(useNuxtApp().$druxt.auth!.loggedIn).toBe(false)
     expect(sessionStorage.getItem(FLOW_KEY)).toBeNull()
-  })
-
-  it('names a refusal at Drupal\'s authorize step apart from a callback this browser did not start', async () => {
-    startFlow()
-    const drupalRefused = { error: 'access_denied', error_description: 'The user denied the request', state: 'expected-state' }
-    await expect((await auth()).handleCallback(drupalRefused)).rejects.toMatchObject({ name: DRUXT_AUTH_SIGN_IN_REFUSED, error: 'access_denied', message: 'Drupal refused the sign-in: The user denied the request' })
-    // The flow is forgotten, so the same callback is no longer this browser's.
-    await expect((await auth()).handleCallback(drupalRefused)).rejects.toMatchObject({ name: DRUXT_AUTH_CALLBACK_REFUSED })
-    expect(DRUXT_AUTH_SIGN_IN_REFUSED).not.toBe(DRUXT_AUTH_CALLBACK_REFUSED)
-    expect(tokenRequests()).toEqual([])
   })
 
   it('refuses a callback when no sign-in was started from this browser', async () => {
@@ -184,15 +174,6 @@ describe('DruxtAuthCallback', () => {
     await settle(() => expect(wrapper.text()).not.toBe('Signing in…'))
     expect(wrapper.text()).toBe('Sign in failed. Try again.')
     expect(reload).not.toHaveBeenCalled()
-  })
-
-  // Drupal's hint is `The user denied the request` for a role that may not grant codes too.
-  it('says Drupal refused the sign-in when it sends the visitor back with an error, without Drupal\'s own text', async () => {
-    startFlow()
-    const wrapper = await mountSuspended(DruxtAuthCallback, { route: '/callback?error=access_denied&error_description=The+user+denied+the+request&state=expected-state' })
-    await settle(() => expect(wrapper.text()).not.toBe('Signing in…'))
-    expect(wrapper.text()).toBe('Drupal refused the sign-in.')
-    expect(tokenRequests()).toEqual([])
   })
 
   it('says a visitor who is already signed in is signed in, and sends them on with no new sign-in', async () => {

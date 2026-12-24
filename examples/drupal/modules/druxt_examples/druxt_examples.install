@@ -16,9 +16,8 @@ use Drupal\simple_oauth\Oauth2ScopeInterface;
  * Creates the public PKCE OAuth consumer the frontend examples expect, and
  * the scope it signs users in with.
  *
- * The UUID and client_id are fixed. The client_id is the machine name
- * 'druxt', which is easier to read and to type than a UUID, and Simple
- * OAuth takes any string. examples/druxt-bootstrapvue hardcodes it in its
+ * The UUID and client_id are fixed: examples/druxt-site and
+ * examples/druxt-bootstrapvue hardcode the client_id in their
  * nuxt.config.js, and the redirect must be http://localhost:3004/callback
  * (the Content Ops Console's dev port) or the authorization round-trip
  * fails with "invalid redirect" before any example can log in.
@@ -26,17 +25,9 @@ use Drupal\simple_oauth\Oauth2ScopeInterface;
  * Simple OAuth 6 permits no grant until the consumer lists it, and its
  * authorize endpoint refuses a request that names no scope unless the
  * consumer carries a default one. @nuxtjs/auth-next sends an empty scope,
- * so the consumer allows the authorization code, password and refresh token
- * grants and defaults to the druxt_examples scope: Umami's editor role,
- * which a token only receives when the signed-in user has that role. The
- * password grant comes from the simple_oauth_password_grant module, so the
- * Druxt sign-in with a username and password runs against a real Drupal.
- *
- * It also creates an ordinary account for tests, with no role beyond
- * authenticated and a password written in the repository: this backend is
- * throwaway, as its documented admin password is. The client id, the scope
- * and that account are read from druxt_examples.sign-in.json, which the
- * druxt.js tests read too, so the two cannot drift apart.
+ * so the consumer allows the authorization code and refresh token grants
+ * and defaults to the druxt_examples scope: Umami's editor role, which a
+ * token only receives when the signed-in user has that role.
  *
  * The Consumers module's own hook_install() creates a 'Default Consumer'
  * (client_id default_consumer) first; that placeholder is removed here so
@@ -52,8 +43,7 @@ use Drupal\simple_oauth\Oauth2ScopeInterface;
  * would leave the recipe-applied backend without its consumer.
  */
 function druxt_examples_install(bool $is_syncing = FALSE): void {
-  $sign_in = json_decode((string) file_get_contents(__DIR__ . '/druxt_examples.sign-in.json'), TRUE, 512, JSON_THROW_ON_ERROR);
-  $scope_id = $sign_in['scope'];
+  $scope_id = 'druxt_examples';
   if (Oauth2Scope::load($scope_id) === NULL) {
     Oauth2Scope::create([
       'id' => $scope_id,
@@ -63,10 +53,6 @@ function druxt_examples_install(bool $is_syncing = FALSE): void {
         'authorization_code' => [
           'status' => TRUE,
           'description' => 'Sign in from a Druxt example.',
-        ],
-        'password' => [
-          'status' => TRUE,
-          'description' => 'Sign in with a username and password.',
         ],
         'refresh_token' => [
           'status' => TRUE,
@@ -81,9 +67,9 @@ function druxt_examples_install(bool $is_syncing = FALSE): void {
 
   $storage = \Drupal::entityTypeManager()->getStorage('consumer');
 
-  $client_id = $sign_in['clientId'];
+  $client_id = 'c6e3275c-05cb-45f0-a3c3-c037bf730963';
   $grants = [
-    'grant_types' => ['authorization_code', 'password', 'refresh_token'],
+    'grant_types' => ['authorization_code', 'refresh_token'],
     'authorization_code_scopes' => [['scope_id' => $scope_id]],
     // No consent screen: the examples are the only client of this backend.
     'automatic_authorization' => TRUE,
@@ -107,15 +93,12 @@ function druxt_examples_install(bool $is_syncing = FALSE): void {
     $consumer->save();
   }
   else {
-    // A consumer from before the grants were declared gets them now, and
-    // one from before the password grant gets that grant too.
+    // A consumer from before the grants were declared gets them now.
     foreach ($grants as $field => $value) {
       if ($consumer->get($field)->isEmpty()) {
         $consumer->set($field, $value);
       }
     }
-    $granted = array_column($consumer->get('grant_types')->getValue(), 'value');
-    $consumer->set('grant_types', array_values(array_unique([...$granted, ...$grants['grant_types']])));
     $consumer->save();
   }
 
@@ -125,14 +108,4 @@ function druxt_examples_install(bool $is_syncing = FALSE): void {
   foreach ($storage->loadByProperties(['client_id' => 'default_consumer']) as $placeholder) {
     $placeholder->delete();
   }
-
-  // The ordinary account the tests sign in with. Its password is set on
-  // every install, so a test can rely on it.
-  $users = \Drupal::entityTypeManager()->getStorage('user');
-  $account = $users->loadByProperties(['name' => $sign_in['user']['name']]);
-  $account = reset($account) ?: $users->create(['name' => $sign_in['user']['name']]);
-  $account->setEmail($sign_in['user']['mail']);
-  $account->setPassword($sign_in['user']['pass']);
-  $account->activate();
-  $account->save();
 }

@@ -1,42 +1,13 @@
 // Build-time helpers for Druxt modules, from `@druxt/core/kit`. They are for the Druxt modules that build on core, not
 // for a site's own nuxt.config.
 
-import { addPlugin, directoryToURL, installModule, tryResolveModule, useLogger } from '@nuxt/kit'
+import { addPlugin, directoryToURL, tryResolveModule, useLogger } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
-import { prefixSpellings } from '@druxt/client'
 import { defu } from 'defu'
 import { resolveDruxtAnchors } from './anchors'
 import type { DruxtAnchorsState } from './anchors'
 
 export { DRUXT_API_BASE } from './routes'
-
-// Vue Router reads `:` as the start of a parameter and `\\` as an escape, and the rest as syntax after a parameter.
-const literal = (text: string): string => text.replace(/[\\:*?+()]/g, '\\$&')
-
-/**
- * Writes the route path of a page under a language's URL prefix, with the other ways a URL writes the prefix as
- * aliases.
- *
- * - The prefix is text in the path, never route syntax, so `fr:ca` names no parameter.
- * - A browser percent-encodes a prefix outside ASCII, and Vue Router matches a path as it is written. So `français`
- *   is also `fran%C3%A7ais`, and a prefix that Drupal wrote percent-encoded is also its decoded text.
- * - The client writes a prefix as one path segment, so `a#b` is also `a%23b`.
- * - A language with no prefix has the path below alone.
- *
- * This is for Druxt modules, not for a site.
- *
- * @param prefix - The language's URL prefix, as the site writes it, or an empty string for none.
- * @param below - The route path below the prefix, starting with `/`, such as `/:pathMatch(.*)*`.
- * @returns The path, and the aliases when the prefix has other spellings.
- *
- * @example @lang ts
- * druxtPrefixPaths('français', '/recipes') // { path: '/français/recipes', alias: ['/fran%C3%A7ais/recipes'] }
- */
-export const druxtPrefixPaths = (prefix: string, below: string): { path: string, alias?: string[] } => {
-  if (!prefix) return { path: below }
-  const [path, ...alias] = prefixSpellings(prefix).map((spelling) => `/${literal(spelling)}${below}`)
-  return { path: path!, ...(alias.length ? { alias } : {}) }
-}
 
 // The CommonJS packages that core's browser runtime imports. Vite's development server pre-bundles a dependency its
 // scan finds. pnpm does not hoist a dependency that only @druxt/core depends on, so the scan never finds it.
@@ -163,95 +134,6 @@ export const addDruxtDefaults = (nuxt: Nuxt, defaults: Record<string, unknown>):
   options._druxtDefaults = defu(options._druxtDefaults || {}, defaults)
 }
 
-// A module's entry in the site's `modules`: its name, or the name with options.
-const listedEntry = (nuxt: Nuxt, name: string): unknown =>
-  (nuxt.options.modules as unknown[]).find((listed) => (Array.isArray(listed) ? listed[0] : listed) === name)
-
-/**
- * Gets the options a site gives a module with its entry in `modules`, as `['@druxt/core', { baseUrl }]`.
- *
- * This is for Druxt modules, not for a site.
- *
- * @param nuxt - The Nuxt instance.
- * @param name - The module's package name, such as `@druxt/core`.
- * @returns The options, or undefined when the site lists the module without any or does not list it.
- *
- * @example @lang ts
- * const proxy = listedOptions(nuxt, '@druxt/core')?.proxy
- */
-export const listedOptions = (nuxt: Nuxt, name: string): Record<string, unknown> | undefined => {
-  const entry = listedEntry(nuxt, name)
-  return Array.isArray(entry) ? entry[1] as Record<string, unknown> | undefined : undefined
-}
-
-/**
- * Sets up a Druxt module that another one builds on, such as core, unless it is set up already.
- *
- * A module the site lists later in `modules` is set up here, with the options of its entry, and Nuxt then skips that
- * entry. A module the site does not list is set up with none. Either way, the module's config is ready when this
- * returns, in any order the site lists the modules.
- *
- * This is for Druxt modules, not for a site.
- *
- * @param nuxt - The Nuxt instance.
- * @param name - The module's package name, such as `@druxt/core`.
- *
- * @example @lang ts
- * await installDruxtModule(nuxt, '@druxt/core')
- */
-export const installDruxtModule = async (nuxt: Nuxt, name: string): Promise<void> => {
-  // Nuxt records each module it has set up by name, and sets none up twice.
-  if ((nuxt.options as unknown as { _requiredModules?: Record<string, boolean> })._requiredModules?.[name]) return
-  const entry = listedEntry(nuxt, name)
-  await installModule(name, listedOptions(nuxt, name), nuxt)
-  // Nuxt records the skipped entry as installed too. The list of installed modules keeps the module once.
-  if (entry) nuxt.hook('modules:done', () => {
-    const installed = nuxt.options._installedModules
-    const first = installed.findIndex((module) => module.meta?.name === name)
-    nuxt.options._installedModules = installed.filter((module, index) => module.meta?.name !== name || index === first)
-  })
-}
-
-/**
- * Sets up the modules a Druxt module builds on, then gets that module's own settings.
- *
- * A site can set a module's settings in three places. In order of precedence:
- *
- * - The options of the module's own entry in `modules`, as `['@druxt/menu', { source: 'linkset' }]`.
- * - The module's key in the `druxt` block, such as `druxt.menu`.
- * - The same key in the options of core's entry, as `['@druxt/core', { menu: { source: 'linkset' } }]`.
- *
- * Core merges the last two when it is set up, and it is set up here. So the settings are the same whichever module
- * the site lists first. They are written to the `druxt` block, and hold only what the site set, with no default.
- *
- * A `baseUrl` in the module's own entry is Drupal's, as in 1.x. It is used when neither the `druxt` block nor core's
- * entry has one.
- *
- * This is for Druxt modules, not for a site.
- *
- * @param nuxt - The Nuxt instance.
- * @param key - The module's settings key, such as `menu`.
- * @param inline - The options of the module's own entry, as its `setup()` gets them.
- * @param modules - The modules it builds on, by package name, in the order they are set up.
- * @returns The settings, or undefined when the site set none.
- *
- * @example @lang ts
- * const own = await installWithSettings<DruxtMenuModuleOptions>(nuxt, 'menu', inline)
- */
-export const installWithSettings = async <T extends object>(nuxt: Nuxt, key: string, inline: object | undefined, modules: readonly string[] = ['@druxt/core']): Promise<T | undefined> => {
-  // Read through a plain type, because Nuxt types `druxt` from whichever app was prepared.
-  const options = nuxt.options as unknown as { druxt?: Record<string, unknown> }
-  const druxt = options.druxt ||= {}
-  const { baseUrl, ...given } = (inline || {}) as Record<string, unknown>
-  // Core requires a `baseUrl` when it is set up.
-  if (baseUrl && !druxt.baseUrl && !listedOptions(nuxt, '@druxt/core')?.baseUrl) druxt.baseUrl = baseUrl
-
-  for (const name of modules) await installDruxtModule(nuxt, name)
-
-  if (Object.keys(given).length) druxt[key] = { ...druxt[key] as object | undefined, ...given }
-  return (druxt[key] || undefined) as T | undefined
-}
-
 /**
  * Gets the default settings the modules registered with `addDruxtDefaults()`.
  *
@@ -261,10 +143,9 @@ export const installWithSettings = async <T extends object>(nuxt: Nuxt, key: str
  */
 export const druxtDefaults = (nuxt: Nuxt): Record<string, unknown> => (nuxt.options as unknown as WithDefaults)._druxtDefaults || {}
 
-/** Where a build keeps the Drupal paths core proxies until it registers them, and the paths proxied for `POST` alone. */
+/** Where a build keeps the Drupal paths core proxies until it registers them. */
 interface WithProxy {
   _druxtProxy?: string[]
-  _druxtProxyPost?: string[]
 }
 
 /**
@@ -289,33 +170,14 @@ interface WithProxy {
  * @param nuxt - The Nuxt instance.
  * @param path - The path on both sides, such as `/router/translate-path`. A path ending in `/**` proxies everything
  * below it.
- * @param method - `'post'` proxies the path for a `POST` alone. A request with another method goes on to the site's
- * own page or route at that path. Left out, every method is proxied, and a path added both ways is proxied for every
- * method.
  *
  * @example @lang ts
  * if (options.proxy?.api) addDruxtProxy(nuxt, '/router/translate-path')
  */
-export const addDruxtProxy = (nuxt: Nuxt, path: string, method?: 'post'): void => {
-  const options = nuxt.options as unknown as WithProxy
-  const routes = options._druxtProxy ||= []
-  const known = routes.includes(path)
-  if (!known) routes.push(path)
-  const posts = options._druxtProxyPost ||= []
-  if (!method) options._druxtProxyPost = posts.filter((route) => route !== path)
-  else if (!known && !posts.includes(path)) posts.push(path)
+export const addDruxtProxy = (nuxt: Nuxt, path: string): void => {
+  const routes = (nuxt.options as unknown as WithProxy)._druxtProxy ||= []
+  if (!routes.includes(path)) routes.push(path)
 }
-
-/**
- * Gets the one method a path is proxied for, as a server handler's options take it.
- *
- * @param nuxt - The Nuxt instance.
- * @param path - A path added with `addDruxtProxy()`.
- * @returns `{ method: 'post' }` for a path proxied for a `POST` alone, and `{}` for one proxied for every method.
- * @internal
- */
-export const druxtProxyMethod = (nuxt: Nuxt, path: string): { method?: 'post' } =>
-  ((nuxt.options as unknown as WithProxy)._druxtProxyPost || []).includes(path) ? { method: 'post' } : {}
 
 /**
  * Gets the paths the modules proxy with `addDruxtProxy()`.

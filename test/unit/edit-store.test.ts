@@ -1,10 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, markRaw } from 'vue'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { defineDruxtEditDestination, draftKey } from '../../packages/core/src/edit'
 import type { DruxtDraft, DruxtEditResource } from '../../packages/core/src/edit'
 import type { DruxtEditEvent, DruxtEditSaveEvent } from '../../packages/core/src/runtime/edit-store'
-import { INHERITED_KEYS, watchBuiltIns } from '../inherited'
 
 // The store reads the Nuxt app for its hooks, its client and `druxt.editing`. A fake one stands in, so the store runs
 // with core alone, no Nuxt build and no other Druxt module.
@@ -125,30 +124,6 @@ describe('useDruxtEditStore().save() while canSave() decides', () => {
     answer.settle(false)
     await saving
     expect(edits.get(key)).toBeUndefined()
-  })
-
-  it.each([
-    ['closed', false],
-    ['closed and opened again', true],
-  ])('sends nothing for a draft %s while canSave() decided, when it agrees', async (_how, reopened) => {
-    const { edits, hooked } = setup()
-    const answer = deferred<boolean>()
-    const save = vi.fn()
-    edits.addDestination(defineDruxtEditDestination({ name: 'review', canSave: () => answer.promise, save }))
-    const key = edits.open(target, pristine, { destination: 'review' })
-    edits.edit(key, 'title', 'First')
-    const saving = edits.save(key)
-    edits.close(key)
-    if (reopened) {
-      edits.open(target, pristine, { destination: 'review' })
-      edits.edit(key, 'title', 'Second')
-    }
-    hooked.length = 0
-    answer.settle(true)
-    expect(await saving).toEqual({ ok: false, key, errors: [], skipped: 'missing' })
-    expect(save).not.toHaveBeenCalled()
-    expect(hooked).toEqual([])
-    expect(edits.get(key)?.edits.attributes).toEqual(reopened ? { title: 'Second' } : undefined)
   })
 
   it('reports a canSave() that rejects as a failed save, with nothing sent, and saves again', async () => {
@@ -370,64 +345,6 @@ describe('useDruxtEditStore()', () => {
     expect(await edits.saveAll([key], { client })).toMatchObject([{ ok: false, skipped: 'unheld' }])
   })
 
-  // The destination can show the entity before it answers, so another editor can open it by its id meanwhile.
-  describe('when another editor opened the created entity before its save answered', () => {
-    const resource = { type: 'node--page', id: ID, attributes: { title: 'New', status: true, langcode: 'en' }, relationships: {} }
-    const race = () => {
-      const { edits } = setup()
-      const created = deferred<{ data: { data: DruxtEditResource } }>()
-      const local = edits.open({ type: 'node--page', local: 'form-1' }, { type: 'node--page' })
-      edits.hold(local, 'form')
-      edits.edit(local, 'title', 'New')
-      const saving = edits.save(local, { client: writer(() => created.promise) })
-      const key = edits.open(target, { ...resource, attributes: { ...resource.attributes, field_summary: 'Drupal\'s' } })
-      edits.hold(key, 'inline')
-      return { edits, local, key, answer: () => { created.settle({ data: { data: resource } }); return saving } }
-    }
-
-    it('keeps that editor\'s edits, with the ones made in the first since the save was sent', async () => {
-      const { edits, local, key, answer } = race()
-      edits.edit(key, 'title', 'Theirs')
-      edits.edit(key, 'status', false)
-      edits.edit(local, 'title', 'Ours')
-      edits.edit(local, 'field_summary', 'Ours')
-      expect(await answer()).toMatchObject({ ok: true, key })
-      expect(edits.get(local)).toBeUndefined()
-      // An edit both made keeps the value the saved entity's editor gave it.
-      expect(edits.get(key)!.edits.attributes).toEqual({ title: 'Theirs', status: false, field_summary: 'Ours' })
-      // Both hold the one draft.
-      expect(edits.release(key, 'form')).toBe(true)
-      expect(edits.release(key, 'inline')).toBe(false)
-    })
-
-    it('lets that editor\'s own save take its answer', async () => {
-      const { edits, key, answer } = race()
-      const updated = deferred<{ data: { data: DruxtEditResource } }>()
-      edits.edit(key, 'title', 'Theirs')
-      const second = edits.save(key, { client: writer(() => updated.promise) })
-      await answer()
-      expect(edits.get(key)!.status).toBe('saving')
-      updated.settle({ data: { data: { ...resource, attributes: { ...resource.attributes, title: 'Theirs' } } } })
-      expect(await second).toMatchObject({ ok: true, key })
-      expect(edits.get(key)).toMatchObject({ status: 'saved', dirty: [], pristine: { attributes: { title: 'Theirs' } } })
-    })
-
-    it('keeps a field that editor set back while its save is out, over an edit of it made in the first', async () => {
-      const { edits, local, key, answer } = race()
-      const updated = deferred<{ data: { data: DruxtEditResource } }>()
-      edits.edit(key, 'title', 'Theirs')
-      const second = edits.save(key, { client: writer(() => updated.promise) })
-      // Set back to the title it had. The draft has no edit of it until the save answers.
-      edits.edit(key, 'title', 'New')
-      edits.edit(local, 'title', 'Ours')
-      edits.edit(local, 'field_summary', 'Ours')
-      await answer()
-      updated.settle({ data: { data: { ...resource, attributes: { ...resource.attributes, title: 'Theirs', field_summary: 'Drupal\'s' } } } })
-      expect(await second).toMatchObject({ ok: true, key })
-      expect(edits.get(key)!.edits.attributes).toEqual({ title: 'New', field_summary: 'Ours' })
-    })
-  })
-
   it('sends a staged draft again once an editor opens it with other save settings, and not for the same ones', async () => {
     const { edits } = setup()
     const save = vi.fn(async () => {})
@@ -453,26 +370,6 @@ describe('useDruxtEditStore()', () => {
       const sent = save.mock.calls.length
       await edits.saveAll()
       expect(save, JSON.stringify(options)).toHaveBeenCalledTimes(sent + 1)
-    }
-  })
-
-  it('sends a draft again when an editor opened it with other save settings while a save of it ran, and not for the same ones', async () => {
-    for (const [options, status] of [[{ destination: 'publish' }, 'idle'], [{ prefix: 'es' }, 'idle'], [{ destination: 'review' }, 'staged']] as const) {
-      const { edits } = setup()
-      const taken = deferred<undefined>()
-      const review = vi.fn(() => taken.promise)
-      const publish = vi.fn(async () => {})
-      edits.addDestination(defineDruxtEditDestination({ name: 'review', save: review }))
-      edits.addDestination(defineDruxtEditDestination({ name: 'publish', save: publish }))
-      const key = edits.open(target, pristine, { destination: 'review' })
-      edits.edit(key, 'title', 'Edited')
-      const first = edits.saveAll()
-      edits.open(target, pristine, options)
-      taken.settle(undefined)
-      expect(await first).toMatchObject([{ ok: true, status: 'staged' }])
-      expect(edits.get(key), JSON.stringify(options)).toMatchObject({ status, dirty: ['title'] })
-      await edits.saveAll()
-      expect([review.mock.calls.length, publish.mock.calls.length], JSON.stringify(options)).toEqual('prefix' in options ? [2, 0] : [1, status === 'idle' ? 1 : 0])
     }
   })
 
@@ -655,35 +552,6 @@ describe('useDruxtEditStore()', () => {
     expect(edits.get(key)).toMatchObject({ status: 'saved', pristine: { attributes: { title: 'Saved' } } })
   })
 
-  // The first save's draft was closed and opened again, so the second save runs beside it. Which of the two Drupal wrote
-  // last can't be told from the answers when the first one's comes last.
-  it.each([
-    ['in the order they were sent', ['Old', 'Newer'], 'Newer'],
-    ['the other way round', ['Newer', 'Old'], undefined],
-  ])('stores no older save over a newer one when two of an entity answer %s', async (_, order, held) => {
-    const { edits, store } = setup()
-    const start = (title: string) => {
-      const written = deferred<unknown>()
-      const key = edits.open(target, pristine, { prefix: 'en' })
-      edits.edit(key, 'title', title)
-      const saving = edits.save(key, { client: writer(() => written.promise) })
-      return async () => {
-        written.settle({ data: { data: { ...pristine, attributes: { title } } } })
-        expect(await saving).toMatchObject({ ok: true })
-      }
-    }
-    const old = start('Old')
-    edits.close(draftKey(target))
-    const answers: Record<string, () => Promise<void>> = { Old: old, Newer: start('Newer') }
-    await answers[order[0]!]!()
-    expect(store.peekResource({ type: 'node--page', id: ID, prefix: 'en' })?.attributes?.title).toBe(order[0])
-    await answers[order[1]!]!()
-    // No copy is left when the order is unknown, so the next read asks Drupal.
-    expect(store.peekResource({ type: 'node--page', id: ID, prefix: 'en' })?.attributes?.title).toBe(held)
-    // The draft that is open has its own save's answer either way.
-    expect(edits.get(draftKey(target))).toMatchObject({ status: 'saved', dirty: [], pristine: { attributes: { title: 'Newer' } } })
-  })
-
   it('leaves a draft that was closed and opened again while a save ran as it is, whatever that save answers', async () => {
     const { edits } = setup()
     const first = deferred<unknown>()
@@ -805,153 +673,5 @@ describe('what the edit store never holds or serializes', () => {
     await saving
     expect(JSON.stringify(edits.get(key))).not.toContain('in-flight-secret-token')
     expect(JSON.stringify(hooked)).not.toContain('in-flight-secret-token')
-  })
-})
-
-// A draft's key is `open()`'s. Any other text names no draft, one named after a member every object inherits too.
-describe.each(INHERITED_KEYS)('useDruxtEditStore() with the key %s', (key) => {
-  let changed: () => string[]
-  beforeEach(() => { changed = watchBuiltIns() })
-  // What a failed test changed on a built-in is put back, so the next test starts clean.
-  afterEach(() => { changed() })
-
-  it('has no draft under it, and changes nothing for it', async () => {
-    const { edits, hooked } = setup()
-    const opened = edits.open(target, pristine)
-    expect(edits.get(key)).toBeUndefined()
-    expect(edits.errors(key)).toEqual([])
-    edits.edit(key, 'title', 'Edited')
-    edits.update(key, { attributes: { title: 'Edited' } })
-    edits.setErrors(key, [{ status: '422', detail: 'Bad.' }])
-    edits.start(key, 'title')
-    edits.discard(key)
-    expect(await edits.save(key)).toEqual({ ok: false, key, errors: [], skipped: 'missing' })
-    expect(await edits.saveAll([key])).toEqual([{ ok: false, key, errors: [], skipped: 'missing' }])
-    edits.close(key)
-    expect(Object.keys(edits.drafts)).toEqual([opened])
-    expect(Object.getPrototypeOf(edits.drafts)).toBe(Object.prototype)
-    expect(edits.get(opened)).toMatchObject({ dirty: [], errors: {}, status: 'idle' })
-    expect(hooked).toEqual([])
-    expect(changed()).toEqual([])
-  })
-})
-
-describe('useDruxtEditStore().open() on a draft that exists, with a destination named', () => {
-  it('keeps the destination an editor names on opening it again, though it is the site\'s default then', () => {
-    const { edits } = setup({ destination: 'review' })
-    edits.addDestination(defineDruxtEditDestination({ name: 'review', save: vi.fn(async () => {}) }))
-    const key = edits.open(target, pristine)
-    edits.open(target, pristine, { destination: 'review' })
-    expect(edits.get(key)!.destination).toBe('review')
-  })
-
-  it('saves to the destination named on opening it again, after the site\'s default changed', async () => {
-    const { edits } = setup({ destination: 'review' })
-    const review = vi.fn(async () => {})
-    edits.addDestination(defineDruxtEditDestination({ name: 'review', save: review }))
-    const key = edits.open(target, pristine)
-    edits.open(target, pristine, { destination: 'review' })
-    // The default changes while the draft is open, as a settings tier stored from Drupal changes it.
-    ;(app.settings.editing as { destination: string }).destination = 'jsonapi'
-    edits.edit(key, 'title', 'For review')
-    const client = writer()
-    await edits.save(key, { client })
-    expect(client.createResource).not.toHaveBeenCalled()
-    expect(review).toHaveBeenCalledTimes(1)
-  })
-
-  it('leaves the draft the same object when it is opened again with the destination it already has', () => {
-    const { edits } = setup({ destination: 'review' })
-    const key = edits.open(target, pristine, { destination: 'review', prefix: 'en' })
-    const before = edits.get(key)
-    edits.open(target, pristine, { destination: 'review', prefix: 'en' })
-    expect(edits.get(key)).toBe(before)
-  })
-})
-
-describe('useDruxtEditStore().saveAll() and a draft opened again while the batch waits', () => {
-  it('leaves out a draft that was closed and opened again after the batch chose its key', async () => {
-    const { edits } = setup()
-    const written = deferred<unknown>()
-    // The batch's own client, prefix and fields. The first draft's write waits.
-    const client = writer((payload) => (payload.id === 'a' ? written.promise : Promise.resolve({ data: { data: payload } })))
-    const a = edits.open({ type: 'node--page', id: 'a' }, { type: 'node--page', id: 'a', attributes: { title: 'A' } })
-    const b = edits.open({ type: 'node--page', id: 'b' }, { type: 'node--page', id: 'b', attributes: { title: 'B', body: 'Body' } }, { prefix: 'en' })
-    edits.edit(a, 'title', 'A2')
-    edits.edit(b, 'title', 'B2')
-    const batch = edits.saveAll(undefined, { client, prefix: 'es', fields: ['title'] })
-
-    // While A is written, B's editor closes its draft. Another editor opens the entity again and changes it.
-    edits.close(b)
-    expect(edits.open({ type: 'node--page', id: 'b' }, { type: 'node--page', id: 'b', attributes: { title: 'B', body: 'Body' } }, { prefix: 'en' })).toBe(b)
-    edits.edit(b, 'title', 'Typed after the batch began')
-    const reopened = edits.get(b)
-
-    written.settle({ data: { data: { type: 'node--page', id: 'a', attributes: { title: 'A2' } } } })
-    const outcomes = await batch
-    // The batch chose the draft that was closed. The one opened since is another draft, which no one asked it to send.
-    expect(client.createResource.mock.calls.map(([payload, prefix]) => [payload.id, prefix, payload.attributes])).toEqual([['a', 'es', { title: 'A2' }]])
-    expect(outcomes.map((outcome) => outcome.key)).toEqual([a])
-    expect(edits.get(b)).toBe(reopened)
-  })
-
-  it('answers skipped: missing for a key it was given whose draft was closed and opened again meanwhile', async () => {
-    const { edits } = setup()
-    const written = deferred<unknown>()
-    const client = writer((payload) => (payload.id === 'a' ? written.promise : Promise.resolve({ data: { data: payload } })))
-    const a = edits.open({ type: 'node--page', id: 'a' }, { type: 'node--page', id: 'a', attributes: { title: 'A' } })
-    const b = edits.open({ type: 'node--page', id: 'b' }, { type: 'node--page', id: 'b', attributes: { title: 'B' } })
-    edits.edit(a, 'title', 'A2')
-    edits.edit(b, 'title', 'B2')
-    const batch = edits.saveAll([a, b], { client })
-    edits.close(b)
-    edits.open({ type: 'node--page', id: 'b' }, { type: 'node--page', id: 'b', attributes: { title: 'B' } })
-    edits.edit(b, 'title', 'Typed after the batch began')
-    written.settle({ data: { data: { type: 'node--page', id: 'a', attributes: { title: 'A2' } } } })
-    expect((await batch).map((outcome) => [outcome.key, outcome.ok, outcome.skipped])).toEqual([[a, true, undefined], [b, false, 'missing']])
-    expect(client.createResource).toHaveBeenCalledTimes(1)
-  })
-
-  it('answers skipped: missing for a key it was given that had no draft until an editor opened one meanwhile', async () => {
-    const { edits } = setup()
-    const written = deferred<unknown>()
-    const client = writer((payload) => (payload.id === 'a' ? written.promise : Promise.resolve({ data: { data: payload } })))
-    const a = edits.open({ type: 'node--page', id: 'a' }, { type: 'node--page', id: 'a', attributes: { title: 'A' } })
-    const b = draftKey({ type: 'node--page', id: 'b' })
-    edits.edit(a, 'title', 'A2')
-    const batch = edits.saveAll([a, b], { client })
-    expect(edits.open({ type: 'node--page', id: 'b' }, { type: 'node--page', id: 'b', attributes: { title: 'B' } })).toBe(b)
-    edits.edit(b, 'title', 'Half typed')
-    written.settle({ data: { data: { type: 'node--page', id: 'a', attributes: { title: 'A2' } } } })
-    expect((await batch).map((outcome) => [outcome.key, outcome.ok, outcome.skipped])).toEqual([[a, true, undefined], [b, false, 'missing']])
-    expect(client.createResource).toHaveBeenCalledTimes(1)
-    expect(edits.get(b)).toMatchObject({ dirty: ['title'], status: 'idle' })
-  })
-
-  // The control, and what the README says: a draft changed in place while the batch waits is read again at its turn.
-  it('sends a draft edited in place while the batch waits, with the edit', async () => {
-    const { edits } = setup()
-    const written = deferred<unknown>()
-    const client = writer((payload) => (payload.id === 'a' ? written.promise : Promise.resolve({ data: { data: payload } })))
-    const a = edits.open({ type: 'node--page', id: 'a' }, { type: 'node--page', id: 'a', attributes: { title: 'A' } })
-    const b = edits.open({ type: 'node--page', id: 'b' }, { type: 'node--page', id: 'b', attributes: { title: 'B' } })
-    edits.edit(a, 'title', 'A2')
-    edits.edit(b, 'title', 'B2')
-    const batch = edits.saveAll(undefined, { client })
-    edits.edit(b, 'title', 'B3')
-    written.settle({ data: { data: { type: 'node--page', id: 'a', attributes: { title: 'A2' } } } })
-    expect((await batch).map((outcome) => [outcome.key, outcome.ok])).toEqual([[a, true], [b, true]])
-    expect(client.createResource.mock.calls[1]![0].attributes).toEqual({ title: 'B3' })
-  })
-})
-
-describe('useDruxtEditStore().release()', () => {
-  it('answers whether another editor still shows the draft', () => {
-    const { edits } = setup()
-    const key = edits.open(target, pristine)
-    edits.hold(key, 'first')
-    edits.hold(key, 'second')
-    expect(edits.release(key, 'first')).toBe(true)
-    expect(edits.release(key, 'second')).toBe(false)
   })
 })

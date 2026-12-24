@@ -44,14 +44,6 @@ describe('DruxtAuthLogin', () => {
   // earlier test's call.
   afterEach(() => vi.restoreAllMocks())
 
-  // Until the page hydrates, the browser submits the form itself. With no method that is a GET, and the username
-  // and password go into the URL, the history and the server's log.
-  it('renders the form with the post method, so a submit before hydration keeps the password out of the URL', async () => {
-    const wrapper = await mountLogin({})
-    await settle()
-    expect(wrapper.find('form').attributes('method')).toBe('post')
-  })
-
   it('signs in with a username and password', async () => {
     vi.stubGlobal('fetch', drupal({
       'GET /jsonapi': index(),
@@ -503,23 +495,6 @@ describe('useDruxtAuth()', () => {
     expect(auth.user.value).toEqual({ sub: '1', name: 'Editor' })
   })
 
-  // The other tab's refresh stores new tokens on the shared cookies. Here that looks the same as another sign-in.
-  it('keeps the user when another tab refreshed the session and reading them again fails', async () => {
-    vi.stubGlobal('fetch', drupal({
-      'GET /jsonapi': index(),
-      'GET /oauth/userinfo': () => json({ message: 'Service unavailable' }, 503),
-    }).fetch)
-    signInAs()
-    const auth = await composable()
-    const client = useNuxtApp().$druxt.auth!
-    const before = client.held()
-    client.storage.set('druxt.auth.access_token', 'refreshed-in-another-tab')
-    expect(client.heldSince(before)).toBe(false)
-    expect(await auth.fetchUser()).toBeUndefined()
-    expect(auth.loggedIn.value).toBe(true)
-    expect(auth.user.value).toEqual({ sub: '1', name: 'Editor' })
-  })
-
   it('leaves the state alone when the session it read the user of has been replaced', async () => {
     const answers: Array<(response: Response) => void> = []
     vi.stubGlobal('fetch', drupal({
@@ -539,29 +514,6 @@ describe('useDruxtAuth()', () => {
     answers[1]!(json({ sub: '2', name: 'Second' }))
     await signingIn
     expect(auth.user.value).toMatchObject({ name: 'Second' })
-
-    answers[0]!(json({ sub: '1', name: 'First' }))
-    expect(await late).toBeUndefined()
-    expect(auth.user.value).toMatchObject({ name: 'Second' })
-  })
-
-  // Another tab signs in as someone else on the shared cookies. This client's epoch does not move.
-  it('leaves the state alone when another client stored another session while the user was read', async () => {
-    const answers: Array<(response: Response) => void> = []
-    vi.stubGlobal('fetch', drupal({
-      'GET /jsonapi': index(),
-      'GET /oauth/userinfo': () => new Promise<Response>((resolve) => { answers.push(resolve) }),
-    }).fetch)
-    signInAs('First')
-    const auth = await composable()
-    const late = auth.fetchUser()
-    await vi.waitFor(() => expect(answers).toHaveLength(1))
-
-    useNuxtApp().$druxt.auth!.storage.set('druxt.auth.access_token', 'other-tab-access')
-    const current = auth.fetchUser()
-    await vi.waitFor(() => expect(answers).toHaveLength(2))
-    answers[1]!(json({ sub: '2', name: 'Second' }))
-    expect(await current).toMatchObject({ name: 'Second' })
 
     answers[0]!(json({ sub: '1', name: 'First' }))
     expect(await late).toBeUndefined()

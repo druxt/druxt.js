@@ -60,16 +60,6 @@ describe('signedInClient()', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  // The module trims the URL at build, and a runtime override such as NUXT_PUBLIC_DRUXT_BASE_URL replaces that value.
-  it.each(['https://drupal.test/', 'https://drupal.test///'])('signs in at /oauth/token for a base URL set as %s, and keeps the client of the URL without the slash', async (baseUrl) => {
-    const fetchMock = stubTokens(300)
-    const clients = new Map()
-    const client = await signedInClient(clients, baseUrl, {}, credentials)
-    expect(fetchMock.mock.calls.map((call) => String((call as unknown[])[0]))).toEqual(['https://drupal.test/oauth/token'])
-    expect(await signedInClient(clients, 'https://drupal.test', {}, credentials)).toBe(client)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
   it('keeps one client per endpoint, scope and secret, as a client keeps those of its first caller', async () => {
     stubTokens(300)
     const clients = new Map()
@@ -128,19 +118,6 @@ describe('signedInClient()', () => {
     const renamed = await get({ jsonapiResourceConfig: 'resource_config--resource_config' })
     expect(renamed).not.toBe(plain)
     expect(renamed.options.jsonapiResourceConfig).toBe('resource_config--resource_config')
-  })
-
-  // A request without a langcode goes under the default language's prefix, so a client is kept for each default.
-  it('keeps a client for each default language', async () => {
-    stubTokens(300)
-    const clients = new Map()
-    const get = (options: Record<string, unknown>) => signedInClient(clients, 'https://drupal.test', options, credentials)
-    const english = await get({ prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'en' })
-    expect(english.options.defaultLangcode).toBe('en')
-    expect(await get({ prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'en' })).toBe(english)
-    const spanish = await get({ prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'es' })
-    expect(spanish).not.toBe(english)
-    expect(spanish.urlPrefix()).toBe('es')
   })
 
   it('names no secret or password in a client\'s key', async () => {
@@ -231,57 +208,5 @@ describe('clearServerClients()', () => {
 
     await clearServerClients(clients)
     expect(await listed()).toEqual(['node--article', 'node--page'])
-  })
-
-  // A token request Drupal does not answer would otherwise hold the cache clear, and the modules' holds with it.
-  it('returns without waiting for a sign-in Drupal has not answered', async () => {
-    const fetch = vi.fn(() => new Promise<Response>(() => {}))
-    const clients = new Map()
-    signedInClient(clients, BASE_URL, { fetch }, { clientId: 'build', clientSecret: 'secret' }).catch(() => {})
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
-    const cleared = await Promise.race([clearServerClients(clients).then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 100))])
-    expect(cleared).toBe(true)
-  })
-
-  // A client whose sign-in again fails is forgotten. The next call makes another, and the retired one is let go.
-  it('lets go of a client whose sign-in again failed', async () => {
-    let tokens = 0
-    const { fetch } = drupal({
-      // The first token expires at once. The second sign-in is refused, and the third answers.
-      'POST /oauth/token': () => (++tokens === 2 ? json({ error: 'invalid_client' }, 401) : json({ access_token: `t${tokens}`, expires_in: tokens === 1 ? 0 : 300 })),
-    })
-    const clients = new Map()
-    const config = { clientId: 'build', clientSecret: 'secret' }
-    const retired = await signedInClient(clients, BASE_URL, { fetch }, config)
-    await expect(signedInClient(clients, BASE_URL, { fetch }, config)).rejects.toBeDefined()
-    const live = await signedInClient(clients, BASE_URL, { fetch }, config)
-    expect(live).not.toBe(retired)
-    const cleared = vi.spyOn(retired, 'clearCache')
-    await clearServerClients(clients)
-    expect(cleared).not.toHaveBeenCalled()
-  })
-
-  it('empties the index of a client that is signing in again', async () => {
-    let types = ['node--article']
-    let answer: (() => void) | undefined
-    let tokens = 0
-    const { fetch } = drupal({
-      'GET /jsonapi': () => json(index('', types)),
-      // The first token expires at once. The second sign-in waits.
-      'POST /oauth/token': () => (++tokens === 1
-        ? json({ access_token: 'one', expires_in: 0 })
-        : new Promise<Response>((resolve) => { answer = () => resolve(json({ access_token: 'two', expires_in: 300 })) })),
-    })
-    const clients = new Map()
-    const config = { clientId: 'build', clientSecret: 'secret' }
-    const client = await signedInClient(clients, BASE_URL, { fetch }, config)
-    expect(Object.keys(await client.getIndex()).filter((key) => key.startsWith('node--'))).toEqual(['node--article'])
-    const again = signedInClient(clients, BASE_URL, { fetch }, config)
-    await vi.waitFor(() => expect(tokens).toBe(2))
-    types = ['node--article', 'node--page']
-    await clearServerClients(clients)
-    answer!()
-    expect(await again).toBe(client)
-    expect(Object.keys(await client.getIndex()).filter((key) => key.startsWith('node--'))).toEqual(['node--article', 'node--page'])
   })
 })

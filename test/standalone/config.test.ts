@@ -40,8 +40,6 @@ describe('the druxt config, split', async () => {
     expect(config).toEqual({
       auth: { clientSecret: 'auth-secret-from-env' },
       cache: { secret: 'cache-secret-from-env' },
-      // The request headers a server render forwards: no secret, and server-only. None while the site lists none.
-      forwardHeaders: [],
       proxy: { trustForwarded: true, sessionCookie: '' },
       build: { auth: { clientId: 'build-from-env', clientSecret: 'build-secret-from-env', username: 'build-user-from-env', password: 'build-password-from-env', scope: 'druxt_build' } },
     })

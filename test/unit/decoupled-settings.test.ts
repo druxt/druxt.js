@@ -5,7 +5,6 @@ import { readBuildDecoupledSettings, staticSettingsAssets } from '../../packages
 import { readDecoupledSettings } from '../../packages/core/src/runtime/server/utils/decoupledSettings'
 import { druxtSettingsFromDecoupled, settingsAssetName, themeSettingsObject } from '../../packages/core/src/runtime/utils/decoupled-settings'
 import type { DruxtDecoupledSettingsDocument } from '../../packages/core/src/runtime/utils/decoupled-settings'
-import { INHERITED_KEYS } from '../inherited'
 
 const BASE = 'https://drupal.test'
 
@@ -55,20 +54,6 @@ describe('druxtSettingsFromDecoupled()', () => {
     expect(named.public.decoupled).toEqual({ settings: { 'system.site': document().settings['system.site'] } })
   })
 
-  // A config object's name is Drupal's, or the site's own. Every object inherits a member for some names.
-  it.each(INHERITED_KEYS)('has no config object named %s unless Drupal exposes one', (name) => {
-    const structure = { ...document().theme!, settings_object: name }
-    expect(themeSettingsObject(document({ theme: structure }))).toBeUndefined()
-    const tiers = druxtSettingsFromDecoupled(document({ theme: structure }), { baseUrl: BASE, publish: [name] })
-    expect(tiers.assets).toEqual({})
-    expect(Object.keys(tiers.public)).toEqual(['site'])
-
-    // `Object.fromEntries()` makes each key the object's own, `__proto__` too, as `JSON.parse()` does.
-    const exposed = document({ theme: structure, settings: Object.fromEntries([[name, { logo: { url: '/own.svg' } }]]) })
-    expect(themeSettingsObject(exposed)).toBe(name)
-    expect(druxtSettingsFromDecoupled(exposed, { baseUrl: BASE, publish: [name] })).toMatchObject({ assets: { logo: 'https://drupal.test/own.svg' }, public: { decoupled: { settings: Object.fromEntries([[name, { logo: { url: '/own.svg' } }]]) } } })
-  })
-
   it('joins a file to a base URL that ends in slashes, in linear time', () => {
     expect(druxtSettingsFromDecoupled(document(), { baseUrl: `${BASE}///`, proxyAssets: false }).public.site.logo).toBe('https://drupal.test/sites/default/files/logo.svg')
     // A run of slashes before another character took seconds to trim with /\/+$/.
@@ -76,22 +61,6 @@ describe('druxtSettingsFromDecoupled()', () => {
     const started = performance.now()
     expect(druxtSettingsFromDecoupled(document(), { baseUrl: base, proxyAssets: false }).public.site.logo).toBe(`${base}/sites/default/files/logo.svg`)
     expect(performance.now() - started).toBeLessThan(250)
-  })
-
-  // Drupal served under a path writes that path into the URL of a file it gives from its host's root.
-  it('adds the path of a Drupal served under one to a file\'s URL once, as resolveFileUrl() does', () => {
-    const under = 'https://cms.example/drupal'
-    const settings = document({ settings: { 'system.site': { name: 'Site' }, 'olivero.settings': { logo: { url: '/drupal/themes/custom/site/logo.svg' }, favicon: { url: '/drupal/sites/default/files/favicon.ico' } } } })
-    expect(druxtSettingsFromDecoupled(settings, { baseUrl: under }).assets).toEqual({ logo: 'https://cms.example/drupal/themes/custom/site/logo.svg', favicon: 'https://cms.example/drupal/sites/default/files/favicon.ico' })
-    expect(druxtSettingsFromDecoupled(settings, { baseUrl: `${under}/`, proxyAssets: false }).public.site.logo).toBe('https://cms.example/drupal/themes/custom/site/logo.svg')
-    expect(resolveFileUrl('/drupal/sites/default/files/favicon.ico', { baseUrl: under }).url).toBe('https://cms.example/drupal/sites/default/files/favicon.ico')
-  })
-
-  // A CDN module writes a file's URL with a host and no scheme.
-  it('keeps a file whose URL has a host and no scheme on that host, for the page and the asset route', () => {
-    const settings = document({ settings: { 'olivero.settings': { logo: { url: '//cdn.example/logo.svg' } } } })
-    expect(druxtSettingsFromDecoupled(settings, { baseUrl: BASE, proxyAssets: false }).public.site.logo).toBe('https://cdn.example/logo.svg')
-    expect(druxtSettingsFromDecoupled(settings, { baseUrl: BASE }).assets.logo).toBe('https://cdn.example/logo.svg')
   })
 
   it('points the files at Drupal with the proxy off, and serves nothing', () => {

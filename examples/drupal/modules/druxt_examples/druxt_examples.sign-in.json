@@ -1,9 +1,0 @@
-{
-  "clientId": "druxt",
-  "scope": "druxt_examples",
-  "user": {
-    "name": "druxt-tester",
-    "pass": "druxt-tester",
-    "mail": "druxt-tester@example.com"
-  }
-}

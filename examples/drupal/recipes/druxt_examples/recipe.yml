@@ -1,5 +1,5 @@
 name: Druxt examples backend
-description: 'Configures the Umami-based backend for the druxt.js frontend examples: the Druxt module stack, anonymous access to the Druxt JSON:API resources and the image styles the examples link to. The OAuth consumer the examples hardcode, with the code, password and refresh token grants, and an ordinary account for tests are created by the druxt_examples module this recipe installs.'
+description: 'Configures the Umami-based backend for the druxt.js frontend examples: the Druxt module stack, anonymous access to the Druxt JSON:API resources and the image styles the examples link to. The OAuth consumer the examples hardcode is created by the druxt_examples module this recipe installs.'
 # A recipe installs modules with config-entity import switched off, so the
 # image styles live in this recipe's config/ directory, not in the module's
 # config/install.
@@ -10,28 +10,9 @@ install:
   - image
   - druxt
   - simple_oauth
-  # Simple OAuth's password grant, so the Druxt sign-in with a username and
-  # password runs against this backend.
-  - simple_oauth_password_grant
-  # The site's name, slogan, logo, favicon and theme structure for the
-  # frontend, resolved per Consumer, which @druxt/core reads into Druxt's
-  # settings.
-  - decoupled_settings
   - druxt_examples
 config:
   actions:
-    # What decoupled_settings publishes: the site's name, slogan and front
-    # page, the active theme's settings (logo, favicon) and its structure
-    # (regions in declared order, the hidden ones, the breakpoints).
-    decoupled_settings.settings:
-      simpleConfigUpdate:
-        exposed_objects:
-          - system.site
-          # Each language's URL prefix, which the build reads instead of
-          # assuming the langcode.
-          - language.negotiation
-        expose_theme_settings: true
-        expose_theme_manifest: true
     # Core ships JSON:API read-only, which answers every PATCH with 405. The
     # Content Ops Console example writes back over its OAuth token.
     jsonapi.settings:
@@ -43,14 +24,6 @@ config:
     user.role.anonymous:
       grantPermissions:
         - 'access druxt resources'
-        # The settings are public branding, so a plain nuxt build reads them.
-        - 'read decoupled settings'
     user.role.authenticated:
       grantPermissions:
         - 'access druxt resources'
-        - 'read decoupled settings'
-        # Simple OAuth approves the authorization code grant, automatic or
-        # through its consent page, only for a role with this permission.
-        # With it, an ordinary account signs in through the code grant, not
-        # only an administrator.
-        - 'grant simple_oauth codes'

@@ -130,26 +130,6 @@ describe('druxtLink()', () => {
 })
 
 describe('useDruxtSiteLink()', () => {
-  // The site's own host is the one `druxt.siteUrl` names, as for the router's canonical link.
-  it('takes a URL on the host of druxt.siteUrl as a page of the site, and one on another host as a link like any other', async () => {
-    const druxt = useRuntimeConfig().public.druxt as Record<string, unknown>
-    const before = druxt.siteUrl
-    druxt.siteUrl = 'https://www.site.test'
-    try {
-      let siteLink: ReturnType<typeof useDruxtSiteLink> = () => undefined
-      await mountSuspended(defineComponent({
-        setup: () => {
-          siteLink = useDruxtSiteLink()
-          return () => h('div')
-        },
-      }), { route: '/' })
-      expect(siteLink('https://www.site.test/about?tab=1#top')).toEqual({ to: '/about?tab=1#top' })
-      expect(siteLink('https://elsewhere.test/about')).toBeUndefined()
-    } finally {
-      druxt.siteUrl = before
-    }
-  })
-
   // Drupal is served under a path, and its address is left out of the pages. A page is then given the path alone.
   it('tells a file under Drupal\'s base path when Drupal\'s address is hidden', async () => {
     const druxt = useRuntimeConfig().public.druxt as Record<string, unknown>

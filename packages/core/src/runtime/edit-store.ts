@@ -29,7 +29,6 @@ import type {
   DruxtEditTarget,
 } from '@druxt/core/edit'
 import type { DruxtAnchorDescriptor } from '@druxt/core/anchors'
-import { ownValue } from '@druxt/client'
 import type { DruxtSettings } from '@druxt/client'
 import { useDruxtSettings } from './settings'
 import { flushGeneration, useDruxtStore } from './store'
@@ -153,32 +152,6 @@ export interface DruxtEditOpenOptions {
 /** The code that development logs when a save names a destination no module added. */
 const DRUXT_E_EDIT_DESTINATION = 'DRUXT_E01003'
 
-/**
- * Adds a draft's edits to another draft of the same entity.
- *
- * A field that the staying draft's own save has sent, and that has no edit now, was set back while the save runs. That
- * is its editor's latest value, so it wins too. The save's answer makes it an edit. After a discard, this holds only for
- * a field edited since.
- *
- * @param draft - The draft that stays. Its own edits and pristine values win.
- * @param added - The draft whose edits, and pristine values the other lacks, are added.
- * @returns The new draft.
- */
-const joinDrafts = (draft: DruxtDraft, added: DruxtDraft): DruxtDraft => {
-  const pristine = {
-    ...draft.pristine,
-    attributes: { ...added.pristine.attributes, ...draft.pristine.attributes },
-    relationships: { ...added.pristine.relationships, ...draft.pristine.relationships },
-  }
-  const { payload, discarded, touched = [] } = draft.pending || {}
-  const sent = Object.keys({ ...payload?.attributes, ...payload?.relationships }).filter((field) => !discarded || touched.includes(field))
-  const own = new Set([...draft.dirty, ...sent])
-  return added.dirty.filter((field) => !own.has(field)).reduce((joined, field) => {
-    const relationship = Object.hasOwn(added.edits.relationships, field)
-    return editDraft(joined, field, added.edits[relationship ? 'relationships' : 'attributes'][field], { relationship, origin: added.origin })
-  }, rebaseDraft(draft, pristine))
-}
-
 /** A plain deep copy. */
 const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)) as T)
 
@@ -215,9 +188,6 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
   // The drafts are deliberately not part of the store's returned state, so Pinia never serializes one into the
   // payload.
   const drafts = shallowReactive<Record<string, DruxtDraft>>({})
-  // A draft by its key, as the store's own. A key is `open()`'s, but a caller can hand any text, one named after a
-  // member every object inherits too, such as `constructor`. That names no draft.
-  const draftOf = (key: string): DruxtDraft | undefined => ownValue(drafts, key)
   const destinations = new Map<string, DruxtEditDestination>([[jsonApiDestination.name, jsonApiDestination]])
   // The editors holding each draft, by key. With it, a batch save never sends a new entity that no editor shows any
   // more.
@@ -226,10 +196,6 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
   // began on the first never touches the second.
   const openings = new Map<string, number>()
   let opened = 0
-  // The number of the last save sent, and for each saved resource, the newest save whose answer was published. Two saves
-  // of one entity can overlap, as when its draft is closed and opened again while the first runs.
-  let sent = 0
-  const published = new Map<string, number>()
   // The resolved `druxt.editing` settings. They are read in setup, where the Nuxt app is reachable.
   const resolved = nuxtApp ? nuxtApp.runWithContext(() => useDruxtSettings()) as DruxtSettings : undefined
   const settings = (): DruxtEditingSettings => (resolved?.editing as DruxtEditingSettings | undefined) || {}
@@ -270,7 +236,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * after a navigation finds them. `reset` drops them and creates the draft again.
    *
    * A `staged` draft that is given another destination, prefix or set of fields is `idle` again, so it is sent once
-   * more. Opened with the ones it has, it stays `staged`. The same goes for a draft opened while its save runs.
+   * more. Opened with the ones it has, it stays `staged`.
    *
    * A reset does not undo a write in flight. The draft stays `saving` until that write ends, as a discarded one
    * does, so no second save starts beside it. The write's result then becomes the draft's pristine resource.
@@ -282,7 +248,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    */
   const open = (target: DruxtEditTarget, pristine: DruxtEditResource, options: DruxtEditOpenOptions = {}): string => {
     const key = draftKey({ ...target, id: target.id || pristine.id })
-    const existing = draftOf(key)
+    const existing = drafts[key]
     if (!existing || options.reset) {
       const fresh = createDraft(target, pristine, options)
       // The write in flight keeps the draft, and the draft stays the same opening, so the write's result settles it.
@@ -304,9 +270,6 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     }
     // The destination took the change under the settings it was sent with. Under others, it is still to be sent.
     if (saveSettings(next) !== saveSettings(rebased)) drafts[key] = { ...next, status: next.status === 'staged' ? 'idle' : next.status }
-    // A destination named that is the default now still belongs to the draft, so a later change of the default does
-    // not move it. It changes nothing to send, so the status stays.
-    else if (next.destination !== rebased.destination) drafts[key] = { ...rebased, destination: next.destination }
     else if (rebased !== existing) drafts[key] = rebased
     return key
   }
@@ -320,7 +283,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param options - Whether the field is a relationship, and who made the change.
    */
   const edit = (key: string, field: string, value: unknown, options: { relationship?: boolean, origin?: string } = {}): void => {
-    const draft = draftOf(key)
+    const draft = drafts[key]
     if (!draft) return
     const next = editDraft(draft, field, value, options)
     if (next !== draft) put(next, draft)
@@ -334,7 +297,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param origin - Who made the change.
    */
   const update = (key: string, resource: Pick<DruxtEditResource, 'attributes' | 'relationships'>, origin?: string): void => {
-    const draft = draftOf(key)
+    const draft = drafts[key]
     if (!draft) return
     const next = updateDraft(draft, resource, origin)
     if (next !== draft) put(next, draft)
@@ -349,7 +312,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param errors - The errors.
    */
   const setErrors = (key: string, errors: DruxtEditError[] | undefined): void => {
-    const draft = draftOf(key)
+    const draft = drafts[key]
     if (draft) drafts[key] = setDraftErrors(draft, errors, errors?.length ? draft.status : (draft.status === 'failed' ? 'idle' : draft.status))
   }
 
@@ -360,7 +323,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param field - The field the edit starts on.
    */
   const start = (key: string, field?: string): void => {
-    const draft = draftOf(key)
+    const draft = drafts[key]
     if (draft) void call('druxt:edit:start', event(draft, field ? [field] : []))
   }
 
@@ -371,7 +334,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param origin - Who discarded it.
    */
   const discard = (key: string, origin?: string): void => {
-    const draft = draftOf(key)
+    const draft = drafts[key]
     if (!draft) return
     drafts[key] = discardDraft(draft, origin)
     void call('druxt:edit:cancel', event(draft))
@@ -411,13 +374,10 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    *
    * @param key - The draft's key.
    * @param holder - The editor's name.
-   * @returns Whether another editor still shows it. An editor that closes the draft when it is done waits for the
-   *   last one.
    */
-  const release = (key: string, holder: string): boolean => {
+  const release = (key: string, holder: string): void => {
     holders.get(key)?.delete(holder)
     if (!holders.get(key)?.size) holders.delete(key)
-    return holders.has(key)
   }
 
   /**
@@ -435,20 +395,19 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * The destination is the draft's own, else the `druxt.editing.destination` setting, else JSON:API.
    *
    * - When the destination answers a resource, it becomes the draft's pristine resource. It is also published into
-   *   the core store, so every module reading the entity renders it. When a save of the same entity that was sent
-   *   later has answered first, the entity is flushed from the core store instead, and its next read asks Drupal.
+   *   the core store, so every module reading the entity renders it.
    * - A failure keeps the edits, and puts Drupal's errors on the draft, keyed by their pointer.
    * - `druxt:edit:save` fires either way.
    *
    * Nothing is sent when there is no such draft, a save of it is already running, or no module added its
-   * destination. The outcome's `skipped` says which. A draft closed while `canSave()` decided is no such draft.
+   * destination. The outcome's `skipped` says which.
    *
    * @param key - The draft's key.
    * @param options - The client to write with, the prefix, the fields it may send, and who saves.
    * @returns How it went.
    */
   const save = async (key: string, options: DruxtEditSaveOptions = {}): Promise<DruxtEditSaveOutcome> => {
-    const draft = draftOf(key)
+    const draft = drafts[key]
     if (!draft) return { ok: false, key, errors: [], skipped: 'missing' }
     if (draft.status === 'saving') return { ok: false, key, errors: [], skipped: 'saving' }
     const name = destinationOf(draft)
@@ -461,21 +420,17 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     const prefix = options.prefix ?? draft.prefix
     const context = { payload, client: options.client ?? nuxtApp?.$druxt, prefix }
     const saving = startSave(draft, name, payload, options.origin)
-    const sentWith = saveSettings(draft)
     // The draft this save began on, while it is still open. It is undefined once an editor closed it, and when the
     // key holds a draft opened since.
     const opening = openings.get(key)
-    const own = (): DruxtDraft | undefined => (openings.get(key) === opening ? draftOf(key) : undefined)
+    const own = (): DruxtDraft | undefined => (openings.get(key) === opening ? drafts[key] : undefined)
     const since = flushGeneration(store)
     // The draft is `saving` before `canSave()` answers, which may take a while. A second save meanwhile is then
     // skipped as already running.
     drafts[key] = saving
     // A `canSave()` that rejects decided nothing. It is reported as a save that failed, and nothing is sent.
     try {
-      // Only a promise is waited for. A write that needs no wait starts before `save()` returns, so an editor can save a
-      // draft and close it at once.
-      const answer = destination.canSave ? destination.canSave(draft, context) : true
-      if (!(typeof answer === 'boolean' ? answer : await answer)) {
+      if (destination.canSave && !(await destination.canSave(draft, context))) {
         // Nothing was sent, so the draft leaves `saving`. It goes back to what it was before. When an edit was made
         // meanwhile, that edit is kept, unsent.
         const current = own()
@@ -487,44 +442,29 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
         await call('druxt:edit:save', { ...event(draft, Object.keys({ ...payload.attributes, ...payload.relationships })), destination: name, payload, ok: false, reason: 'refused', errors: [] })
         return { ok: false, key, errors: [], reason: 'refused' }
       }
-      // An editor, a sign-in or a sign-out closed the draft while `canSave()` decided. There is no such draft to send.
-      if (!own()) return { ok: false, key, errors: [], skipped: 'missing' }
-      const turn = ++sent
       const result = (await destination.save(saving, context)) || {}
       const data = result.data?.type && result.data.id ? result.data : undefined
       // Drupal's answer is published, so every reader of the entity renders it. The core store holds the one copy of
       // each resource. It is stored as newer than every read already started, so a slower one cannot put the old copy
       // back.
-      const resource = data && JSON.stringify([data.type, data.id, prefix])
-      const newest = !resource || (published.get(resource) ?? 0) < turn
-      if (data && newest && since === flushGeneration(store)) {
-        store.storeResource({ prefix, resource: { data: copy(data) as never } })
-        published.set(resource!, turn)
-      }
+      if (data && since === flushGeneration(store)) store.storeResource({ prefix, resource: { data: copy(data) as never } })
       // A flush overtook the write, as a sign-out's does, so its answer is not stored. Any copy the store still holds
-      // is from before the write, so it goes too. The same goes when a save sent later has answered first: which of the
-      // two Drupal wrote last is not known, so the next read asks Drupal.
+      // is from before the write, so it goes too.
       else if (data) store.flushResource({ type: data.type, id: data.id, prefix })
       // A draft that an editor closed while the write ran stays closed. The result never brings it back.
       const current = own()
-      const applied = applySaved(current || saving, payload, data, options.fields)
-      // An editor opened the draft with other save settings while the write ran. The destination took the change under
-      // the old ones, so it is still to be sent under the new, as when a staged draft is opened that way.
-      const next: DruxtDraft = current && applied.status === 'staged' && saveSettings(current) !== sentWith ? { ...applied, status: 'idle' } : applied
+      const next = applySaved(current || saving, payload, data, options.fields)
       if (current) {
-        // Another editor can have opened the entity by its new id before the save answered. That draft stays, with its
-        // edits and any save of its own, and takes this one's.
-        const other = next.key === key ? undefined : draftOf(next.key)
         if (next.key !== key) {
           delete drafts[key]
           openings.delete(key)
-          if (!other) openings.set(next.key, opening!)
+          openings.set(next.key, opening!)
           // The editors that hold it hold it under its new key.
           const held = holders.get(key)
           holders.delete(key)
           for (const holder of held || []) hold(next.key, holder)
         }
-        drafts[next.key] = other ? joinDrafts(other, next) : next
+        drafts[next.key] = next
       }
       await call('druxt:edit:save', { ...event(next, Object.keys({ ...payload.attributes, ...payload.relationships })), destination: name, payload, ok: true, ...(data ? { data: copy(data) } : { status: 'staged' as const }), errors: [] })
       return { ok: true, key: next.key, ...(data ? { data } : { status: 'staged' as const }), response: result.response, errors: [] }
@@ -551,9 +491,6 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * Each draft is read again when its turn comes. With no `keys`, one that another save has sent by then is left out,
    * so two batches that overlap send it once. A draft named in `keys` is not left out for that.
    *
-   * A draft opened since the batch began, such as one closed and opened again, is not sent by the batch. With no
-   * `keys` it is left out, and a key named in `keys` answers `skipped: 'missing'`.
-   *
    * @param keys - The drafts' keys. Every changed draft when not given.
    * @param options - What `save()` takes, for each.
    * @returns How each went, in order.
@@ -562,16 +499,9 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     const outcomes: DruxtEditSaveOutcome[] = []
     // A staged draft waits on its destination, so a batch never stages it twice.
     const sendable = (draft: DruxtDraft) => draft.dirty.length > 0 && draft.status !== 'staged' && (!!draft.pristine.id || !!holders.get(draft.key)?.size)
-    // Each key with the opening of its draft as the batch begins.
-    const chosen = (keys ?? Object.values(drafts).filter(sendable).map((draft) => draft.key)).map((key) => [key, openings.get(key)] as const)
-    for (const [key, opening] of chosen) {
+    for (const key of keys ?? Object.values(drafts).filter(sendable).map((draft) => draft.key)) {
       // The draft is read when its turn comes. Its last editor may have left while an earlier draft was written.
-      const draft = draftOf(key)
-      // The draft was opened after the batch began: the one the batch chose was closed, or the key had none.
-      if (draft && openings.get(key) !== opening) {
-        if (keys) outcomes.push({ ok: false, key, errors: [], skipped: 'missing' })
-        continue
-      }
+      const draft = drafts[key]
       if (draft && !draft.pristine.id && !holders.get(key)?.size) outcomes.push({ ok: false, key, errors: [], skipped: 'unheld' })
       // Another save took it while an earlier draft was written: it is clean, staged or gone. No one named it.
       else if (!keys && !(draft && sendable(draft))) continue
@@ -590,7 +520,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
      *
      * @param key - The draft's key.
      */
-    get: (key: string): DruxtDraft | undefined => draftOf(key),
+    get: (key: string): DruxtDraft | undefined => drafts[key],
     /**
      * The draft an anchor names, with its field and item. An inline editor reads it for the element it opened on.
      *
@@ -608,10 +538,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
      *
      * @param key - The draft's key.
      */
-    errors: (key: string): DruxtEditError[] => {
-      const draft = draftOf(key)
-      return draft ? draftErrors(draft) : []
-    },
+    errors: (key: string): DruxtEditError[] => (drafts[key] ? draftErrors(drafts[key]) : []),
     open,
     edit,
     update,

@@ -2,25 +2,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const order = vi.hoisted(() => [] as string[])
 const cache = vi.hoisted(() => ({ secret: 'secret' as string | undefined }))
-// Nitro's hooks, as Nitro makes them. Each test's listeners for `druxt:cache:clear` are the modules' holds.
-const nitro = vi.hoisted(() => ({ listeners: [] as Array<() => Promise<void> | void> }))
 
 vi.mock('#imports', () => ({ useRuntimeConfig: () => ({ druxt: { cache: { secret: cache.secret } } }) }))
 vi.mock('nitropack/runtime', () => ({
-  // `callHookWith()` hands the caller the hook's listeners, as Nitro's hooks do.
-  useNitroApp: () => ({
-    hooks: {
-      callHookWith: (caller: (hooks: Array<() => Promise<void> | void>, args: unknown[]) => unknown, name: string) =>
-        caller(name === 'druxt:cache:clear' ? [() => { order.push('callHook:druxt:cache:clear') }, ...nitro.listeners] : [], []),
-    },
-  }),
+  useNitroApp: () => ({ hooks: { callHook: async (name: string) => { order.push(`callHook:${name}`) } } }),
 }))
 vi.mock('@druxt/client', () => ({ clearHttpCache: () => order.push('clearHttpCache') }))
 vi.mock('../../packages/core/src/runtime/server/signIn', () => ({ clearServerClients: async () => { order.push('clearServerClients') } }))
 
 afterEach(() => {
   cache.secret = 'secret'
-  nitro.listeners = []
 })
 
 describe('POST /api/_druxt/cache/clear', () => {
@@ -65,17 +56,6 @@ describe('POST /api/_druxt/cache/clear', () => {
       expect(body).toBe('')
       expect(order).toEqual([])
     }
-  })
-
-  // A hold whose storage fails rejects. The holds after it are still cleared.
-  it('tells every module, though one before the others fails, and then answers 500', async () => {
-    const { default: handler } = await import('../../packages/core/src/runtime/server/routes/cacheClear')
-    order.length = 0
-    nitro.listeners = [() => { throw new Error('storage down') }, () => { order.push('later hold') }]
-    const res = { statusCode: 200, setHeader: () => {} }
-    const answered = (handler as unknown as (e: unknown) => Promise<unknown>)({ method: 'POST', node: { req: { headers: { 'x-druxt-secret': 'secret' } }, res } })
-    await expect(answered).rejects.toThrow('storage down')
-    expect(order).toEqual(['clearHttpCache', 'clearServerClients', 'callHook:druxt:cache:clear', 'later hold'])
   })
 
   it('answers 204 once the caches are cleared', async () => {

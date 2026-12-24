@@ -156,20 +156,18 @@ describe('@druxt/core beside nuxt-auth-utils, with Drupal\'s JSON:API at /api', 
       return { request: request!, token: decodeURIComponent(druxt['druxt.auth.access_token']!.split(';')[0]!.split('=')[1]!), cookie: String(request!.headers.cookie || '') }
     }
 
-    it('sends Drupal Druxt\'s Authorization, and none of the cookies', async () => {
+    it('sends Drupal Druxt\'s Authorization, and none of Druxt\'s cookies', async () => {
       const { request, token, cookie } = await forwarded()
       expect(request.headers.authorization).toBe(`Bearer ${token}`)
-      // The token says who asks. Drupal's own session cookie beside it would have Drupal ask a write for a CSRF token.
-      expect(cookie).toBe('')
+      expect(cookie).not.toContain('druxt.auth.')
+      // Drupal's own session cookie is Drupal's, for a site that signs in with cookies.
+      expect(cookie).toContain('SSESS0123456789abcdef0123456789abcdef=drupal')
     })
 
-    it('sends Drupal its own session cookie alone without Druxt\'s session, never nuxt-session', async () => {
-      const utils = setCookies(await utilsSignIn())
-      const from = drupal.received.length
-      await fetch('/api/node/article', { headers: { cookie: `${cookieHeader(utils)}; SSESS0123456789abcdef0123456789abcdef=drupal` } })
-      const [request] = drupal.received.slice(from)
-      expect(request!.headers).not.toHaveProperty('authorization')
-      expect(request!.headers.cookie).toBe('SSESS0123456789abcdef0123456789abcdef=drupal')
+    it('sends Drupal its own session cookie alone, never nuxt-session', async () => {
+      const { cookie } = await forwarded()
+      expect(cookie).not.toContain('nuxt-session=')
+      expect(cookie).toBe('SSESS0123456789abcdef0123456789abcdef=drupal')
     })
 
     it('sends Drupal no Cookie header when none of the cookies is Drupal\'s', async () => {

@@ -4,9 +4,8 @@ import type { DruxtReadOptions, DruxtRequestOptions } from '../types'
 // The size a cache area keeps when `cache.maxSize` is not set: 50 MB.
 export const DEFAULT_MAX_SIZE = 50 * 1024 * 1024
 
-// The request options that never change the response to a URL. A request with only these may use the server cache.
-// `params` is one, as it is written into the URL an answer is kept under.
-export const CACHE_SAFE_OPTIONS = new Set(['validateStatus', 'params'])
+// The request options that never change the response. A request with only these may use the server cache.
+export const CACHE_SAFE_OPTIONS = new Set(['validateStatus'])
 
 /** Gets the `get()` options a resource read needs: `bypassCache` and `cacheArea` when asked for, and none otherwise. */
 export const readOptions = (options?: DruxtReadOptions): DruxtRequestOptions | undefined => {

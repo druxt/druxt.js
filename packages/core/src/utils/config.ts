@@ -1,4 +1,3 @@
-import { createDefu } from 'defu'
 import { connectionsFrom } from '@druxt/client'
 import type { DruxtConfig } from '@druxt/client'
 import type { DruxtOptions } from '../module'
@@ -84,29 +83,4 @@ export const splitDruxtConfig = (options: DruxtOptions, sessionCookie = (options
     },
     ignored: connectionsFrom(options as unknown as DruxtConfig).ignored,
   }
-}
-
-// A list the root block sets is used whole, as 1.x's merge took it. `defu` would join the two lists.
-const rootFirst = createDefu((merged, key, value) => {
-  if (!Array.isArray(value)) return false
-  ;(merged as Record<PropertyKey, unknown>)[key] = value
-  return true
-})
-
-/**
- * Puts the root `druxt` block over the options that `@nuxt/kit` hands the module.
- *
- * Kit merges the options given with the module's entry in `modules` over the root block. 1.x merged them under it, as
- * `{ ...moduleOptions, ...druxt }`. So each value the root block sets is put back on top, at any depth. An option that
- * only the entry gives is used as it is.
- *
- * @param options - The options as kit merged them. They are changed in place.
- * @param root - The root `druxt` block of the Nuxt config.
- *
- * @example @lang ts
- * // modules: [['@druxt/core', { endpoint: '/api', proxy: { api: true } }]], druxt: { endpoint: '/jsonapi' }
- * rootOptionsFirst(options, nuxt.options.druxt) // { endpoint: '/jsonapi', proxy: { api: true } }
- */
-export const rootOptionsFirst = <T extends object>(options: T, root: Partial<T> | undefined): void => {
-  if (root) Object.assign(options, rootFirst(root, options))
 }

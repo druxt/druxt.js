@@ -89,13 +89,13 @@ export function resolveFileUrl(url: string, { baseUrl, filesUrl, proxyFiles, sta
   // The static build copied the file to the same path on the site.
   if (isStatic && staticFiles && PUBLIC_FILES.test(local)) {
     const base = trimEndSlashes(appBaseURL || '/')
-    return { url: `${base}${local}`, rewritten: `${base}${local}` !== url }
+    return { url: `${base}${local}`, rewritten: base !== '' || local !== url }
   }
   const site = typeof proxyFiles === 'string' ? proxyFiles : 'default'
   // The site serves the proxy under the app's base URL, as it serves its own routes.
   if (proxyFiles && !isStatic && local.startsWith(`/sites/${site}/files/`)) {
     const base = trimEndSlashes(appBaseURL || '/')
-    return { url: `${base}${local}`, rewritten: `${base}${local}` !== url }
+    return { url: `${base}${local}`, rewritten: base !== '' || local !== url }
   }
   const origin = filesUrl || baseUrl
   if (!origin) return { url, rewritten: false }
@@ -196,12 +196,11 @@ export function resolveSiteLink(url: string, { hosts = [], basePath, fileUrl }: 
 // - HTML closes a comment at `-->` and at `--!>`. It reads `<!-->` and `<!--->` as whole comments.
 // - A self-closed `<script/>` or `<style/>` has no text in an SVG. HTML gives it text, but there it is a mistake in the
 //   markup. Reading it as closed in both keeps the files after an SVG's.
-// - A `<textarea/>` is read as HTML reads it, open, with text up to `</textarea>`. SVG has no text area.
-const MARKUP = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(?!textarea[\s/>])[a-z](?:[^<>"']|"[^"]*"|'[^']*')*\/>|(<(script|style|textarea)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(?=<\/\2[\s/>]|$)|<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi
+const MARKUP = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*\/>|(<(script|style|textarea)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(?=<\/\2[\s/>]|$)|<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi
 
 // An attribute and its value, from the space before it. The value runs to the quote that opened it, so a file name may
 // hold the other quote, and words in the value that look like an attribute are not read as one.
-const ATTRIBUTE = /(\s([^\s"'<>/=]+)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>][^\s>]*))/g
+const ATTRIBUTE = /(\s([^\s"'<>/=]+)\s*=\s*)(?:"([^"]*)"|'([^']*)'|[^\s"'>][^\s>]*)/g
 
 // An attribute's value that is a path in Drupal's files: the public files, under a site directory, or the private files.
 const FILE_VALUE = /^\/(?:sites\/[^/\s]+\/files|system\/files)\//i
@@ -210,7 +209,7 @@ const FILE_VALUE = /^\/(?:sites\/[^/\s]+\/files|system\/files)\//i
  * Resolves the file URLs inside markup, such as an editor's inline image in a text field's processed HTML.
  *
  * Each `src` and `href` of a tag whose value is a path under `/sites/<site>/files/` or `/system/files/` goes through
- * `resolve`, quoted or not.
+ * `resolve`.
  * `resolve` is, for example, `resolveFileUrl()` with the site's options.
  *
  * The rest of the markup is left byte for byte, so the server and the browser render the same. That includes comments,
@@ -225,15 +224,11 @@ const FILE_VALUE = /^\/(?:sites\/[^/\s]+\/files|system\/files)\//i
  * // '<img src="https://drupal.example.com/sites/default/files/a.png">'
  */
 export function resolveFileUrlsInHtml(html: string, resolve: (url: string) => string): string {
-  const resolveTag = (tag: string): string => tag.replace(ATTRIBUTE, (attribute: string, lead: string, name: string, double?: string, single?: string, bare?: string) => {
-    const value = double ?? single ?? bare
+  const resolveTag = (tag: string): string => tag.replace(ATTRIBUTE, (attribute: string, lead: string, name: string, double?: string, single?: string) => {
+    const value = double ?? single
     if (value === undefined || !/^(?:src|href)$/i.test(name) || !FILE_VALUE.test(value)) return attribute
-    const resolved = resolve(value)
-    // A value written with no quotes stays so, unless what it became needs them. An empty one does: without quotes,
-    // the next attribute would be read as the value.
-    if (bare !== undefined) return !resolved || /[\s"'=<>`]/.test(resolved) ? `${lead}"${resolved.replace(/"/g, '&quot;')}"` : `${lead}${resolved}`
     const quote = double === undefined ? '\'' : '"'
-    return `${lead}${quote}${resolved}${quote}`
+    return `${lead}${quote}${resolve(value)}${quote}`
   })
   return html.replace(MARKUP, (match: string, textTag?: string, _name?: string, text?: string) => {
     if (match.startsWith('<!--')) return match

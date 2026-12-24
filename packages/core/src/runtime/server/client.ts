@@ -4,7 +4,7 @@ import type { DruxtClient, DruxtConfig } from '@druxt/client'
 import { useRuntimeConfig } from '#imports'
 import { languages } from '#druxt/languages'
 import type { DruxtPrivateConfig, DruxtServerAuthConfig } from '../types'
-import { siteLanguages } from '../utils/client-options'
+import { languagePrefixes } from '../utils/client-options'
 import { serverAuthConfig, serverClients, signedInClient } from './signIn'
 
 /**
@@ -18,9 +18,9 @@ import { serverAuthConfig, serverClients, signedInClient } from './signIn'
 const serverOptions = (config: unknown) => {
   const options = clientOptions(config as DruxtConfig)
   options.warnOmitted ??= import.meta.dev
-  // Each langcode's URL prefix, as the build read them, and the site's default language. The app's client has the
-  // same.
-  return Object.assign(options, siteLanguages(languages, config as DruxtConfig))
+  // Each langcode's URL prefix, as the build read them. The app's client has the same.
+  options.prefixes = languagePrefixes(languages, options.prefixes)
+  return options
 }
 
 /**

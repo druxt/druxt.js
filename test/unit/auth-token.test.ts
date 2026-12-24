@@ -51,9 +51,7 @@ const expectNoSession = () => {
 /** Calls the route, with Drupal answering `answer`, and returns what it sent Drupal and what it answered. */
 const request = async (answer: { status: number, body: Record<string, unknown> } = { status: 200, body: { access_token: 'token' } }) => {
   const sent: URLSearchParams[] = []
-  const urls: string[] = []
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: URLSearchParams }) => {
-    urls.push(String(url))
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: URLSearchParams }) => {
     sent.push(init.body)
     return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } })
   }))
@@ -61,7 +59,7 @@ const request = async (answer: { status: number, body: Record<string, unknown> }
   const cookie = state.cookieHeader ?? Object.entries(state.cookies).map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('; ')
   const event = { context: {}, node: { req: { headers: { ...state.headers, ...(cookie ? { cookie } : {}) } } } }
   const result = await (handler as unknown as (event: unknown) => Promise<unknown>)(event)
-  return { sent: sent[0] ? Object.fromEntries(sent[0]) : undefined, result, urls }
+  return { sent: sent[0] ? Object.fromEntries(sent[0]) : undefined, result }
 }
 
 beforeEach(() => {
@@ -93,13 +91,6 @@ describe('POST /api/_druxt/auth/token', () => {
     expect(result).toEqual({ access_token: 'token' })
   })
 
-  // The module trims the URL at build, and a runtime override such as NUXT_PUBLIC_DRUXT_BASE_URL replaces that value.
-  it.each(['https://drupal.test', 'https://drupal.test/', 'https://drupal.test///'])('redeems at /oauth/token for a base URL set as %s', async (baseUrl) => {
-    state.config = { public: { druxt: { ...publicConfig.druxt, baseUrl } }, druxt: { auth: { clientSecret: '' } } }
-    const { urls } = await request()
-    expect(urls).toEqual(['https://drupal.test/oauth/token'])
-  })
-
   it('sends a secret from DRUXT_AUTH_CLIENT_SECRET at runtime', async () => {
     vi.stubEnv('DRUXT_AUTH_CLIENT_SECRET', 'env-secret')
     const { sent } = await request()
@@ -119,12 +110,6 @@ describe('POST /api/_druxt/auth/token', () => {
     })
     expect(state.status).toBe(401)
     expect(result).toEqual({ error: 'invalid_client', message: 'Client authentication failed' })
-  })
-
-  it('answers the browser that holds its tokens with the token fields of Drupal\'s answer, and nothing else', async () => {
-    const tokens = { token_type: 'Bearer', access_token: 'token', refresh_token: 'refresh', expires_in: 300, scope: 'editor' }
-    const { result } = await request({ status: 200, body: { ...tokens, form: { grant_type: 'password' }, hint: 'https://drupal.test/admin' } })
-    expect(result).toEqual(tokens)
   })
 
   it('refuses a grant it does not make, and a password grant without credentials, with a 400', async () => {
@@ -309,64 +294,6 @@ describe('POST /api/_druxt/auth/token, holding the session', () => {
   })
 
   // A list coerces to its one item as a string, and would pass for the grant while skipping every check on it.
-  // The answer's cookies would replace the newer session's, as a browser has one of each.
-  describe('with a refresh that Drupal answers after its session was replaced', () => {
-    type Handler = (event: unknown) => Promise<unknown>
-    const refused = () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 401, headers: { 'Content-Type': 'application/json' } })
-    const renewed = () => new Response(JSON.stringify({ access_token: 'late-access', refresh_token: 'late-refresh', expires_in: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    const event = (token?: string) => ({ context: {}, node: { req: { headers: { host: 'site.test', ...(token ? { cookie: `druxt.auth.refresh_token=${token}; druxt.auth.client_id=site` } : {}) } } } })
-
-    /** Starts a refresh that Drupal has not answered, and gives what answers it. A sign-in is answered at once. */
-    const pending = async () => {
-      let answer!: (response: Response) => void
-      const drupal = vi.fn((_url: string, init: { body: URLSearchParams }) => init.body.get('grant_type') === 'refresh_token'
-        ? new Promise<Response>((resolve) => { answer = resolve })
-        : Promise.resolve(new Response(JSON.stringify(tokens.body), { status: 200, headers: { 'Content-Type': 'application/json' } })))
-      vi.stubGlobal('fetch', drupal)
-      const token = (await import('../../packages/core/src/runtime/server/routes/token')).default as unknown as Handler
-      const logout = (await import('../../packages/core/src/runtime/server/routes/logout')).default as unknown as Handler
-      state.body = { grant_type: 'refresh_token' }
-      const refresh = event('replaced')
-      const late = token(refresh)
-      await vi.waitFor(() => expect(drupal).toHaveBeenCalledTimes(1))
-      return { refresh, late, token, logout, answer: (response: Response) => answer(response) }
-    }
-
-    it.each([['refuses', refused], ['makes', renewed]])('sets and clears no cookie when Drupal %s it after a sign-in', async (_kind, response) => {
-      const { refresh, late, token, answer } = await pending()
-      state.body = { ...credentials }
-      const signIn = event('replaced')
-      await token(signIn)
-      expect(state.setBy.get(signIn)?.['druxt.auth.access_token']?.value).toBe('access-secret')
-      answer(response())
-      // Not a 400 or a 401, on which the client would forget the newer session's marker.
-      expect(await late).toMatchObject({ error: 'session_ended' })
-      expect(state.status).toBe(409)
-      expect(state.setBy.get(refresh)).toBeUndefined()
-    })
-
-    it.each([['refuses', refused], ['makes', renewed]])('sets and clears no cookie when Drupal %s it after a sign-out, and a sign-in after that', async (_kind, response) => {
-      const { refresh, late, token, logout, answer } = await pending()
-      await logout(event('replaced'))
-      state.body = { ...credentials }
-      await token(event())
-      answer(response())
-      // Not a 400 or a 401, on which the client would forget the newer session's marker.
-      expect(await late).toMatchObject({ error: 'session_ended' })
-      expect(state.status).toBe(409)
-      expect(state.setBy.get(refresh)).toBeUndefined()
-    })
-
-    it('still ends its session after a sign-in in another browser', async () => {
-      const { refresh, late, token, answer } = await pending()
-      state.body = { ...credentials }
-      await token(event('another-browser'))
-      answer(refused())
-      await late
-      expect(state.setBy.get(refresh)?.['druxt.auth.session']).toEqual({ options: expect.any(Object) })
-    })
-  })
-
   it.each([[['password']], [{ toString: 'password' }], [7]])('refuses a grant type that is not a string, %j, before any secret is attached', async (grant) => {
     state.config = { public: { druxt: { ...publicConfig.druxt, auth: { ...publicConfig.druxt.auth, password: false } } }, druxt: { auth: { clientSecret: 'runtime-secret' } } }
     state.body = { ...credentials, grant_type: grant as never }
@@ -739,38 +666,6 @@ describe('POST /api/_druxt/auth/token, with a token too large for a cookie', () 
       expect(state.set[name], name).toEqual({ options: expect.any(Object) })
     }
     expect((result as { message: string }).message).toContain('the refresh ended the session')
-  })
-})
-
-// The route attaches the confidential Consumer's secret, so what a caller can put beside it is what the grant takes.
-describe('POST /api/_druxt/auth/token, with a secret, for what a caller sends', () => {
-  beforeEach(() => {
-    state.config = { public: publicConfig, druxt: { auth: { clientSecret: 'runtime-secret' } } }
-  })
-
-  it('sends Drupal the site\'s Consumer and secret, whatever Consumer and secret the caller names', async () => {
-    state.body = { ...credentials, client_id: 'another-consumer', client_secret: 'another-secret' }
-    const { sent } = await request()
-    expect(sent).toEqual({ ...credentials, client_id: 'site-password', client_secret: 'runtime-secret' })
-  })
-
-  it.each(['toString', 'constructor', '__proto__', 'hasOwnProperty'])('refuses the grant %s, a name every object has, as any grant it does not make, and asks Drupal nothing', async (grant) => {
-    state.body = { grant_type: grant, username: 'editor', password: 'pw' }
-    await expect(request()).rejects.toMatchObject({ statusCode: 400, statusMessage: 'Unsupported grant type' })
-    expect(fetch).not.toHaveBeenCalled()
-  })
-
-  it('drops the fields the named grant does not take', async () => {
-    state.body = { ...credentials, code: 'another-code', code_verifier: 'another-verifier', redirect_uri: 'https://elsewhere.test/callback', refresh_token: 'another-refresh', audience: 'elsewhere' }
-    const { sent } = await request()
-    expect(sent).toEqual({ ...credentials, client_id: 'site-password', client_secret: 'runtime-secret' })
-  })
-
-  // 0.x logged the failed request whole, with its form: the password and the secret.
-  it('logs nothing of a sign-in Drupal refuses', async () => {
-    const { result } = await request({ status: 400, body: { error: 'invalid_grant', error_description: 'The user credentials were incorrect.' } })
-    expect(result).toEqual({ error: 'invalid_grant', message: 'The user credentials were incorrect.' })
-    expect(state.logged).toEqual([])
   })
 })
 

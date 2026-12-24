@@ -57,11 +57,6 @@ export interface HttpCacheOptions {
   sessionCookie?: string
   /** Request headers the answer varies by, beside those its Vary header names. */
   vary?: string[]
-  /**
-   * Request headers the answer varies by, whose values are compared in lower case with each run of white space as
-   * one space. They are the headers a client forwards from a visitor's request.
-   */
-  fold?: string[]
 }
 
 type Store = LRUCacheClass<string, HttpCacheEntry[]>
@@ -210,13 +205,6 @@ export const lifetimeOf = (response?: { entry?: HttpCacheEntry } | null): number
 }
 
 /**
- * The request headers whose values HTTP reads without case. A forwarded value of one is folded to lower case.
- *
- * `Accept` is not one: the value of a media type's parameter, such as a profile's URL, can depend on its case.
- */
-const CASE_FREE_HEADERS = new Set(['accept-charset', 'accept-encoding', 'accept-language'])
-
-/**
  * Answers a request from the cache, or sends it and keeps the answer.
  *
  * @param options - The cache options.
@@ -232,29 +220,19 @@ export const cachedRequest = async <R extends HttpCacheResponse>(
   send: () => Promise<R>,
   { bypass }: { bypass?: boolean } = {},
 ): Promise<R | HttpCacheResponse> => {
-  const { area: name = 'content', maxSize = 0, ttl, sessionCookie, vary = [], fold = [] } = options || {}
+  const { area: name = 'content', maxSize = 0, ttl, sessionCookie, vary = [] } = options || {}
   if (!httpCacheRuntime.isServer() || ttl === 0 || request.method !== 'GET') return send()
   if (hasCredentials(request.headers, sessionCookie)) return send()
 
   const { LRUCache, CachePolicy } = await load()
-  const folded = fold.map((header) => String(header).toLowerCase())
-  const varies = [...new Set([...vary.map((header) => String(header).toLowerCase()), ...folded])]
+  const varies = vary.map((header) => String(header).toLowerCase())
   const headers = { ...request.headers }
   // Drupal varies by Cookie. A request this far has no session, and its other cookies do not change the answer,
   // unless the site says they do.
   if (!varies.includes('cookie')) delete headers.cookie
-  // A visitor's reload is not a reason to ask Drupal again: `bypass` is. A header the client forwards from its
-  // visitor's request is one the answer is told apart by, whatever its name.
-  if (!folded.includes('cache-control')) delete headers['cache-control']
-  if (!folded.includes('pragma')) delete headers.pragma
-  // A forwarded value is compared as it was sent, trimmed. A header whose value HTTP reads without case, such as
-  // `Accept-Language`, is compared in lower case, with each run of white space as one space.
-  for (const header of folded) {
-    const value = headers[header]
-    if (value === undefined) continue
-    const text = [value].flat().join(', ').trim()
-    headers[header] = CASE_FREE_HEADERS.has(header) ? text.toLowerCase().replace(/\s+/g, ' ') : text
-  }
+  // A visitor's reload is not a reason to ask Drupal again: `bypass` is.
+  delete headers['cache-control']
+  delete headers.pragma
   const asked = { method: 'GET', url: request.url, headers }
   const answers = (entry: HttpCacheEntry) => entry.policy.satisfiesWithoutRevalidation(asked)
   const live = (entry: HttpCacheEntry) => entry.expires > Date.now()
@@ -262,9 +240,6 @@ export const cachedRequest = async <R extends HttpCacheResponse>(
   // header the answer varies by.
   const young = (entry: HttpCacheEntry) => !(ttl! > 0) || Date.now() - entry.stored < ttl! * 1000
   const parted = (entry: HttpCacheEntry) => varies.every((header) => entry.names.includes(header))
-  // An answer read without the headers this reader forwards is another reader's. This reader's answer does not
-  // replace it, and it does not stand in for this reader's.
-  const own = (entry: HttpCacheEntry) => folded.every((header) => entry.names.includes(header))
   const kept = (area: Area): [HttpCacheEntry[], HttpCacheEntry[]] => [area.main.get(request.url) || [], area.probation.get(request.url) || []]
   const except = (list: HttpCacheEntry[], entry: HttpCacheEntry) => list.filter((other) => other !== entry)
 
@@ -331,10 +306,10 @@ export const cachedRequest = async <R extends HttpCacheResponse>(
   const area = areaOf(LRUCache, name, maxSize)
   const [read, unread] = kept(area)
   // A request that started later, such as a bypass, has the fresher answer.
-  if ([...read, ...unread].some((other) => answers(other) && own(other) && other.started > started)) return response
+  if ([...read, ...unread].some((other) => answers(other) && other.started > started)) return response
   // The answer this one replaces goes, even when this one may not be kept. Drupal's latest answer is then a 404, or
   // one made for a single visitor, and the cache follows it.
-  const others = (list: HttpCacheEntry[]) => list.filter((other) => live(other) && !(answers(other) && own(other)))
+  const others = (list: HttpCacheEntry[]) => list.filter((other) => live(other) && !answers(other))
   if (!entry) {
     write(area, request.url, others(read), others(unread))
     noteRefused(place, started)
@@ -342,7 +317,7 @@ export const cachedRequest = async <R extends HttpCacheResponse>(
   }
   // An answer that replaces one already read stays in the main store, and so does one too large for probation. Any
   // other starts on probation.
-  if (read.some((other) => answers(other) && own(other)) || entry.size >= area.probation.maxSize) write(area, request.url, [entry, ...others(read)], others(unread))
+  if (read.some(answers) || entry.size >= area.probation.maxSize) write(area, request.url, [entry, ...others(read)], others(unread))
   else write(area, request.url, others(read), [entry, ...others(unread)])
   // One larger than the area has room for is not kept.
   const stored = [area.main, area.probation].some((store) => (store.peek(request.url) || []).includes(entry))

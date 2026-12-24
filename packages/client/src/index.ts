@@ -11,7 +11,7 @@ export {
 export type { TokenResponse, UserInfo } from './auth'
 
 // Errors, and the resources Drupal omitted from a response.
-export { DruxtPermissionsError, failureSummary, isSuperseded, reasonPhrase } from './errors'
+export { DruxtPermissionsError, isSuperseded } from './errors'
 export type { DruxtSupersededError } from './errors'
 export { omittedResources } from './omitted'
 export type { DruxtOmitted } from './omitted'
@@ -31,25 +31,6 @@ export type { DruxtConfig, DruxtSettings } from './settings'
 
 // URL helpers: slash trimming, and the endpoint's one spelling.
 export { normalEndpoint, trimEndSlashes, trimStartSlashes } from './paths'
-
-// Maps keyed by a site's data: an own read, and the keys a map can keep a value under.
-export { isMapKey, ownValue } from './keys'
-
-// Languages: the conversions between a langcode, its URL prefix and a path.
-export {
-  decodePrefix,
-  encodePrefix,
-  langcodeOf,
-  pathPrefix,
-  servedLangcode,
-  prefixOf,
-  prefixPath,
-  prefixSpellings,
-  samePrefix,
-  underPrefix,
-  withoutPrefix,
-} from './languages'
-export type { DruxtLanguageOptions } from './languages'
 
 // The JSON:API index cache.
 export { JsonApiIndexCache } from './jsonApiIndex'

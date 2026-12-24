@@ -10,7 +10,6 @@
 //
 // A draft holds field values only. It never holds a token, a credential, Drupal's links or its meta.
 
-import { isMapKey, ownValue } from '@druxt/client'
 import { DELTA, ENTITY, FIELD, LANGCODE, TYPE } from '../anchors'
 import type { DruxtAnchorDescriptor } from '../anchors'
 
@@ -241,10 +240,8 @@ export function createDraft(target: DruxtEditTarget, pristine: DruxtEditResource
  * An edit that now equals the pristine value is dropped. The changed fields keep the order they changed in.
  */
 const settle = (pristine: DruxtEditResource, edits: DruxtDraftEdits, order: string[] = []): { edits: DruxtDraftEdits, dirty: string[] } => {
-  // A field is read as the resource's own. A field can be named after a member every object inherits, such as
-  // `constructor`, and the resource has it only when Drupal sent it.
-  const attributes = Object.fromEntries(Object.entries(edits.attributes).filter(([id, value]) => asJson(value) !== asJson(ownValue(pristine.attributes, id))))
-  const relationships = Object.fromEntries(Object.entries(edits.relationships).filter(([id, value]) => asJson(dataOf(value)) !== asJson(dataOf(ownValue(pristine.relationships, id)))))
+  const attributes = Object.fromEntries(Object.entries(edits.attributes).filter(([id, value]) => asJson(value) !== asJson(pristine.attributes?.[id])))
+  const relationships = Object.fromEntries(Object.entries(edits.relationships).filter(([id, value]) => asJson(dataOf(value)) !== asJson(dataOf(pristine.relationships?.[id]))))
   const changed = new Set([...Object.keys(attributes), ...Object.keys(relationships)])
   const dirty = [...order.filter((id) => changed.has(id)), ...[...changed].filter((id) => !order.includes(id))]
   return { edits: { attributes, relationships }, dirty }
@@ -379,14 +376,7 @@ export function startSave(draft: DruxtDraft, destination: string, payload: Druxt
  */
 export function keyErrors(errors: DruxtEditError[] | undefined): Record<string, DruxtEditError[]> {
   const keyed: Record<string, DruxtEditError[]> = {}
-  for (const error of errors || []) {
-    // A pointer a map can keep nothing under names no field, so its error is kept with those that name none.
-    const pointer = error.source?.pointer || ''
-    const key = isMapKey(pointer) ? pointer : ''
-    const held = ownValue(keyed, key)
-    if (held) held.push(copy(error))
-    else keyed[key] = [copy(error)]
-  }
+  for (const error of errors || []) (keyed[error.source?.pointer || ''] ||= []).push(copy(error))
   return keyed
 }
 
@@ -433,16 +423,16 @@ export function draftErrors(draft: DruxtDraft): DruxtEditError[] {
  * @returns The field, or undefined when the draft has no such field.
  */
 export function draftField(draft: DruxtDraft, field: string): DruxtDraftField | undefined {
-  const relationship = Object.hasOwn(draft.edits.relationships, field) || Object.hasOwn(draft.pristine.relationships || {}, field)
+  const relationship = field in draft.edits.relationships || field in (draft.pristine.relationships || {})
   const part = relationship ? 'relationships' : 'attributes'
-  const known = Object.hasOwn(draft.edits[part], field) || Object.hasOwn(draft.pristine[part] || {}, field)
+  const known = field in draft.edits[part] || field in (draft.pristine[part] || {})
   if (!known) return undefined
-  const pristine = ownValue(draft.pristine[part], field)
+  const pristine = draft.pristine[part]?.[field]
   return {
     id: field,
     relationship,
     pristine: copy(pristine),
-    value: copy(Object.hasOwn(draft.edits[part], field) ? draft.edits[part][field] : pristine),
+    value: copy(field in draft.edits[part] ? draft.edits[part][field] : pristine),
     dirty: draft.dirty.includes(field),
     errors: Object.entries(draft.errors).filter(([pointer]) => namesField(pointer, field)).flatMap(([, errors]) => errors),
   }
@@ -504,7 +494,7 @@ export function rebaseDraft(draft: DruxtDraft, pristine: DruxtEditResource): Dru
  * With the resource Drupal answered:
  *
  * - That resource becomes the pristine resource.
- * - A new entity takes its id, its language when the draft has none, and its key.
+ * - A new entity takes its id and its key.
  * - The edits that were sent are cleared. An edit made while the write ran stays.
  * - A sent field that was set back to its old value while the write ran keeps that value, as an edit.
  *
@@ -526,19 +516,15 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
     const same = asJson(draftPayload(draft, fields)) === asJson(sent)
     // The save may have been for some of the fields. An edit to another one, which the draft may send, has gone nowhere.
     const own = draftPayload(draft)
-    const left = draft.dirty.some((field) => (['attributes', 'relationships'] as const).some((part) => Object.hasOwn(own[part], field) && !Object.hasOwn(sent[part], field)))
+    const left = draft.dirty.some((field) => (['attributes', 'relationships'] as const).some((part) => field in own[part] && !(field in sent[part])))
     return { ...draft, ...done, status: same && !left ? 'staged' : 'idle' }
   }
   const pristine = editResource({ ...saved, type: draft.type })
   const id = pristine.id || draft.id
-  // A new entity started in no language has the one it was saved in. An editor that opens the saved entity names that
-  // language, and so finds this draft. A saved entity's draft keeps the key its editors know it by.
-  const answered = draft.id ? undefined : ownValue(pristine.attributes, 'langcode')
-  const langcode = draft.langcode || (typeof answered === 'string' ? answered : undefined)
   // An edit equal to what was sent is now Drupal's, so it is cleared. An edit made since then stays.
   const unsent = (part: 'attributes' | 'relationships') => Object.fromEntries(Object.entries(draft.edits[part]).filter(([field, value]) => {
     const values = sent[part] as Record<string, unknown>
-    if (!Object.hasOwn(values, field)) return true
+    if (!(field in values)) return true
     return part === 'relationships' ? asJson(dataOf(value)) !== asJson(dataOf(values[field])) : asJson(value ?? null) !== asJson(values[field])
   }))
   // A sent field with no edit now was set back to its old value while the write ran. Drupal no longer holds that
@@ -546,10 +532,10 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
   // is kept this way.
   const kept = draft.pending?.discarded ? new Set(draft.pending.touched || []) : undefined
   const reverted = (part: 'attributes' | 'relationships') => Object.fromEntries(Object.entries(sent[part])
-    .filter(([field]) => (!kept || kept.has(field)) && !Object.hasOwn(draft.edits[part], field))
+    .filter(([field]) => (!kept || kept.has(field)) && !(field in draft.edits[part]))
     .map(([field, value]): [string, unknown, unknown] => (part === 'relationships'
-      ? [field, { data: copy(dataOf(ownValue(draft.pristine.relationships, field))) ?? null }, { data: dataOf(value) }]
-      : [field, fieldValue(ownValue(draft.pristine.attributes, field)), value]))
+      ? [field, { data: copy(dataOf(draft.pristine.relationships?.[field])) ?? null }, { data: dataOf(value) }]
+      : [field, fieldValue(draft.pristine.attributes?.[field]), value]))
     .filter(([, old, value]) => (part === 'relationships' ? asJson(dataOf(old)) !== asJson(dataOf(value)) : asJson(old) !== asJson(value)))
     .map(([field, old]) => [field, old]))
   const edits = {
@@ -559,9 +545,8 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
   return {
     ...draft,
     ...done,
-    key: draftKey({ type: draft.type, id, langcode }),
+    key: draftKey({ type: draft.type, id, langcode: draft.langcode }),
     ...(id ? { id } : {}),
-    ...(langcode ? { langcode } : {}),
     pristine,
     ...settle(pristine, edits, draft.dirty),
   }
@@ -604,9 +589,8 @@ export interface DruxtAnchoredElement {
 /**
  * Reads the anchors of an element and the elements around it.
  *
- * It reads the nearest entity's id, type and language, and the nearest field and item of that entity. So a click
- * anywhere inside a rendered field names its draft. A field or an item of another entity around it, such as the
- * parent's item that a referenced entity is rendered in, is not read.
+ * It reads the nearest entity's id, type and language, and the nearest field and item. So a click anywhere inside a
+ * rendered field names its draft.
  *
  * @param element - The element, such as an event's target.
  * @returns The anchors, for `findDraft()` or `findAnchor()`.
@@ -617,14 +601,9 @@ export interface DruxtAnchoredElement {
 export function anchorOf(element: DruxtAnchoredElement | null | undefined): DruxtAnchorDescriptor {
   if (!element || typeof element.closest !== 'function') return {}
   const entity = element.closest(`[${ENTITY}]`)
-  // A field or an item counts only inside the entity found, and not around it, as a parent's item is around an
-  // entity it references. An entity's root that is itself a parent's item names no item of its own.
-  const own = (found: DruxtAnchoredElement | null): DruxtAnchoredElement | null =>
-    found && found.closest(`[${ENTITY}]`) === entity && !(found === entity && found.getAttribute(DELTA) !== null) ? found : null
-  const field = own(element.closest(`[${FIELD}]`))
-  const item = field ? own(element.closest(`[${DELTA}]`)) : null
-  // An item names its field too, and counts only for the field found.
-  const delta = item && item.getAttribute(FIELD) === field!.getAttribute(FIELD) ? item.getAttribute(DELTA) : null
+  const field = element.closest(`[${FIELD}]`)
+  const item = element.closest(`[${DELTA}]`)
+  const delta = item?.getAttribute(DELTA)
   return {
     ...(entity ? { entity: entity.getAttribute(ENTITY) || undefined, type: entity.getAttribute(TYPE) || undefined, langcode: entity.getAttribute(LANGCODE) || undefined } : {}),
     ...(field ? { field: field.getAttribute(FIELD) || undefined } : {}),

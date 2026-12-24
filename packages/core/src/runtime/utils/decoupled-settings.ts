@@ -1,7 +1,7 @@
 // Drupal's decoupled settings, as the `decoupled_settings` module publishes them, and what Druxt's settings take from
 // them. Nothing here imports Vue, Nuxt or h3.
 
-import { DRUXT_API_BASE, ownValue, trimEndSlashes } from '@druxt/core/routes'
+import { DRUXT_API_BASE, trimEndSlashes } from '@druxt/core/routes'
 
 /** `druxt.decoupledSettings` in nuxt.config. `false` in its place turns the read off. */
 export interface DruxtDecoupledSettingsOptions {
@@ -85,28 +85,7 @@ export interface DruxtSettingsFromDecoupled {
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
 
-const absolute = (url: string, baseUrl: string): string => {
-  if (/^https?:\/\//.test(url)) return url
-  const base = trimEndSlashes(baseUrl)
-  let drupal: URL | undefined
-  try {
-    drupal = new URL(base)
-  } catch {
-    drupal = undefined
-  }
-  // A URL with a host and no scheme is another host's. The base gives it its scheme.
-  if (url.startsWith('//')) {
-    try {
-      return new URL(url, drupal ?? 'https://druxt.invalid').href
-    } catch {
-      return url
-    }
-  }
-  // A Drupal served under a path writes that path into a file's URL, so it is not added a second time.
-  const under = drupal ? trimEndSlashes(drupal.pathname) : ''
-  if (drupal && under && url.startsWith(`${under}/`)) return `${drupal.origin}${url}`
-  return `${base}${url.startsWith('/') ? '' : '/'}${url}`
-}
+const absolute = (url: string, baseUrl: string): string => (/^https?:\/\//.test(url) ? url : `${trimEndSlashes(baseUrl)}${url.startsWith('/') ? '' : '/'}${url}`)
 
 // A file URL's extension, such as `.svg`, or nothing when it has none worth keeping.
 const extensionOf = (url: string): string => {
@@ -137,8 +116,7 @@ export const settingsAssetName = (name: string): (typeof DRUXT_SETTINGS_ASSET_NA
  */
 export const themeSettingsObject = (document: DruxtDecoupledSettingsDocument): string | undefined => {
   const named = document.theme?.settings_object
-  // The name is Drupal's. One that every object inherits a member for, such as `constructor`, is no exposed object.
-  if (named) return ownValue(document.settings, named) ? named : undefined
+  if (named) return document.settings[named] ? named : undefined
   return Object.keys(document.settings).find((name) => name !== 'system.site' && name.endsWith('.settings'))
 }
 
@@ -168,7 +146,7 @@ export const druxtSettingsFromDecoupled = (document: DruxtDecoupledSettingsDocum
 
   const assets: Record<string, string> = {}
   const settingsObject = themeSettingsObject(document)
-  const theme = settingsObject ? (ownValue(document.settings, settingsObject) as Record<string, DruxtDecoupledThemeAsset | undefined> | undefined) : undefined
+  const theme = settingsObject ? (document.settings[settingsObject] as Record<string, DruxtDecoupledThemeAsset | undefined>) : undefined
   for (const asset of DRUXT_SETTINGS_ASSET_NAMES) {
     const url = text(theme?.[asset]?.url)
     if (!url) continue
@@ -190,7 +168,7 @@ export const druxtSettingsFromDecoupled = (document: DruxtDecoupledSettingsDocum
     site.theme = settingsObject.replace(/\.settings$/, '')
   }
 
-  const published = Object.fromEntries(publish.filter((object) => ownValue(document.settings, object)).map((object) => [object, document.settings[object]!]))
+  const published = Object.fromEntries(publish.filter((object) => document.settings[object]).map((object) => [object, document.settings[object]!]))
   return {
     public: { site, ...(Object.keys(published).length ? { decoupled: { settings: published } } : {}) },
     server: { decoupled: { consumer: document.consumer ?? null, settings: document.settings, theme: document.theme ?? null } },

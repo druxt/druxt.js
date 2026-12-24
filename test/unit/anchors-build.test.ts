@@ -1,11 +1,10 @@
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { logger } from 'nuxt/kit'
+import { loadNuxt, logger } from 'nuxt/kit'
 import type { Nuxt, NuxtModule } from 'nuxt/schema'
 import { describe, expect, it } from 'vitest'
 import { requireDruxtAnchors } from '../../packages/core/src/kit'
 import type { DruxtAnchorsState } from '../../packages/core/src/anchors'
-import { loadNuxt } from './offline-nuxt'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -99,21 +98,6 @@ describe('druxt.anchors at build', () => {
     await load({ modules: [requiring('before', 'a', kept), ['@druxt/core', { anchors: false }], requiring('after', 'b', kept)] })
     expect(kept.before).toEqual({ enabled: false, requiredBy: ['before', 'after'], disabledBy: 'site' })
     expect(kept.after).toBe(kept.before)
-  }, 120_000)
-
-  // A module can require anchors in a `ready` hook, once every module is installed.
-  it('tells the build and warns when the first module to require anchors does so after every module is installed', async () => {
-    const kept: Record<string, Readonly<DruxtAnchorsState>> = {}
-    const late = ((_options: unknown, nuxt: Nuxt) => {
-      nuxt.hook('ready', () => { kept.late = requireDruxtAnchors(nuxt, { module: 'late', reason: 'it marks what changed' }) })
-    }) as unknown as NuxtModule
-    const on = await load({ modules: ['@druxt/core', late] })
-    expect(on.calls).toEqual([{ enabled: false, requiredBy: [] }, { enabled: true, requiredBy: ['late'] }])
-    expect(on.runtime).toEqual({ enabled: true, requiredBy: ['late'] })
-    const off = await load({ anchors: false, modules: ['@druxt/core', late] })
-    expect(off.calls.at(-1)).toEqual({ enabled: false, requiredBy: ['late'], disabledBy: 'site' })
-    expect(off.warnings).toHaveLength(1)
-    expect(off.warnings[0]).toMatch(/late requires Druxt anchors, as it marks what changed/)
   }, 120_000)
 
   it('turns them on in production for an explicit true', async () => {

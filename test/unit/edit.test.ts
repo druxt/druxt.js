@@ -26,7 +26,6 @@ import {
 } from '../../packages/core/src/edit'
 import type { DruxtDraft } from '../../packages/core/src/edit'
 import { entityAnchors, fieldAnchors } from '../../packages/core/src/anchors'
-import { INHERITED_KEYS, UNKEPT_KEYS } from '../inherited'
 
 const ID = 'b0b0b0b0-0000-4000-8000-000000000010'
 const USER = 'b0b0b0b0-0000-4000-8000-000000000001'
@@ -159,18 +158,6 @@ describe('@druxt/core/edit', () => {
     expect(staged).toMatchObject({ key: draft.key, status: 'staged', dirty: ['title'] })
     // Changed again, it is idle, to be sent again.
     expect(editDraft(staged, 'title', 'Again').status).toBe('idle')
-  })
-
-  it('gives a saved new entity\'s draft the language Drupal answered, and leaves the key of any other draft', () => {
-    const blank = createDraft({ type: 'node--page', local: '1' }, { type: 'node--page' })
-    const answer = (langcode: string) => ({ type: 'node--page', id: 'new-id', attributes: { title: 'New', langcode } })
-    expect(applySaved(blank, draftPayload(blank), answer('en'))).toMatchObject({ key: 'node--page:new-id:en', langcode: 'en' })
-    // An editor opened it in a language.
-    const french = createDraft({ type: 'node--page', local: '1', langcode: 'fr' }, { type: 'node--page' })
-    expect(applySaved(french, draftPayload(french), answer('en'))).toMatchObject({ key: 'node--page:new-id:fr', langcode: 'fr' })
-    // A saved entity's draft opened with no language keeps the key its editors hold.
-    const open = createDraft({ type: 'node--page', id: 'new-id' }, { type: 'node--page', id: 'new-id' })
-    expect(applySaved(open, draftPayload(open), answer('en')).key).toBe('node--page:new-id:')
   })
 
   it('gives the same draft back for a field set to the value it holds, so a staged change stays staged', () => {
@@ -341,115 +328,5 @@ describe('@druxt/core/edit', () => {
     expect(editPermission({ signedIn: true, links: { self: { href: 'x' } } })).toBe('unknown')
     expect(editPermission({ signedIn: true, links: { update: { href: 'x' } } })).toBe('allowed')
     expect(editPermission({ signedIn: true, links: { 'edit-form': { href: 'x' } } })).toBe('allowed')
-  })
-})
-
-// A Drupal field can have any name, one a plain object inherits a member under too, such as `constructor`.
-describe.each(INHERITED_KEYS)('@druxt/core/edit, with a field named %s', (name) => {
-  it('has no such field until the entity or an edit has one', () => {
-    const draft = draftOf()
-    expect(draftField(draft, name)).toBeUndefined()
-    const edited = editDraft(draft, name, 'Edited')
-    expect(draftField(edited, name)).toEqual({ id: name, relationship: false, pristine: undefined, value: 'Edited', dirty: true, errors: [] })
-    expect(edited.dirty).toEqual([name])
-    expect(Object.getPrototypeOf(edited.edits.attributes)).toBe(Object.prototype)
-  })
-
-  it('reads the field the entity has, as an attribute and as a relationship', () => {
-    // `Object.fromEntries()` makes the field the resource's own, `__proto__` too, as `JSON.parse()` does.
-    const attribute = createDraft({ type: 'node--page', id: ID }, { ...page, attributes: Object.fromEntries([[name, 'Held']]) })
-    expect(draftField(attribute, name)).toMatchObject({ relationship: false, pristine: 'Held', value: 'Held', dirty: false })
-    const relationship = createDraft({ type: 'node--page', id: ID }, { ...page, relationships: Object.fromEntries([[name, { data: { type: 'user--user', id: USER } }]]) })
-    expect(draftField(relationship, name)).toMatchObject({ relationship: true, pristine: { data: { type: 'user--user', id: USER } }, dirty: false })
-  })
-
-  it('leaves the field clean when it is emptied and the entity never had it, as any other field', () => {
-    const draft = draftOf()
-    expect(editDraft(draft, 'field_other', null)).toBe(draft)
-    expect(editDraft(draft, name, null)).toBe(draft)
-    expect(editDraft(draft, name, { data: undefined }, { relationship: true })).toBe(draft)
-  })
-
-  it('has the field left to send when a save of the other fields is staged', () => {
-    const draft = editDraft(editDraft(draftOf(), 'title', 'B'), name, 'Edited')
-    const sent = draftPayload(draft, ['title'])
-    expect(sent.attributes).toEqual({ title: 'B' })
-    expect(applySaved(startSave(draft, 'review', sent), sent, undefined, ['title'])).toMatchObject({ status: 'idle', dirty: ['title', name] })
-  })
-
-  it('keeps the field as an edit when it was set back to its old value while its save ran', () => {
-    const draft = editDraft(draftOf(), name, 'Edited')
-    const sent = draftPayload(draft)
-    const reverted = editDraft(startSave(draft, 'jsonapi', sent), name, null)
-    expect(reverted.dirty).toEqual([])
-    const saved = applySaved(reverted, sent, { ...page, attributes: { ...page.attributes, ...Object.fromEntries([[name, 'Edited']]) } })
-    expect(saved.dirty).toEqual([name])
-    expect(Object.entries(saved.edits.attributes)).toEqual([[name, null]])
-  })
-
-  it('keys an error whose pointer is that name, with the errors of no field when a map keeps nothing under it', () => {
-    const errors = [{ status: '422', detail: 'First.', source: { pointer: name } }, { status: '422', detail: 'Second.', source: { pointer: name } }, { status: '403', detail: 'Forbidden.' }]
-    const keyed = keyErrors(errors)
-    expect(Object.getPrototypeOf(keyed)).toBe(Object.prototype)
-    expect(Object.entries(keyed)).toEqual(UNKEPT_KEYS.includes(name) ? [['', errors]] : [[name, errors.slice(0, 2)], ['', errors.slice(2)]])
-    expect(draftErrors(setDraftErrors(draftOf(), errors))).toHaveLength(3)
-  })
-})
-
-const NESTED_PARENT = 'b0b0b0b0-0000-4000-8000-0000000000a1'
-const NESTED_CHILD = 'b0b0b0b0-0000-4000-8000-0000000000a2'
-
-// A page whose `field_related` lists two pages. The second is rendered inside item 1, as a list's item holds a
-// referenced entity. The child's own `field_keywords` has a root that names the field, and two items.
-const nestedPage = (): HTMLElement => {
-  const root = document.createElement('article')
-  root.setAttribute('data-druxt-entity', NESTED_PARENT)
-  root.setAttribute('data-druxt-type', 'node--page')
-  root.setAttribute('data-druxt-langcode', 'en')
-  root.innerHTML = `<ul>
-    <li data-druxt-field="field_related" data-druxt-delta="0">First</li>
-    <li data-druxt-field="field_related" data-druxt-delta="1">
-      <div id="child" data-druxt-entity="${NESTED_CHILD}" data-druxt-type="node--page" data-druxt-langcode="en">
-        <h2 id="heading">Second</h2>
-        <div id="keywords" data-druxt-field="field_keywords">
-          <label id="label">Keywords</label>
-          <span data-druxt-field="field_keywords" data-druxt-delta="0">pastry</span>
-          <span id="egg" data-druxt-field="field_keywords" data-druxt-delta="1">egg</span>
-        </div>
-      </div>
-    </li>
-  </ul>`
-  return root
-}
-
-const nestedChild = { type: 'node--page', id: NESTED_CHILD, attributes: { title: 'Second', field_keywords: ['pastry', 'egg'] }, relationships: { field_related: { data: [{ type: 'node--page', id: 'x' }, { type: 'node--page', id: 'y' }] } } }
-const nestedDrafts = () => {
-  const draft = createDraft({ type: 'node--page', id: NESTED_CHILD }, nestedChild)
-  return { [draft.key]: draft }
-}
-
-describe('anchorOf() in an entity rendered inside another entity\'s item', () => {
-  it('names no item for the child\'s field root, which has no delta of its own', () => {
-    const root = nestedPage()
-    // The control: an item of the child's own field names its delta.
-    expect(anchorOf(root.querySelector('#egg'))).toEqual({ entity: NESTED_CHILD, type: 'node--page', langcode: 'en', field: 'field_keywords', delta: 1 })
-    expect(anchorOf(root.querySelector('#label'))).toEqual({ entity: NESTED_CHILD, type: 'node--page', langcode: 'en', field: 'field_keywords' })
-  })
-
-  it('finds the child\'s whole field for that root, and not the keyword at the parent\'s delta', () => {
-    const match = findDraft(nestedDrafts(), anchorOf(nestedPage().querySelector('#label')))
-    expect(match?.field?.id).toBe('field_keywords')
-    expect(match && 'item' in match).toBe(false)
-  })
-
-  it('names no field of the child for an element of the child outside its fields', () => {
-    expect(anchorOf(nestedPage().querySelector('#heading'))).toEqual({ entity: NESTED_CHILD, type: 'node--page', langcode: 'en' })
-  })
-
-  // The child has a field of the same name as the one it is rendered in, as a page that relates to pages does.
-  it('finds the child\'s draft alone for such an element, and none of its fields', () => {
-    const match = findDraft(nestedDrafts(), anchorOf(nestedPage().querySelector('#heading')))
-    expect(match?.draft.id).toBe(NESTED_CHILD)
-    expect(match?.field).toBeUndefined()
   })
 })
