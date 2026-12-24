@@ -30,6 +30,21 @@ export const setDruxtDevtools = (value: DruxtDevtoolsChannel | undefined): void 
   if (value) for (const task of waiting.splice(0)) task(value)
 }
 
+/**
+ * Hands the development tools their channel on a page: the channel is told the page, then the tasks that waited run.
+ *
+ * The first page a channel is told of clears its timeline. A task that waited can report a timeline event, as a
+ * plugin that ran before core's does, so the page comes first.
+ *
+ * @param value - The channel, from `createDruxtDevtools()`.
+ * @param path - The page's path and query.
+ * @internal
+ */
+export const installDruxtDevtools = (value: DruxtDevtoolsChannel, path: string): void => {
+  value.emit({ type: 'page', path })
+  setDruxtDevtools(value)
+}
+
 // The tasks that ran before the channel was set, such as a module's plugin adding its section. They run once it is
 // set. The list is bounded, for an app without the tools installed, where the channel is never set.
 const waiting: ((channel: DruxtDevtoolsChannel) => void)[] = []

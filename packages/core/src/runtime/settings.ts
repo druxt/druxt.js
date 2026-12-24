@@ -42,13 +42,18 @@ const readOnly = <T>(value: T): T => {
   let view = nested.get(value)
   if (!view) {
     // A frozen value is read through a copy. A proxy must answer a frozen target's own value, never a view of it.
+    //
+    // A value that is not frozen, with one property locked by `defineProperty`, is not supported: Vue's own reactive
+    // state, which a tier is kept in, can't read such a property either.
     const target = Object.isFrozen(value) ? (Array.isArray(value) ? [...value] : { ...value }) as typeof value : value
     view = new Proxy(target, {
       get: (target, key, receiver) => readOnly(Reflect.get(target, key, receiver)),
       getOwnPropertyDescriptor: (target, key) => {
         const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
-        // A property that cannot be configured must be reported as it is.
-        return descriptor && descriptor.configurable && 'value' in descriptor ? { ...descriptor, value: readOnly(descriptor.value as unknown) } : descriptor
+        // A property that can be neither written nor configured must be reported as it is. Any other is reported with
+        // a view of its value. That includes a sealed value's properties: they can still be written, so a proxy may
+        // answer another value for them.
+        return descriptor && (descriptor.configurable || descriptor.writable) && 'value' in descriptor ? { ...descriptor, value: readOnly(descriptor.value as unknown) } : descriptor
       },
       set: () => false,
       deleteProperty: () => false,

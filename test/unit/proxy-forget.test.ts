@@ -53,6 +53,16 @@ describe('writtenResource()', () => {
     }
   })
 
+  // A read keeps its answer under the URL as it was written, and Drupal read that URL as a URL resolves it.
+  it('reads a kept URL as a URL resolves it too, so a collection read through a dot segment goes with the write', () => {
+    const stale = writtenResource(`/jsonapi/node/recipe/${RECIPE}`, '/jsonapi')!
+    for (const kept of ['https://drupal.test/jsonapi/node/./recipe', 'https://drupal.test/jsonapi/node/article/../recipe?page%5Blimit%5D=10', 'https://drupal.test/es/jsonapi/node/%2e/recipe', '/jsonapi/node/./recipe']) {
+      expect(stale(key(kept)), kept).toBe(true)
+    }
+    // The other way round: a URL that only passes through the type's collection is another type's.
+    expect(stale(key('https://drupal.test/jsonapi/node/recipe/../article'))).toBe(false)
+  })
+
   // A Views result names no entity, so any accepted write may change any listing: every one goes, under any prefix.
   it('names every Views result, under any prefix or query, for a write to any resource, and no other type\'s entity', () => {
     for (const written of [`/jsonapi/taxonomy_term/tags/${RECIPE}`, '/es/jsonapi/node/article', `/jsonapi/media/image/${RECIPE}`]) {

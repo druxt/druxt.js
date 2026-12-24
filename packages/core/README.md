@@ -561,9 +561,11 @@ npm install --save-dev @druxt/devtools
 
 Without it, development prints one line saying so. That is the only change.
 
-| Package           | Needed for                                                |
-| ----------------- | --------------------------------------------------------- |
-| `@druxt/devtools` | The tools: the tab, the inspector and the console summary |
+| Package              | Needed for                                                |
+| -------------------- | --------------------------------------------------------- |
+| `@druxt/devtools`    | The tools: the tab, the inspector and the console summary |
+| `@nuxt/devtools-kit` | The Nuxt DevTools tab                                     |
+| `@vue/devtools-api`  | Vue DevTools                                              |
 
 All three are optional peer dependencies of `@druxt/core`. Nuxt and Vue Router install the last two, and development says which is missing when Nuxt DevTools is on. With pnpm's strict layout, core finds one only when the site lists it. Add each to the site's own dev dependencies, and do not rely on another package to bring it.
 
