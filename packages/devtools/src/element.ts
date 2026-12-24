@@ -131,11 +131,12 @@ const icons = {
  * document.body.append(tools)
  * tools.connect(createDruxtDevtools())
  */
-export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = window): CustomElementConstructor {
+export function defineDruxtDevtoolsElement(win: Window = window): CustomElementConstructor {
   const defined = win.customElements.get(DRUXT_DEVTOOLS_TAG)
   if (defined) return defined
 
-  class DruxtDevtools extends win.HTMLElement implements DruxtDevtoolsElement {
+  // A frame's `contentWindow` is typed as a `Window`, with none of the global scope's constructors. It has them.
+  class DruxtDevtools extends (win as Window & typeof globalThis).HTMLElement implements DruxtDevtoolsElement {
     static get observedAttributes(): string[] {
       return ['section', 'theme', 'waiting-text']
     }
@@ -278,7 +279,18 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
         const target = this.root.querySelector<HTMLElement>(`[data-focus="${cssEscape(this.ownerDocument.defaultView, focusKey)}"]`)
         target?.focus()
         if (caret && target instanceof this.ownerDocument.defaultView!.HTMLInputElement) target.setSelectionRange(caret[0], caret[1])
+        // A starter shown to copy by hand is selected again, as the render replaced the text that was.
+        if (target?.dataset.select !== undefined) this.selectText(target)
       }
+    }
+
+    /** Selects an element's whole text, as the manual copy needs. */
+    private selectText(element: HTMLElement): void {
+      const view = this.ownerDocument.defaultView!
+      const range = this.ownerDocument.createRange()
+      range.selectNodeContents(element)
+      view.getSelection()?.removeAllRanges()
+      view.getSelection()?.addRange(range)
     }
 
     /** The count shown on each built-in section's tab. Settings has none. */
@@ -430,6 +442,8 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
      */
     private async run(id: string): Promise<void> {
       if (!this.source?.runAction) return
+      // A busy button still takes a press, as it is not disabled. The action runs once.
+      if (this.actionUi.get(id)?.state === 'busy') return
       const connection = this.connection
       this.actionUi.set(id, { state: 'busy', message: '' })
       this.render()
@@ -457,7 +471,8 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
         actions.length ? this.h('div', { class: 'dt-actions' }, actions.map((action) => {
           const ui = this.actionUi.get(action.id) || { state: 'idle', message: '' }
           return this.h('div', { 'class': 'dt-action', 'data-state': ui.state },
-            this.h('button', { 'type': 'button', 'class': 'dt-button dt-button-secondary', 'disabled': ui.state === 'busy', 'data-focus': `action-${action.id}`, 'onClick': () => { void this.run(action.id) } }, ui.state === 'busy' ? [this.svg(icons.spinner), action.label] : action.label),
+            // A busy button is `aria-disabled`, never `disabled`: a disabled button loses the keyboard's focus.
+            this.h('button', { 'type': 'button', 'class': 'dt-button dt-button-secondary', 'aria-disabled': ui.state === 'busy' ? 'true' : null, 'data-focus': `action-${action.id}`, 'onClick': () => { void this.run(action.id) } }, ui.state === 'busy' ? [this.svg(icons.spinner), action.label] : action.label),
             ui.state === 'done' || ui.state === 'failed' ? this.h('span', { class: 'dt-result', role: ui.state === 'failed' ? 'alert' : 'status' }, ui.message) : null)
         })) : null,
         section.blocks.map((block, index) => this.block(block, `${section.id}:${index}`)),
@@ -529,7 +544,8 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
       const preview = (selected = false) => this.h('div', { class: 'dt-preview' },
         this.h('div', { class: 'dt-path' }, template.path),
         // The entry's key marks its starter, so a copy selects its own and never another entry's that is still shown.
-        this.h('pre', { 'tabindex': 0, 'data-select': selected ? key : null, 'aria-label': `Starter for ${template.path}${selected ? ', selected to copy' : ''}` }, template.starter))
+        // Its focus key lets a later render find it again, and select its text again.
+        this.h('pre', { 'tabindex': 0, 'data-select': selected ? key : null, 'data-focus': selected ? `starter-${key}` : null, 'aria-label': `Starter for ${template.path}${selected ? ', selected to copy' : ''}` }, template.starter))
 
       let result: Child = null
       if (ui.state === 'done') {
@@ -556,7 +572,7 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
             this.render()
           } }, templates.map((t) => this.h('option', { value: t.name, selected: t.name === ui.name }, t.name))),
           this.svg(icons.down)),
-        this.createEndpoint ? this.h('button', { 'type': 'submit', 'class': 'dt-button', 'disabled': busy, 'data-focus': `create-${key}` }, busy ? [this.svg(icons.spinner), 'Creating'] : 'Create') : null,
+        this.createEndpoint ? this.h('button', { 'type': 'submit', 'class': 'dt-button', 'aria-disabled': busy ? 'true' : null, 'data-focus': `create-${key}` }, busy ? [this.svg(icons.spinner), 'Creating'] : 'Create') : null,
       ),
       result,
       ui.state === 'idle' || ui.state === 'busy' ? preview() : null,
@@ -574,6 +590,8 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
     private async post(key: string, template: DruxtDevtoolsTemplate): Promise<void> {
       if (!this.createEndpoint) return
       const ui = this.creates.get(key)!
+      // A busy button still takes a press, as it is not disabled. The file is asked for once.
+      if (ui.state === 'busy') return
       this.creates.set(key, { ...ui, state: 'busy', message: '' })
       this.render()
 
@@ -627,10 +645,7 @@ export function defineDruxtDevtoolsElement(win: Window & typeof globalThis = win
       const pre = [...this.root.querySelectorAll<HTMLElement>('pre[data-select]')].find((shown) => shown.dataset.select === key)
       if (copied === 'manual' && pre) {
         pre.focus()
-        const range = this.ownerDocument.createRange()
-        range.selectNodeContents(pre)
-        view.getSelection()?.removeAllRanges()
-        view.getSelection()?.addRange(range)
+        this.selectText(pre)
       }
     }
 
