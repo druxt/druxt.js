@@ -1,104 +1,71 @@
-// The router base, which prefixes server middleware paths.
-let base = '/'
+import { defineNuxtPlugin, useRequestEvent, useState } from '#app'
+import { useDruxtSettings } from '@druxt/core/settings'
+import { registerDruxtStore } from '@druxt/core/registry'
+import { DRUXT_API_BASE } from '@druxt/core/routes'
+import chunks, { excluded, localized } from '#build/druxt/schemas.mjs'
+import { MISSING } from '../missing'
+import { createSchemaService } from '../service'
+import { useDruxtSchemaStore } from '../store'
+import type { DruxtSchemaService, Schema } from '../types'
 
-// Drupal has no such schema, so the built one is out of date too.
-const MISSING = {}
+registerDruxtStore('druxtSchema', useDruxtSchemaStore)
 
 /**
- * A schema regenerated since the last cache clear, MISSING when Drupal has none,
- * or null to use the built file.
+ * Provides `$druxtSchema`, whose `import(id)` gets a schema.
  *
- * @param {string} id - The Druxt.js Schema ID.
- * @returns {Promise<object|null>}
+ * With refresh on, the site's own schema route is asked first, through the global `$fetch`. In the server render that
+ * is Nitro's in-process fetch. In the browser it is a request to the same origin.
+ *
+ * Nothing asks the route until the server has seen a Druxt cache clear for this build. The server tells the browser
+ * of the clear through the payload. A host without the route, such as a static site, never sets that, and the built
+ * chunks are used.
  */
-<% if ((options.schema || {}).refresh) { %>
-const refreshed = async (id) => {
-  try {
-    if (process.server) {
-      // The module registers the refresh under the base URL the server starts
-      // with, which can differ from the one the app was built with, as when a
-      // container builds against one host and runs against another. One refresh
-      // in the process is this app's; with several, only the built base URL decides.
-      const refreshes = process[Symbol.for('druxt.schemaRefresh')] || new Map()
-      const refresh = refreshes.get(<%= JSON.stringify(options.baseUrl) %>) ||
-        (refreshes.size === 1 ? refreshes.values().next().value : undefined)
-      const schema = refresh ? await refresh(id) : null
-      return schema === false ? MISSING : schema || null
+export default defineNuxtPlugin({
+  name: 'druxt-schema',
+  async setup() {
+    const settings = useDruxtSettings() as { schema?: { refresh?: boolean } }
+
+    // The clear count of this build, which is 0 until the first clear. It is read on the server, and carried to the
+    // browser.
+    const epoch = useState<number>('druxt:schema:epoch', () => 0)
+    if (import.meta.server && settings.schema?.refresh !== false) {
+      const read = useRequestEvent()?.context.druxtSchemaEpoch
+      try {
+        if (read) epoch.value = await read()
+      } catch {
+        // A storage failure leaves the epoch at 0, so the render uses the built chunks instead of failing.
+      }
     }
-    const res = await fetch(`${base}_druxt/schema/${encodeURIComponent(id)}`)
-    if (res.ok) return await res.json()
-    return res.headers.get('X-Druxt-Schema') === 'missing' ? MISSING : null
-  } catch (err) {
-    return null
-  }
-}
-<% } else { %>
-const refreshed = async () => null
-<% } %>
 
-/**
- * A schema, regenerated where available, else as built.
- *
- * @param {string} id - The Druxt.js Schema ID.
- * @returns {Promise<object>}
- */
-const load = async (id) => {
-  const schema = await refreshed(id)
-  if (schema === MISSING) {
-    throw Object.assign(new Error(`No Druxt schema ${id} in Drupal.`), { code: 'DRUXT_SCHEMA_MISSING' })
-  }
-  return schema || import(`./schemas/${id}.json`).then(m => m.default || m)
-}
+    // Asks the schema route for a regenerated schema. Any failure gives undefined, so the built chunk is used.
+    const refreshed = async (id: string, prefix?: string): Promise<Schema | typeof MISSING | undefined> => {
+      if (settings.schema?.refresh === false || !epoch.value) return undefined
+      try {
+        const path = [prefix, id].filter(Boolean).map((part) => encodeURIComponent(part!)).join('/')
+        const res = await $fetch.raw<Schema>(`${DRUXT_API_BASE}/schema/${path}`, { ignoreResponseError: true })
+        if (res.ok) return res._data as Schema
 
-/**
- * Nuxt.js plugin for Druxt.js Schema.
- */
-const DruxtSchemaPlugin = {
-  /**
-   * Import a generated Druxt.js Schema by ID.
-   *
-   * @param {string} id - The Druxt.js Schema ID.
-   * @returns {Schema} The generated Druxt.js Schema object.
-   *
-   * @example @lang js
-   * const schema = await this.$druxtSchema.import('node--page--default--view')
-   */
-  import: async id => {
-    return load(id)
-      .catch(async (err) => {
-        const parts = id.split('--')
+        // In development, a wrong Consumer or an unreachable Drupal is warned about, so it does not fail silently.
+        if (import.meta.dev && res.status === 502) console.warn(`Druxt schema ${id} could not be regenerated on the server, so the built schema is used. See the server log.`)
+        return res.headers.get('X-Druxt-Schema') === 'missing' ? MISSING : undefined
+      } catch {
+        return undefined
+      }
+    }
 
-        // Error if there's no default view mode.
-        if (parts[parts.length - 2] === 'default') throw err
-
-        // Fallback to the default view mode.
-        parts[parts.length - 2] = 'default'
-        return load(parts.join('--'))
-      })
+    const druxtSchema: DruxtSchemaService = createSchemaService({ chunks, localized, excluded, refreshed })
+    return { provide: { druxtSchema } }
   },
+})
 
-  /**
-   * Import the field labels Drupal translates in a language, regenerated where available.
-   *
-   * @param {string} langcode - The langcode.
-   * @returns {object} Each translated field's `label` and `description`, by resource type and field. Empty for a
-   *   language without translated labels.
-   *
-   * @example @lang js
-   * const labels = await this.$druxtSchema.labels('es')
-   */
-  labels: async langcode => {
-    return load(`labels/${langcode}`).catch(() => ({}))
+declare module '#app' {
+  interface NuxtApp {
+    $druxtSchema: DruxtSchemaService
   }
 }
 
-export default (context, inject) => {
-  base = (((context.app || {}).router || {}).options || {}).base || '/'
-  if (!base.endsWith('/')) base += '/'
-  inject('druxtSchema', DruxtSchemaPlugin)
+declare module 'vue' {
+  interface ComponentCustomProperties {
+    $druxtSchema: DruxtSchemaService
+  }
 }
-
-/**
- * @typedef {object} Schema
- * @see {@link ./typedefs/schema|Schema}
- */

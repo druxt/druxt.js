@@ -1,348 +1,89 @@
-import { readFileSync } from 'fs'
-import { resolve } from 'path'
-import template from 'lodash/template'
-import Vuex from 'vuex'
-import { createLocalVue } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+import { MISSING } from '../../packages/schema/src/runtime/missing'
+import { createSchemaService } from '../../packages/schema/src/runtime/service'
+import type { Schema } from '../../packages/schema/src/runtime/types'
 
-import { DruxtSchemaStore } from '../../src/stores/schema'
+// A stand-in schema, told apart by `v`.
+const schema = (v: string) => ({ v }) as unknown as Schema
+const chunk = (v: string) => async () => schema(v)
+const chunks = { 'node--page--default--view': chunk('built default'), 'node--page--teaser--view': chunk('built teaser'), 'node--article--default--view': chunk('built article') }
 
-const source = readFileSync(
-  resolve(__dirname, '../../templates/plugin.js'),
-  'utf8',
-)
-
-// Renders the plugin as Nuxt does, then runs it with the given globals in place of webpack's.
-const plugin = ({ refresh, server, files = {}, fetch, hook, refreshes }) => {
-  const rendered = template(source, { interpolate: /<%=([\s\S]+?)%>/g })({
-    options: { baseUrl: 'https://example.com', schema: { refresh } },
+describe('MISSING', () => {
+  it('is the registered symbol, so two copies of the package agree', () => {
+    expect(MISSING).toBe(Symbol.for('druxt.schema.missing'))
   })
-    .replace('export default ', 'return ')
-    .split('import(`./schemas/${id}.json`)')
-    .join('__file(id)')
-  const process = { server: !!server }
-  // The module registers its refresh under the site's base URL.
-  if (hook)
-    process[Symbol.for('druxt.schemaRefresh')] = new Map([
-      ['https://example.com', hook],
-      ['https://other.example.com', async () => ({ v: 'other site' })],
-    ])
-  if (refreshes) process[Symbol.for('druxt.schemaRefresh')] = refreshes
-  const file = (id) =>
-    id in files
-      ? Promise.resolve({ default: files[id] })
-      : Promise.reject(new Error(`No file ${id}`))
-  const create = new Function('process', 'fetch', '__file', rendered)
-  const install = create(process, fetch, file)
-  let injected
-  install(
-    { app: { router: { options: { base: '/site' } } } },
-    (name, value) => {
-      injected = value
-    },
-  )
-  return injected
-}
+})
 
-describe('druxt-schema plugin template', () => {
-  test('without refresh, the built file', async () => {
-    const fetch = jest.fn()
-    const druxtSchema = plugin({
-      refresh: false,
-      files: { 'node--page--default--view': { v: 'built' } },
-      fetch,
-    })
-    expect(await druxtSchema.import('node--page--default--view')).toStrictEqual(
-      { v: 'built' },
-    )
-    expect(fetch).not.toHaveBeenCalled()
+describe('createSchemaService()', () => {
+  it('without refresh, serves the built chunk', async () => {
+    const refreshed = vi.fn(async () => undefined)
+    const service = createSchemaService({ chunks, refreshed })
+    expect(await service.import('node--page--default--view')).toEqual({ v: 'built default' })
+    expect(refreshed).toHaveBeenCalledWith('node--page--default--view', undefined)
   })
 
-  test('on the server, the held schema, else the built file', async () => {
-    const hook = jest.fn(async (id) =>
-      id === 'node--page--default--view' ? { v: 'held' } : null,
-    )
-    const files = {
-      'node--page--default--view': { v: 'built' },
-      'node--article--default--view': { v: 'built article' },
-    }
-    const druxtSchema = plugin({ refresh: true, server: true, files, hook })
-
-    expect(await druxtSchema.import('node--page--default--view')).toStrictEqual(
-      { v: 'held' },
-    )
-    expect(
-      await druxtSchema.import('node--article--default--view'),
-    ).toStrictEqual({ v: 'built article' })
+  it('serves the refreshed schema first, and the built chunk when there is none', async () => {
+    const refreshed = vi.fn(async (id: string) => (id === 'node--page--default--view' ? schema('held') : undefined))
+    const service = createSchemaService({ chunks, refreshed })
+    expect(await service.import('node--page--default--view')).toEqual({ v: 'held' })
+    expect(await service.import('node--article--default--view')).toEqual({ v: 'built article' })
   })
 
-  test('a server started with another base URL than the build still refreshes', async () => {
-    const files = { 'node--page--default--view': { v: 'built' } }
-    // Built against https://example.com, started against a service name.
-    const started = new Map([
-      ['http://drupal:8080', async () => ({ v: 'held' })],
-    ])
-    expect(
-      await plugin({
-        refresh: true,
-        server: true,
-        files,
-        refreshes: started,
-      }).import('node--page--default--view'),
-    ).toStrictEqual({ v: 'held' })
-
-    // With several sites in the process and none on the built base URL, none is guessed.
-    const several = new Map([
-      ['http://a.example', async () => ({ v: 'a' })],
-      ['http://b.example', async () => ({ v: 'b' })],
-    ])
-    expect(
-      await plugin({
-        refresh: true,
-        server: true,
-        files,
-        refreshes: several,
-      }).import('node--page--default--view'),
-    ).toStrictEqual({ v: 'built' })
+  it('falls back to the default mode, refreshed first', async () => {
+    const refreshed = vi.fn(async (id: string) => (id === 'node--page--default--view' ? schema('held default') : undefined))
+    const service = createSchemaService({ chunks: { 'node--page--default--view': chunk('built default') }, refreshed })
+    expect(await service.import('node--page--card--view')).toEqual({ v: 'held default' })
   })
 
-  test('in the browser, the server route under the router base, else the built file', async () => {
-    const fetch = jest.fn(async (url) =>
-      url === '/site/_druxt/schema/node--page--default--view'
-        ? { ok: true, json: async () => ({ v: 'route' }) }
-        : // A host without the route, such as a static site, answers a plain 404.
-          { ok: false, status: 404, headers: { get: () => null } },
-    )
-    const files = { 'node--article--default--view': { v: 'built article' } }
-    const druxtSchema = plugin({ refresh: true, files, fetch })
-
-    expect(await druxtSchema.import('node--page--default--view')).toStrictEqual(
-      { v: 'route' },
-    )
-    expect(
-      await druxtSchema.import('node--article--default--view'),
-    ).toStrictEqual({ v: 'built article' })
+  it('does not serve a schema Drupal no longer has from the build', async () => {
+    const refreshed = vi.fn(async (id: string) => (id === 'node--page--default--view' ? schema('held default') : MISSING))
+    const service = createSchemaService({ chunks, refreshed })
+    expect(await service.import('node--page--teaser--view')).toEqual({ v: 'held default' })
+    await expect(createSchemaService({ chunks, refreshed: async () => MISSING }).import('node--page--default--view')).rejects.toThrow('No Druxt schema')
   })
 
-  test('a missing mode falls back to the default mode, refreshed first', async () => {
-    const hook = jest.fn(async (id) =>
-      id === 'node--page--default--view' ? { v: 'held default' } : false,
-    )
-    const druxtSchema = plugin({ refresh: true, server: true, hook })
-
-    expect(await druxtSchema.import('node--page--teaser--view')).toStrictEqual({
-      v: 'held default',
-    })
+  it('throws for an id with no chunk and no default', async () => {
+    await expect(createSchemaService({ chunks, refreshed: async () => undefined }).import('block_content--basic--default--view')).rejects.toThrow('No Druxt schema: block_content--basic--default--view')
   })
 
-  test('a mode with no built file falls back to the built default mode', async () => {
-    const files = { 'node--page--default--view': { v: 'built default' } }
-    const druxtSchema = plugin({ refresh: false, files })
-
-    expect(await druxtSchema.import('node--page--teaser--view')).toStrictEqual({
-      v: 'built default',
-    })
-    // The form displays have their own default.
-    await expect(
-      druxtSchema.import('node--page--teaser--form'),
-    ).rejects.toThrow('No file node--page--default--form')
+  it('throws an excluded error for a display the filter excluded, and never falls back to default', async () => {
+    const refreshed = vi.fn(async () => undefined)
+    const service = createSchemaService({ chunks, excluded: ['node--page--card--view'], refreshed })
+    const error = await service.import('node--page--card--view').catch((e: unknown) => e) as { excluded?: boolean, absent?: boolean, id?: string, message: string }
+    expect(error).toMatchObject({ excluded: true, id: 'node--page--card--view' })
+    expect(error.absent).toBeUndefined()
+    expect(error.message).toContain('druxt.schema.filter')
+    expect(refreshed).not.toHaveBeenCalled()
+    // A mode Drupal has no display for still falls back, quietly.
+    expect(await service.import('node--page--full--view')).toEqual({ v: 'built default' })
   })
 
-  test('a mode that fails to load falls back to the default mode', async () => {
-    const fetch = jest.fn(async (url) => {
-      if (url.endsWith('node--page--teaser--view'))
-        throw new Error('Network error')
-      return { ok: true, json: async () => ({ v: 'route default' }) }
-    })
-    const druxtSchema = plugin({ refresh: true, fetch })
-
-    // The request fails and the build has no file for the mode either.
-    expect(await druxtSchema.import('node--page--teaser--view')).toStrictEqual({
-      v: 'route default',
-    })
+  it('throws an excluded error naming default when a missing mode falls back to an excluded default', async () => {
+    const service = createSchemaService({ chunks: {}, excluded: ['node--page--default--view'], refreshed: async () => undefined })
+    await expect(service.import('node--page--card--view')).rejects.toMatchObject({ excluded: true, id: 'node--page--default--view' })
   })
 
-  test('the default mode has no fallback, and fails with its own error', async () => {
-    const files = { 'node--page--teaser--view': { v: 'built teaser' } }
-    const druxtSchema = plugin({ refresh: false, files })
-
-    await expect(
-      druxtSchema.import('node--page--default--view'),
-    ).rejects.toThrow('No file node--page--default--view')
-    // A mode whose default is missing too fails with the default's error.
-    await expect(druxtSchema.import('node--page--card--view')).rejects.toThrow(
-      'No file node--page--default--view',
-    )
+  it('serves a language\'s own chunk under its prefix, and the built chunk where the language has none', async () => {
+    const refreshed = vi.fn(async () => undefined)
+    const localized = { es: { 'node--page--default--view': chunk('built default, es') } }
+    const service = createSchemaService({ chunks, localized, refreshed })
+    expect(await service.import('node--page--default--view', 'es')).toEqual({ v: 'built default, es' })
+    expect(await service.import('node--page--default--view')).toEqual({ v: 'built default' })
+    // A schema whose config Drupal does not translate is built once, for every language.
+    expect(await service.import('node--article--default--view', 'es')).toEqual({ v: 'built article' })
+    expect(await service.import('node--page--default--view', 'en')).toEqual({ v: 'built default' })
+    // The fallback to default keeps the language.
+    expect(await service.import('node--page--card--view', 'es')).toEqual({ v: 'built default, es' })
+    expect(refreshed).toHaveBeenCalledWith('node--page--card--view', 'es')
+    expect(refreshed).toHaveBeenCalledWith('node--page--default--view', 'es')
   })
-  test('a schema Drupal no longer has is not served from the build', async () => {
-    const files = {
-      'node--page--teaser--view': { v: 'built teaser' },
-      'node--page--default--view': { v: 'built default' },
-    }
 
-    // On the server.
-    const hook = jest.fn(async (id) =>
-      id === 'node--page--default--view' ? { v: 'held default' } : false,
-    )
-    expect(
-      await plugin({ refresh: true, server: true, files, hook }).import(
-        'node--page--teaser--view',
-      ),
-    ).toStrictEqual({ v: 'held default' })
-
-    // In the browser, where the route marks the 404.
-    const fetch = jest.fn(async (url) =>
-      url.endsWith('node--page--default--view')
-        ? { ok: true, json: async () => ({ v: 'route default' }) }
-        : {
-            ok: false,
-            status: 404,
-            headers: {
-              get: (name) => (name === 'X-Druxt-Schema' ? 'missing' : null),
-            },
-          },
-    )
-    expect(
-      await plugin({ refresh: true, files, fetch }).import(
-        'node--page--teaser--view',
-      ),
-    ).toStrictEqual({ v: 'route default' })
-
-    // With no default either, the load fails as a missing built file does.
-    await expect(
-      plugin({
-        refresh: true,
-        server: true,
-        files,
-        hook: async () => false,
-      }).import('node--page--default--view'),
-    ).rejects.toThrow('No Druxt schema')
-    // Marked, so a component can tell a missing display from a failed load.
-    await expect(
-      plugin({
-        refresh: true,
-        server: true,
-        files,
-        hook: async () => false,
-      }).import('node--page--default--view'),
-    ).rejects.toMatchObject({ code: 'DRUXT_SCHEMA_MISSING' })
+  it('does not replace a chunk that fails to load with the default', async () => {
+    const failing = { ...chunks, 'node--page--teaser--view': async () => { throw new Error('chunk failed') } }
+    await expect(createSchemaService({ chunks: failing, refreshed: async () => undefined }).import('node--page--teaser--view')).rejects.toThrow('chunk failed')
   })
-  describe('labels', () => {
-    const spanish = {
-      'node--recipe': {
-        field_difficulty: { label: 'Dificultad', description: null },
-      },
-    }
 
-    test('without refresh, the built labels file', async () => {
-      const druxtSchema = plugin({
-        refresh: false,
-        files: { 'labels/es': spanish },
-        fetch: jest.fn(),
-      })
-      expect(await druxtSchema.labels('es')).toStrictEqual(spanish)
-    })
-
-    test('none for a language without a labels file', async () => {
-      const druxtSchema = plugin({
-        refresh: false,
-        files: {},
-        fetch: jest.fn(),
-      })
-      expect(await druxtSchema.labels('en')).toStrictEqual({})
-    })
-
-    test('on the server, the held labels', async () => {
-      const hook = jest.fn(async (id) =>
-        id === 'labels/es' ? { held: true } : null,
-      )
-      const druxtSchema = plugin({
-        refresh: true,
-        server: true,
-        files: { 'labels/es': spanish },
-        hook,
-      })
-      expect(await druxtSchema.labels('es')).toStrictEqual({ held: true })
-    })
-
-    test('on the server, the built labels when they cannot be regenerated', async () => {
-      const hook = jest.fn(async () => {
-        throw new Error('The languages could not be read.')
-      })
-      const druxtSchema = plugin({
-        refresh: true,
-        server: true,
-        files: { 'labels/es': spanish },
-        hook,
-      })
-      expect(await druxtSchema.labels('es')).toStrictEqual(spanish)
-    })
-
-    test('in one store, the built labels while they cannot be regenerated, and the regenerated ones after a flush', async () => {
-      createLocalVue().use(Vuex)
-      const regenerated = {
-        'node--recipe': {
-          field_difficulty: { label: 'Dificultad', description: 'Regenerated' },
-        },
-      }
-      const hook = jest.fn(async () => {
-        throw new Error('The languages could not be read.')
-      })
-      const store = new Vuex.Store()
-      store.$druxtSchema = plugin({
-        refresh: true,
-        server: true,
-        files: { 'labels/es': spanish },
-        hook,
-      })
-      DruxtSchemaStore({ store })
-
-      expect(await store.dispatch('druxtSchema/getLabels', 'es')).toStrictEqual(
-        spanish,
-      )
-      expect(hook).toHaveBeenCalledTimes(1)
-
-      // Drupal answers again. The store keeps the built labels until its next flush, as it does a built schema.
-      hook.mockImplementation(async (id) =>
-        id === 'labels/es' ? regenerated : null,
-      )
-      expect(await store.dispatch('druxtSchema/getLabels', 'es')).toStrictEqual(
-        spanish,
-      )
-      expect(hook).toHaveBeenCalledTimes(1)
-
-      store.commit('druxtSchema/flushSchemas')
-      expect(await store.dispatch('druxtSchema/getLabels', 'es')).toStrictEqual(
-        regenerated,
-      )
-      expect(hook).toHaveBeenCalledTimes(2)
-    })
-
-    test('in the browser, the built labels when the server route fails', async () => {
-      const fetch = jest.fn(async () => ({
-        ok: false,
-        status: 502,
-        headers: { get: () => null },
-      }))
-      const druxtSchema = plugin({
-        refresh: true,
-        files: { 'labels/es': spanish },
-        fetch,
-      })
-      expect(await druxtSchema.labels('es')).toStrictEqual(spanish)
-    })
-
-    test('in the browser, the server route', async () => {
-      const fetch = jest.fn(async (url) =>
-        url === '/site/_druxt/schema/labels%2Fes'
-          ? { ok: true, json: async () => ({ route: true }) }
-          : { ok: false, status: 404, headers: { get: () => null } },
-      )
-      const druxtSchema = plugin({
-        refresh: true,
-        files: { 'labels/es': spanish },
-        fetch,
-      })
-      expect(await druxtSchema.labels('es')).toStrictEqual({ route: true })
-    })
+  it('names the requested id when it and the default are both absent', async () => {
+    await expect(createSchemaService({ chunks, refreshed: async () => undefined }).import('node--none--teaser--view')).rejects.toThrow('No Druxt schema: node--none--teaser--view')
   })
 })

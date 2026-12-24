@@ -1,0 +1,73 @@
+import type { DruxtSchemaService, Schema } from './types'
+import { MISSING } from './missing'
+
+/** What `createSchemaService()` takes. */
+export interface SchemaServiceOptions {
+  /** The built schemas. Each is one lazy chunk. */
+  chunks: Record<string, () => Promise<Schema>>
+
+  /** Each other language's built schemas, by prefix, where Drupal translates the config. The rest are in `chunks`. */
+  localized?: Record<string, Record<string, () => Promise<Schema>>>
+
+  /** The ids of the displays that Drupal has but the build's `druxt.schema.filter` excluded. */
+  excluded?: readonly string[]
+
+  /**
+   * Gets a schema regenerated since the last cache clear.
+   *
+   * It resolves to MISSING when Drupal has none, and to undefined when the built chunk is to be used.
+   */
+  refreshed: (id: string, prefix?: string) => Promise<Schema | typeof MISSING | undefined>
+}
+
+/**
+ * Creates the `$druxtSchema` service, which gets a schema by id.
+ *
+ * It gives the regenerated schema where there is one, and the built schema otherwise. When Drupal has no display for
+ * the mode, it falls back to the `default` mode.
+ *
+ * A display that the build's filter excluded is not missing. For it, `import()` throws an error with `excluded` and
+ * the `id`, and never falls back.
+ *
+ * @param options - The built chunks, the excluded ids and the refresh.
+ * @returns The service.
+ */
+export const createSchemaService = ({ chunks, localized = {}, excluded = [], refreshed }: SchemaServiceOptions): DruxtSchemaService => {
+  // The error for a schema that does not exist, as opposed to one that failed to load.
+  const absent = (id: string) => Object.assign(new Error(`No Druxt schema: ${id}`), { absent: true })
+
+  const filtered = new Set(excluded)
+
+  // The error for a display that Drupal has, but that the filter left out of the build.
+  const excludedError = (id: string) => Object.assign(new Error(`Druxt schema excluded by druxt.schema.filter: ${id}`), { excluded: true, id })
+
+  const load = async (id: string, prefix?: string): Promise<Schema> => {
+    if (filtered.has(id)) throw excludedError(id)
+    const schema = await refreshed(id, prefix)
+    if (schema === MISSING) throw absent(id)
+    if (schema) return schema
+
+    // Use the language's own schema where Drupal translates its config, and the default language's otherwise.
+    const chunk = (prefix && localized[prefix]?.[id]) || chunks[id]
+    if (!chunk) throw absent(id)
+    return chunk()
+  }
+
+  return {
+    async import(id: string, prefix?: string): Promise<Schema> {
+      try {
+        return await load(id, prefix)
+      } catch (err) {
+        const parts = id.split('--')
+        if (!(err as { absent?: boolean }).absent || parts[parts.length - 2] === 'default') throw err
+        parts[parts.length - 2] = 'default'
+        try {
+          return await load(parts.join('--'), prefix)
+        } catch (fallback) {
+          // Neither schema exists, so the error names the one that was asked for.
+          throw (fallback as { absent?: boolean }).absent ? absent(id) : fallback
+        }
+      }
+    },
+  }
+}
