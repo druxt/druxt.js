@@ -10,8 +10,10 @@ const SECRET_QUERY_KEYS = new Set(['token', 'access_token', 'refresh_token', 'co
  * The user name and password are removed, and the values of the secret query keys are emptied. Other query values
  * pass as sent. A URL with nothing to remove is returned exactly as it was.
  *
+ * Nothing can be found in a URL that does not parse, so none of it is returned.
+ *
  * @param href - The URL, absolute or a path.
- * @returns The URL without its secrets.
+ * @returns The URL without its secrets, or a fixed text for a URL that does not parse.
  */
 export const listenerUrl = (href: string): string => {
   try {
@@ -32,7 +34,7 @@ export const listenerUrl = (href: string): string => {
     }
     return absolute ? url.href : `${url.pathname}${url.search}${url.hash}`
   } catch {
-    return href
+    return '(a URL that does not parse)'
   }
 }
 
