@@ -186,6 +186,29 @@ describe('the console summary', () => {
 
   const out = () => ({ info: vi.fn(), group: vi.fn(), groupCollapsed: vi.fn(), groupEnd: vi.fn(), log: vi.fn() })
 
+  it('prints what a channel already holds when the watcher starts after the page has settled', () => {
+    const devtools = createDruxtDevtools()
+    devtools.emit({ type: 'page', path: '/recipes' })
+    devtools.emit({ type: 'module:missing', module: module('1') })
+    devtools.emit({ type: 'quiet', error: { id: 'a', component: 'DruxtField', summary: '404: Not Found' } })
+    const console = out()
+    const stop = watchDruxtDevtoolsSummary(devtools, { console })
+    vi.advanceTimersByTime(1000)
+    expect(console.groupCollapsed).toHaveBeenCalledWith('Druxt: 1 default in use on /recipes')
+    expect(console.group).toHaveBeenCalledWith('Druxt: 1 quiet error on /recipes')
+    stop()
+
+    // A channel with nothing to report prints nothing, and a stopped watcher leaves no timer.
+    const quiet = out()
+    const stopQuiet = watchDruxtDevtoolsSummary(createDruxtDevtools(), { console: quiet })
+    vi.advanceTimersByTime(1000)
+    expect([quiet.info, quiet.group, quiet.groupCollapsed, quiet.log].every((print) => print.mock.calls.length === 0)).toBe(true)
+    const late = watchDruxtDevtoolsSummary(createDruxtDevtools(), { console: quiet })
+    late()
+    stopQuiet()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('prints the defaults in use per page in a collapsed group, and quiet errors apart in an open one', () => {
     const devtools = createDruxtDevtools()
     const console = out()
