@@ -336,7 +336,8 @@ const languageClients = new Map<string, Promise<DruxtClient>>()
  *
  * The language read comes first in a build, and every module waits on it. A Drupal that takes the connection and
  * never answers would hold the build for good. Each of its requests is aborted after `buildRead.timeout`, and fails
- * as a request that never reached Drupal does. A caller's own signal is kept.
+ * as a request that never reached Drupal does. The limit covers the response's body as well as its headers. A caller's
+ * own signal is kept.
  *
  * The build's other reads have no such limit. A schema build asks for many resources at once, and a slow Drupal
  * answers them in turn, each later than the one before.
@@ -349,7 +350,13 @@ const languageClientOptions = (options: DruxtOptions): Record<string, unknown> =
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(new Error(`Drupal did not answer in ${buildRead.timeout / 1000} seconds.`)), buildRead.timeout)
     try {
-      return await send(input, { ...init, signal: controller.signal })
+      const response = await send(input, { ...init, signal: controller.signal })
+      // A status no response can be built with is handed on as it came.
+      if (response.status < 200 || response.status > 599) return response
+      // The body is read inside the limit. Fetch answers once the headers are in, and a body that stalls after them
+      // would hold the build as a silent connection does.
+      const body = await response.arrayBuffer()
+      return new Response(body.byteLength ? body : null, { status: response.status, statusText: response.statusText, headers: response.headers })
     } finally {
       clearTimeout(timer)
     }
@@ -703,6 +710,14 @@ export default defineNuxtModule<DruxtOptions>({
       if (!options.auth.scope) {
         logger.warn('DRUXT_E01004: druxt.auth signs visitors in with no druxt.auth.scope. On Simple OAuth 6 a token holds only the roles its scopes name, so a signed-in editor reads less than an anonymous visitor, and Drupal refuses what anonymous may read. Set druxt.auth.scope to the scopes of the roles your editors need, separated by spaces.')
       }
+    }
+
+    // `druxt.headers` is a client option: both sides' clients send it, so it is in the public runtime config, and
+    // every page holds it. A credential set there is one every visitor is given.
+    const credentialHeaders = Object.keys((options as { headers?: Record<string, unknown> }).headers || {})
+      .filter((name) => ['authorization', 'proxy-authorization', 'cookie'].includes(name.toLowerCase()))
+    if (credentialHeaders.length) {
+      logger.warn(`DRUXT_E01009: ${credentialHeaders.map((name) => `druxt.headers.${name}`).join(' and ')} ${credentialHeaders.length > 1 ? 'are' : 'is'} sent by the browser as well as the server, so every page contains ${credentialHeaders.length > 1 ? 'them' : 'it'}. Set a header there only when every visitor may hold it, such as the password of a staging site. For the build's own reads, use druxt.build.auth.`)
     }
 
     // The options are split once. The secrets go into the private runtime config, on the server only. Everything else
