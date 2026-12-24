@@ -316,7 +316,7 @@ Each settings function takes a connection name, `default` unless named. Other co
 ### Writing a settings fetcher
 
 - It registers its own option with `addDruxtDefaults()` from `@druxt/core/kit`.
-- For a source that resolves by Consumer, it falls back to the connection's Consumer, which the client exposes as `consumer.id`.
+- For a source that resolves by Consumer, it falls back to the connection's Consumer. `connectionsFrom()` from `@druxt/client` gives that one, as `connections.default.consumer`.
 - The module writes what it reads with `storeDrupalSettings()`, as above.
 
 ## Signing in
