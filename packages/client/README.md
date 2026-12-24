@@ -149,7 +149,7 @@ With `auth.session`, the site's server stores the tokens in httpOnly cookies and
 
 - `get()` and the resource methods throw a formatted error when a request fails. Its message has the status, the URL and the detail of Drupal's first JSON:API error. The response is on `error.response`.
 - `request()` throws for any status but a 2xx. Pass `validateStatus` in its options to choose which statuses throw.
-- `request()` takes fetch's `redirect` option. With `manual`, a redirect is the answer, and no request goes to where it points. The client's own token requests use it, so a sign-in's form is never sent on. A token URL that answers with a redirect fails the sign-in.
+- `request()` takes fetch's `redirect` option. With `manual`, a redirect is the answer, and no request goes to where it points. The client's own token requests use it, so a sign-in's form is never sent on. A token URL that answers with a redirect fails the sign-in, and the client logs what to set.
 - `checkPermissions(response)` throws a `DruxtPermissionsError` when Drupal omitted resources and named the permissions they need. Its `permissions` lists them. When Drupal names none, it doesn't throw, so read `omittedResources()` to see what is missing.
 - `isSuperseded(error)` tells an error for a replaced session from a failure. See [Auth](#auth).
 

@@ -142,7 +142,7 @@ export interface DruxtAuthOptions {
   scope?: string
   /** The token endpoint, `/oauth/token` by default. */
   tokenUrl?: string
-  /** The confidential Consumer's token URL, when it is not `tokenUrl`. */
+  /** The confidential Consumer's token URL, when it is not `tokenUrl`. The code grant is never made there. */
   passwordTokenUrl?: string
   /** The authorization endpoint, `/oauth/authorize` by default. */
   authorizeUrl?: string
