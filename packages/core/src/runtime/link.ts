@@ -26,6 +26,9 @@ const call = (handler: unknown, event: Event): void => {
  * - A custom NuxtLink sets up no prefetch of its own. So the link prefetches its page when the visitor points at it
  *   or focuses it, whenever the site's NuxtLink prefetches at all.
  * - The prefetch NuxtLink makes when a link scrolls into view is the one this link does not make.
+ * - On Nuxt 4.4, NuxtLink gives a custom link no say on prefetching. There the link prefetches once on pointing or
+ *   focus, whatever the site's NuxtLink prefetch setting is.
+ * - A link with a `target` other than `_self` is left to the browser to follow, in the frame or window it names.
  *
  * Classes:
  *
@@ -78,7 +81,10 @@ export const druxtLink = (to: string, attrs: Record<string, unknown>, children: 
         ...rest,
         onClick: (event: MouseEvent) => {
           call(onClick, event)
-          if (!event.defaultPrevented) return navigate(event)
+          // A target other than this window is the browser's to follow: a parent frame, the top window or a named
+          // one. The router would change this frame's route in its place.
+          const elsewhere = typeof rest.target === 'string' && rest.target !== '' && rest.target.toLowerCase() !== '_self'
+          if (!event.defaultPrevented && !elsewhere) return navigate(event)
         },
         onPointerenter: (event: PointerEvent) => {
           call(onPointerenter, event)

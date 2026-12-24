@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, open, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createError, defineEventHandler, getRequestHeader, getRequestIP, readBody } from 'h3'
 import { DruxtTemplateError, renderTemplate, templatePath, validateTemplateRequest } from '../runtime/utils/template'
@@ -54,9 +54,19 @@ export const templateRoute = (componentsDir: string) => defineEventHandler(async
   const exists = () => createError({ statusCode: 409, statusMessage: `${file} exists already.` })
   if (existsSync(file)) throw exists()
   await mkdir(dirname(file), { recursive: true })
-  // The check is not the write. Another request may make the file in between, and `wx` never writes over it.
-  await writeFile(file, renderTemplate(request), { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
+  // The check is not the write. Another request may make the file in between, and `wx` never opens one that exists.
+  const handle = await open(file, 'wx').catch((error: NodeJS.ErrnoException) => {
     throw error.code === 'EEXIST' ? exists() : error
   })
+  try {
+    await handle.writeFile(renderTemplate(request))
+  } catch (error) {
+    // A write that fails part way, as on a full disk, would leave a file cut short, and every later request would be
+    // answered 409 for it. This request made the file, so it takes it away again.
+    await handle.close().catch(() => {})
+    await rm(file, { force: true })
+    throw error
+  }
+  await handle.close()
   return { file }
 })

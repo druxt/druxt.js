@@ -87,7 +87,8 @@ export default defineComponent({
     }, this.$slots)
 
     const wrapper = this.wrapper
-    return typeof wrapper === 'object' && wrapper.component
+    // `null` is an object to `typeof`, and is no wrapper.
+    return wrapper && typeof wrapper === 'object' && wrapper.component
       ? h(resolveDynamicComponent(wrapper.component) as Component | string, { ...wrapper.propsData }, [module])
       : module
   },

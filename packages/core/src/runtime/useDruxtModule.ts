@@ -586,6 +586,8 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
       const result = await pipeline()
       if (dataKey() !== key) return
       asyncData.data.value = result
+      // As Nuxt's own run does: the error of a read before this one is not this one's.
+      asyncData.error.value = undefined
     } catch (err) {
       if (dataKey() !== key) return
       asyncData.error.value = err as typeof asyncData.error.value
@@ -728,6 +730,9 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     const element = !!option.component || Object.keys(elementProps).length > 0
     const tag = option.component ? resolveDynamicComponent(option.component) as Component : 'div'
     const wrap = (child: VNode): VNode => element ? h(tag, elementProps, [child]) : child
+    // The wrapper as the module's instance registered it. A module that renders this function as a component runs
+    // it in a child's context, where a name resolves only against what the app registered.
+    const registeredOrGlobal = (component: string): Component => registered(component) || resolveDynamicComponent(component) as Component
 
     const error = asyncData.error.value
     // Only development shows a failure. A production build renders no markup for one, as DruxtDebug renders none.
@@ -758,14 +763,17 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     // A wrapper with no root element of its own, as the bundled block wrappers are. The module's element goes around
     // it, through DruxtWrapper. Its classes and the site's attributes then land on one element, and none is lost.
     if (ownsWrapper && payload.rootless && is !== 'DruxtWrapper') {
-      const inner = h(resolveDynamicComponent(is) as Component, { ...delivered, ...listeners }, renderSlots())
+      const inner = h(registeredOrGlobal(is), { ...delivered, ...listeners }, renderSlots())
       // The site's other attributes, such as a role or aria and data attributes, go on the element too, because the
       // wrapper has no root to take them. DruxtWrapper adds the site's class, id and style itself.
       const site = Object.fromEntries(Object.entries(ctx.attrs).filter(([key]) => !['class', 'id', 'style'].includes(key) && !/^on[A-Z]/.test(key)))
-      const rootless = Object.keys(site).length ? { ...moduleRoot, moduleAttrs: { ...rootAttrs, ...site } } : moduleRoot
+      // The wrapper has no root to take the site's listeners either. With an element of the module's own, Vue puts
+      // them on that. With none, they go on DruxtWrapper's element here, so each is heard once.
+      const heard = element ? {} : Object.fromEntries(Object.entries(ctx.attrs).filter(([key]) => /^on[A-Z]/.test(key) && key !== 'onUpdate:modelValue'))
+      const rootless = Object.keys({ ...site, ...heard }).length ? { ...moduleRoot, moduleAttrs: { ...rootAttrs, ...site, ...heard } } : moduleRoot
       return wrap(h(resolveDynamicComponent('DruxtWrapper') as Component, rootless, { default: () => [inner] }))
     }
     const root = rootAttrs ? (is === 'DruxtWrapper' ? moduleRoot : rootAttrs) : {}
-    return wrap(h(resolveDynamicComponent(is) as Component, { ...root, ...delivered, ...listeners }, renderSlots()))
+    return wrap(h(registeredOrGlobal(is), { ...root, ...delivered, ...listeners }, renderSlots()))
   }
 }

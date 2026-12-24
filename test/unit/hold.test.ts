@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createStorage } from 'unstorage'
 import { createDruxtConfigHold } from '../../packages/core/src/runtime/server/hold'
+import { drupalSettingsStorageKey } from '../../packages/core/src/runtime/utils/drupal-settings'
 import type { DruxtConfigHoldOptions } from '../../packages/core/src/runtime/server/hold'
 
 const FORMATS = [{ type: 'date_format--date_format', id: 'f1', attributes: { drupal_internal__id: 'medium', pattern: 'D, m/d/Y - H:i' } }]
@@ -47,6 +48,20 @@ describe('createDruxtConfigHold()', () => {
       expect(() => createDruxtConfigHold({ storage: createStorage(), buildId: 'b1', name, read: async () => ({ value: [] }) }), name).toThrow(TypeError)
     }
     expect(() => createDruxtConfigHold({ storage: createStorage(), buildId: 'b1', name: 'date-formats_2.x', read: async () => ({ value: [] }) })).not.toThrow()
+  })
+
+  // Druxt keeps Drupal's settings in the same storage, under `settings:` and `decoupled-settings:`. A hold of either
+  // name would sweep them on its clear.
+  it('refuses a name Druxt keeps its own entries under, and leaves those entries', async () => {
+    const storage = createStorage()
+    const key = drupalSettingsStorageKey('default')
+    await storage.setItem(key, { public: { siteUrl: 'https://site.test' } })
+    for (const name of [key.split(':')[0]!, 'decoupled-settings']) {
+      expect(() => createDruxtConfigHold({ storage, buildId: 'b1', name, read: async () => ({ value: [] }) }), name).toThrow(TypeError)
+    }
+    expect(await storage.getItem(key)).toEqual({ public: { siteUrl: 'https://site.test' } })
+    // A name that only starts like one of them is another hold's.
+    expect(() => createDruxtConfigHold({ storage, buildId: 'b1', name: 'settings-menu', read: async () => ({ value: [] }) })).not.toThrow()
   })
 
   it('shares one read between concurrent renders', async () => {
