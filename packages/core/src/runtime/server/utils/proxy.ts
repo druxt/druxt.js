@@ -87,14 +87,18 @@ export const proxyTarget = (path: string, baseUrl: string, routes: readonly stri
  * from the root, such as `/cms/node/1`, below the base path of a Drupal that has one. Any other location is left as
  * Drupal sent it.
  *
+ * On a site below a path, such as `/app/`, the moved path is below it too.
+ *
  * @param location - The `Location` Drupal sent.
  * @param baseUrl - Drupal's base URL.
+ * @param mount - The path the site is served below, its `app.baseURL`.
  *
  * @example @lang ts
  * proxyLocation('https://drupal.test/user/1?check_logged_in=1', 'https://drupal.test')
  * // '/user/1?check_logged_in=1'
  */
-export const proxyLocation = (location: string, baseUrl: string): string => {
+export const proxyLocation = (location: string, baseUrl: string, mount = ''): string => {
+  const root = trimEndSlashes(mount)
   let base: URL
   let url: URL
   try {
@@ -103,15 +107,15 @@ export const proxyLocation = (location: string, baseUrl: string): string => {
   } catch {
     return location
   }
-  // A path from the root is Drupal's own. Below Drupal's base path, it is not the path on this site.
-  const rooted = base.pathname !== '/' && /^\/(?![/\\])/.test(location)
+  // A path from the root is Drupal's own. When Drupal or the site is below a path, it is not the path on this site.
+  const rooted = (base.pathname !== '/' || root !== '') && /^\/(?![/\\])/.test(location)
   // Any other location is rewritten only when written as an absolute URL. A relative one also resolves on Drupal's
   // host here, but it is left as Drupal sent it.
   if (!rooted && !/^[a-z][a-z\d+.-]*:|^\/\//i.test(location)) return location
   if (url.origin !== base.origin || !(`${url.pathname}/`.startsWith(base.pathname))) return location
   // The path keeps one leading slash. A path such as `//elsewhere.test/x` on Drupal then stays on this site, and
   // does not name a host.
-  return `/${url.pathname.slice(base.pathname.length).replace(/^[/\\]+/, '')}${url.search}${url.hash}`
+  return `${root}/${url.pathname.slice(base.pathname.length).replace(/^[/\\]+/, '')}${url.search}${url.hash}`
 }
 
 /** What the site knows about a request from its own connection, not from the request's headers. */
@@ -125,18 +129,31 @@ export interface ProxyClient {
 const HOP_HEADERS = ['te', 'trailer', 'proxy-authorization', 'proxy-authenticate', 'proxy-connection']
 
 /**
+ * The headers of Drupal's response that stop at the proxy.
+ *
+ * They are the headers for one hop: `Connection` and each header it names, and `Keep-Alive`, `Proxy-Authenticate`,
+ * `Proxy-Connection`, `TE`, `Trailer`, `Transfer-Encoding` and `Upgrade`.
+ *
+ * @param connection - The response's `Connection` header.
+ * @returns The names, in lower case.
+ */
+export const responseHopHeaders = (connection?: string | null): string[] =>
+  [...new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', ...HOP_HEADERS, ...(connection || '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean)])]
+
+/**
  * The headers to send Drupal.
  *
  * They are the request's own headers, with the forwarding headers replaced. A browser could forge those, so:
  *
  * - `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` are set from the site's own view of the request.
- * - `X-Forwarded-Port`, `X-Forwarded-Server` and `X-Real-IP` are dropped.
+ * - Every other `X-Forwarded-*` header is dropped, such as `X-Forwarded-Port` and `X-Forwarded-Prefix`. So is
+ *   `X-Real-IP`.
  * - `Forwarded` is dropped.
  *
  * Behind a front proxy the site trusts, `trustForwarded` changes this:
  *
  * - The inbound `X-Forwarded-For` chain is kept, and the client is added to it.
- * - `X-Forwarded-Port`, `X-Forwarded-Server` and `X-Real-IP` are kept.
+ * - The other `X-Forwarded-*` headers and `X-Real-IP` are kept.
  * - The caller passes the inbound host and protocol in `client`.
  * - `Forwarded` is still dropped.
  *
@@ -154,18 +171,6 @@ const HOP_HEADERS = ['te', 'trailer', 'proxy-authorization', 'proxy-authenticate
  * forwardedHeaders({ 'x-forwarded-for': '1.2.3.4' }, { ip: '10.0.0.1', host: 'site.test', protocol: 'https' })
  * // { 'x-forwarded-for': '10.0.0.1', 'x-forwarded-host': 'site.test', 'x-forwarded-proto': 'https' }
  */
-/**
- * The headers of Drupal's response that stop at the proxy.
- *
- * They are the headers for one hop: `Connection` and each header it names, and `Keep-Alive`, `Proxy-Authenticate`,
- * `Proxy-Connection`, `TE`, `Trailer`, `Transfer-Encoding` and `Upgrade`.
- *
- * @param connection - The response's `Connection` header.
- * @returns The names, in lower case.
- */
-export const responseHopHeaders = (connection?: string | null): string[] =>
-  [...new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', ...HOP_HEADERS, ...(connection || '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean)])]
-
 export const forwardedHeaders = (headers: Record<string, string | undefined>, client: ProxyClient, trustForwarded = false, connection?: string): Record<string, string> => {
   const sent: Record<string, string> = {}
   const hop = new Set([...HOP_HEADERS, ...(connection || '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean)])
@@ -175,7 +180,7 @@ export const forwardedHeaders = (headers: Record<string, string | undefined>, cl
     if (hop.has(name.toLowerCase())) continue
     if (/^x-forwarded-for$/i.test(name)) chain = value
     if (/^(?:x-forwarded-(?:for|host|proto)|forwarded)$/i.test(name)) continue
-    if (!trustForwarded && /^(?:x-forwarded-(?:port|server)|x-real-ip)$/i.test(name)) continue
+    if (!trustForwarded && /^(?:x-forwarded-.+|x-real-ip)$/i.test(name)) continue
     sent[name.toLowerCase()] = value
   }
   const chained = trustForwarded && chain?.trim() ? [chain.trim(), client.ip].filter(Boolean).join(', ') : client.ip
@@ -208,25 +213,30 @@ export const hostname = (host: string): string => {
  * Drupal's host is matched with or without a leading dot, and in any case. Any other domain is left as it is.
  *
  * A `Path` at or below Drupal's base path is moved to the same path on the site, so `/cms` becomes `/`. The browser
- * asks the site for `/jsonapi`, and would never send back a cookie for `/cms`. Any other path is left as it is.
+ * asks the site for `/jsonapi`, and would never send back a cookie for `/cms`. On a site below a path, such as
+ * `/app/`, the moved path is below it too. Any other path is left as it is.
  *
  * @param cookie - One `Set-Cookie` header.
  * @param backend - Drupal's host name.
  * @param site - The site's host name.
  * @param basePath - The path of Drupal's base URL, such as `/cms`. Empty or `/` when Drupal is at the root.
+ * @param mount - The path the site is served below, its `app.baseURL`.
  *
  * @example @lang ts
  * proxyCookie('s=1; Domain=.Drupal.test; Path=/', 'drupal.test', 'site.test')
  * // 's=1; Domain=site.test; Path=/'
  */
-export const proxyCookie = (cookie: string, backend: string, site: string, basePath = ''): string => {
+export const proxyCookie = (cookie: string, backend: string, site: string, basePath = '', mount = ''): string => {
   const base = trimEndSlashes(basePath)
+  const root = trimEndSlashes(mount)
   return cookie
     .replace(/(;\s*domain=)([^;]*)/gi, (match, prefix: string, domain: string) =>
       domain.trim().replace(/^\./, '').toLowerCase() === backend.toLowerCase() ? `${prefix}${site}` : match)
     .replace(/(;\s*path=)([^;]*)/gi, (match, prefix: string, value: string) => {
       const path = value.trim()
-      return base && (path === base || path.startsWith(`${base}/`)) ? `${prefix}${path.slice(base.length) || '/'}` : match
+      if (!path.startsWith('/') || !`${path}/`.startsWith(`${base}/`)) return match
+      const below = path.slice(base.length)
+      return `${prefix}${`${root}${below === '/' ? '' : below}` || '/'}`
     })
 }
 
@@ -339,6 +349,9 @@ export const sessionHeaders = (headers: Record<string, string>, session: boolean
  *
  * Another resource's document stays. A write elsewhere, such as the token route, makes nothing stale. Caches on
  * other processes are Purge's job.
+ *
+ * The entries of every connection are tested, whatever their host. Two base URLs can be one Drupal's, as with a site
+ * that has a domain for each section. An entry dropped without need is read again.
  *
  * The path is read as a URL resolves it, as Drupal gets it. So `/jsonapi/node/recipe/./<uuid>` is a write to that
  * recipe.

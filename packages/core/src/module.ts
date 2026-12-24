@@ -183,6 +183,9 @@ export interface DruxtOptions {
    * - `maxSize` bounds each cache area, in bytes. It is 50 MB by default.
    * - `vary` lists request headers that change Drupal's answer when its `Vary` header does not name them.
    * - `secret` turns on `POST /api/_druxt/cache/clear`. Prefer NUXT_DRUXT_CACHE_SECRET at runtime.
+   *
+   * `false` also leaves out the clear route. The config the modules hold, such as the schema and the date formats, is
+   * still held, until the server restarts.
    */
   cache?: false | { content?: boolean, maxSize?: number, ttl?: number, sessionCookie?: string, vary?: string[], secret?: string }
   /** Sign-in through Drupal's Simple OAuth. See `DruxtAuthModuleOptions`. */
@@ -452,7 +455,7 @@ const warnOnce = (message: string): void => {
  * Reads Drupal's languages and their URL prefixes, at build, through the build client.
  *
  * Drupal keeps the prefixes in `language.negotiation`, which no JSON:API resource holds. So they are read from Drupal's
- * own answers. The questions are asked without credentials, so no negotiator by user or session takes part:
+ * own answers. The questions are asked without signing in, so no negotiator by user or session takes part:
  *
  * - An unprefixed request is answered in the default language, which Drupal names in its `Content-Language` header. The
  *   index's `self` link carries that language's prefix, which is empty when it has none.

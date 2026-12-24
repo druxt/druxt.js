@@ -331,7 +331,8 @@ export class DruxtAuth {
     // The code grant is always made at `tokenUrl`. One Consumer can have both sign-ins, and a site's route for the
     // password grant refuses a code when the browser holds the tokens.
     const code = fields.grant_type === 'authorization_code'
-    const url = confidential && !code && this.options.passwordTokenUrl ? this.options.passwordTokenUrl : this.options.tokenUrl
+    const option = confidential && !code && this.options.passwordTokenUrl ? 'passwordTokenUrl' : 'tokenUrl'
+    const url = this.options[option]!
 
     // Sent with `auth: false`, because a token request must not carry the user's token.
     //
@@ -342,12 +343,20 @@ export class DruxtAuth {
         const status = error.response?.status
         // A browser gives the status 0 for a redirect it was told not to follow, and says nothing of where it points.
         if (status === 0 || (status && status >= 300 && status < 400)) {
-          error.message = `${this.client.url(url)} answered with a redirect, which a token request does not follow. Set \`auth.tokenUrl\`, or the Drupal base URL, to the address it redirects to.`
+          error.message = `${this.client.url(url)} answered with a redirect, which a token request does not follow. Set \`auth.${option}\`, or the Drupal base URL, to the address it redirects to.`
           // A sign-in page shows its visitor none of this, so it is logged for the site's developer.
           this.client.log.warn(error.message)
         }
         throw error
       })
+
+    // A 200 can be another page's, such as a login page a proxy sends in place of Drupal's answer. It holds no token,
+    // and stored it would read as a session. In session mode the answer has none by design: the site's server keeps it.
+    if (!this.session && (typeof data?.access_token !== 'string' || !data.access_token)) {
+      const message = `${this.client.url(url)} answered with no access token. Check that \`auth.${option}\` is Simple OAuth's token endpoint, or a route that returns its answer.`
+      this.client.log.warn(message)
+      throw new Error(message)
+    }
     return data
   }
 
