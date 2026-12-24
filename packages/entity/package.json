@@ -1,69 +1,56 @@
 {
-  "name": "druxt-entity",
-  "version": "0.30.0",
-  "description": "Drupal Display Mode powered Entity, Form and Field Druxt components.",
-  "keywords": [
-    "cms",
-    "decoupled",
-    "drupal",
-    "druxt",
-    "druxtjs",
-    "entity",
-    "entities",
-    "field",
-    "fields",
-    "headless",
-    "jsonapi",
-    "json:api",
-    "nuxt",
-    "nuxtjs",
-    "module",
-    "storybook",
-    "vue"
+  "name": "@druxt/entity",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "description": "Druxt entity for Nuxt 4: renders Drupal entities, forms and fields from their display schema as themeable Vue components.",
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || ^24.11.0 || >=26.0.0"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/module.ts",
+      "types": "./dist/module.d.mts",
+      "import": "./dist/module.mjs"
+    },
+    "./runtime": {
+      "source": "./src/runtime/index.ts",
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./types": {
+      "source": "./src/runtime/types.ts",
+      "types": "./dist/runtime/types.d.ts",
+      "import": "./dist/runtime/types.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/module.d.mts",
+  "files": [
+    "dist"
   ],
-  "homepage": "https://druxtjs.org",
-  "bugs": {
-    "url": "https://github.com/druxt/druxt.js/issues"
+  "scripts": {
+    "build": "nuxt-module-build build --sourcemap"
+  },
+  "dependencies": {
+    "@druxt/client": "workspace:^",
+    "@druxt/core": "workspace:^",
+    "@druxt/router": "workspace:^",
+    "@druxt/schema": "workspace:^",
+    "@nuxt/kit": "^4.4.4",
+    "consola": "^3.4.2",
+    "defu": "^6.1.4",
+    "drupal-jsonapi-params": "^2.3.2",
+    "h3": "^1.15.11",
+    "pinia": "^4.0.3"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.4.4"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/druxt/druxt.js",
     "directory": "packages/entity"
   },
-  "license": "MIT",
-  "author": "Stuart Clark <stuart@druxtjs.org>",
-  "exports": {
-    "./package.json": "./package.json",
-    ".": {
-      "require": "./dist/druxt-entity.ssr.js",
-      "import": "./dist/druxt-entity.esm.js"
-    },
-    "./components/*": "./dist/components/*"
-  },
-  "main": "dist/druxt-entity.ssr.js",
-  "module": "dist/druxt-entity.esm.js",
-  "files": [
-    "dist",
-    "templates",
-    "icon.svg",
-    "banner.svg"
-  ],
-  "dependencies": {
-    "deepmerge": "^4.3.1",
-    "drupal-jsonapi-params": "^2.3.2",
-    "druxt": "^0.26.0",
-    "druxt-router": "^0.33.0",
-    "druxt-schema": "^0.13.0"
-  },
-  "devDependencies": {
-    "druxt-test-utils": "^0.2.16",
-    "vuex": "^3.6.2"
-  },
-  "peerDependencies": {
-    "vue": "^2.7.14",
-    "vuex": "^3.6.2"
-  },
-  "publishConfig": {
-    "access": "public"
-  }
+  "license": "MIT"
 }
