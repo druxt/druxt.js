@@ -1,43 +1,18 @@
-import { DruxtEntityNuxtModule } from './nuxtModule'
-
-/**
- * The Nuxt.js module function.
- *
- * Installs the module functionality in a Nuxt application.
- *
- * @type {Function}
- * @exports default
- * @name DruxtEntityNuxtModule
- * @see {@link ./nuxtModule|DruxtEntityNuxtModule}
- * @see https://druxtjs.org/modules/entity
- *
- * @example <caption>nuxt.config.js</caption> @lang js
- * module.exports = {
- *   modules: [
- *     'druxt-entity'
- *   ],
- *   druxt: {
- *     baseUrl: 'https://api.umami.demo.druxtjs.org'
- *   }
- * }
- */
-export default DruxtEntityNuxtModule
-
-/**
- * Vue.js mixins.
- *
- * @type {object}
- * @exports DruxtEntityMixins
- * @see {@link ./mixins|DruxtEntityMixins}
- * @see {@link ./mixins/entity|DruxtEntityMixin}
- * @see {@link ./mixins/field|DruxtFieldMixin}
- */
-export * from './mixins'
-
-/**
- * Warns, once, that something this package has deprecated is in use. The
- * package's own components use it.
- *
- * @private
- */
-export { deprecated } from './deprecate'
+// Runtime exports, kept apart from the Nuxt module so the browser bundle never imports @nuxt/kit.
+export type * from './types'
+export { druxtEntityFormButtonsProps, druxtEntityProps, druxtFieldProps } from './props'
+export { useDruxtEntity } from './composables'
+export type { DruxtEntityWrapperProps, UseDruxtEntity } from './composables'
+export { DRUXT_FIELD_ENTITY, entityContract, failureText } from './contract'
+export type { DruxtEntityContract, DruxtEntityContractProps, DruxtEntityDisplayHeld, DruxtEntityHeld, DruxtEntitySchemaNotice, EntityContractOptions } from './contract'
+export { getQuery, isEmpty } from './query'
+export { buildFields, matchesField } from './fields'
+export type { BuildFieldsContext } from './fields'
+export { classesFor, DRUXT_BASE_FIELD_LABELS, DRUXT_ENTITY_BASE_FIELD_LABELS, isMultiple, itemsFor, kindOf, labelFor, labelKeyFor } from './field'
+export type { DruxtFieldKind, DruxtFieldLabel } from './field'
+export { applyDisplay, resolveFormatterSettings } from './formatters'
+export type { DruxtFieldDisplay } from './formatters'
+export { formatNamedDate, formatPhpDate, timeAgo } from './date-output'
+export type { DateLocale, NamedDateOptions } from './date-output'
+export { DRUXT_FORMATTERS, DRUXT_WIDGETS } from './field-plugins'
+export type { DruxtPluginCoverage, DruxtWidgetKind } from './field-plugins'
