@@ -2,7 +2,7 @@ import { DruxtAuth, refreshRefused } from './auth'
 import { JsonApiIndexCache } from './jsonApiIndex'
 import type { FetchedIndex } from './jsonApiIndex'
 import { headersHaveCredentials, lifetimeLeft, rememberLifetime } from './cacheHeaders'
-import { cachedRequest, clearHttpCache, derive } from './httpCache'
+import { cachedRequest, clearHttpCache, derive, lifetimeOf } from './httpCache'
 import type { HttpCacheEntry, HttpCacheHeaders, HttpCacheOptions, HttpCacheResponse } from './httpCache'
 import { DruxtPermissionsError, isSuperseded } from './errors'
 import type { ErrorLike, RequestError } from './errors'
@@ -250,11 +250,15 @@ export class DruxtClient {
   /**
    * Gets how long a document this client fetched may still be cached.
    *
+   * A document in the server cache has the time the cache keeps it for. That is never more than `cache.ttl`. Any other
+   * document has the time its response's `Cache-Control` gives.
+   *
    * @param document - A JSON:API document returned by this client.
-   * @returns The seconds left, from the response's `Cache-Control`. 0 when it may not be cached, or is unknown.
+   * @returns The seconds left. 0 when it may not be cached, or is unknown.
    */
   cacheLifetime(document: unknown): number {
-    return lifetimeLeft(document)
+    const entry = this.cacheEntry(document)
+    return entry ? lifetimeOf({ entry }) : lifetimeLeft(document)
   }
 
   /**

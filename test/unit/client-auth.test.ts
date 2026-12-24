@@ -796,6 +796,41 @@ describe('refresh and retry', () => {
     expect(warn).toHaveBeenCalledExactlyOnceWith(error.message)
   })
 
+  // A password sign-in can go to a token URL of its own. Setting `auth.tokenUrl` would not change that one.
+  it('names the option that holds the URL that redirects', async () => {
+    const redirects = () => new Response(null, { status: 308, headers: { Location: 'https://drupal.test/token' } })
+    const { fetch } = drupal({ 'POST /api/password-token': redirects, 'POST /oauth/token': redirects })
+    const { auth, log } = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt', passwordTokenUrl: '/api/password-token' } })
+    vi.spyOn(log, 'warn').mockImplementation(() => {})
+    const password = await auth!.loginWithPassword({ username: 'editor', password: 'pw' }).catch((error: unknown) => error) as Error
+    expect(password.message).toContain(`${BASE_URL}/api/password-token answered with a redirect`)
+    expect(password.message).toContain('`auth.passwordTokenUrl`')
+    expect(password.message).not.toContain('`auth.tokenUrl`')
+    const code = await auth!.exchangeCode({ code: 'c', verifier: 'v', redirectUri: 'https://site.test/callback' }).catch((error: unknown) => error) as Error
+    expect(code.message).toContain('`auth.tokenUrl`')
+  })
+
+  // A 200 that is not Simple OAuth's, such as a login page or a proxy's own answer, holds no token.
+  it.each([
+    ['an empty object', () => json({})],
+    ['an empty token', () => json({ access_token: '', expires_in: 300 })],
+    ['a token that is not text', () => json({ access_token: { value: 'access-2' } })],
+    ['a page', () => new Response('<html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } })],
+    ['no body', () => new Response(null, { status: 204 })],
+  ])('fails a sign-in answered with %s, and holds no session', async (_, answer) => {
+    const { fetch } = drupal({ 'POST /oauth/token': answer })
+    const { auth } = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } })
+    await expect(auth!.loginWithPassword({ username: 'editor', password: 'pw' })).rejects.toThrow('answered with no access token')
+    expect([auth!.loggedIn, auth!.accessToken]).toEqual([false, undefined])
+  })
+
+  it('fails a refresh answered with no access token, and keeps the session', async () => {
+    const { fetch } = drupal({ 'POST /oauth/token': () => json({}) })
+    const { auth } = signedIn(fetch)
+    await expect(auth.refresh()).rejects.toThrow('answered with no access token')
+    expect([auth.accessToken, auth.refreshToken]).toEqual(['access-1', 'refresh-1'])
+  })
+
   it('leaves the message of any other failed token request as it was', async () => {
     const { fetch } = drupal({ 'POST /oauth/token': () => json({ error: 'invalid_grant' }, 401) })
     const { auth } = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } })

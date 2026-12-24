@@ -168,7 +168,8 @@ describe('clientOptions from a connection', () => {
     // The browser's own auth options keep it required.
     expectTypeOf<DruxtPublicAuthOptions['clientId']>().toEqualTypeOf<string>()
     expectTypeOf<NonNullable<DruxtConnectionConfig['browser']>['clientId']>().toEqualTypeOf<string | undefined>()
-    const flat = clientOptions({ baseUrl: BASE_URL, auth: { scope: 'read' } as never, build: { auth: { clientId: 'b' } } })
+    // The flat config may leave it out as well: `build.auth` names the Consumer.
+    const flat = clientOptions({ baseUrl: BASE_URL, auth: { scope: 'read' }, build: { auth: { clientId: 'b' } } })
     expect(flat.auth).toEqual({ scope: 'read', clientId: 'b' })
   })
 

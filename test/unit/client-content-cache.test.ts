@@ -85,6 +85,20 @@ describe('the content cache', () => {
     expect(fetches()).toBe(2)
   })
 
+  it('reports the time a stored document is kept for, when cache.ttl is less than Drupal\'s max-age', async () => {
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValue(1000)
+    const short = client(drupal(), { content: true, ttl: 60 })
+    const { data } = await short.get(page)
+    expect(short.cacheLifetime(data)).toBe(60)
+    now.mockReturnValue(1000 + 20 * 1000)
+    expect(short.cacheLifetime((await short.get(page)).data)).toBe(40)
+    expect(fetches()).toBe(1)
+    // A client that keeps nothing still reads Drupal's own headers.
+    const plain = client(drupal(), false)
+    expect(plain.cacheLifetime((await plain.get(page)).data)).toBe(300)
+  })
+
   it('keeps a credentialed client out: a token, a session cookie, Druxt\'s own token cookie, or credentials on the request', async () => {
     await client(drupal(), { content: true }, { headers: { Authorization: 'Bearer token' } }).get(page)
     await client(drupal(), { content: true }, { headers: { cookie: 'SESS0123456789abcdef0123456789abcdef=abc' } }).get(page)
