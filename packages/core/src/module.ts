@@ -318,7 +318,12 @@ export const getLanguages = (options: DruxtOptions): Promise<DruxtLanguage[]> =>
     reads = buildLanguageReads.get(nuxt) || new Map()
     buildLanguageReads.set(nuxt, reads)
   }
-  const key = `${trimEndSlashes(options.baseUrl)} ${normalEndpoint(options.endpoint)}`
+  // The `prefixes` option decides the answer, so it is part of the key, as on 1.x. A caller that gives other
+  // prefixes reads for itself.
+  const given = Object.entries((options.prefixes as Record<string, unknown> | undefined) || {})
+    .filter(([, prefix]) => typeof prefix === 'string')
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  const key = `${trimEndSlashes(options.baseUrl)} ${normalEndpoint(options.endpoint)} ${JSON.stringify(given)}`
   let read = reads.get(key)
   if (!read) {
     read = readLanguages(options)
