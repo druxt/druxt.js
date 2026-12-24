@@ -236,7 +236,12 @@ export interface DruxtDevtoolsSnapshot {
   timeline: DruxtDevtoolsTimelineEvent[]
 }
 
-/** A quiet failure that is not a module's own, such as a standalone field the display does not show. */
+/**
+ * A quiet failure, as the Quiet section and the summary list it.
+ *
+ * A host sends one for a failure with no module, such as a standalone field the display does not show. It sends one for
+ * a quiet module's failure too, beside that module's own report. A module report alone is counted in the footer only.
+ */
 export interface DruxtDevtoolsQuietEvent {
   /** The id of the instance that failed. */
   id: string

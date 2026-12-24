@@ -94,6 +94,7 @@ The snapshot keeps what the events reported:
 - A module keeps one note for each key. The key is the note's `key`, or its `kind`. A later note with the same key replaces it.
 - When a note arrives before its module, it is held until the module reports.
 - A `module:restored` event reaches the subscribers, and the snapshot doesn't record it.
+- The Quiet section and the summary list the `quiet` events. For a quiet module that fails, a host sends the module's report and a `quiet` event. A report alone is counted in the footer only.
 - A request from a server render has the `page` it was made for. The Requests section names it, as `Server render of /recipes`. Core's development plugin reports a server render's requests only while the browser shows that page.
 
 ## The element
