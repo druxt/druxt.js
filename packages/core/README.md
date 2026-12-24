@@ -75,7 +75,7 @@ const { data: recipes } = await useAsyncData('recipes', () =>
 
 Nuxt 4.4.4 or later in the 4.x line, and Vue 3.5.
 
-Nuxt 4.4 is the last minor on vite 7. Nuxt 4.5 and later need vite 8, so an integration that caps vite at 7 holds a site on Nuxt 4.4.
+Druxt runs on the current Nuxt 4, which is on vite 8, and that is what it is developed and tested on. It also supports Nuxt 4.4, the last minor on vite 7, for a site that another integration keeps on vite 7.
 
 ## Compatibility
 
@@ -107,6 +107,7 @@ The options go in the `druxt` block of `nuxt.config.ts`.
 | `proxy.trustForwarded` | `boolean`              | `false`                 | Pass on a front proxy's forwarding headers. Server only. See [Proxy](#proxy).                                                                   |
 | `cache`                | `false\|object`        | On in production        | The server cache. `false` turns it off. Development runs without it. See [Server cache](#server-cache).                                         |
 | `auth`                 | `object`               | Off                     | Signs visitors in through Drupal's Simple OAuth module, as [Signing in](#signing-in) describes.                                                 |
+| `headers`              | `object`               |                         | Headers the server and the browser both send to Drupal. Every page contains them: don't set a secret here. See [Configuration](#configuration). |
 | `classes`              | `boolean\|object`      | `true`                  | Which of Druxt's classes the default output has. See [Classes](#classes).                                                                       |
 | `anchors`              | `boolean\|'dev'`       | `'dev'`                 | Whether the default output has its anchors. Read at build. See [Anchors](#anchors).                                                             |
 | `develMessages`        | `'devtools'\|'inline'` | `'devtools'`            | Where development says a module has no wrapper. See [Development tools](#development-tools).                                                    |
@@ -187,7 +188,9 @@ The `druxt` block in `nuxt.config.ts` stays one flat object. The module splits i
 | Settings         | What modules read: `siteUrl`, `develMessages` and one key per module, such as `router` | `runtimeConfig.public.druxt`, read resolved through `useDruxtSettings()`                     |
 | Private settings | `auth.clientSecret`, `cache.secret` and `build.auth.*`                                 | `runtimeConfig.druxt`, on the server only                                                    |
 
-The public config, the client bundle and the payload never contain a secret.
+The public config, the client bundle and the payload never contain one of those.
+
+`druxt.headers` is a client option, so it is public too: the browser sends those headers as the server does, and every page contains them. Set a header there only when every visitor may hold it, such as the password of a staging site. The build warns with `DRUXT_E01009` when one is `Authorization`, `Proxy-Authorization` or `Cookie`.
 
 Read the settings with `useDruxtSettings()`, never `useRuntimeConfig().public.druxt`. The settings leave out the client options and the credentials. The client's options are on `useNuxtApp().$druxt.options`:
 
@@ -856,11 +859,11 @@ const resource = await store.getResource({
 })
 ```
 
-A module that has resources from a request of its own seeds the store with `addResource({ resource, partial })` or `addCollection({ collection, type, hash, partial })`:
+A module that has resources from a request of its own seeds the store with `addResource({ resource, partial, query })` or `addCollection({ collection, type, hash, partial, query })`:
 
 - With `partial: true`, such as for a view's rows, a resource has only the fields it came with: its own attribute and relationship keys. A later read of another field then fetches it.
 - A resource with no self link is stored by its type and id.
-- An included resource, at any depth, has every field. A later read of it, sparse or not, then comes from the store.
+- An included resource, at any depth, is recorded as having every field. A later read of it, sparse or not, then comes from the store. When the request asked for only some fields of an included type, pass its `query`, and the store records those resources as partial.
 - The store does not keep Drupal's `links`, on a resource, its relationships or a collection, so the page payload does not contain a backend URL.
 - The store records partial or full when it adds a resource. A hydrated page tells them apart too.
 
@@ -1265,6 +1268,7 @@ A development error Druxt reports names its code, `DRUXT_E` and five digits, so 
 | `DRUXT_E01006` | The build stopped, as `druxt.endpoint`, with or without a language prefix, is at or under `/api/_druxt`, where Druxt's own server routes are, or `druxt.proxy.files` overlaps it. Set `druxt.endpoint` to the path Drupal serves JSON:API at, such as `/jsonapi` or `/api`, outside `/api/_druxt`.                                                                                                                                                                                                     |
 | `DRUXT_E01007` | The token route refused a sign-in, or ended a session on a refresh, because of the size of Drupal's access or refresh token. The token would make its cookie larger than the 4096 bytes a browser keeps of one cookie, and the browser would drop that cookie. It answers 502, and the browser is signed out. The server's log identifies the token and gives its size, never its value. Give the Simple OAuth token fewer scopes or shorter-lived claims, or sign it with a smaller key, in Drupal.   |
 | `DRUXT_E01008` | Drupal refused a production build's read of the site's languages, so the build stopped: the site would have routed and proxied no language prefix. Check the build's credentials and what their role may read. A Drupal that doesn't answer is a warning, as is any failure in development.                                                                                                                                                                                                            |
+| `DRUXT_E01009` | `druxt.headers` names `Authorization`, `Proxy-Authorization` or `Cookie`. The browser sends `druxt.headers` as the server does, so every page contains that header's value. Keep it only when every visitor may hold it, such as a staging site's password. For the build's own reads, set `druxt.build.auth`.                                                                                                                                                                                         |
 | `DRUXT_E02001` | `druxt.schema.filter` excluded a display Drupal has. The entity doesn't render anything in that mode. It doesn't render the `default` display in its place. Add the display's id, or a pattern matching it, to `druxt.schema.filter`.                                                                                                                                                                                                                                                                  |
 | `DRUXT_E02002` | The build could not read a bundle's base field overrides. Drupal lists `base_field_override` and omits them for the build's reader. A base field then keeps Drupal's default label, Title where the bundle says Recipe Name. Give the build's credentials the `administer <entity type> fields` permission, or the Druxt Drupal module's `access druxt resources` once it grants the overrides.                                                                                                        |
 | `DRUXT_E04001` | A `DruxtEntityForm`'s `v-model` is an entity of another type than its `type` prop, so the form didn't save, as it saves to its type's endpoint. Give the form the model's type, or a model of the form's type.                                                                                                                                                                                                                                                                                         |

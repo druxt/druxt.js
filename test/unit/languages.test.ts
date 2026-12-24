@@ -205,6 +205,24 @@ describe('getLanguages()', () => {
     expect(hung.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal)
   })
 
+  it('gives up on a Drupal that sends its headers and then no body, too', async () => {
+    // The response comes at once. Its body never does: the stream ends only when the request is aborted.
+    const stalled = vi.fn(async (_input: string, init?: RequestInit) => new Response(new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener('abort', () => controller.error(init.signal!.reason))
+      },
+    }), { status: 200, headers: { 'content-type': 'application/vnd.api+json' } }))
+    vi.stubGlobal('fetch', stalled)
+    const timeout = buildRead.timeout
+    buildRead.timeout = 20
+    try {
+      await expect(getLanguages(options('https://stalled-body.test'))).rejects.toThrow(/did not answer in 0\.02 seconds/)
+    } finally {
+      buildRead.timeout = timeout
+    }
+    expect(stalled).toHaveBeenCalled()
+  }, 2000)
+
   // A schema build asks for many resources at once. A slow Drupal answers them in turn, so a later one can take longer
   // than the limit without anything being wrong.
   it('gives the build\'s other reads no such limit', async () => {

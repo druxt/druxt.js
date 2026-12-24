@@ -172,6 +172,17 @@ describe('clientOptions from a connection', () => {
     expect(flat.auth).toEqual({ scope: 'read', clientId: 'b' })
   })
 
+  it('takes a connection\'s browser as a site writes it, before core fills in its defaults', () => {
+    // A site names what it sets. This compiles with no cast, and nothing it left out is made up.
+    const connection: DruxtConnectionConfig = { baseUrl: BASE_URL, consumer: { id: 'c' }, browser: { scope: 'read' } }
+    expect(clientOptions(connection).auth).toEqual({ clientId: 'c', scope: 'read' })
+    expectTypeOf<NonNullable<DruxtConnectionConfig['browser']>['callback']>().toEqualTypeOf<string | undefined>()
+    expectTypeOf<NonNullable<DruxtConnectionConfig['browser']>['login']>().toEqualTypeOf<string | false | undefined>()
+    // What core writes into the public config, after its defaults, has them all.
+    expectTypeOf<DruxtPublicAuthOptions['callback']>().toEqualTypeOf<string>()
+    expectTypeOf<DruxtPublicAuthOptions['password']>().toEqualTypeOf<boolean>()
+  })
+
   it('strips secrets from auth on the flat and connection paths', () => {
     const flat = clientOptions({ baseUrl: BASE_URL, auth: { clientId: 'a', clientSecret: 'shh', secret: 'shh2', password: 'shh3' } as never })
     expect(flat.auth).toEqual({ clientId: 'a' })
