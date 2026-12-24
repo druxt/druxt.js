@@ -30,10 +30,10 @@ export const setDevtoolsOrigin = (value: number): void => {
 export const showSection = (channel: DruxtDevtoolsChannel, id: string, { label, provider }: SectionProvider): void => {
   let blocks: DruxtDevtoolsBlock[]
   try {
-    blocks = provider()
     // The channel copies a section through JSON. Data that can't be copied, such as an object that holds itself, is
-    // this section's error. It would otherwise throw out of whoever told the channel, core's plugin among them.
-    JSON.stringify(blocks)
+    // this section's error. It would otherwise throw out of whoever told the channel, core's plugin among them. The
+    // channel gets the copy made here, as data can give other JSON the next time it is read.
+    blocks = JSON.parse(JSON.stringify(provider())) as DruxtDevtoolsBlock[]
   } catch (error) {
     blocks = [{ type: 'pairs', items: { error: (error as Error)?.message || String(error) } }]
   }

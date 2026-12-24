@@ -1,5 +1,10 @@
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ESLint } from 'eslint'
+import { loadNuxt } from 'nuxt'
+import type { NuxtApp } from 'nuxt/schema'
 import { describe, expect, it } from 'vitest'
 import { moduleTemplates } from '../../packages/core/src/runtime/devel/utils/devtools'
 import { DruxtTemplateError, renderTemplate, templatePath, validateTemplateRequest } from '../../packages/core/src/runtime/utils/template'
@@ -97,7 +102,7 @@ describe('the development template tool', () => {
 
   // Nuxt drops a file name's leading words when the directory already ends with them, and takes `index` for the
   // directory itself. So `druxt/menu/MenuFooter.vue` would be DruxtMenuFooter, never DruxtMenuMenuFooter.
-  it.each([
+  const placed: Array<[string, string, string]> = [
     ['DruxtMenu', 'DruxtMenuMenuFooter', 'druxt/menu/DruxtMenuMenuFooter.vue'],
     ['DruxtEntity', 'DruxtEntityEntityTestDefault', 'druxt/entity/DruxtEntityEntityTestDefault.vue'],
     ['DruxtBlockRegion', 'DruxtBlockRegionRegionOne', 'druxt/block/region/DruxtBlockRegionRegionOne.vue'],
@@ -109,9 +114,39 @@ describe('the development template tool', () => {
     // Nuxt gives each word of a directory one capital letter, so `druxt/api` is DruxtApi, never DruxtAPI.
     ['DruxtAPI', 'DruxtAPIDefault', 'druxt/api/DruxtAPIDefault.vue'],
     ['DruxtAPI', 'DruxtAPINodePage', 'druxt/api/DruxtAPINodePage.vue'],
-  ])('writes %s\'s %s to %s, where Nuxt names it the wrapper again', (component, name, path) => {
+  ]
+  it.each(placed)('writes %s\'s %s to %s', (component, name, path) => {
     expect(templatePath(validateTemplateRequest({ component, name }))).toBe(path)
   })
+
+  // The name is Nuxt's to give, so the files are written to a site and Nuxt's own scan names them.
+  it('writes each file where Nuxt\'s component scan finds it under the wrapper\'s name', async () => {
+    const site = await realpath(await mkdtemp(join(tmpdir(), 'druxt-template-names-')))
+    const components = join(site, 'components')
+    try {
+      for (const [component, name] of placed) {
+        const file = join(components, templatePath(validateTemplateRequest({ component, name })))
+        await mkdir(dirname(file), { recursive: true })
+        await writeFile(file, '<template><div /></template>\n')
+      }
+      const nuxt = await loadNuxt({ cwd: site, ready: false, overrides: { components: { dirs: [components] }, telemetry: false, devtools: { enabled: false } } })
+      const found: Record<string, string> = {}
+      nuxt.hook('components:extend', (scanned) => {
+        for (const { pascalName, filePath } of scanned) {
+          if (filePath.startsWith(`${components}/`)) found[pascalName] = filePath.slice(components.length + 1)
+        }
+      })
+      await nuxt.ready()
+      // The two steps of a build that find the components: the directories, then their files.
+      const app = { dir: site, extensions: [], plugins: [], components: [], layouts: {}, middleware: [], templates: [], configs: [] } as unknown as NuxtApp
+      await nuxt.callHook('app:resolve', app)
+      await nuxt.callHook('app:templates', app)
+      await nuxt.close()
+      expect(found).toEqual(Object.fromEntries(placed.map(([, name, path]) => [name, path])))
+    } finally {
+      await rm(site, { recursive: true, force: true })
+    }
+  }, 60_000)
 
   it.each([
     ['a name outside the module', { ...entity, name: 'DruxtMenuMain' }],

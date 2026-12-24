@@ -315,6 +315,35 @@ describe('useDruxtEditStore()', () => {
     expect(store.peekResource({ type: 'node--page', id: 'created', prefix: 'en' })?.attributes?.title).toBe('New')
   })
 
+  it('moves the editors that hold a new entity\'s draft with it, so its old key is held by none', async () => {
+    const { edits } = setup()
+    const unsaved = { type: 'node--page', local: 'form-1' }
+    const key = edits.open(unsaved, { type: 'node--page' })
+    edits.hold(key, 'form')
+    edits.edit(key, 'title', 'New')
+    const outcome = await edits.save(key, { client: writer(async (payload) => ({ data: { data: { ...payload, id: 'created' } } })) })
+    // The editor lets go of the key the save answered. Another new entity then takes the first one's local name.
+    edits.release(outcome.key, 'form')
+    edits.edit(edits.open(unsaved, { type: 'node--page' }), 'title', 'Held by none')
+    const client = writer()
+    expect(await edits.saveAll(undefined, { client })).toEqual([])
+    expect(await edits.saveAll([key], { client })).toMatchObject([{ ok: false, skipped: 'unheld' }])
+  })
+
+  it('sends the fields a limited save left out in the next batch, when the destination staged the rest', async () => {
+    const { edits } = setup()
+    const sent: unknown[] = []
+    edits.addDestination(defineDruxtEditDestination({ name: 'review', save: async (_draft, { payload }) => { sent.push(payload.attributes) } }))
+    const key = edits.open(target, pristine, { destination: 'review' })
+    edits.edit(key, 'title', 'New title')
+    edits.edit(key, 'body', 'New body')
+    expect(await edits.save(key, { fields: ['title'] })).toMatchObject({ ok: true, status: 'staged' })
+    expect(edits.get(key)!.status).toBe('idle')
+    await edits.saveAll()
+    expect(sent).toEqual([{ title: 'New title' }, { title: 'New title', body: 'New body' }])
+    expect(edits.get(key)!.status).toBe('staged')
+  })
+
   it('saves in a batch every changed draft but a staged one and a new entity no editor holds', async () => {
     const { edits } = setup()
     const client = writer()

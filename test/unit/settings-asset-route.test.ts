@@ -66,6 +66,24 @@ describe('the settings asset route', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
   })
 
+  it('follows no redirect itself: the visitor\'s browser is sent on, to an address made whole', async () => {
+    stored.assets = { logo: 'https://cdn.test/theme/logo.svg' }
+    const redirected = async (location: string) => {
+      const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 302, headers: { location, 'cache-control': 'public, max-age=86400' } }))
+      vi.stubGlobal('fetch', fetch)
+      const response = await (await serve())(visit('logo.svg'))
+      expect(fetch.mock.calls.map(([url, init]) => [url, init.redirect])).toEqual([['https://cdn.test/theme/logo.svg', 'manual']])
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      return [response.status, response.headers.get('location')]
+    }
+    expect(await redirected('https://eu.cdn.test/logo.svg?v=2')).toEqual([302, 'https://eu.cdn.test/logo.svg?v=2'])
+    // On the site's own origin, a relative address would name a page of the site.
+    expect(await redirected('/v2/logo.svg')).toEqual([302, 'https://cdn.test/v2/logo.svg'])
+    // Nothing a browser could load.
+    expect(await redirected('file:///etc/passwd')).toEqual([502, null])
+    expect(await redirected('https://')).toEqual([502, null])
+  })
+
   it('answers 404 for a name it does not know, and for a file the settings do not name', async () => {
     stored.assets = { logo: 'https://cdn.test/logo.svg' }
     const fetch = vi.fn()

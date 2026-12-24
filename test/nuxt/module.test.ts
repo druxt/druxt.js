@@ -754,6 +754,54 @@ describe('useDruxtModule()', () => {
     }
   })
 
+  // The key stays the same, so only the count of runs tells the two apart.
+  it.each([
+    ['gives its data', false],
+    ['fails', true],
+  ])('keeps what a refresh read when the read again it overtook ends after it and %s', async (_, fails) => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const resource = ref<unknown>(null)
+    let ctx: DruxtModuleContext | undefined
+    let reads = 0
+    const fetchData = vi.fn(async (given: DruxtModuleContext) => {
+      ctx = given
+      const read = ++reads
+      if (read === 1) {
+        await held
+        if (fails) throw { response: { status: 500, statusText: 'Internal Server Error' } }
+      }
+      resource.value = { title: `Read ${read}` }
+    })
+    const nuxtApp = useNuxtApp()
+    const key = `overtaken-${fails}`
+    nuxtApp.isHydrating = true
+    nuxtApp.payload.data[`druxt:${key}:wrapper`] = {
+      is: 'DruxtTestDefault', options: ['DruxtTestDefault'], settings: {}, wrapperProps: ['resource'], listens: false, state: { resource: { title: 'Shared' } },
+    }
+    try {
+      const wrapper = await mountSuspended(nest(defineComponent({
+        name: 'DruxtTest',
+        props: druxtModuleProps,
+        emits: [...druxtModuleEmits],
+        components: { DruxtTestDefault: defineComponent({ props: { resource: Object }, setup: (p) => () => h('p', (p.resource as { title: string } | null)?.title) }) },
+        setup: (p) => useDruxtModule(p, { ...article, fetchData, key: () => key, state: { resource }, restore: () => false, propsData: () => ({ resource: resource.value }) }),
+      })))
+      nuxtApp.isHydrating = false
+      await vi.waitFor(() => expect(fetchData).toHaveBeenCalledTimes(1))
+      await ctx!.refresh()
+      await settle(() => expect(wrapper.text()).toBe('Read 2'))
+      release()
+      await settle()
+      expect(wrapper.text()).toBe('Read 2')
+      // What an instance that shares the key gets.
+      expect(useNuxtData(`druxt:${key}:wrapper`).data.value).toMatchObject({ state: { resource: { title: 'Read 2' } } })
+      expect(fetchData).toHaveBeenCalledTimes(2)
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+  })
+
   // 0.26.0's `isFetchCurrent()` rule, for a run of the pipeline itself: an answer that is no longer for what the
   // module shows does not become its data.
   it('keeps the current run\'s state when an older run, overtaken by a changed input, ends after it', async () => {

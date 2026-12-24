@@ -6,4 +6,4 @@ feat(#980): a module with `wrapperAttrs()` keeps its element around content even
 
 Its structure then never depends on a setting such as `druxt.classes`. A class the site sets on the module or on `DruxtWrapper` itself keeps the element, as before.
 
-With the `wrapper` prop, the module has an element of its own, and the attributes set on the module are on that element alone. `ctx.ownElement` tells a wrapper so.
+With a `wrapper` prop that has a `component`, `class`, `style` or `propsData`, the module has an element of its own. The attributes set on the module are on that element alone. `ctx.ownElement` tells a wrapper so.
