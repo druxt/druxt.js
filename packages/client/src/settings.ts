@@ -91,10 +91,12 @@ export function mergeDeep<T extends object>(target: object, source: T): T {
   }
 
   for (const [key, value] of Object.entries(source)) {
-    // A key the target only inherits, such as `__proto__`, is never written. Nor is an own `__proto__` key on
-    // either side.
-    if (key === '__proto__' || (key in from && !Object.prototype.hasOwnProperty.call(from, key))) continue
-    out[key] = isObject(value) ? mergeDeep(isObject(out[key]) ? out[key] : {}, value) : value
+    // An own `__proto__` key on either side is never written, as it would set the copy's prototype. Any other key is
+    // the data's own, one named after a member every object inherits too: a Drupal field can be named `constructor`.
+    // The value before it is read as the copy's own, never as an inherited member.
+    if (key === '__proto__') continue
+    const before = Object.prototype.hasOwnProperty.call(out, key) && isObject(out[key]) ? out[key] : {}
+    out[key] = isObject(value) ? mergeDeep(before, value) : value
   }
 
   return out as T

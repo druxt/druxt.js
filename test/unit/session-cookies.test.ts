@@ -51,6 +51,21 @@ describe('sessionMarkerStorage()', () => {
     expect(page.cookie).toBe('druxt.auth.session=1700000000000; druxt.auth.access_token=secret')
   })
 
+  // A server render that refreshes the session writes the marker through Nuxt's useCookie, which puts a string of
+  // digits in quotes. Read with its quotes, the expiry is no number, and the session would never read as expired.
+  it('reads a marker the server render wrote in quotes as its digits, and any other marker as it is', () => {
+    const page = { cookie: 'druxt.auth.session=%221700000000000%22' }
+    const storage = sessionMarkerStorage(() => page.cookie, ref())
+    expect(storage.get('druxt.auth.session')).toBe('1700000000000')
+    expect(Number(storage.get('druxt.auth.session'))).toBe(1700000000000)
+    page.cookie = 'druxt.auth.session=on'
+    expect(storage.get('druxt.auth.session')).toBe('on')
+    page.cookie = 'druxt.auth.session=%22on%22'
+    expect(storage.get('druxt.auth.session')).toBe('"on"')
+    page.cookie = 'other=1'
+    expect(storage.get('druxt.auth.session')).toBeUndefined()
+  })
+
   it('lets a computed follow the marker once the storage has seen it change', () => {
     const page = { cookie: 'druxt.auth.session=1700000000000' }
     const storage = sessionMarkerStorage(() => page.cookie, ref())

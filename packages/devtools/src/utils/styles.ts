@@ -171,6 +171,7 @@ summary::-webkit-details-marker { display: none; }
 .dt-create[data-state="busy"] select { border-color: color-mix(in srgb, var(--dt-ink) 30%, transparent); color: var(--dt-muted); }
 .dt-create[data-state="busy"] .dt-button { cursor: progress; border-color: transparent; background: color-mix(in srgb, var(--dt-accent) 55%, var(--dt-surface)); }
 .dt-create[data-state="busy"] button { opacity: 0.7; }
+.dt-action[data-state="busy"] .dt-button { cursor: progress; opacity: 0.7; }
 .dt-preview { border-radius: var(--dt-radius); background: var(--dt-tint); overflow: hidden; }
 .dt-path { padding: 6px 10px 0; font-family: var(--dt-mono); font-size: 11px; color: var(--dt-muted); overflow-wrap: anywhere; }
 .dt-preview pre { padding: 6px 10px 10px; overflow: auto; max-height: 200px; }
