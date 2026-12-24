@@ -16,7 +16,7 @@ const pairs = (key: string, value: unknown, nested = false): string[] => {
     return Object.entries(value).flatMap(([name, item]) => pairs(`${key}[${name}]`, item, true))
   }
   return [
-    `${encodeURIComponent(key)}=${encodeURIComponent(['string', 'number', 'boolean'].includes(typeof value) ? String(value) : '')}`,
+    `${encodeURIComponent(key)}=${encodeURIComponent(['string', 'number', 'bigint', 'boolean'].includes(typeof value) ? String(value) : '')}`,
   ]
 }
 
