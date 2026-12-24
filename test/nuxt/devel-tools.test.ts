@@ -59,6 +59,32 @@ describe('the create action', () => {
     expect(template.find('.druxt-devel-template__path').text()).toBe('components/druxt/test/NodePage.vue')
   })
 
+  // The chosen name comes back while the first request for it is still out, and a second one starts.
+  it('waits for the newest request when the name is chosen again and created again', async () => {
+    const answers: Array<() => void> = []
+    registerEndpoint('/api/_druxt/template', {
+      method: 'POST',
+      handler: defineEventHandler(() => new Promise((resolve) => {
+        answers.push(() => resolve({ file: '/app/components/druxt/test/NodeArticle.vue' }))
+      })),
+    })
+    const template = await mountSuspended(DruxtDevelTemplate, { props })
+    await template.find('button').trigger('click')
+    await settle(() => expect(answers).toHaveLength(1))
+    // The module's inputs change and change back, which chooses another name and then the first again.
+    await template.setProps({ options: ['DruxtTestNodePage'] } as Record<string, unknown>)
+    await template.setProps({ options: ['DruxtTestNodeArticle'] } as Record<string, unknown>)
+    expect(template.attributes('aria-busy')).toBe('false')
+    await template.find('button').trigger('click')
+    await settle(() => expect(answers).toHaveLength(2))
+    answers[0]!()
+    await settle()
+    expect(template.attributes('aria-busy')).toBe('true')
+    expect(template.find('[role="status"]').exists()).toBe(false)
+    answers[1]!()
+    await settle(() => expect(template.find('[role="status"]').exists()).toBe(true))
+  })
+
   it('is busy while the request is in flight, then announces done as a status', async () => {
     let answer: () => void = () => {}
     registerEndpoint('/api/_druxt/template', {
@@ -137,6 +163,20 @@ describe('the create action', () => {
       const template = await refused()
       expect(template.find('.druxt-devel-template__copy').text()).toBe('Copied')
       expect(written[0]).toMatch(/^components\/druxt\/test\/NodeArticle\.vue\n\n<!-- Generated/)
+    })
+
+    it('says nothing of a copy once another name was chosen, though the first is back', async () => {
+      let written: () => void = () => {}
+      clipboard({ writeText: () => new Promise<void>((resolve) => { written = resolve }) })
+      const template = await refused()
+      const select = template.find('select')
+      await select.setValue('DruxtTestDefault')
+      await select.setValue('DruxtTestNodeArticle')
+      await template.find('.druxt-devel-template__create').trigger('click')
+      await settle(() => expect(template.find('.druxt-devel-template__copy').exists()).toBe(true))
+      written()
+      await settle()
+      expect(template.find('.druxt-devel-template__copy').text()).toBe('Copy path and starter')
     })
 
     it.each([
