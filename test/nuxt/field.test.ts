@@ -1,836 +1,818 @@
-import 'regenerator-runtime/runtime'
-import { createLocalVue, mount } from '@vue/test-utils'
-import { deprecate } from 'druxt'
-import { getMockResource } from 'druxt-test-utils'
-import Vuex from 'vuex'
-import mockAxios from 'jest-mock-axios'
+// cspell:ignore acerca (Spanish test content)
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { enableAutoUnmount } from '@vue/test-utils'
+import { defineComponent, h, provide, ref } from 'vue'
+import type { Component, Ref } from 'vue'
+import { clearNuxtData, useNuxtApp, useRuntimeConfig } from '#imports'
+import { DRUXT_QUIET } from '@druxt/core/runtime'
+import { develNotes, missingWrappers } from '@druxt/core/devel'
+import { useDruxtStore } from '@druxt/core/store'
+import type { DruxtFieldSchema, Schema } from '@druxt/schema/types'
+import type { DruxtDevtoolsChannel } from '@druxt/devtools'
+import DruxtEntityComponent from '../../packages/entity/src/runtime/components/DruxtEntity'
+import DruxtFieldComponent from '../../packages/entity/src/runtime/components/DruxtField'
+import { druxtFieldProps } from '../../packages/entity/src/runtime/props'
+import { useDruxtField } from '../../packages/entity/src/runtime/composables'
+import { drupal, FILE_UUID, fileResource, index, individual, PAGE_UUID, requested, umamiPageNode, USER_UUID, userResource } from '../unit/fake-drupal'
+import type { Call } from '../unit/fake-drupal'
+import { nest, settle } from './helpers'
+import cardView from '../__fixtures__/schemas/node--article--card--view.json'
+import pageForm from '../__fixtures__/schemas/node--page--default--form.json'
+import pageView from '../__fixtures__/schemas/node--page--default--view.json'
 
-import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+enableAutoUnmount(afterEach)
 
-import { DruxtClient, DruxtStore } from '../../../druxt/src'
-import { DruxtSchemaStore } from '../../../schema/src'
-import DruxtEntity from '../../src/components/DruxtEntity.vue'
-import DruxtField from '../../src/components/DruxtField.vue'
+const SCHEMAS = { 'node--page--default--view': pageView, 'node--page--default--form': pageForm } as unknown as Record<string, Schema>
 
-jest.mock('axios')
-
-// Setup local vue instance.
-const localVue = createLocalVue()
-localVue.component('DruxtEntity', DruxtEntity)
-localVue.use(Vuex)
-
-let store
-
-const mocks = {
-  $druxt: {
-    settings: {},
-  },
-  $fetchState: {
-    pending: false,
-  },
-  $nuxt: {
-    context: {
-      isDev: false,
-    },
-  },
-  $route: { meta: {} },
+/** A field's schema from a display schema fixture, with the display's config, as DruxtEntity hands it. */
+const fromDisplay = (schema: unknown, id: string): DruxtFieldSchema => {
+  const display = schema as Schema
+  return { config: display.config, ...display.fields.find((field) => field.id === id)! }
 }
 
-const mountComponent = async ({
-  data,
-  entity,
-  field,
-  mode = 'default',
-  options = {},
-  schema,
-}) => {
-  data = data || { ...entity.attributes, ...entity.relationships }
+/** A field's schema, for a formatter or widget the fixtures lack. */
+const fieldSchema = (overrides: Omit<Partial<DruxtFieldSchema>, 'settings'> & { settings?: Record<string, unknown> }, schemaType = 'view'): DruxtFieldSchema => ({
+  id: 'field_test',
+  description: '',
+  label: { text: null, position: null },
+  required: false,
+  type: 'string',
+  weight: 0,
+  thirdPartySettings: {},
+  ...overrides,
+  settings: { config: {}, display: {}, ...overrides.settings },
+  config: { entityType: 'node', bundle: 'page', mode: 'default', schemaType, filter: [], href: '' },
+} as unknown as DruxtFieldSchema)
 
-  if (!schema) {
-    schema = require(
-      `../../../../test/__fixtures__/schemas/${entity.type}--${mode}--view.json`,
-    )
-  }
+/** The wrapper names a DruxtField with no wrapper reported to the development tools. */
+const candidates = () => [...missingWrappers.values()].filter((e) => e.component === 'DruxtField').map((e) => e.options)
 
-  const fieldSchema = schema.fields.find((element) => element.id === field)
+let calls: Call[]
+const resourceCalls = () => requested(calls).filter((r) => !r.endsWith('/jsonapi'))
 
-  const propsData = {
-    data: data[field],
-    schema: {
-      config: schema.config,
-      ...fieldSchema,
-    },
-    value: data[field],
-    relationship: !!entity.relationships[field],
-  }
+/** The DruxtEntityForm a relationship's form item renders: a later task's, so it records its props. */
+let forms: Array<Record<string, unknown>> = []
+const DruxtEntityForm = defineComponent({
+  name: 'DruxtEntityForm',
+  inheritAttrs: false,
+  setup(_props, { attrs }) {
+    return () => {
+      forms.push({ ...attrs })
+      return h('form', { class: 'entity-form-stub' })
+    }
+  },
+})
 
-  return mount(DruxtField, { ...options, localVue, mocks, propsData, store })
+beforeAll(() => {
+  const app = useNuxtApp().vueApp
+  app.component('DruxtEntity', DruxtEntityComponent)
+  app.component('DruxtField', DruxtFieldComponent)
+  app.component('DruxtEntityForm', DruxtEntityForm)
+})
+
+beforeEach(() => {
+  forms = []
+  useDruxtStore().clearCache()
+  vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockImplementation(async (id: string) => {
+    const schema = SCHEMAS[id]
+    if (!schema) throw Object.assign(new Error(`No Druxt schema: ${id}`), { absent: true })
+    return schema
+  })
+  const fake = drupal({
+    'GET /jsonapi': index('', ['node--page', 'user--user', 'file--file']),
+    [`GET /jsonapi/node/page/${PAGE_UUID}`]: individual(umamiPageNode, [userResource]),
+    [`GET /jsonapi/user/user/${USER_UUID}`]: individual(userResource),
+    [`GET /jsonapi/file/file/${FILE_UUID}`]: individual(fileResource),
+  })
+  calls = fake.calls
+  vi.stubGlobal('fetch', fake.fetch)
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+interface Mounted {
+  schema: Ref<DruxtFieldSchema>
+  value: Ref<unknown>
+  updates: unknown[]
 }
+
+/**
+ * Mounts DruxtField in a parent that binds its v-model, as DruxtEntity does, and records each update.
+ * Wrapper candidates are the module's own `components`: the file's one app registry would keep a global one.
+ */
+const mountField = async (props: { schema: DruxtFieldSchema, value?: unknown, relationship?: boolean, langcode?: string, errors?: unknown[] }, components: Record<string, Component> = {}, slots?: Record<string, unknown>) => {
+  const Field = nest(defineComponent({ ...DruxtFieldComponent, components }) as Component)
+  const state: Mounted = { schema: ref(props.schema) as Ref<DruxtFieldSchema>, value: ref(props.value), updates: [] }
+  const wrapper = await mountSuspended(defineComponent({
+    setup: () => () => h(Field, {
+      schema: state.schema.value,
+      relationship: props.relationship,
+      langcode: props.langcode,
+      errors: props.errors,
+      modelValue: state.value.value,
+      'onUpdate:modelValue': (next: unknown) => {
+        state.updates.push(next)
+        state.value.value = next
+      },
+    }, slots),
+  }))
+  return { wrapper, ...state }
+}
+
+/** A wrapper that records its props, its slots' names and useDruxtField(), and renders the default slot. */
+const recording = (seen: Array<Record<string, unknown>>) => defineComponent({
+  props: { ...druxtFieldProps, modelValue: { type: null, default: undefined } },
+  emits: ['update:modelValue'],
+  setup(props, { slots }) {
+    const field = useDruxtField(props)
+    return () => {
+      seen.push({ props: { ...props }, slots: Object.keys(slots), field })
+      return h('section', slots.default?.())
+    }
+  },
+})
 
 describe('DruxtField', () => {
-  beforeEach(() => {
-    mockAxios.reset()
-
-    // Setup vuex store.
-    store = new Vuex.Store()
-
-    DruxtStore({ store })
-    store.$druxt = new DruxtClient('https://api.umami.demo.druxtjs.org')
-
-    DruxtSchemaStore({ store })
-    store.$druxtSchema = {
-      import: (schema) => {
-        return require(`../../../../test/__fixtures__/schemas/${schema}.json`)
-      },
-    }
-
-    store.app = { context: { error: jest.fn() }, store }
+  it('defaults: hands the wrapper its props, and gives a slot per item and the default', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const body = fromDisplay(pageView, 'field_body')
+    await mountField({ schema: body, value: umamiPageNode.attributes!.field_body }, { DruxtFieldDefault: recording(seen) })
+    await settle(() => expect(seen.length).toBeGreaterThan(0))
+    const last = seen.at(-1)! as { props: Record<string, unknown>, slots: string[] }
+    // The schema with the formatter's settings resolved: Drupal's empty settings list is an empty object.
+    expect(last.props).toMatchObject({ errors: [], relationship: false, schema: { ...body, settings: { ...body.settings, display: {} } }, modelValue: umamiPageNode.attributes!.field_body })
+    // The body's label is hidden in this display.
+    expect(last.slots).toEqual(['field-0', 'default'])
   })
 
-  test('defaults', async () => {
-    const mockPage = await getMockResource('node--page')
-    const wrapper = await mountComponent({
-      entity: mockPage.data,
-      field: 'field_body',
-      uuid: mockPage.data.id,
-    })
-
-    // Props.
-    expect(wrapper.vm.errors).toStrictEqual([])
-    expect(wrapper.vm.relationship).toBe(false)
-    expect(wrapper.vm.schema).toStrictEqual(expect.any(Object))
-    expect(wrapper.vm.options).toStrictEqual({})
-    expect(wrapper.vm.value).toStrictEqual(expect.any(Object))
-
-    // Fetch key.
-    expect(
-      DruxtField.fetchKey.call(
-        wrapper.vm,
-        jest.fn(() => 0),
-      ),
-    ).toBe('DruxtField:field_body:default:view:0')
-
-    // Data.
-    expect(wrapper.vm.model).toStrictEqual(wrapper.vm.value)
-
-    // Computed.
-    expect(wrapper.vm.data).toStrictEqual(wrapper.vm.value)
-    expect(wrapper.vm.isBoolean).toStrictEqual(false)
-    expect(wrapper.vm.isDateTime).toStrictEqual(false)
-    expect(wrapper.vm.isFile).toStrictEqual(false)
-    expect(wrapper.vm.isImage).toStrictEqual(false)
-    expect(wrapper.vm.isLink).toStrictEqual(false)
-    expect(wrapper.vm.isMultiple).toStrictEqual(false)
-    expect(wrapper.vm.isText).toStrictEqual(false)
-
-    // DruxtModule
-    expect(wrapper.vm.component).toStrictEqual({
-      $attrs: {},
-      is: 'DruxtWrapper',
-      options: [],
-      props: {},
-      propsData: {},
-      settings: {},
-      slots: [],
-    })
-
-    // Slots.
-    expect(Object.keys(wrapper.vm.getScopedSlots())).toStrictEqual([
-      'label',
-      'field-0',
-      'default',
-    ])
-
-    const h = jest.fn()
-    const slotsMock = {
-      ...mocks,
-      component: {
-        options: ['DruxtFieldTest'],
-      },
-      label: {
-        position: 'above',
-        text: 'Label',
-      },
-      schema: {
-        label: {
-          text: 'Label',
-        },
-      },
-    }
-    expect(
-      Object.keys(DruxtField.druxt.slots.call(slotsMock, h)),
-    ).toStrictEqual(['label', 'label-above', 'field-0', 'default'])
-
-    slotsMock.label.position = 'inline'
-    slotsMock.$nuxt.context.isDev = true
-    const slots = DruxtField.druxt.slots.call(slotsMock, h)
-    expect(Object.keys(slots)).toStrictEqual([
-      'label',
-      'label-inline',
-      'field-0',
-      'default',
-    ])
-    slots.default({})
+  it.each([['above', ['label', 'label-above', 'field-0', 'default']], ['inline', ['label', 'label-inline', 'field-0', 'default']]])('gives the label and label-%s slots', async (position, slots) => {
+    const seen: Array<Record<string, unknown>> = []
+    const { wrapper } = await mountField({ schema: fieldSchema({ label: { text: 'Title', position } }), value: 'About Druxt' }, { DruxtFieldDefault: recording(seen) })
+    await settle(() => expect(seen.length).toBeGreaterThan(0))
+    expect((seen.at(-1) as { slots: string[] }).slots).toEqual(slots)
+    expect(wrapper.find('section').html({ raw: true })).toBe(`<section><span class="druxt-field__label druxt-field__label--${position} druxt-field__label--field-test">Title</span><div class="druxt-field__item druxt-field__item--string druxt-field__item--field-test" data-druxt-field="field_test">About Druxt</div></section>`)
   })
 
-  test('fetch key - finds its entity through slots', () => {
-    // A component that renders whatever it is given in its slot, as a theme or
-    // component library's layout does.
-    const Slotted = {
-      name: 'Slotted',
-      render(h) {
-        return h('div', this.$slots.default)
-      },
-    }
-    // The field is in two nested slots, three levels below the component
-    // that holds the entity.
-    const Entity = {
-      data: () => ({ entity: { id: 'abc', type: 'node--page' } }),
-      render(h) {
-        return h(Slotted, [
-          h(Slotted, [
-            h(DruxtField, {
-              props: {
-                schema: {
-                  config: { schemaType: 'view' },
-                  id: 'title',
-                  settings: { display: {} },
-                  type: 'string',
-                },
-              },
-            }),
-          ]),
-        ])
-      },
-    }
-    const wrapper = mount(Entity, {
-      localVue,
-      mocks,
-      store,
-      stubs: ['DruxtDebug'],
-    })
-    const field = wrapper.findComponent(DruxtField)
-
-    expect(field.vm.$parent.$parent.$parent).toBe(wrapper.vm)
-    expect(
-      DruxtField.fetchKey.call(
-        field.vm,
-        jest.fn(() => 0),
-      ),
-    ).toBe('DruxtField:node--page:abc:title:view:0')
-  })
-
-  test("fetch key - one entity's field in a form and in each view mode has its own key", () => {
-    // A full static site gives a component created in the browser the page's stored data for its key, so a form's
-    // field with the key of the field the page rendered would show that field's formatter and never fetch.
-    const schema = (mode, schemaType) => ({
-      config: { mode, schemaType },
-      id: 'field_ingredients',
-      settings: { display: {} },
-      type: 'string',
-    })
-    const Entity = {
-      data: () => ({ entity: { id: 'abc', type: 'node--recipe' } }),
-      render(h) {
-        return h(
-          'div',
-          [
-            ['default', 'view'],
-            ['default', 'form'],
-            ['card', 'view'],
-          ].map(([mode, schemaType]) =>
-            h(DruxtField, {
-              key: mode + schemaType,
-              props: { schema: schema(mode, schemaType) },
-            }),
-          ),
-        )
-      },
-    }
-    const wrapper = mount(Entity, {
-      localVue,
-      mocks,
-      store,
-      stubs: ['DruxtDebug'],
-    })
-    const keys = wrapper.findAllComponents(DruxtField).wrappers.map((field) =>
-      DruxtField.fetchKey.call(
-        field.vm,
-        jest.fn(() => 0),
-      ),
-    )
-
-    expect(keys).toStrictEqual([
-      'DruxtField:node--recipe:abc:field_ingredients:default:view:0',
-      'DruxtField:node--recipe:abc:field_ingredients:default:form:0',
-      'DruxtField:node--recipe:abc:field_ingredients:card:view:0',
-    ])
-  })
-
-  test('field_body - view', async () => {
-    // Register custom wrapper component.
-    localVue.component('DruxtFieldTextDefault', {
-      render(h) {
-        return h('slot')
-      },
-    })
-
-    const mockPage = await getMockResource('node--page')
-    const wrapper = await mountComponent({
-      entity: mockPage.data,
-      field: 'field_body',
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Fetch key.
-    expect(
-      DruxtField.fetchKey.call(
-        wrapper.vm,
-        jest.fn(() => 0),
-      ),
-    ).toBe('DruxtField:field_body:default:view:0')
-
-    // Computed props.
-    expect(wrapper.vm.data).toStrictEqual(wrapper.vm.model)
-    expect(wrapper.vm.isBoolean).toStrictEqual(false)
-    expect(wrapper.vm.isDateTime).toStrictEqual(false)
-    expect(wrapper.vm.isFile).toStrictEqual(false)
-    expect(wrapper.vm.isImage).toStrictEqual(false)
-    expect(wrapper.vm.isLink).toStrictEqual(false)
-    expect(wrapper.vm.isMultiple).toStrictEqual(false)
-    expect(wrapper.vm.isText).toStrictEqual(false)
-
-    // DruxtModule.
-    expect(wrapper.vm.component.is).toBe('DruxtFieldTextDefault')
-    expect(wrapper.vm.component.options).toStrictEqual([
+  it('body - view: names its wrappers from the formatter and field, and renders the processed HTML', async () => {
+    const { wrapper } = await mountField({ schema: fromDisplay(pageView, 'field_body'), value: umamiPageNode.attributes!.field_body })
+    await settle(() => expect(candidates()).toEqual([[
       'DruxtFieldTextDefaultFieldBodyView',
       'DruxtFieldTextDefaultFieldBody',
       'DruxtFieldTextDefaultView',
       'DruxtFieldDefaultView',
       'DruxtFieldTextDefault',
       'DruxtFieldDefault',
-    ])
-    expect(Object.keys(wrapper.vm.value)).toStrictEqual([
-      'value',
-      'format',
-      'processed',
-    ])
+    ]]))
+    expect(wrapper.find('div.druxt-field__item').element.innerHTML).toBe('<p>Druxt renders Drupal.</p>')
   })
 
-  test('schema change swaps the field to its form widget without a refetch', async () => {
-    // A DruxtField re-rendered with the form schema kept the view schema its
-    // first fetch() built propsData from, so it rendered read-only output.
-    const mockPage = await getMockResource('node--page')
-    const wrapper = await mountComponent({
-      entity: mockPage.data,
-      field: 'field_body',
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    expect(wrapper.vm.component.propsData.schema.type).toBe('text_default')
-
-    const formSchema = require('../../../../test/__fixtures__/schemas/node--page--default--form.json')
-    const formField = formSchema.fields.find(
-      (field) => field.id === 'field_body',
-    )
-    await wrapper.setProps({
-      schema: { config: formSchema.config, ...formField },
-    })
-
-    expect(wrapper.vm.component.propsData.schema.type).toBe('text_textarea')
-    expect(wrapper.vm.component.propsData.schema.config.schemaType).toBe('form')
-    expect(wrapper.vm.$fetchState.pending).toBe(false)
+  it('renders the wrapper the formatter names', async () => {
+    const Wrapper = defineComponent({ setup: (_p, { slots }) => () => h('article', { class: 'text-default' }, slots.default?.()) })
+    const { wrapper } = await mountField({ schema: fromDisplay(pageView, 'field_body'), value: umamiPageNode.attributes!.field_body }, { DruxtFieldTextDefault: Wrapper })
+    await settle(() => expect(wrapper.find('article.text-default .druxt-field__item').exists()).toBe(true))
   })
 
-  test('boolean - form', async () => {
-    const mockPage = await getMockResource('node--page')
-    const wrapper = await mountComponent({
-      entity: mockPage.data,
-      field: 'status',
-      schema: {
-        config: { schemaType: 'form' },
-        fields: [
-          {
-            id: 'status',
-            type: 'boolean_checkbox',
-          },
-        ],
-      },
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
+  it('swaps to the form widget when the schema changes, without a request', async () => {
+    const { wrapper, schema } = await mountField({ schema: fromDisplay(pageView, 'field_body'), value: umamiPageNode.attributes!.field_body })
+    await settle(() => expect(wrapper.find('div.druxt-field__item').exists()).toBe(true))
+    schema.value = fromDisplay(pageForm, 'field_body')
+    await settle(() => expect(wrapper.find('.druxt-form__widget--text textarea').exists()).toBe(true))
+    expect((wrapper.find('textarea[name="field_body[0]"]').element as HTMLTextAreaElement).value).toBe('<p>Druxt renders Drupal.</p>')
+    await settle(() => expect(candidates()[0]?.[0]).toBe('DruxtFieldTextTextareaFieldBodyForm'))
+    expect(calls).toEqual([])
+  })
 
-    // Rendered element.
-    expect(wrapper.vm.isBoolean).toBe(true)
-    expect(wrapper.html()).toMatchSnapshot()
-
-    // Input.
+  it('boolean - form: a checkbox writing the model', async () => {
+    const { wrapper, updates } = await mountField({ schema: fromDisplay(pageForm, 'status'), value: true })
+    await settle(() => expect(wrapper.find('input[type="checkbox"]').exists()).toBe(true))
     const input = wrapper.find('input[type="checkbox"]')
-    expect(input.exists()).toBe(true)
-    expect(wrapper.vm.model).toBe(true)
-    input.trigger('click')
-    // expect(wrapper.vm.model).toBe(false)
+    expect((input.element as HTMLInputElement).checked).toBe(true)
+    ;(input.element as HTMLInputElement).checked = false
+    await input.trigger('change')
+    expect(updates).toEqual([false])
   })
 
-  test('datetime - form', async () => {
-    const mockPage = await getMockResource('node--page')
-    const wrapper = await mountComponent({
-      entity: mockPage.data,
-      field: 'created',
-      schema: {
-        config: { schemaType: 'form' },
-        fields: [
-          {
-            id: 'created',
-            settings: { display: {} },
-            type: 'datetime_timestamp',
-          },
-        ],
-      },
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Rendered element.
-    expect(wrapper.vm.isDateTime).toBe(true)
-    // The instant is the entity's own, so it is taken out of the markup before
-    // the snapshot and asserted against the entity below. A snapshot of the
-    // whole thing would pin the test to one recording of the backend.
-    expect(
-      wrapper.html().split(mockPage.data.attributes.created).join('{created}'),
-    ).toMatchSnapshot()
-
-    // Input.
+  it('datetime - form: a datetime-local input keeping the offset', async () => {
+    const { wrapper, updates } = await mountField({ schema: fromDisplay(pageForm, 'created'), value: '2021-10-25T00:48:44+00:00' })
+    await settle(() => expect(wrapper.find('input[type="datetime-local"]').exists()).toBe(true))
     const input = wrapper.find('input[type="datetime-local"]')
-    expect(input.exists()).toBe(true)
-    // The instant belongs to the backend's data, so asserting a literal pins
-    // this test to one recording. What it covers is the conversion of the
-    // entity's own value into the format a datetime-local input takes, so
-    // compare the two: a widget rendering today's date would satisfy the
-    // format on its own.
-    expect(input.element.value).toMatch(
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}$/,
-    )
-    expect(new Date(`${input.element.value}Z`).getTime()).toBe(
-      new Date(mockPage.data.attributes.created).getTime(),
-    )
-    input.element.value = '2021-07-03T16:20'
-    input.trigger('input')
-    expect(wrapper.vm.model).toBe('2021-07-03T16:20+00:00')
+    expect((input.element as HTMLInputElement).value).toMatch(/^2021-10-25T00:48:44/)
+    await input.setValue('2021-07-03T16:20')
+    expect(updates).toEqual(['2021-07-03T16:20:00+00:00'])
   })
 
-  test('file - view', async () => {
-    const mockImage = await getMockResource('media--image')
-    const wrapper = await mountComponent({
-      components: { DruxtEntity },
-      entity: mockImage.data,
-      field: 'field_media_image',
-      schema: {
-        config: { schemaType: 'view' },
-        fields: [
-          {
-            id: 'field_media_image',
-            settings: { display: {} },
-            type: 'file_default',
-          },
-        ],
-      },
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    const entity = wrapper.findComponent(DruxtEntity)
-    expect(entity.exists()).toBe(true)
-    await entity.vm.$options.fetch.call(entity.vm)
+  it('datetime - form: keeps another offset, and writes UTC for a value with none', async () => {
+    const offset = await mountField({ schema: fromDisplay(pageForm, 'created'), value: '2021-10-25T00:48:44-05:00' })
+    await settle(() => expect(offset.wrapper.find('input[type="datetime-local"]').exists()).toBe(true))
+    await offset.wrapper.find('input').setValue('2021-07-03T16:20:15')
+    expect(offset.updates).toEqual(['2021-07-03T16:20:15-05:00'])
 
-    // Rendered element.
-    expect(wrapper.vm.isFile).toBe(true)
-    expect(wrapper.html()).toMatchSnapshot()
+    const none = await mountField({ schema: fromDisplay(pageForm, 'created'), value: '2021-10-25T00:48:44' })
+    await settle(() => expect(none.wrapper.find('input[type="datetime-local"]').exists()).toBe(true))
+    await none.wrapper.find('input').setValue('2021-07-03T16:20')
+    expect(none.updates).toEqual(['2021-07-03T16:20:00+00:00'])
   })
 
-  test('image - view', async () => {
-    const mockImage = await getMockResource('media--image')
-    const wrapper = await mountComponent({
-      components: { DruxtEntity },
-      entity: mockImage.data,
-      field: 'field_media_image',
-      schema: {
-        config: { schemaType: 'view' },
-        fields: [
-          {
-            id: 'field_media_image',
-            settings: { display: {} },
-            type: 'image',
-          },
-        ],
-      },
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    const entity = wrapper.findComponent(DruxtEntity)
-    expect(entity.exists()).toBe(true)
-    await entity.vm.$options.fetch.call(entity.vm)
-
-    // Rendered element.
-    expect(wrapper.vm.isImage).toBe(true)
-    expect(wrapper.html()).toMatchSnapshot()
+  it.each([
+    ['storage', fieldSchema({ type: 'datetime_default', settings: { storage: { datetime_type: 'date' } } }, 'form'), '2021-10-25T00:00:00+00:00'],
+    ['value', fieldSchema({ type: 'datetime_default' }, 'form'), '2021-10-25'],
+  ])('datetime - form: a date input writing Y-m-d for a date only, from its %s', async (_from, schema, value) => {
+    const { wrapper, updates } = await mountField({ schema, value })
+    await settle(() => expect(wrapper.find('input[type="date"]').exists()).toBe(true))
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('2021-10-25')
+    await wrapper.find('input').setValue('2021-11-01')
+    expect(updates).toEqual(['2021-11-01'])
   })
 
-  test('image - view - size and text from the field item', async () => {
-    const mockImage = await getMockResource('media--image')
-    const { meta } = mockImage.data.relationships.field_media_image.data
-    const mount = async (itemMeta) => {
-      const entity = JSON.parse(JSON.stringify(mockImage.data))
-      entity.relationships.field_media_image.data.meta = itemMeta
-      const wrapper = await mountComponent({
-        components: { DruxtEntity },
-        entity,
-        field: 'field_media_image',
-        schema: {
-          config: { schemaType: 'view' },
-          fields: [
-            {
-              id: 'field_media_image',
-              settings: { display: {} },
-              type: 'image',
-            },
-          ],
-        },
-      })
-      await wrapper.vm.$options.fetch.call(wrapper.vm)
-      const file = wrapper.findComponent(DruxtEntity)
-      await file.vm.$options.fetch.call(file.vm)
-      return wrapper.find('img')
+  it.each([
+    ['an integer as a number', fieldSchema({ type: 'number' }, 'form'), 5, '6', 6],
+    ['a decimal as a string, keeping its scale', fieldSchema({ type: 'number' }, 'form'), '12.50', '13.50', '13.50'],
+    ['a float as a number', fieldSchema({ type: 'number' }, 'form'), 1.5, '2.25', 2.25],
+    ['a new decimal as a string', fieldSchema({ type: 'number', settings: { storage: { precision: 10, scale: 2 } } }, 'form'), undefined, '1.10', '1.10'],
+    ['a new integer as a number', fieldSchema({ type: 'number', settings: { storage: { unsigned: false, size: 'normal' } } }, 'form'), undefined, '3', 3],
+  ])('number - form: writes %s', async (_case, schema, value, input, written) => {
+    const { wrapper, updates } = await mountField({ schema, value })
+    await settle(() => expect(wrapper.find('input[type="number"]').exists()).toBe(true))
+    await wrapper.find('input').setValue(input)
+    expect(updates).toEqual([written])
+  })
+
+  it('file - view: a link to the file, through a nested DruxtEntity', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'file_default' }), relationship: true, value: { data: { type: 'file--file', id: FILE_UUID } } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item > a').exists()).toBe(true))
+    expect(wrapper.find('a').attributes('href')).toBe('https://drupal.test/sites/default/files/druxt.png')
+    expect(wrapper.find('a').text()).toBe('druxt.png')
+  })
+
+  describe('file URLs', () => {
+    const druxt = () => useRuntimeConfig().public.druxt as Record<string, unknown>
+    const image = async () => {
+      const { wrapper } = await mountField({ schema: fieldSchema({ type: 'image' }), relationship: true, value: { data: { type: 'file--file', id: FILE_UUID, meta: { alt: 'Logo' } } } })
+      await settle(() => expect(wrapper.find('img').exists()).toBe(true))
+      return wrapper.find('img').attributes('src')
     }
-
-    // Drupal gives each image field item its size, so the browser can keep
-    // the image's space while it loads, and the text its editor wrote.
-    expect(typeof meta.width).toBe('number')
-    let img = await mount({ ...meta, alt: 'A quiche', title: 'Quiche' })
-    expect(img.attributes('width')).toBe(String(meta.width))
-    expect(img.attributes('height')).toBe(String(meta.height))
-    expect(img.attributes('alt')).toBe('A quiche')
-    expect(img.attributes('title')).toBe('Quiche')
-
-    // An empty alt text marks a decorative image, and is kept.
-    img = await mount({ ...meta, alt: '', title: '' })
-    expect(img.attributes('alt')).toBe('')
-    expect(img.attributes('title')).toBeUndefined()
-
-    // An item without any of them gets none.
-    img = await mount(undefined)
-    expect(img.attributes('src')).toBeTruthy()
-    for (const name of ['width', 'height', 'alt', 'title']) {
-      expect(img.attributes(name)).toBeUndefined()
-    }
-  })
-
-  test('link - view', async () => {
-    const mockPage = await getMockResource('node--page')
-    const wrapper = await mountComponent({
-      entity: mockPage.data,
-      field: 'field_link',
-      schema: {
-        config: { schemaType: 'view' },
-        fields: [
-          {
-            id: 'field_link',
-            settings: { display: {} },
-            type: 'link',
-          },
-        ],
-      },
-      data: {
-        field_link: {
-          title: 'DruxtJS',
-          uri: 'https://druxtjs.org',
-        },
-      },
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Rendered element.
-    expect(wrapper.vm.isLink).toBe(true)
-    expect(wrapper.html()).toMatchSnapshot()
-  })
-
-  describe('link - view', () => {
-    // Renders the route it was given, so tests can read it back.
-    const NuxtLink = {
-      name: 'NuxtLink',
-      props: ['to'],
-      render(h) {
-        return h(
-          'a',
-          { attrs: { 'data-to': JSON.stringify(this.to) } },
-          this.$slots.default,
-        )
-      },
-    }
-
-    const renderLink = async (link) => {
-      const mockPage = await getMockResource('node--page')
-      const wrapper = await mountComponent({
-        entity: mockPage.data,
-        field: 'field_link',
-        schema: {
-          config: { schemaType: 'view' },
-          fields: [
-            { id: 'field_link', settings: { display: {} }, type: 'link' },
-          ],
-        },
-        data: { field_link: link },
-        options: { stubs: { NuxtLink } },
-      })
-      await wrapper.vm.$options.fetch.call(wrapper.vm)
-      const [element] = wrapper.element.firstElementChild.children
-      return element
-    }
-
+    const fileNotes = () => (useNuxtApp().$druxtDevtools as { channel: DruxtDevtoolsChannel }).channel.snapshot().modules
+      .flatMap((m) => m.notes).filter((note) => note.kind === 'file-url').map((note) => note.title)
     afterEach(() => {
-      delete mocks.$druxt.settings.baseUrl
-      delete mocks.$druxt.settings.proxy
+      for (const key of ['proxy', 'filesUrl', 'staticBuild']) delete druxt()[key]
+      druxt().proxy = { api: false }
     })
 
-    test('links to the resolvable_uri, with its language prefix', async () => {
-      const element = await renderLink({
-        title: 'Acerca de Umami',
-        uri: 'internal:/acerca-de-umami',
-        resolvable_uri: '/spanish/acerca-de-umami',
-      })
-      expect(JSON.parse(element.dataset.to)).toStrictEqual({
-        path: '/spanish/acerca-de-umami',
-      })
-      expect(element.textContent).toBe('Acerca de Umami')
+    it('keeps a file on the site with proxy.files on, and notes no rewrite', async () => {
+      druxt().proxy = { api: true, files: true }
+      expect(await image()).toBe('/sites/default/files/druxt.png')
+      await settle()
+      expect(fileNotes()).toEqual([])
     })
 
-    test('renders a <nolink> item as text', async () => {
-      const element = await renderLink({
-        title: 'Heading',
-        uri: 'route:<nolink>',
-        resolvable_uri: '',
-      })
-      expect(element.tagName).toBe('SPAN')
-      expect(element.textContent).toBe('Heading')
+    it('makes it absolute on Drupal\'s base URL with proxy.files off, or on filesUrl, and notes the rewritten URL in development', async () => {
+      druxt().proxy = { api: true, files: false }
+      expect(await image()).toBe('https://drupal.test/sites/default/files/druxt.png')
+      await settle(() => expect(fileNotes()).toContain('Rewrote Drupal\'s file URL /sites/default/files/druxt.png to https://drupal.test/sites/default/files/druxt.png.'))
+      druxt().filesUrl = 'https://cdn.drupal.test'
+      expect(await image()).toBe('https://cdn.drupal.test/sites/default/files/druxt.png')
     })
 
-    test.each(['internal:#details', 'internal:?tab=2'])(
-      'keeps %s on the current page, in the current tab',
-      async (uri) => {
-        const element = await renderLink({ title: 'Details', uri })
-        expect(JSON.parse(element.dataset.to)).toBe(
-          uri.replace('internal:', ''),
-        )
-        expect(element.getAttribute('target')).toBeNull()
-      },
-    )
-
-    test('links a file to Drupal, unless the files proxy serves it', async () => {
-      mocks.$druxt.settings.baseUrl = 'https://api.umami.demo.druxtjs.org'
-      const link = {
-        title: 'Guide',
-        uri: 'base:sites/default/files/guide.pdf',
-        resolvable_uri: '/sites/default/files/guide.pdf',
+    it('resolves an inline image in processed text the same way, in all four cases', async () => {
+      const body = { value: '', processed: '<p>Logo <img src="/sites/default/files/inline-images/logo.png" alt="Logo"> and <a href="/about">about</a></p>', summary: '' }
+      const inline = async (type = 'text_default') => {
+        const { wrapper } = await mountField({ schema: fieldSchema({ type }), value: body })
+        await settle(() => expect(wrapper.find('div.druxt-field__item').exists()).toBe(true))
+        return wrapper.find('div.druxt-field__item').element.innerHTML
       }
-
-      let element = await renderLink(link)
-      expect(element.getAttribute('href')).toBe(
-        'https://api.umami.demo.druxtjs.org/sites/default/files/guide.pdf',
-      )
-
-      mocks.$druxt.settings.proxy = { files: true }
-      element = await renderLink(link)
-      expect(element.getAttribute('href')).toBe(
-        '/sites/default/files/guide.pdf',
-      )
+      const expected = (src: string) => `<p>Logo <img src="${src}" alt="Logo"> and <a href="/about">about</a></p>`
+      druxt().proxy = { api: true, files: true }
+      expect(await inline()).toBe(expected('/sites/default/files/inline-images/logo.png'))
+      druxt().proxy = { api: true, files: false }
+      expect(await inline()).toBe(expected('https://drupal.test/sites/default/files/inline-images/logo.png'))
+      expect(await inline('text_trimmed')).toBe(expected('https://drupal.test/sites/default/files/inline-images/logo.png'))
+      druxt().filesUrl = 'https://cdn.drupal.test'
+      expect(await inline()).toBe(expected('https://cdn.drupal.test/sites/default/files/inline-images/logo.png'))
+      delete druxt().filesUrl
+      druxt().proxy = { api: true, files: true }
+      druxt().staticBuild = true
+      expect(await inline('text_summary_or_trimmed')).toBe(expected('https://drupal.test/sites/default/files/inline-images/logo.png'))
     })
 
-    test('routes an absolute URL on the Drupal host through the frontend router', async () => {
-      mocks.$druxt.settings.baseUrl = 'https://api.umami.demo.druxtjs.org'
-      const element = await renderLink({
-        title: 'Recipes',
-        uri: 'https://api.umami.demo.druxtjs.org/recipes?tag=12',
-      })
-      expect(JSON.parse(element.dataset.to)).toStrictEqual({
-        path: '/recipes',
-        query: { tag: '12' },
-      })
+    it('makes it absolute on a static build, whatever proxy.files says', async () => {
+      druxt().proxy = { api: true, files: true }
+      druxt().staticBuild = true
+      expect(await image()).toBe('https://drupal.test/sites/default/files/druxt.png')
     })
   })
 
-  test('text - form', async () => {
-    const mockPage = await getMockResource('node--page')
-    const wrapper = await mountComponent({
-      entity: mockPage.data,
-      field: 'title',
-      schema: {
-        config: { schemaType: 'form' },
-        fields: [
-          {
-            id: 'title',
-            settings: { display: {} },
-            type: 'string_textfield',
-          },
-        ],
-      },
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Rendered element.
-    expect(wrapper.vm.isText).toBe(true)
-    expect(wrapper.html()).toMatchSnapshot()
-
-    // Input.
-    const input = wrapper.find('input')
-    expect(input.exists()).toBe(true)
-    expect(wrapper.vm.model).toBe('About Umami')
-    input.element.value = 'Test'
-    input.trigger('input')
-    expect(wrapper.vm.model).toBe('Test')
+  it('image - view: the original file with its alt text, through a nested DruxtEntity', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'image' }), relationship: true, value: { data: { type: 'file--file', id: FILE_UUID, meta: { alt: 'The Druxt logo', width: 64, height: 32 } } } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item > img').exists()).toBe(true))
+    expect(wrapper.find('img').attributes()).toMatchObject({ src: 'https://drupal.test/sites/default/files/druxt.png', alt: 'The Druxt logo', width: '64', height: '32' })
   })
 
-  test('text - form: an emptied field stays empty through v-model', async () => {
-    const mockPage = await getMockResource('node--page')
-    const schema = {
-      config: { schemaType: 'form' },
-      id: 'title',
-      settings: { display: {} },
-      type: 'string_textfield',
-    }
-    const Parent = {
-      template:
-        "<DruxtField v-model='model' :schema='schema' :data='model' ref='field' />",
-      components: { DruxtField },
-      data: () => ({ model: mockPage.data.attributes.title, schema }),
-    }
-    const wrapper = mount(Parent, { localVue, mocks, store })
-    const field = wrapper.vm.$refs.field
-    await field.$options.fetch.call(field)
-
-    // A site's own field component emits '' when its input is emptied, as
-    // the contact form's did in #552. The '' goes up to the parent and comes
-    // back down as the field's value, where a Boolean-typed prop read it as
-    // `true`.
-    field.$refs.component.$emit('input', '')
-    await localVue.nextTick()
-    await localVue.nextTick()
-
-    expect(wrapper.vm.model).toBe('')
-    expect(field.value).toBe('')
-    expect(field.model).toBe('')
+  it.each([
+    ['https://druxtjs.org', undefined, 'https://druxtjs.org'],
+    ['internal:/path', undefined, '/path'],
+    ['internal:/path', 'es', '/es/path'],
+    ['/path', undefined, '/path'],
+  ])('link - view: %s under %s links to %s', async (uri, langcode, href) => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'link' }), langcode, value: { title: 'DruxtJS', uri } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item > a').exists()).toBe(true))
+    expect(wrapper.find('a').attributes('href')).toBe(href)
+    expect(wrapper.find('a').text()).toBe('DruxtJS')
   })
 
-  test('leaves the model watch of every other module in place', async () => {
-    expect(typeof DruxtModule.watch.model).toBe('function')
-
-    // A module the parent binds with v-model still reports its own changes.
-    const DruxtTestModule = { name: 'DruxtTestModule', extends: DruxtModule }
-    const Parent = {
-      template: "<DruxtTestModule v-model='model' ref='module' />",
-      components: { DruxtTestModule },
-      data: () => ({ model: null }),
-    }
-    const wrapper = mount(Parent, {
-      localVue,
-      mocks,
-      store,
-      stubs: ['DruxtDebug'],
-    })
-
-    wrapper.vm.$refs.module.model = { fetched: true }
-    await localVue.nextTick()
-
-    expect(wrapper.vm.model).toStrictEqual({ fetched: true })
+  it('link - view: renders a javascript: URI as text, never as a link', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'link' }), value: { title: 'Run', uri: 'javascript:alert(1)' } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item').exists()).toBe(true))
+    expect(wrapper.find('a').exists()).toBe(false)
   })
 
-  test('relationship - view', async () => {
-    const mockArticle = await getMockResource('node--article')
-    const wrapper = await mountComponent({
-      entity: mockArticle.data,
-      field: 'field_media_image',
-      mode: 'card',
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
+  it('text - form: a text input writing the model', async () => {
+    const { wrapper, updates } = await mountField({ schema: fromDisplay(pageForm, 'title'), value: 'About Druxt' })
+    await settle(() => expect(wrapper.find('input[type="text"]').exists()).toBe(true))
+    const input = wrapper.find('input[type="text"]')
+    expect((input.element as HTMLInputElement).value).toBe('About Druxt')
+    await input.setValue('Test')
+    expect(updates).toEqual(['Test'])
+  })
 
-    // Fetch key.
-    expect(
-      DruxtField.fetchKey.call(
-        wrapper.vm,
-        jest.fn(() => 0),
-      ),
-    ).toBe('DruxtField:field_media_image:card:view:0')
+  it('text - form: an empty value stays empty', async () => {
+    const { wrapper } = await mountField({ schema: fromDisplay(pageForm, 'title'), value: '' })
+    await settle(() => expect(wrapper.find('input[type="text"]').exists()).toBe(true))
+    expect((wrapper.find('input[type="text"]').element as HTMLInputElement).value).toBe('')
+  })
 
-    // Computed props.
-    expect(wrapper.vm.data).toStrictEqual(wrapper.vm.model)
-    expect(wrapper.vm.isBoolean).toStrictEqual(false)
-    expect(wrapper.vm.isDateTime).toStrictEqual(false)
-    expect(wrapper.vm.isFile).toStrictEqual(false)
-    expect(wrapper.vm.isImage).toStrictEqual(false)
-    expect(wrapper.vm.isLink).toStrictEqual(false)
-    expect(wrapper.vm.isMultiple).toStrictEqual(false)
-    expect(wrapper.vm.isText).toStrictEqual(false)
+  it('labels a form control, naming it by id', async () => {
+    const { wrapper } = await mountField({ schema: fromDisplay(pageForm, 'title'), value: 'About Druxt' })
+    await settle(() => expect(wrapper.find('label.druxt-field__label').exists()).toBe(true))
+    expect(wrapper.find('label').text()).toBe('Title')
+    expect(wrapper.find('label').attributes('for')).toBe(wrapper.find('input').attributes('id'))
+  })
 
-    // DruxtModule.
-    expect(wrapper.vm.component.is).toBe('DruxtWrapper')
-    expect(wrapper.vm.component.options).toStrictEqual([
+  it('relationship - view: a nested DruxtEntity in the display\'s view mode, and the wrapper names', async () => {
+    const field = fromDisplay(cardView, 'field_media_image')
+    const { wrapper } = await mountField({ schema: field, relationship: true, value: { data: { type: 'user--user', id: USER_UUID }, links: {} } })
+    await settle(() => expect(wrapper.findComponent({ name: 'DruxtEntity' }).exists()).toBe(true))
+    expect(wrapper.findComponent({ name: 'DruxtEntity' }).props()).toMatchObject({ type: 'user--user', uuid: USER_UUID, mode: 'responsive_3x2' })
+    await settle(() => expect(candidates()).toContainEqual([
       'DruxtFieldEntityReferenceEntityViewFieldMediaImageView',
       'DruxtFieldEntityReferenceEntityViewFieldMediaImage',
       'DruxtFieldEntityReferenceEntityViewView',
       'DruxtFieldDefaultView',
       'DruxtFieldEntityReferenceEntityView',
       'DruxtFieldDefault',
-    ])
-    expect(Object.keys(wrapper.vm.value)).toStrictEqual(['data', 'links'])
+    ]))
   })
 
-  test('fallback - form', async () => {
-    const mockPage = await getMockResource('node--page')
-    const wrapper = await mountComponent({
-      entity: mockPage.data,
-      field: 'path',
-      schema: {
-        config: { schemaType: 'form' },
-        fields: [
-          {
-            id: 'path',
-            settings: { display: {} },
-          },
-        ],
+  it('relationship - form: a details element with DruxtEntityForm, for a widget Druxt has no picker for', async () => {
+    const composite = { ...fromDisplay(pageForm, 'uid'), type: 'inline_entity_form_complex' } as DruxtFieldSchema
+    const { wrapper } = await mountField({ schema: composite, relationship: true, value: { data: { type: 'user--user', id: USER_UUID } } })
+    await settle(() => expect(wrapper.find('fieldset.druxt-form__widget--reference details').exists()).toBe(true))
+    expect(wrapper.find('details .entity-form-stub').exists()).toBe(true)
+    expect(forms.at(-1)).toMatchObject({ type: 'user--user', uuid: USER_UUID, mode: 'default' })
+
+    const compact = { ...composite, settings: { config: {}, display: { view_mode: 'compact' } } } as DruxtFieldSchema
+    await mountField({ schema: compact, relationship: true, value: { data: { type: 'user--user', id: USER_UUID } } })
+    await settle(() => expect(forms.at(-1)).toMatchObject({ mode: 'compact' }))
+  })
+
+  it('number - form: writes a new decimal as a string, from a form schema as the generator builds it', async () => {
+    // As the schema generator writes a decimal field: the field config's settings, the widget's, and the storage's.
+    const decimal = {
+      id: 'field_price',
+      description: '',
+      label: { text: 'Price', position: 'above' },
+      cardinality: 1,
+      required: false,
+      type: 'number',
+      weight: 3,
+      settings: {
+        config: { min: null, max: null, prefix: '$', suffix: '' },
+        display: { placeholder: '' },
+        storage: { precision: 10, scale: 2 },
+      },
+      thirdPartySettings: {},
+      config: { entityType: 'node', bundle: 'recipe', mode: 'default', schemaType: 'form', filter: [], href: '' },
+    } as unknown as DruxtFieldSchema
+    const { wrapper, updates } = await mountField({ schema: decimal })
+    await settle(() => expect(wrapper.find('input[type="number"]').exists()).toBe(true))
+    await wrapper.find('input').setValue('12.50')
+    expect(updates).toEqual(['12.50'])
+  })
+
+  // A rendered reference is quiet of its own, as a reference label is, so a quiet module around it changes nothing.
+  it('renders a field\'s failing entity reference quietly, with a development note in place of an error panel', async () => {
+    const field = fieldSchema({ type: 'entity_reference_entity_view' })
+    const Quiet = defineComponent({
+      setup() {
+        provide(DRUXT_QUIET, true)
+        return () => h(DruxtFieldComponent as Component, { schema: field, relationship: true, modelValue: { data: { type: 'node--page', id: 'b0b0b0b0-0000-4000-8000-0000000000ff' } } })
       },
     })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
+    const wrapper = await mountSuspended(Quiet)
+    await settle(() => expect([...develNotes.values()].map((n) => n.component)).toContain('DruxtEntity'))
+    expect(wrapper.find('.druxt-debug').exists()).toBe(false)
+  })
 
-    // Rendered element.
-    expect(wrapper.html()).toMatchSnapshot()
-
-    // Input.
+  it('fallback - form: an object as JSON in a textarea, read on blur, keeping the value for text that is not JSON', async () => {
+    const { wrapper, updates } = await mountField({ schema: fieldSchema({ id: 'path', type: 'some_contrib_widget' }, 'form'), value: umamiPageNode.attributes!.path })
+    await settle(() => expect(wrapper.find('textarea').exists()).toBe(true))
     const textarea = wrapper.find('textarea')
-    expect(textarea.exists()).toBe(true)
-    // `pid` is a serial the install assigns, so the entity's own value is the
-    // only stable thing to compare the model with.
-    expect(wrapper.vm.model).toStrictEqual(mockPage.data.attributes.path)
-    textarea.element.value = 'Test'
-    textarea.trigger('input')
-    expect(wrapper.vm.model).toBe('Test')
+    expect(JSON.parse((textarea.element as HTMLTextAreaElement).value)).toEqual(umamiPageNode.attributes!.path)
+    // Typing writes nothing: a half-typed object is not JSON.
+    await textarea.setValue('{"alias":')
+    expect(updates).toEqual([])
+    await textarea.trigger('change')
+    expect(updates).toEqual([])
+    ;(textarea.element as HTMLTextAreaElement).value = '{"alias":"/druxt"}'
+    await textarea.trigger('change')
+    expect(updates).toEqual([{ alias: '/druxt' }])
   })
 
-  test('options - warns only when the deprecated prop is passed', async () => {
-    deprecate.reset()
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
-    const { data: entity } = await getMockResource('node--page')
-    const message =
-      '[druxt-entity] The `options` prop of `DruxtField` is deprecated and has no effect. See https://druxtjs.org/modules/entity/deprecations#druxtfield-options-prop'
+  it('fallback - form: a string as text, never parsed', async () => {
+    const { wrapper, updates } = await mountField({ schema: fieldSchema({ type: 'some_contrib_widget' }, 'form'), value: 'draft' })
+    await settle(() => expect(wrapper.find('textarea').exists()).toBe(true))
+    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('draft')
+    await wrapper.find('textarea').setValue('123')
+    await wrapper.find('textarea').setValue('{"a":1}')
+    expect(updates).toEqual(['123', '{"a":1}'])
+  })
 
-    await mountComponent({ entity, field: 'title' })
-    expect(warn).not.toHaveBeenCalledWith(message)
+  it('entity_reference_autocomplete - form: the one value as a removable label, and a search box', async () => {
+    const author = fieldSchema({ id: 'uid', type: 'entity_reference_autocomplete', cardinality: 1, settings: { config: { handler_settings: {} }, display: {}, storage: { target_type: 'user' } } }, 'form')
+    const { wrapper, updates } = await mountField({ schema: author, relationship: true, value: { data: { type: 'user--user', id: USER_UUID } } })
+    await settle(() => expect(wrapper.find('.druxt-form__widget--autocomplete ul li span').text()).toBe('Druxt'))
+    expect(wrapper.find('input[role="combobox"]').attributes('name')).toBe('uid')
+    await wrapper.find('button[aria-label="Remove Druxt"]').trigger('click')
+    expect(updates).toEqual([{ data: null }])
+  })
 
-    const schema = require('../../../../test/__fixtures__/schemas/node--page--default--view.json')
-    const fieldSchema = schema.fields.find((o) => o.id === 'title')
-    mount(DruxtField, {
-      localVue,
-      mocks,
-      store,
-      propsData: {
-        options: {},
-        schema: { config: schema.config, ...fieldSchema },
-        value: entity.attributes.title,
+  it('datetime_timestamp - form: a datetime-local input keeping the offset', async () => {
+    const { wrapper, updates } = await mountField({ schema: fieldSchema({ id: 'created', type: 'datetime_timestamp' }, 'form'), value: '2021-10-25T00:48:44+10:00' })
+    await settle(() => expect(wrapper.find('input[type="datetime-local"]').exists()).toBe(true))
+    expect((wrapper.find('input').element as HTMLInputElement).value).toMatch(/^2021-10-25T00:48:44/)
+    await wrapper.find('input').setValue('2021-10-26T09:30')
+    expect(updates).toEqual(['2021-10-26T09:30:00+10:00'])
+  })
+
+  it('datetime_datelist - form: the JSON textarea until 2.1.0, editing the date as text', async () => {
+    const { wrapper, updates } = await mountField({ schema: fieldSchema({ type: 'datetime_datelist' }, 'form'), value: '2021-10-25' })
+    await settle(() => expect(wrapper.find('.druxt-form__widget--json textarea').exists()).toBe(true))
+    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('2021-10-25')
+    await wrapper.find('textarea').setValue('2021-10-26')
+    expect(updates).toEqual(['2021-10-26'])
+  })
+
+  it('link - form: an input for the URI and one for the title', async () => {
+    const { wrapper, updates } = await mountField({ schema: fieldSchema({ type: 'link_default' }, 'form'), value: { uri: 'internal:/about', title: 'About', options: {} } })
+    await settle(() => expect(wrapper.find('fieldset.druxt-form__widget--link').exists()).toBe(true))
+    const [uri, title] = wrapper.findAll('fieldset input')
+    expect(wrapper.findAll('fieldset label').map((label) => [label.text(), label.attributes('for')])).toEqual([['URL', uri!.attributes('id')], ['Link text', title!.attributes('id')]])
+    expect((uri!.element as HTMLInputElement).value).toBe('internal:/about')
+    expect((title!.element as HTMLInputElement).value).toBe('About')
+    await title!.setValue('About Druxt')
+    expect(updates).toEqual([{ uri: 'internal:/about', title: 'About Druxt', options: {} }])
+    await uri!.setValue('https://druxtjs.org')
+    expect(updates.at(-1)).toEqual({ uri: 'https://druxtjs.org', title: 'About Druxt', options: {} })
+  })
+
+  it.each([
+    ['unlimited', -1, ['Pastry', 'Egg'], 3],
+    ['room for one more', 3, ['Pastry', 'Egg'], 3],
+    ['full', 2, ['Pastry', 'Egg'], 2],
+    ['empty', -1, undefined, 1],
+  ])('form: a control per value of a field that allows several, and one more when its cardinality has room: %s', async (_case, cardinality, value, count) => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'string_textfield', cardinality, label: { text: 'Tags', position: 'above' } }, 'form'), value })
+    await settle(() => expect(wrapper.findAll('fieldset input')).toHaveLength(count))
+    expect(wrapper.find('fieldset legend').text()).toBe('Tags')
+    expect(wrapper.findAll('fieldset label').map((label) => label.text())).toEqual(Array.from({ length: count }, (_v, i) => `Tags (value ${i + 1})`))
+  })
+
+  it('form: renders a description\'s markup filtered as Drupal filters it, in a div when it holds a block', async () => {
+    const inline = await mountField({ schema: fieldSchema({ type: 'string_textfield', description: 'Use <em>one</em> word<script>steal()</script>, <a href="javascript:steal()" onclick="steal()">here</a>.' }, 'form'), value: 'x' })
+    await settle(() => expect(inline.wrapper.find('.druxt-form__description').exists()).toBe(true))
+    const description = inline.wrapper.find('.druxt-form__description')
+    expect(description.element.tagName).toBe('P')
+    expect(description.element.innerHTML).toBe('Use <em>one</em> word, <a>here</a>.')
+    expect(inline.wrapper.find('input').attributes('aria-describedby')).toBe(description.attributes('id'))
+
+    const block = await mountField({ schema: fieldSchema({ type: 'string_textfield', description: '<ul><li>One</li></ul>' }, 'form'), value: 'x' })
+    await settle(() => expect(block.wrapper.find('.druxt-form__description').exists()).toBe(true))
+    expect(block.wrapper.find('.druxt-form__description').element.tagName).toBe('DIV')
+
+    // A description the filter empties describes nothing.
+    const empty = await mountField({ schema: fieldSchema({ type: 'string_textfield', description: '<script>steal()</script>' }, 'form'), value: 'x' })
+    await settle(() => expect(empty.wrapper.find('input').exists()).toBe(true))
+    expect(empty.wrapper.find('.druxt-form__description').exists()).toBe(false)
+    expect(empty.wrapper.find('input').attributes('aria-describedby')).toBeUndefined()
+  })
+
+  it('form: a required field of several values requires its first control', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'string_textfield', cardinality: -1, required: true, label: { text: 'Tags', position: 'above' } }, 'form'), value: ['Pastry'] })
+    await settle(() => expect(wrapper.findAll('fieldset input')).toHaveLength(2))
+    expect(wrapper.findAll('fieldset input').map((input) => input.attributes('required'))).toEqual(['', undefined])
+  })
+
+  it('form: the empty control adds a value, and emptying the last value removes it', async () => {
+    const { wrapper, updates } = await mountField({ schema: fieldSchema({ type: 'string_textfield', cardinality: -1 }, 'form'), value: ['Pastry'] })
+    await settle(() => expect(wrapper.findAll('fieldset input')).toHaveLength(2))
+    await wrapper.findAll('fieldset input')[1]!.setValue('Egg')
+    expect(updates.at(-1)).toEqual(['Pastry', 'Egg'])
+    await settle(() => expect(wrapper.findAll('fieldset input')).toHaveLength(3))
+    await wrapper.findAll('fieldset input')[1]!.setValue('')
+    expect(updates.at(-1)).toEqual(['Pastry'])
+  })
+
+  it('text - form: edits the value, keeping the format and summary', async () => {
+    const { wrapper, updates } = await mountField({ schema: fromDisplay(pageForm, 'body'), value: { value: '<p>Old</p>', format: 'basic_html', summary: 'Sum' } })
+    await settle(() => expect(wrapper.find('textarea').exists()).toBe(true))
+    await wrapper.find('textarea[name="body[0]"]').setValue('<p>New</p>')
+    expect(updates).toEqual([{ value: '<p>New</p>', format: 'basic_html', summary: 'Sum' }])
+  })
+
+  it('gives a wrapper the items of a scalar and of a relationship', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    await mountField({ schema: fromDisplay(pageView, 'field_body'), value: umamiPageNode.attributes!.field_body }, { DruxtFieldDefault: recording(seen) })
+    await settle(() => expect(seen.length).toBeGreaterThan(0))
+    const scalar = (seen.at(-1) as { field: ReturnType<typeof useDruxtField> }).field
+    expect(scalar.items.value).toEqual([umamiPageNode.attributes!.field_body])
+    expect(scalar.kind.value).toBe('text')
+    expect(scalar.isMultiple.value).toBe(false)
+    expect(scalar.label.value).toEqual({ text: 'Body', position: 'hidden' })
+
+    seen.length = 0
+    const media = fromDisplay(cardView, 'field_media_image')
+    await mountField({ schema: media, relationship: true, value: { data: { type: 'user--user', id: USER_UUID } } }, { DruxtFieldDefault: recording(seen) })
+    await settle(() => expect(seen.length).toBeGreaterThan(0))
+    const related = (seen.at(-1) as { field: ReturnType<typeof useDruxtField> }).field
+    expect(related.items.value).toEqual([{ type: 'user--user', uuid: USER_UUID, mode: 'responsive_3x2' }])
+    expect(related.relationship.value).toBe(true)
+  })
+
+  it('writes the model through update:modelValue from a wrapper', async () => {
+    const Wrapper = defineComponent({
+      setup() {
+        const { model } = useDruxtField()
+        return () => h('button', { onClick: () => { model.value = 'Edited' } }, String(model.value))
       },
     })
-    expect(warn).toHaveBeenCalledWith(message)
-    warn.mockRestore()
+    const { wrapper, updates } = await mountField({ schema: fieldSchema({}), value: 'About Druxt' }, { DruxtFieldDefault: Wrapper })
+    await settle(() => expect(wrapper.find('button').text()).toBe('About Druxt'))
+    await wrapper.find('button').trigger('click')
+    expect(updates).toEqual(['Edited'])
+    await settle(() => expect(wrapper.find('button').text()).toBe('Edited'))
+  })
+
+  it('renders a number with the prefix and suffix the field sets', async () => {
+    const schema = fieldSchema({ type: 'number_integer', settings: { config: { prefix: '$', suffix: ' serving| servings' }, display: { prefix_suffix: true } } })
+    const { wrapper } = await mountField({ schema, value: [1, 4] })
+    await settle(() => expect(wrapper.findAll('ul.druxt-field__items > li.druxt-field__item').map((s) => s.text())).toEqual(['$1 serving', '$4 servings']))
+    const plain = await mountField({ schema: fieldSchema({ type: 'number_integer', settings: { config: { prefix: '$' }, display: { prefix_suffix: false } } }), value: 4 })
+    await settle(() => expect(plain.wrapper.find('div.druxt-field__item').text()).toBe('4'))
+  })
+
+  it('renders a list item as its allowed value\'s label, or its key without the allowed values', async () => {
+    const labelled = await mountField({ schema: fieldSchema({ type: 'list_default', settings: { allowed_values: { veg: 'Vegetarian' } } }), value: 'veg' })
+    await settle(() => expect(labelled.wrapper.find('div.druxt-field__item').text()).toBe('Vegetarian'))
+    const bare = await mountField({ schema: fieldSchema({ type: 'list_default' }), value: 'veg' })
+    await settle(() => expect(bare.wrapper.find('div.druxt-field__item').text()).toBe('veg'))
+  })
+
+  it('trims text to the formatter\'s trim length, closing its elements', async () => {
+    const value = { value: 'raw', processed: '<p>Druxt renders <strong>Drupal</strong> content.</p>', summary: '' }
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'text_trimmed', settings: { display: { trim_length: 22 } } }), value })
+    await settle(() => expect(wrapper.find('div.druxt-field__item').exists()).toBe(true))
+    expect(wrapper.find('div.druxt-field__item').element.innerHTML).toBe('<p>Druxt renders <strong>Drupal</strong></p>')
+  })
+
+  it('renders the summary as text for text_summary_or_trimmed, else the trimmed text', async () => {
+    const schema = fieldSchema({ type: 'text_summary_or_trimmed', settings: { display: { trim_length: 5 } } })
+    const summarized = await mountField({ schema, value: { value: '<p>Long</p>', processed: '<p>Long</p>', summary: '<em>Short</em> summary' } })
+    await settle(() => expect(summarized.wrapper.find('div.druxt-field__item').exists()).toBe(true))
+    expect(summarized.wrapper.find('div.druxt-field__item').element.innerHTML).toBe('Short summary')
+    const trimmed = await mountField({ schema, value: { value: '', processed: '<p>Druxt renders</p>', summary: '' } })
+    await settle(() => expect(trimmed.wrapper.find('div.druxt-field__item').element.innerHTML).toBe('<p>Druxt</p>'))
+  })
+
+  it('renders only processed text as HTML, and a raw value as escaped text', async () => {
+    const processed = await mountField({ schema: fieldSchema({ type: 'text_default' }), value: { value: '<script>alert(1)</script>', processed: '<p>Filtered</p>' } })
+    await settle(() => expect(processed.wrapper.find('div.druxt-field__item p').text()).toBe('Filtered'))
+    expect(processed.wrapper.html()).not.toContain('<script>')
+
+    const raw = await mountField({ schema: fieldSchema({ type: 'text_default' }), value: { value: '<script>alert(1)</script><b>Bold</b>' } })
+    await settle(() => expect(raw.wrapper.find('div.druxt-field__item').exists()).toBe(true))
+    const item = raw.wrapper.find('div.druxt-field__item')
+    expect(item.find('script').exists()).toBe(false)
+    expect(item.find('b').exists()).toBe(false)
+    expect(item.text()).toBe('<script>alert(1)</script><b>Bold</b>')
+  })
+
+  it('links a reference label to the entity\'s alias under the URL\'s language when the store holds it', async () => {
+    useDruxtStore().addResource({ prefix: 'es', resource: { data: { ...umamiPageNode, attributes: { ...umamiPageNode.attributes, title: 'Acerca de Druxt', path: { alias: '/acerca-de-druxt', langcode: 'es' } } } as never } })
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'entity_reference_label', settings: { display: { link: true } } }), relationship: true, langcode: 'es', value: { data: { type: 'node--page', id: PAGE_UUID } } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item > a').exists()).toBe(true))
+    expect(wrapper.find('a').attributes('href')).toBe('/es/acerca-de-druxt')
+    expect(wrapper.find('a').text()).toBe('Acerca de Druxt')
+    expect(resourceCalls()).toEqual([])
+  })
+
+  it('renders a reference label without a link when the formatter sets none', async () => {
+    useDruxtStore().addResource({ resource: { data: userResource as never } })
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'entity_reference_label', settings: { display: { link: false } } }), relationship: true, value: { data: { type: 'user--user', id: USER_UUID } } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item').text()).toBe('Druxt'))
+  })
+
+  it('renders a reference label from its entity, silently, when the schema filter excluded the target\'s display', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockImplementation(async (id: string) => {
+      throw Object.assign(new Error(`Druxt schema excluded by druxt.schema.filter: ${id}`), { excluded: true, id })
+    })
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'entity_reference_label', settings: { display: { link: false } } }), relationship: true, value: { data: { type: 'user--user', id: USER_UUID } } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item').text()).toBe('Druxt'))
+    expect(wrapper.text()).not.toContain(USER_UUID)
+    // Only what a label renders: the label, and the path with the internal id it falls back to.
+    expect(resourceCalls()).toEqual([`GET /jsonapi/user/user/${USER_UUID}?${new URLSearchParams({ 'fields[user--user]': 'display_name,path,drupal_internal__uid' })}`])
+    expect(warn.mock.calls.map((args) => args.join(' ')).filter((line) => line.includes('DRUXT_E02001'))).toEqual([])
+  })
+
+  it('renders a language as its label when the store holds it, else its name in the URL\'s language', async () => {
+    const schema = fieldSchema({ type: 'language' })
+    const bare = await mountField({ schema, value: 'es' })
+    await settle(() => expect(bare.wrapper.find('div.druxt-field__item').text()).toBe('Spanish'))
+    const translated = await mountField({ schema, value: 'es', langcode: 'es' })
+    await settle(() => expect(translated.wrapper.find('div.druxt-field__item').text()).toBe('español'))
+    useDruxtStore().addResource({ resource: { data: { type: 'configurable_language--configurable_language', id: 'lang-es', attributes: { drupal_internal__id: 'es', label: 'Spanish (Drupal)' } } as never } })
+    // A field with the same inputs shares the first one's text, as on a page, so this one starts afresh.
+    clearNuxtData()
+    const labelled = await mountField({ schema, value: 'es' })
+    await settle(() => expect(labelled.wrapper.find('div.druxt-field__item').text()).toBe('Spanish (Drupal)'))
+  })
+
+  it('renders a timestamp as a time element', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'timestamp' }), value: '2021-10-25T00:48:44+00:00' })
+    await settle(() => expect(wrapper.find('div.druxt-field__item > time').exists()).toBe(true))
+    expect(wrapper.find('time').attributes('datetime')).toBe('2021-10-25T00:48:44+00:00')
+    expect(wrapper.find('time').text()).toContain('2021')
+  })
+
+  it('renders a boolean as the formatter\'s label', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'boolean', settings: { display: { format: 'yes-no' } } }), value: [true, false] })
+    await settle(() => expect(wrapper.findAll('li.druxt-field__item').map((s) => s.text())).toEqual(['Yes', 'No']))
+  })
+
+  it('renders nothing for a reference label Drupal denies, with no inline panel, and notes it in development', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ id: 'field_owner', type: 'entity_reference_label' }), relationship: true, value: { data: { type: 'node--page', id: 'b0b0b0b0-0000-4000-8000-0000000000ff' } } })
+    // In development, the failure is listed in the development tools.
+    await settle(() => expect([...develNotes.values()].map((n) => n.component)).toContain('DruxtEntity'))
+    // Production renders the same: nothing in place of the label, and no DruxtDebug. Only the note is development's.
+    expect(wrapper.find('.druxt-debug').exists()).toBe(false)
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.find('.druxt-field__item').exists()).toBe(false)
+    wrapper.unmount()
+    expect([...develNotes.values()].map((n) => n.component)).not.toContain('DruxtEntity')
+  })
+
+  it('renders no list item for a reference Drupal denies in a multi-value field, and lists the others', async () => {
+    const value = { data: [{ type: 'user--user', id: USER_UUID }, { type: 'node--page', id: 'b0b0b0b0-0000-4000-8000-0000000000ff' }] }
+    const { wrapper } = await mountField({ schema: fieldSchema({ id: 'uid', type: 'entity_reference_label', cardinality: -1 }), relationship: true, value })
+    await settle(() => expect(wrapper.findAll('li').map((item) => item.text())).toEqual(['Druxt']))
+    await settle(() => expect([...develNotes.values()].map((n) => n.component)).toContain('DruxtEntity'))
+    expect(wrapper.findAll('ul.druxt-field__items > li')).toHaveLength(1)
+    expect(wrapper.find('li').classes()).toContain('druxt-field__item--multiple')
+  })
+
+  it('renders an image or file Drupal denies quietly, with no list item and no error panel, and notes it in development', async () => {
+    const DENIED_FILE = 'b0b0b0b0-0000-4000-8000-0000000000fe'
+    for (const type of ['image', 'file_default']) {
+      // The registry's own map, emptied between the two types.
+      (develNotes as Map<number, unknown>).clear()
+      const value = { data: [{ type: 'file--file', id: FILE_UUID }, { type: 'file--file', id: DENIED_FILE }] }
+      const { wrapper } = await mountField({ schema: fieldSchema({ id: 'field_media', type, cardinality: -1 }), relationship: true, value })
+      await settle(() => expect(wrapper.findAll('ul.druxt-field__items > li')).toHaveLength(1))
+      await settle(() => expect([...develNotes.values()].map((n) => n.component)).toContain('DruxtEntity'))
+      expect(wrapper.find('.druxt-debug').exists()).toBe(false)
+      expect(wrapper.find('details').exists()).toBe(false)
+      expect(wrapper.find('li').find(type === 'image' ? 'img' : 'a').exists()).toBe(true)
+      wrapper.unmount()
+    }
+    // A single denied file renders nothing at all.
+    const single = await mountField({ schema: fieldSchema({ type: 'image' }), relationship: true, value: { data: { type: 'file--file', id: DENIED_FILE } } })
+    await settle(() => expect([...develNotes.values()].map((n) => n.component)).toContain('DruxtEntity'))
+    expect(single.wrapper.text()).toBe('')
+    expect(single.wrapper.find('.druxt-debug').exists()).toBe(false)
+  })
+
+  it('renders no list when no item renders anything', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'email_mailto', cardinality: -1 }), value: ['', ''] })
+    await settle()
+    expect(wrapper.find('ul').exists()).toBe(false)
+    expect(wrapper.find('li').exists()).toBe(false)
+    const some = await mountField({ schema: fieldSchema({ type: 'email_mailto', cardinality: -1 }), value: ['', 'hello@druxtjs.org'] })
+    await settle(() => expect(some.wrapper.findAll('ul > li').map((item) => item.text())).toEqual(['hello@druxtjs.org']))
+  })
+
+  it('loads a reference label the store does not hold, and renders its label', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ id: 'uid', type: 'entity_reference_label' }), relationship: true, value: { data: { type: 'user--user', id: USER_UUID } } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item').text()).toBe('Druxt'))
+    expect(resourceCalls().map((r) => r.split('?')[0])).toContain(`GET /jsonapi/user/user/${USER_UUID}`)
+  })
+
+  it('renders a responsive image as the original file', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ id: 'field_image', type: 'responsive_image' }), relationship: true, value: { data: { type: 'file--file', id: FILE_UUID, meta: { alt: 'The Druxt logo' } } } })
+    await settle(() => expect(wrapper.find('img').exists()).toBe(true))
+    expect(wrapper.find('img').attributes('src')).toBe('https://drupal.test/sites/default/files/druxt.png')
+    expect(wrapper.find('div.druxt-field__item').classes()).toContain('druxt-field__item--image')
+  })
+
+  it('names the kind, formatter and field in each item\'s classes, and the position and field in the label\'s', async () => {
+    const body = await mountField({ schema: { ...fromDisplay(pageView, 'field_body'), label: { text: 'Body', position: 'above' } } as DruxtFieldSchema, value: umamiPageNode.attributes!.field_body })
+    await settle(() => expect(body.wrapper.find('div.druxt-field__item').exists()).toBe(true))
+    expect(body.wrapper.find('div.druxt-field__item').classes()).toEqual(['druxt-field__item', 'druxt-field__item--text', 'druxt-field__item--text-default', 'druxt-field__item--field-body'])
+    expect(body.wrapper.find('span.druxt-field__label').classes()).toEqual(['druxt-field__label', 'druxt-field__label--above', 'druxt-field__label--field-body'])
+
+    const images = await mountField({ schema: fieldSchema({ id: 'field_image', type: 'image' }), relationship: true, value: { data: [{ type: 'file--file', id: FILE_UUID }, { type: 'file--file', id: FILE_UUID }] } })
+    await settle(() => expect(images.wrapper.findAll('img')).toHaveLength(2))
+    // A multi-value field's list item carries the item's classes, and the image inside it none.
+    for (const item of images.wrapper.findAll('li')) {
+      expect(item.classes()).toEqual(['druxt-field__item', 'druxt-field__item--image', 'druxt-field__item--field-image', 'druxt-field__item--multiple'])
+      expect(item.find('img').attributes('class')).toBeUndefined()
+    }
+    expect(images.wrapper.findAll('li')).toHaveLength(2)
+  })
+
+  it('keeps a form\'s hidden label in the markup, marked hidden, for screen readers and the stylesheet to hide', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'string_textfield', label: { text: 'Title', position: 'hidden' } }, 'form'), value: 'About Druxt' })
+    await settle(() => expect(wrapper.find('input').exists()).toBe(true))
+    const label = wrapper.find('label.druxt-field__label--hidden')
+    expect(label.text()).toBe('Title')
+    expect(label.attributes('for')).toBe(wrapper.find('input').attributes('id'))
+  })
+
+  it('joins a class the site sets on a slot to the item\'s and label\'s own', async () => {
+    const Wrapper = defineComponent({ setup: (_p, { slots }) => () => h('section', [slots.label?.({ class: 'site-label' }), slots['field-0']?.({ class: 'site-item' })]) })
+    const { wrapper } = await mountField({ schema: fieldSchema({ label: { text: 'Title', position: 'above' } }), value: 'About Druxt' }, { DruxtFieldDefault: Wrapper })
+    await settle(() => expect(wrapper.find('section span').exists()).toBe(true))
+    expect(wrapper.find('.druxt-field__label').classes()).toEqual(['site-label', 'druxt-field__label', 'druxt-field__label--above', 'druxt-field__label--field-test'])
+    expect(wrapper.find('.druxt-field__item').classes()).toEqual(['site-item', 'druxt-field__item', 'druxt-field__item--string', 'druxt-field__item--field-test'])
+  })
+
+  it('gives a wrapper the language through useDruxtField()', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const Bare = defineComponent({
+      setup() {
+        const field = useDruxtField()
+        return () => {
+          seen.push({ langcode: field.langcode.value })
+          return h('p')
+        }
+      },
+    })
+    await mountField({ schema: fieldSchema({}), langcode: 'es', value: 'Hola' }, { DruxtFieldDefault: Bare })
+    await settle(() => expect(seen.at(-1)).toEqual({ langcode: 'es' }))
+  })
+
+  it('decodes the entities in a summary rendered as text', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'text_summary_or_trimmed' }), value: { value: '', processed: '', summary: '<p>Fish &amp; chips&#33; &lt;b&gt;</p>' } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item').exists()).toBe(true))
+    expect(wrapper.find('div.druxt-field__item').text()).toBe('Fish & chips! <b>')
+    expect(wrapper.find('div.druxt-field__item b').exists()).toBe(false)
+  })
+
+  it('renders nothing for a field with no formatter, and names no wrapper', async () => {
+    const { wrapper } = await mountField({ schema: { ...fromDisplay(pageView, 'links') }, value: 'value' })
+    await settle()
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.find('.druxt-field__item').exists()).toBe(false)
+    expect(candidates()).toEqual([])
+  })
+
+  it('renders no element without a class', async () => {
+    const value = { value: 'raw', processed: '<p>Body</p>' }
+    const host = defineComponent({
+      setup: () => () => [
+        h(DruxtFieldComponent as Component, { schema: fieldSchema({ type: 'text_default', label: { text: 'Body', position: 'above' } }), modelValue: value }),
+        h(DruxtFieldComponent as Component, { schema: fieldSchema({ type: 'number_integer' }), modelValue: [1, 2] }),
+        h(DruxtFieldComponent as Component, { schema: fieldSchema({ type: 'link' }), modelValue: { uri: 'https://druxtjs.org', title: 'Druxt' } }),
+        h(DruxtFieldComponent as Component, { schema: fieldSchema({ type: 'boolean' }), modelValue: true }),
+        h(DruxtFieldComponent as Component, { schema: fieldSchema({ type: 'timestamp' }), modelValue: '2021-10-25T00:48:44+00:00' }),
+        h(DruxtFieldComponent as Component, { schema: fieldSchema({ type: 'file_default' }), relationship: true, modelValue: { data: { type: 'file--file', id: FILE_UUID } } }),
+        h(DruxtFieldComponent as Component, { schema: fromDisplay(pageForm, 'title'), modelValue: 'Title' }),
+        h(DruxtFieldComponent as Component, { schema: fromDisplay(pageForm, 'status'), modelValue: true }),
+      ],
+    })
+    const wrapper = await mountSuspended(host)
+    await settle(() => expect(wrapper.findAll('.druxt-field__item, .druxt-form__widget')).toHaveLength(9))
+    // The processed HTML is Drupal's, so only DruxtField's own elements are checked. A form control's widget carries
+    // its classes, so the control itself has none.
+    const own = wrapper.findAll('div, span, a, time, input, label')
+      .filter((node) => !node.element.closest('.druxt-field__item') || node.classes('druxt-field__item'))
+      .filter((node) => !(node.element.tagName === 'INPUT' && node.element.closest('.druxt-form__widget')))
+    for (const node of own) expect(node.classes().length, node.html()).toBeGreaterThan(0)
+    expect(wrapper.findAll('div:not([class])').filter((node) => !node.element.parentElement?.closest('.druxt-field__item'))).toHaveLength(0)
+  })
+
+  it('renders real field output through a real DruxtEntity', async () => {
+    const wrapper = await mountSuspended(nest(DruxtEntityComponent as Component), { props: { type: 'node--page', uuid: PAGE_UUID } })
+    await settle(() => expect(wrapper.find('div.druxt-field__item').exists()).toBe(true))
+    expect(wrapper.find('div.druxt-field__item').element.innerHTML).toBe('<p>Druxt renders Drupal.</p>')
   })
 })

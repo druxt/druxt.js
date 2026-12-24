@@ -1,0 +1,344 @@
+{
+  "drupal": "11.4.6",
+  "source": "Every #[FieldFormatter] and #[FieldWidget] attribute in the examples backend's Drupal core, outside tests/",
+  "generated": "2026-10-21",
+  "formatters": {
+    "author": {
+      "provider": "user",
+      "field_types": ["entity_reference"]
+    },
+    "basic_string": {
+      "provider": "core",
+      "field_types": ["string_long", "email"]
+    },
+    "boolean": {
+      "provider": "core",
+      "field_types": ["boolean"]
+    },
+    "comment_default": {
+      "provider": "comment",
+      "field_types": ["comment"]
+    },
+    "comment_permalink": {
+      "provider": "comment",
+      "field_types": ["string", "uri"]
+    },
+    "comment_username": {
+      "provider": "comment",
+      "field_types": ["string"]
+    },
+    "content_moderation_state": {
+      "provider": "content_moderation",
+      "field_types": ["string"]
+    },
+    "daterange_custom": {
+      "provider": "datetime_range",
+      "field_types": ["daterange"]
+    },
+    "daterange_default": {
+      "provider": "datetime_range",
+      "field_types": ["daterange"]
+    },
+    "daterange_plain": {
+      "provider": "datetime_range",
+      "field_types": ["daterange"]
+    },
+    "datetime_custom": {
+      "provider": "datetime",
+      "field_types": ["datetime"]
+    },
+    "datetime_default": {
+      "provider": "datetime",
+      "field_types": ["datetime"]
+    },
+    "datetime_plain": {
+      "provider": "datetime",
+      "field_types": ["datetime"]
+    },
+    "datetime_time_ago": {
+      "provider": "datetime",
+      "field_types": ["datetime"]
+    },
+    "email_mailto": {
+      "provider": "core",
+      "field_types": ["email"]
+    },
+    "entity_reference_entity_id": {
+      "provider": "core",
+      "field_types": ["entity_reference"]
+    },
+    "entity_reference_entity_view": {
+      "provider": "core",
+      "field_types": ["entity_reference"]
+    },
+    "entity_reference_label": {
+      "provider": "core",
+      "field_types": ["entity_reference"]
+    },
+    "entity_reference_rss_category": {
+      "provider": "taxonomy",
+      "field_types": ["entity_reference"]
+    },
+    "file_audio": {
+      "provider": "file",
+      "field_types": ["file"]
+    },
+    "file_default": {
+      "provider": "file",
+      "field_types": ["file"]
+    },
+    "file_extension": {
+      "provider": "file",
+      "field_types": ["string"]
+    },
+    "file_filemime": {
+      "provider": "file",
+      "field_types": ["string"]
+    },
+    "file_link": {
+      "provider": "file",
+      "field_types": ["string"]
+    },
+    "file_rss_enclosure": {
+      "provider": "file",
+      "field_types": ["file"]
+    },
+    "file_size": {
+      "provider": "file",
+      "field_types": ["integer"]
+    },
+    "file_table": {
+      "provider": "file",
+      "field_types": ["file"]
+    },
+    "file_uri": {
+      "provider": "file",
+      "field_types": ["uri", "file_uri"]
+    },
+    "file_url_plain": {
+      "provider": "file",
+      "field_types": ["file"]
+    },
+    "file_video": {
+      "provider": "file",
+      "field_types": ["file"]
+    },
+    "image": {
+      "provider": "image",
+      "field_types": ["image"]
+    },
+    "image_url": {
+      "provider": "image",
+      "field_types": ["image"]
+    },
+    "language": {
+      "provider": "core",
+      "field_types": ["language"]
+    },
+    "link": {
+      "provider": "link",
+      "field_types": ["link"]
+    },
+    "link_separate": {
+      "provider": "link",
+      "field_types": ["link"]
+    },
+    "list_default": {
+      "provider": "options",
+      "field_types": ["list_integer", "list_float", "list_string"]
+    },
+    "list_key": {
+      "provider": "options",
+      "field_types": ["list_integer", "list_float", "list_string"]
+    },
+    "media_thumbnail": {
+      "provider": "media",
+      "field_types": ["entity_reference"]
+    },
+    "number_decimal": {
+      "provider": "core",
+      "field_types": ["decimal", "float"]
+    },
+    "number_integer": {
+      "provider": "core",
+      "field_types": ["integer"]
+    },
+    "number_unformatted": {
+      "provider": "core",
+      "field_types": ["integer", "decimal", "float"]
+    },
+    "oembed": {
+      "provider": "media",
+      "field_types": ["link", "string", "string_long"]
+    },
+    "responsive_image": {
+      "provider": "responsive_image",
+      "field_types": ["image"]
+    },
+    "string": {
+      "provider": "core",
+      "field_types": ["string", "uri"]
+    },
+    "telephone_link": {
+      "provider": "telephone",
+      "field_types": ["telephone"]
+    },
+    "text_default": {
+      "provider": "text",
+      "field_types": ["text", "text_long", "text_with_summary"]
+    },
+    "text_summary_or_trimmed": {
+      "provider": "text",
+      "field_types": ["text_with_summary"]
+    },
+    "text_trimmed": {
+      "provider": "text",
+      "field_types": ["text", "text_long", "text_with_summary"]
+    },
+    "timestamp": {
+      "provider": "core",
+      "field_types": ["timestamp", "created", "changed"]
+    },
+    "timestamp_ago": {
+      "provider": "core",
+      "field_types": ["timestamp", "created", "changed"]
+    },
+    "uri_link": {
+      "provider": "core",
+      "field_types": ["uri"]
+    },
+    "user_name": {
+      "provider": "user",
+      "field_types": ["string"]
+    }
+  },
+  "widgets": {
+    "boolean_checkbox": {
+      "provider": "core",
+      "field_types": ["boolean"]
+    },
+    "comment_default": {
+      "provider": "comment",
+      "field_types": ["comment"]
+    },
+    "daterange_datelist": {
+      "provider": "datetime_range",
+      "field_types": ["daterange"]
+    },
+    "daterange_default": {
+      "provider": "datetime_range",
+      "field_types": ["daterange"]
+    },
+    "datetime_datelist": {
+      "provider": "datetime",
+      "field_types": ["datetime"]
+    },
+    "datetime_default": {
+      "provider": "datetime",
+      "field_types": ["datetime"]
+    },
+    "datetime_timestamp": {
+      "provider": "core",
+      "field_types": ["timestamp", "created"]
+    },
+    "email_default": {
+      "provider": "core",
+      "field_types": ["email"]
+    },
+    "entity_reference_autocomplete": {
+      "provider": "core",
+      "field_types": ["entity_reference"]
+    },
+    "entity_reference_autocomplete_tags": {
+      "provider": "core",
+      "field_types": ["entity_reference"]
+    },
+    "file_generic": {
+      "provider": "file",
+      "field_types": ["file"]
+    },
+    "image_image": {
+      "provider": "image",
+      "field_types": ["image"]
+    },
+    "language_select": {
+      "provider": "core",
+      "field_types": ["language"]
+    },
+    "layout_builder_widget": {
+      "provider": "layout_builder",
+      "field_types": ["layout_section"]
+    },
+    "link_default": {
+      "provider": "link",
+      "field_types": ["link"]
+    },
+    "media_library_widget": {
+      "provider": "media_library",
+      "field_types": ["entity_reference"]
+    },
+    "moderation_state_default": {
+      "provider": "content_moderation",
+      "field_types": ["string"]
+    },
+    "number": {
+      "provider": "core",
+      "field_types": ["integer", "decimal", "float"]
+    },
+    "oembed_textfield": {
+      "provider": "media",
+      "field_types": ["string"]
+    },
+    "options_buttons": {
+      "provider": "core",
+      "field_types": [
+        "boolean",
+        "entity_reference",
+        "list_integer",
+        "list_float",
+        "list_string"
+      ]
+    },
+    "options_select": {
+      "provider": "core",
+      "field_types": [
+        "entity_reference",
+        "list_integer",
+        "list_float",
+        "list_string"
+      ]
+    },
+    "path": {
+      "provider": "path",
+      "field_types": ["path"]
+    },
+    "string_textarea": {
+      "provider": "core",
+      "field_types": ["string_long"]
+    },
+    "string_textfield": {
+      "provider": "core",
+      "field_types": ["string"]
+    },
+    "telephone_default": {
+      "provider": "telephone",
+      "field_types": ["telephone"]
+    },
+    "text_textarea": {
+      "provider": "text",
+      "field_types": ["text_long"]
+    },
+    "text_textarea_with_summary": {
+      "provider": "text",
+      "field_types": ["text_with_summary"]
+    },
+    "text_textfield": {
+      "provider": "text",
+      "field_types": ["text"]
+    },
+    "uri": {
+      "provider": "core",
+      "field_types": ["uri"]
+    }
+  }
+}
