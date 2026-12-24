@@ -53,7 +53,7 @@ These are unreleased builds. See [development releases](https://druxtjs.org/how-
 
 Nuxt 4.4.4 or later in the 4.x line, and Vue 3.5.
 
-Nuxt 4.4 is the last minor on vite 7. Nuxt 4.5 and later need vite 8, so an integration that caps vite at 7 holds a site on Nuxt 4.4.
+Druxt runs on the current Nuxt 4, which is on vite 8, and that is what it is developed and tested on. It also supports Nuxt 4.4, the last minor on vite 7, for a site that another integration keeps on vite 7.
 
 ## Compatibility
 
@@ -105,11 +105,11 @@ const resource = await store.getResource({
 })
 ```
 
-A module that has resources from a request of its own seeds the store with `addResource({ resource, partial })` or `addCollection({ collection, type, hash, partial })`:
+A module that has resources from a request of its own seeds the store with `addResource({ resource, partial, query })` or `addCollection({ collection, type, hash, partial, query })`:
 
 - With `partial: true`, such as for a view's rows, a resource has only the fields it came with: its own attribute and relationship keys. A later read of another field then fetches it.
 - A resource with no self link is stored by its type and id.
-- An included resource, at any depth, has every field. A later read of it, sparse or not, then comes from the store.
+- An included resource, at any depth, is recorded as having every field. A later read of it, sparse or not, then comes from the store. When the request asked for only some fields of an included type, pass its `query`, and the store records those resources as partial.
 - The store does not keep Drupal's `links`, on a resource, its relationships or a collection, so the page payload does not contain a backend URL.
 - The store records partial or full when it adds a resource. A hydrated page tells them apart too.
 
