@@ -1,381 +1,223 @@
-import Vue from 'vue'
+import { defineStore } from 'pinia'
+import { buildRouteError } from './utils/errors'
+import type { RouteRequestError } from './utils/errors'
+import { storedRoute } from './router'
+import type { DruxtRouter, DruxtRouterRedirectTarget, DruxtRouterRoute, DruxtRouterRouteError } from './router'
+import { trimEndSlashes } from '@druxt/core/routes'
 
-import { deprecated } from '../deprecate'
+/** A stored route. It is a resolved route, or only the error that a failed lookup left. */
+export type DruxtStoredRoute = Partial<DruxtRouterRoute>
 
-const DruxtRouterStore = ({ store }) => {
-  if (typeof store === 'undefined') {
-    throw new TypeError('Vuex store not found.')
-  }
+/** The druxtRouter store's state. 1.x's deprecated `entities` is not ported. */
+export interface DruxtRouterState {
+  /** The active redirect, or undefined. */
+  redirect?: string
 
-  /**
-   * @namespace
-   */
-  const namespace = 'druxtRouter'
+  /** The active route. */
+  route: DruxtStoredRoute
 
-  // Moved on by a flush, so a route fetched before it is not stored.
-  const generation = { value: 0 }
-  // Lookups still running, by path, so identical concurrent calls share
-  // one request. A flush drops them, so a call after it asks Drupal again.
-  const inFlight = new Map()
-
-  /**
-   * The druxtRouter Vuex module.
-   *
-   * Provides a Vuex state object, mutations and actions for interacting with
-   * the Drupal JSON:API.
-   *
-   * @name druxtRouter
-   * @module druxtRouter
-   *
-   * @see https://druxtjs.org/explanation/druxt-store
-   *
-   * @todo Change namespace to `druxt/router`.
-   */
-  const module = {
-    namespaced: true,
-
-    /**
-     * Vuex State object.
-     *
-     * @name state
-     * @type {object}
-     * @property {object} entities - Drupal entity store.
-     * @property {boolean|object} redirect - Active redirect.
-     * @property {object} route - Active route.
-     * @property {object} routes - Route store.
-     * @readonly
-     */
-    state: () => ({
-      entities: {},
-      redirect: false,
-      route: {},
-      routes: {},
-    }),
-
-    /**
-     * Vuex Mutations.
-     */
-    mutations: {
-      /**
-       * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-       *   Use the DruxtStore druxt/addResource mutation instead.
-       * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-store-addentity
-       * @see {@link https://druxtjs.org/api/packages/druxt/stores/druxt}
-       *
-       * @name addEntity
-       * @mutator {object} addEntity=entities Adds specified Drupal entity JSON:API resource data to the Vuex state object.
-       * @param {object} state - The Vuex state object.
-       * @param {object} entity - The Drupal entity JSON:API resource data.
-       *
-       * @example @lang js
-       * this.$store.commit('druxtRouter/addEntity', entity)
-       */
-      addEntity(state, entity) {
-        deprecated('druxtrouter-store-addentity')
-        if (!entity || typeof entity.id === 'undefined') {
-          // @TODO - Error?
-          return
-        }
-        state.entities[entity.id] = entity
-      },
-
-      /**
-       * @name setRedirect
-       * @mutator {object} setRedirect=redirect Sets the active redirect.
-       * @param {object} state - The Vuex state object.
-       * @param {object} redirect - The Redirect object.
-       *
-       * @example @lang js
-       * this.$store.commit('druxtRouter/setRedirect', redirect)
-       */
-      setRedirect(state, redirect) {
-        state.redirect = redirect
-      },
-
-      /**
-       * @name addRoute
-       * @mutator {object} addRoute=routes Adds the supplied route to the Vuex state object.
-       * @param {object} state - The Vuex state object.
-       * @param {addRoutePayload} payload - The mutation payload.
-       *
-       * @example @lang js
-       * this.$store.commit('druxtRouter/addRoute', { path, route })
-       */
-      addRoute(state, { path, route }) {
-        if (typeof path !== 'string' || typeof route === 'undefined') {
-          // @TODO - Error?
-          return
-        }
-
-        Vue.set(state.routes, path, route)
-      },
-
-      /**
-       * @name flushRoutes
-       * @mutator {object} flushRoutes=routes Removes routes from the Vuex state object.
-       * @param {object} state - The Vuex state object.
-       * @param {object} [payload] - The mutation payload.
-       * @param {string} [payload.path] - (Optional) The path to remove. Every route when omitted.
-       *
-       * @example @lang js
-       * this.$store.commit('druxtRouter/flushRoutes', { path: '/about' })
-       */
-      flushRoutes(state, { path } = {}) {
-        generation.value += 1
-        inFlight.clear()
-        if (path) Vue.delete(state.routes, path)
-        else Vue.set(state, 'routes', {})
-      },
-
-      /**
-       * @name setRoute
-       * @mutator {object} setRoute=route Sets the active route by path, or from a route object.
-       * @param {object} state - The Vuex state object.
-       * @param {string|object} payload - The route path, or an object with the `path` and its `route`.
-       *
-       * @example @lang js
-       * this.$store.commit('druxtRouter/setRoute', '/')
-       *
-       * @example @lang js
-       * // A route the cache does not hold, such as one fetched before a flush.
-       * this.$store.commit('druxtRouter/setRoute', { path, route })
-       */
-      setRoute(state, payload) {
-        // A path on its own names a route the cache must already hold.
-        const { path, route } =
-          typeof payload === 'string'
-            ? { path: payload, route: state.routes[payload] }
-            : payload || {}
-
-        if (typeof path !== 'string' || typeof route === 'undefined') {
-          // @TODO - Error?
-          return
-        }
-
-        state.route = route
-      },
-    },
-
-    /**
-     * Vuex Actions.
-     */
-    actions: {
-      /**
-       * Get route and redirect information.
-       *
-       * - Dispatches `druxtRouter/getRoute` action.
-       * - Sets the active route.
-       * - Sets the active redirect.
-       *
-       * @name get
-       * @action get=route
-       * @param {string} path - The router path.
-       * @return {object} The route and redirect information, or `{ error, route }` when the
-       *   route has an error with a status code, such as a 403 or 404. The
-       *   active route and redirect are not set in that case.
-       *
-       * @example @lang js
-       * const { redirect, route } = await this.$store.dispatch(
-       *   'druxtRouter/get',
-       *   '/',
-       * )
-       *
-       * @example @lang js
-       * // A missing path returns the error, for the caller to render.
-       * const { error } = await this.$store.dispatch(
-       *   'druxtRouter/get',
-       *   '/missing',
-       * )
-       * if (error) this.$nuxt.error(error)
-       */
-      async get({ commit, dispatch }, path) {
-        // Get route by path from 'getRoute'.
-        const route = await dispatch('getRoute', path)
-
-        // Handle route errors. The middleware renders the Nuxt error page.
-        if (route.error && typeof route.error.statusCode !== 'undefined') {
-          return { error: route.error, route }
-        }
-
-        // Set active route. A flush while the route was fetched keeps it out of
-        // the cache, so set it from the route itself rather than by path.
-        commit('setRoute', { path, route })
-
-        // Set active redirect.
-        const redirect = this.$druxtRouter().getRedirect(path, route)
-        commit('setRedirect', redirect)
-
-        return { redirect, route }
-      },
-
-      /**
-       * Get Entity.
-       *
-       * - Executes query against Drupal JSON:API.
-       * - Caches result in the Vuex store.
-       * - Returns cached result from Vuex store when available.
-       * - Shares one request between identical calls made while it runs.
-       *
-       * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-       *   Use the DruxtStore druxt/getResource action instead.
-       * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-store-getentity
-       * @see {@link https://druxtjs.org/api/packages/druxt/stores/druxt}
-       *
-       * @name getEntity
-       * @action getEntity=entities
-       * @param {object} context - The Vuex action context.
-       * @param {Function} context.commit - Commits mutations to the store.
-       * @param {object} context.state - The Vuex module state.
-       * @param {object} query - The JSON:API resource query.
-       * @return {object} The Drupal entity JSON:API resource data.
-       *
-       * @example @lang js
-       * const entity = await this.$store.dispatch('druxtRouter/getEntity', {
-       *   type: 'node--article',
-       *   id,
-       * })
-       *
-       * @todo Rename getEntity to getResource.
-       */
-      async getEntity({ commit, state }, query) {
-        deprecated('druxtrouter-store-getentity')
-        if (typeof state.entities[query.id] !== 'undefined') {
-          return state.entities[query.id]
-        }
-
-        const entity = await this.app.store.dispatch('druxt/getResource', query)
-
-        commit('addEntity', entity.data)
-
-        return entity.data
-      },
-
-      /**
-       * Get multiple resources.
-       *
-       * @deprecated in druxt-router:0.18.0 and is removed from druxt-router:2.0.0.
-       *   Use the DruxtStore druxt/getCollection action instead.
-       * @see https://druxtjs.org/modules/router/deprecations#druxtrouter-store-getresources
-       * @see {@link https://druxtjs.org/api/packages/druxt/stores/druxt}
-       *
-       * @name getResources
-       * @action getResources
-       * @param {object} app - The Nuxt app context.
-       * @param {getResourcesContext} payload - The action parameters.
-       * @return {object[]} Array of Drupal JSON:API resource data.
-       *
-       * @example @lang js
-       * // Load currently published Articles.
-       * const query = new DrupalJsonApiParams()
-       * query.addFilter('status', '1')
-       * const resources = await this.$store.dispatch(
-       *   'druxtRouter/getResources',
-       *   { resource: 'node--article', query },
-       * )
-       */
-      async getResources(app, { resource, query }) {
-        deprecated('druxtrouter-store-getresources')
-        const collection = await this.app.store.dispatch(
-          'druxt/getCollection',
-          { type: resource, query },
-        )
-        return collection.data || false
-      },
-
-      /**
-       * Get Route.
-       *
-       * - Executes query against Drupal Decoupled router.
-       * - Caches result in the Vuex store.
-       * - Returns cached result from Vuex store when available.
-       *
-       * @name getRoute
-       * @action getRoute=route
-       * @param {string} path - The route path.
-       * @return {object} The route object.
-       *
-       * @example @lang js
-       * const route = await this.$store.dispatch('druxtRouter/getRoute', '/')
-       */
-      async getRoute({ commit, state }, path) {
-        if (typeof state.routes[path] !== 'undefined') {
-          return state.routes[path]
-        }
-        if (inFlight.has(path)) return inFlight.get(path)
-
-        // Fetches the route, and stores it unless a flush happened meanwhile or
-        // the failure may be transient.
-        const lookup = async () => {
-          const since = generation.value
-          let route
-          try {
-            route = await this.$druxtRouter().getRoute(path)
-          } catch (err) {
-            // `err.response` is only set when the backend actually returned an
-            // HTTP response; a network failure (backend unreachable, timeout,
-            // connection reset) leaves it undefined, so fall back to `err`
-            // itself rather than crashing on the access.
-            const statusCode = (err.response || {}).status || 500
-            const message =
-              ((err.response || {}).data || {}).message || err.message
-            route = { error: { statusCode, message } }
-
-            // Store only a 4xx from the backend, so a transient failure is
-            // retried.
-            if (statusCode < 400 || statusCode >= 500 || !err.response)
-              return route
-          }
-
-          // The route predates a flush that happened while it was fetched.
-          if (since === generation.value) commit('addRoute', { path, route })
-
-          return route
-        }
-
-        const request = lookup()
-        inFlight.set(path, request)
-        try {
-          return await request
-        } finally {
-          if (inFlight.get(path) === request) inFlight.delete(path)
-        }
-      },
-    },
-  }
-
-  store.registerModule(namespace, module, {
-    preserveState: Boolean(store.state[namespace]),
-  })
+  /** The routes cache, by pathname. A path's query and hash are left off. */
+  routes: Record<string, DruxtStoredRoute>
 }
 
-export { DruxtRouterStore }
-
 /**
- * Parameters for the `addRoute` mutation.
+ * Gets the key that the routes cache holds a path under.
  *
- * @typedef {object} addRoutePayload
+ * The key is the pathname, without the query, the hash or a trailing slash. Drupal resolves a path alone, so
+ * `/about?page=2`, `/about/` and `/about` are one route, one entry and one request. The root stays `/`.
  *
- * @param {string} path - The route path.
- * @param {object} route - The route object.
+ * @param path - A path, such as a Vue route's `fullPath`.
+ * @returns The cache key.
  *
  * @example @lang js
- * {
- *   path: '/',
- *   route: {}
- * }
+ * druxtRoutePath('/about?page=2#top') // '/about'
  */
+export const druxtRoutePath = (path: string): string => trimEndSlashes(path.replace(/[?#].*$/, '')) || '/'
+
+// Each store's generation. A flush moves it on, so a route whose fetch started before the flush is not stored. It is
+// kept per store, and so per request.
+const generations = new WeakMap<object, number>()
+const generation = (store: object): number => generations.get(store) || 0
+
+// The lookups in flight, by pathname. Readers of one path share a request. They are kept per store, and so per
+// request.
+const inflight = new WeakMap<object, Map<string, Promise<DruxtStoredRoute>>>()
+const lookups = (store: object): Map<string, Promise<DruxtStoredRoute>> => {
+  if (!inflight.has(store)) inflight.set(store, new Map())
+  return inflight.get(store)!
+}
 
 /**
- * Parameters for the `getResources` action.
+ * The druxtRouter Pinia store, ported from 1.x's Vuex module.
  *
- * @typedef {object} getResourcesContext
- *
- * @param {string} resource - The JSON:API resource type.
- * @param {string|object} query - A JSON:API query string or object.
+ * The deprecated `addEntity`, `getEntity` and `getResources` are not ported.
  *
  * @example @lang js
- * {
- *   resource: 'node--article',
- *   query: new DrupalJsonApiParams().addFilter('status', '1')
- * }
+ * import { useDruxtRouterStore } from '@druxt/router/runtime'
+ *
+ * const store = useDruxtRouterStore()
  */
+export const useDruxtRouterStore = defineStore('druxtRouter', {
+  state: (): DruxtRouterState => ({
+    redirect: undefined,
+    route: {},
+    routes: {},
+  }),
+
+  actions: {
+    /**
+     * Sets the active redirect.
+     *
+     * @param redirect - The redirect path, if any.
+     *
+     * @example @lang js
+     * useDruxtRouterStore().setRedirect(redirect)
+     */
+    setRedirect(redirect?: string): void {
+      this.redirect = redirect
+    },
+
+    /**
+     * Adds a route to the routes cache.
+     *
+     * The cache holds pathnames only. Decoupled Router's JSON:API links, and a canonical URL on the backend, are
+     * dropped.
+     *
+     * @param payload - The route path and the route object.
+     * @param payload.path - The route path.
+     * @param payload.route - The route object.
+     *
+     * @example @lang js
+     * useDruxtRouterStore().addRoute({ path, route })
+     */
+    addRoute({ path, route }: { path?: string, route?: DruxtStoredRoute }): void {
+      if (typeof path !== 'string' || typeof route === 'undefined') return
+      this.routes[druxtRoutePath(path)] = storedRoute(route)
+    },
+
+    /**
+     * Removes routes from the routes cache.
+     *
+     * @param payload - The `path` to remove, or every route when omitted.
+     *
+     * @example @lang js
+     * useDruxtRouterStore().flushRoutes({ path: '/about' })
+     */
+    flushRoutes({ path }: { path?: string } = {}): void {
+      generations.set(this, generation(this) + 1)
+      // A read after a flush makes a request of its own.
+      lookups(this).clear()
+      if (path) delete this.routes[druxtRoutePath(path)]
+      else this.routes = {}
+    },
+
+    /**
+     * Sets the active route by path, or from a route object.
+     *
+     * @param payload - The route path, or an object with the `path` and its `route`.
+     * @param payload.path - The route path.
+     * @param payload.route - The route object, for a route the cache does not hold.
+     *
+     * @example @lang js
+     * useDruxtRouterStore().setRoute('/')
+     *
+     * @example @lang js
+     * // A route the cache does not hold, such as one fetched before a flush.
+     * useDruxtRouterStore().setRoute({ path, route })
+     */
+    setRoute(payload?: string | { path?: string, route?: DruxtStoredRoute }): void {
+      // A path on its own names a route the cache must already hold.
+      const { path, route } = typeof payload === 'string'
+        ? { path: payload, route: this.routes[druxtRoutePath(payload)] }
+        : (payload || {})
+      if (typeof path !== 'string' || typeof route === 'undefined') return
+      this.route = route
+    },
+
+    /**
+     * Gets a path's route and redirect, and sets them as the active route and redirect.
+     *
+     * When the route has an error with a status code, such as a 403 or a 404, it sets neither the active route nor
+     * the redirect.
+     *
+     * @param path - The router path.
+     * @returns `{ redirect, route }`, or `{ error, route }` for a route with such an error.
+     *
+     * @example @lang js
+     * const { redirect, route } = await useDruxtRouterStore().get('/')
+     *
+     * @example @lang js
+     * // A missing path returns the error, for the caller to render.
+     * const { error } = await useDruxtRouterStore().get('/missing')
+     * if (error) throw createError({ statusCode: error.statusCode, message: error.message })
+     */
+    async get(path: string): Promise<{ error?: DruxtRouterRouteError, redirect?: DruxtRouterRedirectTarget, route: DruxtStoredRoute }> {
+      const route = await this.getRoute(path)
+
+      if (route.error && typeof route.error.statusCode !== 'undefined') {
+        return { error: route.error, route }
+      }
+
+      this.setRoute({ path, route })
+      const redirect = this.$druxtRouter().getRedirect(path, route)
+      this.setRedirect(redirect?.to)
+      return { redirect, route }
+    },
+
+    /**
+     * Gets a route from Decoupled Router, and caches it in the store by pathname.
+     *
+     * A query or a hash on the path is left off, because Drupal resolves the path alone. Readers of one path share the
+     * request while its lookup is in flight.
+     *
+     * A failed lookup gives a route with only an `error`. It is cached only when the backend answered with a 4xx, so
+     * a transient failure is tried again.
+     *
+     * @param path - The route path.
+     * @returns The route.
+     *
+     * @example @lang js
+     * const route = await useDruxtRouterStore().getRoute('/')
+     */
+    getRoute(path: string): Promise<DruxtStoredRoute> {
+      const key = druxtRoutePath(path)
+      if (typeof this.routes[key] !== 'undefined') return Promise.resolve(this.routes[key])
+
+      const requests = lookups(this)
+      const shared = requests.get(key)
+      if (shared) return shared
+
+      const since = generation(this)
+      const lookup = (async (): Promise<DruxtStoredRoute> => {
+        let route: DruxtStoredRoute
+        try {
+          route = await this.$druxtRouter().getRoute(key)
+        } catch (caught) {
+          const { error, answered } = buildRouteError(caught as RouteRequestError, !!import.meta.dev)
+
+          // The client's text names the backend. So a production server logs it and does not serve it. The browser
+          // logs nothing.
+          if (!answered && !import.meta.dev && import.meta.server) this.$druxtRouter().druxt?.log?.warn((caught as Error).message)
+          route = { error }
+
+          // Only a 4xx from the backend is stored, so a transient failure is tried again.
+          if (!answered) return route
+        }
+
+        if (since === generation(this)) this.addRoute({ path: key, route })
+        return route
+      })().finally(() => {
+        if (requests.get(key) === lookup) requests.delete(key)
+      })
+
+      requests.set(key, lookup)
+      return lookup
+    },
+  },
+})
+
+declare module 'pinia' {
+  export interface PiniaCustomProperties {
+    $druxtRouter: () => DruxtRouter
+  }
+}
