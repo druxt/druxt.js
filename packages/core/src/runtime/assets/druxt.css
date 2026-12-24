@@ -9,9 +9,9 @@
 
 /* The tokens have zero specificity, so a site's own :root wins in any order.
 
-   Each colour follows the page's colour scheme where it is used. It is light unless the page declares
-   color-scheme: dark, whatever the reader's system prefers. So the defaults never go dark on a light page. This is a
-   deviation from the design, which followed prefers-color-scheme. */
+   Each colour follows the page's colour scheme where it is used, and is light on a page that declares none. The
+   reader's system preference counts only where the page declares color-scheme: light dark. So the defaults never go
+   dark on a light page. This is a deviation from the design, which followed prefers-color-scheme. */
 :where(:root) {
   --druxt-ink: light-dark(#16212b, #e5ecf1);
   --druxt-surface: light-dark(#fff, #15202a);
