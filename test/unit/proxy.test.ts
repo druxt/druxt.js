@@ -90,6 +90,24 @@ describe('proxyLocation(), for a Drupal below a base path', () => {
   })
 })
 
+describe('proxyLocation(), for a site mounted below a path', () => {
+  it('moves a location on Drupal to its path below the mount', () => {
+    for (const mount of ['/app/', '/app']) {
+      expect(proxyLocation('https://drupal.test/user/1?a=b#top', 'https://drupal.test', mount)).toBe('/app/user/1?a=b#top')
+      expect(proxyLocation('https://drupal.test/cms/node/1', 'https://drupal.test/cms', mount)).toBe('/app/node/1')
+      expect(proxyLocation('/node/1', 'https://drupal.test', mount)).toBe('/app/node/1')
+      expect(proxyLocation('/cms/node/1', 'https://drupal.test/cms', mount)).toBe('/app/node/1')
+      expect(proxyLocation('/', 'https://drupal.test', mount)).toBe('/app/')
+    }
+  })
+
+  it('leaves a location elsewhere, outside Drupal\'s base path, or relative, as Drupal sent it', () => {
+    for (const location of ['https://elsewhere.test/away', '//elsewhere.test/away', '/other', 'node/1', '?page=2']) {
+      expect(proxyLocation(location, 'https://drupal.test/cms', '/app/'), location).toBe(location)
+    }
+  })
+})
+
 describe('forwardedHeaders()', () => {
   it('drops the browser\'s forwarding headers and sets the site\'s own', () => {
     const headers = forwardedHeaders(
@@ -100,9 +118,9 @@ describe('forwardedHeaders()', () => {
   })
 
   it('drops the other forwarding headers unless the front proxy is trusted', () => {
-    const inbound = { 'x-forwarded-port': '443', 'X-Real-IP': '1.2.3.4', 'x-forwarded-server': 'proxy' }
+    const inbound = { 'x-forwarded-port': '443', 'X-Real-IP': '1.2.3.4', 'x-forwarded-server': 'proxy', 'X-Forwarded-Prefix': '/forged', 'x-forwarded-ssl': 'on' }
     expect(Object.keys(forwardedHeaders(inbound, { ip: '10.0.0.1', host: 'site.test', protocol: 'http' }))).toEqual(['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto'])
-    expect(forwardedHeaders(inbound, { ip: '10.0.0.1', host: 'site.test', protocol: 'http' }, true)).toMatchObject({ 'x-forwarded-port': '443', 'x-real-ip': '1.2.3.4', 'x-forwarded-server': 'proxy' })
+    expect(forwardedHeaders(inbound, { ip: '10.0.0.1', host: 'site.test', protocol: 'http' }, true)).toMatchObject({ 'x-forwarded-port': '443', 'x-real-ip': '1.2.3.4', 'x-forwarded-server': 'proxy', 'x-forwarded-prefix': '/forged', 'x-forwarded-ssl': 'on' })
   })
 
   it('adds the client to a trusted X-Forwarded-For chain', () => {
@@ -164,5 +182,19 @@ describe('proxyCookie()', () => {
     }
     expect(proxyCookie('s=1; Path=/cms', 'drupal.test', 'site.test')).toBe('s=1; Path=/cms')
     expect(proxyCookie('s=1; Path=/cms', 'drupal.test', 'site.test', '')).toBe('s=1; Path=/cms')
+  })
+
+  // A site mounted at `/app/` is asked for `/app/jsonapi`, so a cookie for `/jsonapi` would never come back.
+  it('moves a path to the same path below the site\'s mount', () => {
+    for (const mount of ['/app/', '/app']) {
+      expect(proxyCookie('s=1; Path=/', 'drupal.test', 'site.test', '', mount)).toBe('s=1; Path=/app')
+      expect(proxyCookie('s=1; Path=/jsonapi', 'drupal.test', 'site.test', '/', mount)).toBe('s=1; Path=/app/jsonapi')
+      expect(proxyCookie('s=1; Path=/cms; Secure', 'drupal.test', 'site.test', '/cms', mount)).toBe('s=1; Path=/app; Secure')
+      expect(proxyCookie('s=1; Path=/cms/jsonapi', 'drupal.test', 'site.test', '/cms', mount)).toBe('s=1; Path=/app/jsonapi')
+    }
+    for (const cookie of ['s=1; Path=/other', 's=1', 's=1; Path=', 's=1; Path=relative']) {
+      expect(proxyCookie(cookie, 'drupal.test', 'site.test', '/cms', '/app/'), cookie).toBe(cookie)
+    }
+    expect(proxyCookie('s=1; Path=', 'drupal.test', 'site.test', '', '/app/')).toBe('s=1; Path=')
   })
 })
