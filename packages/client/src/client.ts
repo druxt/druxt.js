@@ -81,7 +81,7 @@ const CREDENTIAL_HEADERS = new Set(['authorization', 'proxy-authorization', 'coo
  *
  * Fetch sends a stream with `duplex` and consumes it as it sends it. So a stream is sent once only, and never as JSON.
  */
-const streamed = (body: unknown): boolean => !!body && typeof body === 'object' && (
+const streamed = (body: unknown): boolean => !!body && (typeof body === 'object' || typeof body === 'function') && (
   (typeof (body as ReadableStream).getReader === 'function' && typeof (body as ReadableStream).locked === 'boolean')
   || typeof (body as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function')
 
@@ -498,6 +498,9 @@ export class DruxtClient {
     for (const [name, value] of Object.entries(this.headers)) {
       if (own || !CREDENTIAL_HEADERS.has(name.toLowerCase())) setHeader(headers, name, value)
     }
+    // The client's own headers as this request is sent, which part its answer in the server cache. The read may have
+    // waited on a refresh since its cache options were made, and the client may have gained a header meanwhile.
+    const sentOwn = Object.keys(this.headers).map((name) => name.toLowerCase())
     if (token) setHeader(headers, 'Authorization', `Bearer ${token}`)
 
     let body = options.body as BodyInit | undefined
@@ -531,7 +534,7 @@ export class DruxtClient {
 
       let res: Response
       try {
-        const init: RequestInit & { duplex?: 'half' } = { method, headers, body }
+        const init: RequestInit & { duplex?: 'half' } = { method, headers, body, ...(options.redirect ? { redirect: options.redirect } : {}) }
         // Fetch refuses a stream body, or an async iterable one, without `duplex`.
         if (stream) init.duplex = 'half'
         res = await this.fetch(href, init)
@@ -580,7 +583,7 @@ export class DruxtClient {
       return sent!
     }
 
-    const answer = await cachedRequest(cache.options, { method, url: href, headers: plainHeaders(headers) }, dispatch, { bypass: cache.bypass })
+    const answer = await cachedRequest({ ...cache.options, vary: [...new Set([...(cache.options.vary || []), ...sentOwn])] }, { method, url: href, headers: plainHeaders(headers) }, dispatch, { bypass: cache.bypass })
     if (sent) {
       if (answer.entry && sent.data && typeof sent.data === 'object') cacheEntries.set(sent.data, answer.entry)
       return sent

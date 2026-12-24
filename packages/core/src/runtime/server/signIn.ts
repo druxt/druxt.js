@@ -60,24 +60,31 @@ const needsLogin = (client: DruxtClient): boolean =>
 /**
  * The key a client is kept under.
  *
- * The key covers everything the client holds from its first caller. A caller with another endpoint, scope or secret
- * then gets a client of its own.
+ * The key covers what the client holds from its first caller. A caller with another endpoint, scope, secret or
+ * headers then gets a client of its own.
  *
  * The endpoint is keyed as the client reads it. The secret and the password are keyed as a digest, so no key holds
- * either.
+ * either. The headers are too, as a header can be a credential. Their names are read in any case and in any order.
  *
  * @param baseUrl - The Drupal backend.
  * @param endpoint - The JSON:API endpoint, as the caller's options have it.
  * @param auth - The credentials, or none for an anonymous client.
+ * @param headers - The client's headers, as the caller's options have them.
  */
-const clientKey = (baseUrl: string, endpoint: unknown, auth: Credentials | undefined): string => JSON.stringify([
-  baseUrl,
-  `/${trimEndSlashes(trimStartSlashes(String(endpoint ?? '/jsonapi')))}`,
-  auth?.clientId,
-  auth?.username,
-  auth?.scope,
-  auth && digest(JSON.stringify([auth.clientSecret, auth.password])),
-])
+const clientKey = (baseUrl: string, endpoint: unknown, auth: Credentials | undefined, headers?: unknown): string => {
+  const sent = Object.entries(headers && typeof headers === 'object' ? headers as Record<string, unknown> : {})
+    .map(([name, value]): [string, string] => [name.toLowerCase(), String(value)])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  return JSON.stringify([
+    baseUrl,
+    `/${trimEndSlashes(trimStartSlashes(String(endpoint ?? '/jsonapi')))}`,
+    auth?.clientId,
+    auth?.username,
+    auth?.scope,
+    auth && digest(JSON.stringify([auth.clientSecret, auth.password])),
+    sent.length ? digest(JSON.stringify(sent)) : undefined,
+  ])
+}
 
 /**
  * Gets the signed-in client for a backend, an endpoint and credentials. There is one of each, kept in `clients`.
@@ -95,7 +102,7 @@ const clientKey = (baseUrl: string, endpoint: unknown, auth: Credentials | undef
  */
 export const signedInClient = (clients: Map<string, Promise<DruxtClient>>, baseUrl: string, options: Record<string, unknown>, config: DruxtServerAuthConfig): Promise<DruxtClient> => {
   const auth = serverAuthOptions(config)
-  const key = clientKey(baseUrl, options.endpoint, auth)
+  const key = clientKey(baseUrl, options.endpoint, auth, options.headers)
   const proxy = options.proxy as object | undefined
   const existing = clients.get(key)
   // The sign-in is chained on the kept promise, so callers that arrive together share one sign-in.
