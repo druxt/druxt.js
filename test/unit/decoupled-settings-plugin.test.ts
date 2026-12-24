@@ -3,12 +3,13 @@ import type { Storage } from 'unstorage'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // What Drupal answers the read with: a document, or an error to throw.
-const runtime = vi.hoisted(() => ({ storage: undefined as unknown, answer: undefined as unknown }))
+const runtime = vi.hoisted(() => ({ storage: undefined as unknown, answer: undefined as unknown, config: {} as { druxt?: object, public?: object }, headers: [] as unknown[] }))
 vi.mock('nitropack/runtime', () => ({ defineNitroPlugin: (plugin: unknown) => plugin, useStorage: () => runtime.storage }))
-vi.mock('#imports', () => ({ useRuntimeConfig: () => ({ public: { druxt: { baseUrl: 'https://drupal.test', endpoint: '/jsonapi' } } }) }))
+vi.mock('#imports', () => ({ useRuntimeConfig: () => ({ druxt: runtime.config.druxt, public: { druxt: { baseUrl: 'https://drupal.test', endpoint: '/jsonapi', ...runtime.config.public } } }) }))
 vi.mock('../../packages/core/src/runtime/server/client', () => ({
   useDruxtServerClient: async () => ({
-    get: async () => {
+    get: async (_url: string, options: { headers?: unknown }) => {
+      runtime.headers.push(options.headers)
       // A function answers each read in its own time.
       const answer = typeof runtime.answer === 'function' ? await (runtime.answer as () => unknown)() : runtime.answer
       if (answer instanceof Error) throw answer
@@ -31,6 +32,8 @@ const start = async (storage: Storage) => {
 }
 
 beforeEach(() => {
+  runtime.config = {}
+  runtime.headers = []
   vi.spyOn(console, 'info').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
@@ -63,6 +66,26 @@ describe('the decoupled settings plugin', () => {
     await again()
     expect(await storage.getItem('decoupled-settings:assets')).toBeNull()
     expect(await storage.getItem('settings:default')).toEqual({ public: {}, server: {} })
+  })
+
+  it('reads the settings of the connection\'s Consumer, unless druxt.decoupledSettings names one', async () => {
+    runtime.answer = read
+    const consumerOf = async (config: typeof runtime.config) => {
+      runtime.config = config
+      runtime.headers = []
+      await start(createStorage())
+      return runtime.headers
+    }
+    const visitors = { auth: { clientId: 'visitors' } }
+    const server = { build: { auth: { clientId: 'server' } } }
+    expect(await consumerOf({})).toEqual([{}])
+    expect(await consumerOf({ public: visitors })).toEqual([{ 'X-Consumer-ID': 'visitors' }])
+    expect(await consumerOf({ public: visitors, druxt: server })).toEqual([{ 'X-Consumer-ID': 'server' }])
+    expect(await consumerOf({ public: { ...visitors, decoupledSettings: { consumerId: 'frontend' } }, druxt: server })).toEqual([{ 'X-Consumer-ID': 'frontend' }])
+    // The server reads its credentials from the environment as well, as its client does.
+    vi.stubEnv('DRUXT_BUILD_CLIENT_ID', 'environment')
+    expect(await consumerOf({ public: visitors })).toEqual([{ 'X-Consumer-ID': 'environment' }])
+    vi.unstubAllEnvs()
   })
 
   it('reads one at a time, so two cache clears leave what the later read found', async () => {

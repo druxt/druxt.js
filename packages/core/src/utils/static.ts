@@ -158,8 +158,12 @@ export const fileCollector = (appBaseURL = '/') => {
         // The search goes on from the end of the path. What a closing bracket cut off can hold the next path, as two
         // `url()` in minified CSS do.
         pattern.lastIndex = pathEnd(text, start)
-        if (pattern.lastIndex === start) continue
-        const path = `${match[1]!}${text.slice(start, pattern.lastIndex)}`
+        let end = pattern.lastIndex
+        // A `srcset` entry with no size is followed by a comma and a space. That comma separates it from the next one,
+        // and is no part of its URL.
+        if (/\s/.test(text[end] ?? '')) while (end > start && text[end - 1] === ',') end--
+        if (end === start) continue
+        const path = `${match[1]!}${text.slice(start, end)}`
         const request = path.replace(/&amp;/g, '&')
         const file = request.split(/[?#]/)[0]!
         if (!found.has(file)) found.set(file, request)
@@ -181,10 +185,11 @@ export const fileCollector = (appBaseURL = '/') => {
  *
  * @param files - The files, from `fileCollector()`.
  * @param options - Where to read from, `filesUrl` or `baseUrl`, where to write, how to warn, and how many to copy at
- * once, 8 by default.
+ * once, 8 by default. With `redirect: 'manual'`, a redirect counts as a file that was not answered. It is followed
+ * otherwise.
  * @returns How many were copied.
  */
-export const copyFiles = async (files: DruxtStaticFile[], { origin, publicDir, warn, concurrency = 8 }: { origin: string, publicDir: string, warn: (message: string) => void, concurrency?: number }): Promise<number> => {
+export const copyFiles = async (files: DruxtStaticFile[], { origin, publicDir, warn, concurrency = 8, redirect = 'follow' }: { origin: string, publicDir: string, warn: (message: string) => void, concurrency?: number, redirect?: 'follow' | 'manual' }): Promise<number> => {
   const root = resolve(publicDir)
   const queue = [...files]
   let copied = 0
@@ -200,7 +205,7 @@ export const copyFiles = async (files: DruxtStaticFile[], { origin, publicDir, w
         // A path that climbs and stays in the output would write what Drupal answers over one of the build's own files,
         // such as a page. Drupal names no file this way. A backslash climbs on Windows.
         if (parts.some((part) => part === '.' || part === '..' || part.includes('\\'))) throw new Error('its path climbs out of its directory')
-        const response = await globalThis.fetch(url)
+        const response = await globalThis.fetch(url, { redirect })
         if (!response.ok) throw new Error(`Drupal answered ${response.status}`)
         await mkdir(dirname(target), { recursive: true })
         await writeFile(target, Buffer.from(await response.arrayBuffer()))

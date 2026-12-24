@@ -223,11 +223,17 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     return next
   }
 
+  // Where and how a draft saves, to compare by value.
+  const saveSettings = ({ destination, prefix, fields }: DruxtDraft): string => JSON.stringify([destination, prefix, fields])
+
   /**
    * Opens the draft of an entity. It is created with the pristine resource given.
    *
    * A draft that already exists keeps its edits, over the newer pristine resource. So an editor that comes back
    * after a navigation finds them. `reset` drops them and creates the draft again.
+   *
+   * A `staged` draft that is given another destination, prefix or set of fields is `idle` again, so it is sent once
+   * more. Opened with the ones it has, it stays `staged`.
    *
    * A reset does not undo a write in flight. The draft stays `saving` until that write ends, as a discarded one
    * does, so no second save starts beside it. The write's result then becomes the draft's pristine resource.
@@ -252,11 +258,16 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
       openings.set(key, ++opened)
       return key
     }
-    let next = rebaseDraft(existing, pristine)
-    if (options.prefix !== undefined && next.prefix !== options.prefix) next = { ...next, prefix: options.prefix }
-    if (options.fields) next = { ...next, fields: [...options.fields] }
-    if (options.destination) next = { ...next, destination: options.destination }
-    if (next !== existing) drafts[key] = next
+    const rebased = rebaseDraft(existing, pristine)
+    const next = {
+      ...rebased,
+      ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
+      ...(options.fields ? { fields: [...options.fields] } : {}),
+      ...(options.destination ? { destination: options.destination } : {}),
+    }
+    // The destination took the change under the settings it was sent with. Under others, it is still to be sent.
+    if (saveSettings(next) !== saveSettings(rebased)) drafts[key] = { ...next, status: next.status === 'staged' ? 'idle' : next.status }
+    else if (rebased !== existing) drafts[key] = rebased
     return key
   }
 
@@ -270,7 +281,9 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    */
   const edit = (key: string, field: string, value: unknown, options: { relationship?: boolean, origin?: string } = {}): void => {
     const draft = drafts[key]
-    if (draft) put(editDraft(draft, field, value, options), draft)
+    if (!draft) return
+    const next = editDraft(draft, field, value, options)
+    if (next !== draft) put(next, draft)
   }
 
   /**
@@ -453,7 +466,8 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
       await call('druxt:edit:save', { ...event(next, Object.keys({ ...payload.attributes, ...payload.relationships })), destination: name, payload, ok: true, ...(data ? { data: copy(data) } : { status: 'staged' as const }), errors: [] })
       return { ok: true, key: next.key, ...(data ? { data } : { status: 'staged' as const }), response: result.response, errors: [] }
     } catch (err) {
-      const failed = err as { response?: { status?: number, data?: { errors?: unknown } } }
+      // A destination is a module's own code, and may reject with no error at all.
+      const failed = (err ?? {}) as { response?: { status?: number, data?: { errors?: unknown } } }
       const document = failed.response?.data
       const errors = (Array.isArray(document?.errors) ? document.errors : []) as DruxtEditError[]
       const current = own()
@@ -472,7 +486,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * draft named in `keys` too, whose outcome is then `skipped: 'unheld'`.
    *
    * Each draft is read again when its turn comes. With no `keys`, one that another save has sent by then is left out,
-   * so two batches that overlap send it once. A draft named in `keys` is always sent.
+   * so two batches that overlap send it once. A draft named in `keys` is not left out for that.
    *
    * @param keys - The drafts' keys. Every changed draft when not given.
    * @param options - What `save()` takes, for each.

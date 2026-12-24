@@ -264,7 +264,7 @@ const touch = (draft: DruxtDraft, dirty: string[]): Pick<DruxtDraft, 'pending'> 
  * @param field - The field's id.
  * @param value - The value: an attribute's value, or a relationship as `{ data }`.
  * @param options - Whether the field is a relationship, and who made the change.
- * @returns The new draft.
+ * @returns The new draft, or the same draft when nothing changed.
  *
  * @example @lang js
  * editDraft(draft, 'title', 'About us')
@@ -274,6 +274,7 @@ export function editDraft(draft: DruxtDraft, field: string, value: unknown, opti
   const part = options.relationship ? 'relationships' : 'attributes'
   const edits = { ...draft.edits, [part]: { ...draft.edits[part], [field]: options.relationship ? { data: copy(dataOf(value)) } : fieldValue(value) } }
   const next = settle(draft.pristine, edits, draft.dirty)
+  if (asJson(next.edits) === asJson(draft.edits) && asJson(next.dirty) === asJson(draft.dirty)) return draft
   return { ...draft, ...next, ...touch(draft, next.dirty), status: restage(draft.status), revision: draft.revision + 1, origin: options.origin }
 }
 

@@ -49,9 +49,9 @@ export interface DruxtAuthComposable {
    * Fetches the signed-in user.
    *
    * It also sets `user`. `user` holds null for no user, as Nuxt state does. A read that fails while the session goes
-   * on leaves `user` as it was.
+   * on leaves `user` as it was. So does one whose session was replaced while it ran.
    *
-   * @returns The user, or undefined when signed out or when the user could not be fetched.
+   * @returns The user, or undefined when signed out, when the user could not be fetched, or when the session ended first.
    */
   fetchUser(): Promise<UserInfo | undefined>
   /**
@@ -118,7 +118,10 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
   }
 
   const fetchUser = async () => {
-    const fetched = auth?.loggedIn ? await auth.getUser().catch(() => undefined) : undefined
+    const epoch = auth?.epoch
+    const answer = auth?.loggedIn ? await auth.getUser().catch(() => undefined) : undefined
+    // Once the session it asked for has ended, the answer is no one's. Another visitor may have signed in since.
+    const fetched = auth?.epoch === epoch ? answer : undefined
     // The session outlives a read that fails, as when Drupal can't be reached for a moment. Its user is still its user.
     if (fetched || !auth?.loggedIn) user.value = fetched ?? null
     return fetched

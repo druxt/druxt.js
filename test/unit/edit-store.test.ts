@@ -276,6 +276,21 @@ describe('useDruxtEditStore()', () => {
     expect(edits.get(key)).toMatchObject({ status: 'saved', errors: {} })
   })
 
+  it('reports a save that fails with no error at all as one that never reached Drupal', async () => {
+    const { edits, hooked } = setup()
+    const canSave = vi.fn(async () => true)
+    edits.addDestination(defineDruxtEditDestination({ name: 'silent', canSave, save: async () => {} }))
+    const key = edits.open(target, pristine, { destination: 'silent' })
+    edits.edit(key, 'title', 'Edited')
+    // A destination is a module's own code, so it can reject with nothing, or with null.
+    for (const reason of [undefined, null]) {
+      canSave.mockRejectedValueOnce(reason)
+      expect(await edits.save(key)).toMatchObject({ ok: false, errors: [], network: true })
+      expect(edits.get(key)).toMatchObject({ status: 'failed', dirty: ['title'], pending: null })
+    }
+    expect(hooked.filter(([name]) => name === 'druxt:edit:save')).toHaveLength(2)
+  })
+
   it('runs one save of a draft at a time, and keeps an edit made while the write ran', async () => {
     const { edits } = setup()
     const written = deferred<unknown>()
@@ -328,6 +343,34 @@ describe('useDruxtEditStore()', () => {
     const client = writer()
     expect(await edits.saveAll(undefined, { client })).toEqual([])
     expect(await edits.saveAll([key], { client })).toMatchObject([{ ok: false, skipped: 'unheld' }])
+  })
+
+  it('sends a staged draft again once an editor opens it with other save settings, and not for the same ones', async () => {
+    const { edits } = setup()
+    const save = vi.fn(async () => {})
+    edits.addDestination(defineDruxtEditDestination({ name: 'review', save }))
+    edits.addDestination(defineDruxtEditDestination({ name: 'publish', save }))
+    const key = edits.open(target, pristine, { destination: 'review', fields: ['title'], prefix: 'en' })
+    const stage = async () => {
+      edits.edit(key, 'title', `Edited ${save.mock.calls.length}`)
+      expect(await edits.save(key)).toMatchObject({ ok: true, status: 'staged' })
+      return edits.get(key)
+    }
+
+    // Opened with the same settings, it is the same draft, still staged.
+    const staged = await stage()
+    edits.open(target, pristine, { destination: 'review', fields: ['title'], prefix: 'en' })
+    expect(edits.get(key)).toBe(staged)
+
+    // The change is staged where the draft used to save. Its new settings have sent nothing yet.
+    for (const options of [{ destination: 'publish' }, { fields: ['title', 'status'] }, { prefix: 'es' }]) {
+      await stage()
+      edits.open(target, pristine, options)
+      expect(edits.get(key), JSON.stringify(options)).toMatchObject({ ...options, status: 'idle', dirty: ['title'] })
+      const sent = save.mock.calls.length
+      await edits.saveAll()
+      expect(save, JSON.stringify(options)).toHaveBeenCalledTimes(sent + 1)
+    }
   })
 
   it('sends the fields a limited save left out in the next batch, when the destination staged the rest', async () => {
