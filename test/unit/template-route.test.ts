@@ -2,12 +2,32 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp, toWebHandler } from 'h3'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { templateRoute } from '../../packages/core/src/utils/template-route'
+
+// A disk that fills while the file is written: the file is there, cut short, and the write fails. Off unless a test
+// turns it on.
+const disk = vi.hoisted(() => ({ full: false }))
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>()
+  const cutShort = async (file: string): Promise<never> => {
+    await fs.writeFile(file, '<!-- Generated')
+    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+  }
+  return {
+    ...fs,
+    writeFile: (file: string, ...rest: unknown[]) => (disk.full ? cutShort(file) : (fs.writeFile as (...args: unknown[]) => Promise<void>)(file, ...rest)),
+    open: async (file: string, ...rest: unknown[]) => {
+      const handle = await (fs.open as (...args: unknown[]) => Promise<import('node:fs/promises').FileHandle>)(file, ...rest)
+      return disk.full ? Object.assign(handle, { writeFile: () => cutShort(file) }) : handle
+    },
+  }
+})
 
 const dirs: string[] = []
 
 afterEach(() => {
+  disk.full = false
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
@@ -40,6 +60,17 @@ describe('the template route', () => {
     const later = await send({})
     expect(later.status).toBe(409)
     expect(later.statusText).toBe(`${file} exists already.`)
+  })
+
+  it('leaves no file behind when the write fails part way, so the next request can make it', async () => {
+    const { dir, send } = route()
+    const file = join(dir, 'druxt/site/Umami.vue')
+    disk.full = true
+    expect((await send({})).status).toBe(500)
+    expect(existsSync(file)).toBe(false)
+    disk.full = false
+    expect((await send({})).status).toBe(200)
+    expect(readFileSync(file, 'utf8')).toContain('<script setup lang="ts">')
   })
 
   it('refuses another origin with a 403', async () => {

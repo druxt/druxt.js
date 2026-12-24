@@ -390,6 +390,31 @@ describe('POST /api/_druxt/auth/token, holding the session', () => {
     await expect(request()).rejects.toMatchObject({ statusCode: 401 })
   })
 
+  // A Consumer without the refresh grant gets no refresh token. Once Drupal refuses its access token, the browser asks
+  // for a refresh the site can't make, and the marker cookie would otherwise keep it reading as signed in.
+  it('ends a session that has no refresh token when it is asked to refresh it', async () => {
+    state.cookies = { 'druxt.auth.access_token': 'first-access', 'druxt.auth.client_id': 'site', 'druxt.auth.session': 'on' }
+    state.body = { grant_type: 'refresh_token' }
+    await expect(request()).rejects.toMatchObject({ statusCode: 401 })
+    expectNoSession()
+  })
+
+  it('ends the session the browser had when a password sign-in leaves a field empty, and asks Drupal nothing', async () => {
+    for (const body of [{ ...credentials, password: '' }, { ...credentials, username: '' }]) {
+      state.cookies = { ...signedIn }
+      state.body = body
+      state.set = {}
+      const fetch = vi.fn()
+      vi.stubGlobal('fetch', fetch)
+      const { default: handler } = await import('../../packages/core/src/runtime/server/routes/token')
+      const cookie = Object.entries(state.cookies).map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('; ')
+      const event = { context: {}, node: { req: { headers: { ...state.headers, cookie } } } }
+      await expect((handler as unknown as (event: unknown) => Promise<unknown>)(event)).rejects.toMatchObject({ statusCode: 400, statusMessage: 'Invalid username or password' })
+      expect(fetch).not.toHaveBeenCalled()
+      expectNoSession()
+    }
+  })
+
   it('finishes the authorization code grant for the browser\'s Consumer, holding its tokens', async () => {
     state.body = { grant_type: 'authorization_code', code: 'c', code_verifier: 'v', redirect_uri: 'https://site.test/callback', client_id: 'other' }
     const { sent, result } = await request(tokens)

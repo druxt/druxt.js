@@ -603,6 +603,51 @@ describe('useDruxtModule()', () => {
     second.unmount()
   })
 
+  // A `<script setup>` module renders what useDruxtModule() returns as a component, and can register a wrapper of
+  // its own in `components`.
+  it('finds a wrapper the module registers itself, when the module renders its contract as a component', async () => {
+    const Local = defineComponent({
+      name: 'DruxtLocalProbe',
+      components: { DruxtLocalProbeDefault: defineComponent({ setup: () => () => h('h2', 'a local wrapper') }) },
+      props: druxtModuleProps,
+      emits: [...druxtModuleEmits],
+      setup: (props) => {
+        const Contract = useDruxtModule(props, { componentOptions: () => [['default']] })
+        return () => h(Contract as Component)
+      },
+    })
+    const wrapper = await mountSuspended(nest(Local))
+    await settle(() => expect(wrapper.find('h2').exists()).toBe(true))
+    expect(wrapper.find('h2').text()).toBe('a local wrapper')
+  })
+
+  // Instances that share a key share its error, as one menu in a header and a footer does.
+  it('shows a read again that succeeds, though an earlier one for the same key failed', async () => {
+    const held = new Set<string>()
+    let failing = false
+    const fetchData = vi.fn(() => {
+      if (failing) throw { response: { status: 500, statusText: 'Internal Server Error' } }
+      held.add('read')
+    })
+    const contract = { ...article, fetchData, key: () => 'recovers', restore: () => held.has('read') }
+    const Probe = testModule(contract, { DruxtTestDefault: defineComponent({ setup: () => () => h('p', 'shown') }) })
+    const first = await mountSuspended(Probe)
+    await settle(() => expect(first.text()).toBe('shown'))
+    // A cache clear empties the store, and the next instance's read fails.
+    useDruxtStore().clearCache()
+    held.clear()
+    failing = true
+    const second = await mountSuspended(Probe)
+    await settle(() => expect(second.text()).toContain('500: Internal Server Error'))
+    // Drupal is back, and a third instance reads again.
+    failing = false
+    const third = await mountSuspended(Probe)
+    await settle(() => expect(fetchData).toHaveBeenCalledTimes(3))
+    await settle()
+    expect([first.text(), second.text(), third.text()]).toEqual(['shown', 'shown', 'shown'])
+    for (const mounted of [first, second, third]) mounted.unmount()
+  })
+
   it('drops a read again whose key changed while it ran, as a language switch mid-flight gives', async () => {
     // The first read, for the missed entry, waits until the test lets it go, after the input has changed.
     let release: () => void = () => {}

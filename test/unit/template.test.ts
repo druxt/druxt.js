@@ -95,6 +95,21 @@ describe('the development template tool', () => {
     expect(templatePath(validateTemplateRequest({ component: 'DruxtBlockRegion', name: 'DruxtBlockRegionHeaderUmami' }))).toBe('druxt/block/region/HeaderUmami.vue')
   })
 
+  // Nuxt drops a file name's leading words when the directory already ends with them, and takes `index` for the
+  // directory itself. So `druxt/menu/MenuFooter.vue` would be DruxtMenuFooter, never DruxtMenuMenuFooter.
+  it.each([
+    ['DruxtMenu', 'DruxtMenuMenuFooter', 'druxt/menu/DruxtMenuMenuFooter.vue'],
+    ['DruxtEntity', 'DruxtEntityEntityTestDefault', 'druxt/entity/DruxtEntityEntityTestDefault.vue'],
+    ['DruxtBlockRegion', 'DruxtBlockRegionRegionOne', 'druxt/block/region/DruxtBlockRegionRegionOne.vue'],
+    ['DruxtBlockRegion', 'DruxtBlockRegionBlockRegionOne', 'druxt/block/region/DruxtBlockRegionBlockRegionOne.vue'],
+    ['DruxtMenu', 'DruxtMenuIndex', 'druxt/menu/DruxtMenuIndex.vue'],
+    // A word that only starts like the directory's is another word.
+    ['DruxtMenu', 'DruxtMenuMenusFooter', 'druxt/menu/MenusFooter.vue'],
+    ['DruxtMenu', 'DruxtMenuMain', 'druxt/menu/Main.vue'],
+  ])('writes %s\'s %s to %s, where Nuxt names it the wrapper again', (component, name, path) => {
+    expect(templatePath(validateTemplateRequest({ component, name }))).toBe(path)
+  })
+
   it.each([
     ['a name outside the module', { ...entity, name: 'DruxtMenuMain' }],
     ['the module\'s own name', { ...entity, name: 'DruxtEntity' }],
@@ -127,6 +142,11 @@ describe('the development template tool', () => {
     ['repeated slots that are not an object', { ...entity, template: { ...entity.template, repeat: 'field-' } }],
     ['a composable that is null', { ...entity, template: { ...entity.template, composable: null } }],
     ['a slots setting that is not a boolean', { ...entity, template: { ...entity.template, slots: 'none' } }],
+    // Each of these would be declared twice in the generated script, which then does not compile.
+    ['a composable value named model', { ...entity, template: { ...entity.template, composable: { name: 'useDruxtEntity', use: ['model'] } } }],
+    ['a composable value named props', { ...entity, template: { ...entity.template, composable: { name: 'useDruxtEntity', use: ['props'] } } }],
+    ['a composable value named as the composable', { ...entity, template: { ...entity.template, composable: { name: 'useDruxtEntity', use: ['useDruxtEntity'] } } }],
+    ['a composable value named as the props object', { ...entity, template: { ...entity.template, props: 'druxtEntityProps', composable: { name: 'useDruxtEntity', use: ['druxtEntityProps'] } } }],
   ])('refuses %s', (_label, request) => {
     expect(() => validateTemplateRequest(request)).toThrow(DruxtTemplateError)
   })
