@@ -7,6 +7,7 @@
 // The behaviour follows druxt-auth 0.x: its @nuxtjs/auth-next schemes and its refresh plugin.
 import type { DruxtClient } from './client'
 import type { AuthStorage, DruxtAuthOptions } from './types'
+import { withQuery } from './utils/query'
 import { supersededError } from './utils/superseded'
 
 /** The storage keys. They are exported so a framework can prepare its storage for them. */
@@ -213,6 +214,15 @@ export class DruxtAuth {
    * @param refreshed - Whether it answers a refresh. A refresh that issues no new refresh token keeps the old one.
    */
   setTokens(data: TokenResponse, clientId?: string, refreshed = false): void {
+    // Tokens that answer no refresh start a new session, whether the client signed in or a site's own route handed
+    // them over. The epoch moves, so a request made for the session before is not sent or retried as this one, and
+    // that session's refresh and its grace are let go.
+    if (!refreshed) {
+      this.generation++
+      this.refreshing = null
+      this.refreshedAt = 0
+    }
+
     // In session mode the site's server has set the token cookies. The browser keeps the marker alone.
     if (this.session) {
       this.storage.set(KEYS.session, data.expires_in ? String(Date.now() + data.expires_in * 1000) : 'on')
@@ -291,9 +301,8 @@ export class DruxtAuth {
     const data = await this.postToken(fields, clientId)
     if (this.generation !== mine) throw supersededError()
 
-    // The tokens start a new session. The epoch moves, so work begun while no session was held is not done again as
-    // this one.
-    this.generation++
+    // The tokens start a new session. `setTokens()` moves the epoch, so work begun while no session was held is not
+    // done again as this one.
     this.setTokens(data, clientId)
     return data
   }
@@ -389,7 +398,7 @@ export class DruxtAuth {
       state,
       ...(scope ? { scope } : {}),
     })
-    return { url: `${this.client.url(this.options.authorizeUrl)}?${params}`, state, verifier }
+    return { url: withQuery(this.client.url(this.options.authorizeUrl), params.toString()), state, verifier }
   }
 
   /**
