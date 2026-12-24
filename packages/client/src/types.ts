@@ -27,7 +27,6 @@ export interface JsonApiRelationship {
 export interface JsonApiResource {
   type: string
   id: string
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   attributes?: Record<string, any>
   relationships?: Record<string, JsonApiRelationship>
   links?: JsonApiLinks
@@ -46,7 +45,6 @@ export interface JsonApiDocument<D = JsonApiResource | JsonApiResource[]> {
   data: D
   included?: JsonApiResource[]
   links?: JsonApiLinks
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   meta?: Record<string, any>
   errors?: JsonApiError[]
 }
@@ -142,7 +140,12 @@ export interface DruxtAuthOptions {
   scope?: string
   /** The token endpoint, `/oauth/token` by default. */
   tokenUrl?: string
-  /** The confidential Consumer's token URL, when it is not `tokenUrl`. The code grant is never made there. */
+  /**
+   * The confidential Consumer's token URL, when it is not `tokenUrl`.
+   *
+   * Every token request of that Consumer goes there, a refresh too, except the code grant. A site with one Consumer
+   * for both sign-ins has its code sessions refreshed there as well.
+   */
   passwordTokenUrl?: string
   /** The authorization endpoint, `/oauth/authorize` by default. */
   authorizeUrl?: string
@@ -177,8 +180,9 @@ export interface DruxtAuthOptions {
    *
    * - Holds only the session marker, `druxt.auth.session`.
    * - Sends no `Authorization` header.
-   * - Refreshes through `tokenUrl`, with no refresh token of its own.
-   * - Signs out through `logoutUrl`.
+   * - Refreshes through `tokenUrl`, or the confidential Consumer's `passwordTokenUrl`, with no refresh token of its
+   *   own.
+   * - Signs out through `logoutUrl`. Without one, `logout()` clears the marker alone, and the server's cookies stay.
    */
   session?: boolean
   /** In session mode, the site's route that clears the session's cookies. */
@@ -284,7 +288,8 @@ export interface DruxtLogger {
  * A `start` event has the request's method and URL. An `end` event adds its status and timing.
  *
  * An event never carries headers or a body. Its URL has no user name or password. The values of the query keys
- * `token`, `access_token`, `code`, `password` and `client_secret` are emptied. Other query values pass as sent.
+ * `token`, `access_token`, `refresh_token`, `code`, `code_verifier`, `password` and `client_secret` are emptied.
+ * Other query values pass as sent. A URL that does not parse is replaced by a fixed text.
  */
 export type DruxtRequestEvent =
   | { type: 'start', id: number, method: string, url: string }

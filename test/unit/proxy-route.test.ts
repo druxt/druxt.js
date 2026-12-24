@@ -91,6 +91,22 @@ describe('the proxy route', () => {
     expect((await handle(new Request('http://site.test/jsonapi/node/page'))).headers.has('location')).toBe(false)
   })
 
+  // Nitro serves the routes below `app.baseURL`, and takes it off the path before a handler reads it.
+  it('keeps a redirect and a cookie below the app\'s base URL', async () => {
+    runtime.config = { app: { baseURL: '/app/' }, public: { druxt: { baseUrl: 'http://drupal.test/cms' } }, druxt: {} }
+    const asked: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      asked.push(url)
+      return new Response(null, { status: 302, headers: { 'location': 'http://drupal.test/cms/jsonapi/node/article', 'set-cookie': 'SESS1=abc; Path=/cms; HttpOnly' } })
+    }))
+    const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+    const handle = toWebHandler(createApp().use('/app/', createRouter().get('/jsonapi/**', handler).handler))
+    const response = await handle(new Request('http://site.test/app/jsonapi/node/page'))
+    expect(asked).toEqual(['http://drupal.test/cms/jsonapi/node/page'])
+    expect(response.headers.get('location')).toBe('/app/jsonapi/node/article')
+    expect(response.headers.get('set-cookie')).toBe('SESS1=abc; Path=/app; HttpOnly')
+  })
+
   describe('for a browser slower than Drupal', () => {
     /** A file of twenty chunks from Drupal, and a response whose every write says the browser's buffer is full. */
     const download = async () => {

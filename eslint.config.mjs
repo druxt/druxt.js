@@ -43,4 +43,15 @@ export default createConfigForNuxt({
       '@typescript-eslint/no-dynamic-delete': 'off',
     },
   },
+  {
+    // Drupal's fields and settings are the site's own, so these types hold them as `any`, and a site reads them
+    // without a cast. `unknown` would make every template cast.
+    files: [
+      'packages/{client,entity,schema,views}/src/**/types.ts',
+      'packages/schema/src/runtime/utils/schema.ts',
+    ],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'off',
+    },
+  },
 )
