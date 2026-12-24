@@ -586,13 +586,16 @@ export function defineDruxtDevtoolsElement(win: Window = window): CustomElementC
      * - A 403 is a refusal the developer can work around, so the file is offered to make by hand. Unless its reason
      *   names the origin, the message says that files are written only on localhost.
      * - Any other refusal shows the server's reason.
+     *
+     * The answer is recorded only while its own candidate is still the one shown as busy.
      */
     private async post(key: string, template: DruxtDevtoolsTemplate): Promise<void> {
       if (!this.createEndpoint) return
       const ui = this.creates.get(key)!
       // A busy button still takes a press, as it is not disabled. The file is asked for once.
       if (ui.state === 'busy') return
-      this.creates.set(key, { ...ui, state: 'busy', message: '' })
+      const asked: CreateUi = { ...ui, state: 'busy', message: '' }
+      this.creates.set(key, asked)
       this.render()
 
       const view = this.ownerDocument.defaultView!
@@ -612,8 +615,11 @@ export function defineDruxtDevtoolsElement(win: Window = window): CustomElementC
         // The server never answered. The file can still be made by hand.
         next = { state: 'refused', message: 'The dev server did not answer.', byHand: true }
       }
-      this.creates.set(key, { ...this.creates.get(key)!, copied: 'idle', ...next })
-      this.render()
+      // The entry starts again on another candidate when this one is no longer offered. The answer is not that one's.
+      if (this.creates.get(key) === asked) {
+        this.creates.set(key, { ...asked, copied: 'idle', ...next })
+        this.render()
+      }
       // The file exists by now. A host whose editor can't open it changes nothing about that.
       if (created) {
         try {
@@ -627,7 +633,8 @@ export function defineDruxtDevtoolsElement(win: Window = window): CustomElementC
     /**
      * Copies the path and the starter to the clipboard.
      *
-     * When the clipboard is missing or refuses, it shows the starter with its text selected, to copy by hand.
+     * When the clipboard is missing or refuses, it shows the starter with its text selected, to copy by hand. The
+     * outcome is dropped when the entry no longer shows this candidate's refusal.
      */
     private async copy(key: string, template: DruxtDevtoolsTemplate): Promise<void> {
       const view = this.ownerDocument.defaultView!
@@ -638,7 +645,9 @@ export function defineDruxtDevtoolsElement(win: Window = window): CustomElementC
       } catch {
         copied = 'manual'
       }
-      this.creates.set(key, { ...this.creates.get(key)!, copied })
+      const ui = this.creates.get(key)!
+      if (ui.name !== template.name || ui.state !== 'refused') return
+      this.creates.set(key, { ...ui, copied })
       this.render()
 
       // A key holds characters a selector would need escaped, so the starters are compared by their key.
