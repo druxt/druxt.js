@@ -3,7 +3,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineAsyncComponent, defineComponent, h, ref, resolveComponent, toRaw, useModel } from 'vue'
 import type { Component, VNode } from 'vue'
-import { createError, useNuxtApp, useState } from '#imports'
+import { createError, refreshNuxtData, useNuxtApp, useState } from '#imports'
 import { DRUXT_LANGUAGES_STATE, druxtModuleEmits, druxtModuleProps, useDruxtLanguages, useDruxtModule, useDruxtModuleContext } from '@druxt/core/runtime'
 import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleProps, DruxtModuleRun } from '@druxt/core/runtime'
 import { useDruxtStore } from '@druxt/core/store'
@@ -553,6 +553,94 @@ describe('useDruxtModule()', () => {
       await settle()
       expect(reads).toEqual(['main', 'main'])
       expect(labels()).toEqual(['Fetched main (read 2)'])
+    })
+
+    // Nuxt's own refresh names no instance, and runs the handler of the one that made the entry.
+    it('reads each entry\'s own inputs for refreshNuxtData(), when the one that made an entry has moved on', async () => {
+      const reads: string[] = []
+      const Shared = listing(reads, [])
+      const name = ref('main')
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h('div', [h(Shared, { name: name.value }), h(Shared, { name: 'main' })]),
+      }))
+      const labels = () => wrapper.findAll('p.label').map((label) => label.text().replace(/ \(.*/, ''))
+      await settle(() => expect(labels()).toEqual(['Fetched main', 'Fetched main']))
+      name.value = 'footer'
+      await settle(() => expect(labels()).toEqual(['Fetched footer', 'Fetched main']))
+      reads.length = 0
+      await refreshNuxtData()
+      await settle()
+      expect([...reads].sort()).toEqual(['footer', 'main'])
+      expect(labels()).toEqual(['Fetched footer', 'Fetched main'])
+    })
+
+    it('reads for an instance on the page for refreshNuxtData(), when the one that made the entry has left', async () => {
+      const reads: string[] = []
+      const Shared = listing(reads, [])
+      const shown = ref(true)
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h('div', [shown.value ? h(Shared, { name: 'main', key: 'first' }) : null, h(Shared, { name: 'main', key: 'second' })]),
+      }))
+      const labels = () => wrapper.findAll('p.label').map((label) => label.text())
+      await settle(() => expect(labels()).toEqual(['Fetched main (read 1)', 'Fetched main (read 1)']))
+      shown.value = false
+      await settle(() => expect(labels()).toEqual(['Fetched main (read 1)']))
+      await refreshNuxtData()
+      await settle()
+      expect(labels()).toEqual(['Fetched main (read 2)'])
+    })
+
+    // The two instances have one key and the same inputs, so neither sees them change.
+    it.each([
+      ['asks its run', true],
+      ['does not ask its run', false],
+    ])('keeps what one instance\'s refresh read when another\'s, started before it, ends after it: the hook %s', async (_, asks) => {
+      const contexts: Array<ReturnType<typeof useDruxtModuleContext>> = []
+      const current: Record<number, boolean> = {}
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => { release = resolve })
+      let reads = 0
+      const Shared = nest(defineComponent({
+        name: 'DruxtShared',
+        props: druxtModuleProps,
+        emits: [...druxtModuleEmits],
+        components: {
+          DruxtSharedDefault: defineComponent({
+            props: { label: String },
+            setup: (p) => {
+              contexts.push(useDruxtModuleContext())
+              return () => h('p', { class: 'label' }, p.label)
+            },
+          }),
+        },
+        setup: (p) => {
+          const label = ref<string>()
+          return useDruxtModule(p, {
+            componentOptions: () => [['default']],
+            key: () => `shared-refresh-${asks}`,
+            fetchData: async (_ctx, _settings, run) => {
+              const read = ++reads
+              if (read === 2) await held
+              current[read] = run.current()
+              if (!asks || current[read]) label.value = `Read ${read}`
+            },
+            propsData: () => ({ label: label.value }),
+            state: { label },
+          })
+        },
+      }))
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('div', [h(Shared), h(Shared)]) }))
+      const labels = () => wrapper.findAll('p.label').map((label) => label.text())
+      await settle(() => expect(labels()).toEqual(['Read 1', 'Read 1']))
+      const overtaken = contexts[0]!.refresh()
+      await vi.waitFor(() => expect(reads).toBe(2))
+      await contexts[1]!.refresh()
+      await settle(() => expect(labels()).toEqual(['Read 3', 'Read 3']))
+      release()
+      await overtaken
+      await settle()
+      expect(labels()).toEqual(['Read 3', 'Read 3'])
+      expect(current).toEqual({ 1: true, 2: false, 3: true })
     })
   })
 

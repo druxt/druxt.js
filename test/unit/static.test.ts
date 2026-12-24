@@ -56,6 +56,20 @@ describe('the files a static build copies', () => {
     ])
   })
 
+  it('ends a srcset entry with no size before the comma after it, and keeps a comma in a file name', () => {
+    const files = fileCollector('/')
+    files.scan('<img srcset="/sites/default/files/a.jpg, /sites/default/files/b.jpg?itok=x,\n /sites/default/files/c,d.jpg 2x">')
+    // A quoted URL is whole, comma and all.
+    files.scan('<img src="/sites/default/files/e,.jpg"><img src="/sites/default/files/f,">')
+    expect(files.files).toEqual([
+      { file: '/sites/default/files/a.jpg', request: '/sites/default/files/a.jpg' },
+      { file: '/sites/default/files/b.jpg', request: '/sites/default/files/b.jpg?itok=x' },
+      { file: '/sites/default/files/c,d.jpg', request: '/sites/default/files/c,d.jpg' },
+      { file: '/sites/default/files/e,.jpg', request: '/sites/default/files/e,.jpg' },
+      { file: '/sites/default/files/f,', request: '/sites/default/files/f,' },
+    ])
+  })
+
   it('keeps a bracket in a file name, and ends a path before a bracket it did not open', () => {
     const files = fileCollector('/')
     files.scan('<img src="/sites/default/files/a(1).jpg"><div style="background: url(/sites/default/files/b.png)"></div>')
@@ -121,6 +135,22 @@ describe('the files a static build copies', () => {
       expect(warnings[0]).toMatch(/^DRUXT_E01005: \/sites\/default\/files\/missing\.png was not copied .* Drupal answered 404/)
       expect(warnings[1]).toContain('leaves the output directory')
       expect(requested.some((url) => url.includes('outside'))).toBe(false)
+    })
+
+    it('copies no file from where a redirect points, when it is told to follow none', async () => {
+      const publicDir = mkdtempSync(join(tmpdir(), 'druxt-static-'))
+      // As fetch does: a manual redirect is answered as it is, and any other is followed.
+      const fetch = vi.fn(async (_url: string, init?: RequestInit) => init?.redirect === 'manual'
+        ? new Response(null, { status: 302, headers: { location: 'http://internal.test/secret' } })
+        : new Response('from elsewhere', { status: 200 }))
+      vi.stubGlobal('fetch', fetch)
+      const warnings: string[] = []
+      const logo = { file: '/api/_druxt/settings/assets/logo.svg', request: 'https://cdn.test/logo.svg' }
+      expect(await copyFiles([logo], { origin: '', publicDir, redirect: 'manual', warn: (message) => warnings.push(message) })).toBe(0)
+      expect(existsSync(join(publicDir, logo.file))).toBe(false)
+      expect(warnings).toEqual([expect.stringMatching(/^DRUXT_E01005: .*logo\.svg was not copied .* answered 302/)])
+      // A file of a page is read as before.
+      expect(await copyFiles([logo], { origin: '', publicDir, warn: (message) => warnings.push(message) })).toBe(1)
     })
 
     it('writes over no file of the build that a path climbs to, however it is spelled', async () => {

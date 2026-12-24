@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineComponent, getCurrentInstance, h, provide } from 'vue'
-import { useNuxtApp, useRouter, useState } from '#imports'
+import { useNuxtApp, useRouter, useRuntimeConfig, useState } from '#imports'
 import { useDruxtStore } from '@druxt/core/store'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
 import { DRUXT_QUIET, druxtModuleEmits, druxtModuleProps, useDruxtModule, useDruxtModuleContext } from '@druxt/core/runtime'
@@ -219,6 +219,17 @@ describe('the development tools', () => {
     expect(document.querySelector('druxt-devtools')).toBeNull()
   })
 
+  it('gives the create endpoint below the app\'s base URL', () => {
+    const app = useRuntimeConfig().app as { baseURL: string }
+    const original = app.baseURL
+    app.baseURL = '/preview/'
+    try {
+      expect((useNuxtApp().$druxtDevtools as { createEndpoint: string }).createEndpoint).toBe('/preview/api/_druxt/template')
+    } finally {
+      app.baseURL = original
+    }
+  })
+
   it('records the client\'s requests with their timing, and the reads the store answered', async () => {
     const nuxtApp = useNuxtApp()
     const before = druxtDevtools().snapshot().requests.length
@@ -294,6 +305,41 @@ describe('the development tools', () => {
     expect(requests.map((request) => request.path)).toEqual(['/jsonapi'])
     // It began before the page did, on the page's clock.
     expect(requests[0]!.start).toBeLessThanOrEqual(0)
+  })
+
+  // The router reports the older navigation as cancelled only once its guard has ended, while the newer one is under way.
+  it('keeps a guard\'s request when the navigation it replaced ends after it began', async () => {
+    matchAnyPath()
+    const router = useRouter()
+    const nuxtApp = useNuxtApp()
+    await router.push('/replaced-from')
+    await settle()
+    let releaseOlder: () => void = () => {}
+    let releaseNewer: () => void = () => {}
+    const older = new Promise<void>((resolve) => { releaseOlder = resolve })
+    const newer = new Promise<void>((resolve) => { releaseNewer = resolve })
+    const stop = router.beforeEach(async (to) => {
+      if (to.path === '/replaced-older') await older
+      if (to.path === '/replaced-newer') {
+        await nuxtApp.$druxt.request('/jsonapi')
+        await newer
+      }
+    })
+    try {
+      const first = router.push('/replaced-older')
+      await settle()
+      const second = router.push('/replaced-newer')
+      await settle(() => expect(druxtDevtools().snapshot().requests.map((r) => r.path)).toContain('/jsonapi'))
+      releaseOlder()
+      expect(await first).toMatchObject({ type: 8 })
+      releaseNewer()
+      await second
+    } finally {
+      stop()
+    }
+    const { page, requests } = druxtDevtools().snapshot()
+    expect(page).toBe('/replaced-newer')
+    expect(requests.map((request) => request.path)).toEqual(['/jsonapi'])
   })
 
   // A page with no visitor input, such as a kiosk, a carousel or a timer, navigates by itself: the server render's

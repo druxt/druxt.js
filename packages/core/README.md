@@ -596,7 +596,7 @@ Each settings function takes a connection name, `default` unless named. Other co
 Core reads Drupal's decoupled settings itself. A module that reads settings from another source, such as a contrib Drupal module's, follows the same pattern.
 
 - It registers its own option with `addDruxtDefaults()` from `@druxt/core/kit`.
-- For a source that resolves by Consumer, it falls back to the connection's Consumer, which the client exposes as `consumer.id`.
+- For a source that resolves by Consumer, it falls back to the connection's Consumer. `connectionsFrom()` from `@druxt/client` gives that one, as `connections.default.consumer`.
 - The module writes what it reads with `storeDrupalSettings()`, as above.
 - Core's own read stores the `default` connection's settings whole, and clears them once Drupal publishes none. A site whose own fetcher stores them sets `druxt.decoupledSettings: false`.
 

@@ -160,6 +160,19 @@ describe('@druxt/core/edit', () => {
     expect(editDraft(staged, 'title', 'Again').status).toBe('idle')
   })
 
+  it('gives the same draft back for a field set to the value it holds, so a staged change stays staged', () => {
+    const staged = applySaved(editDraft(draftOf(), 'title', 'Edited'), draftPayload(editDraft(draftOf(), 'title', 'Edited')))
+    expect(staged.status).toBe('staged')
+    expect(editDraft(staged, 'title', 'Edited', { origin: 'form' })).toBe(staged)
+    // A clean field given its own value makes no edit.
+    expect(editDraft(staged, 'status', true)).toBe(staged)
+    // Nor does a relationship given the reference it holds.
+    const author = { data: { type: 'user--user', id: USER } }
+    const related = editDraft(staged, 'uid', author, { relationship: true })
+    expect(editDraft(related, 'uid', { data: { ...author.data } }, { relationship: true })).toBe(related)
+    expect(editDraft(staged, 'title', 'Again')).toMatchObject({ status: 'idle', revision: staged.revision + 1 })
+  })
+
   it('discards the edits and errors, and keeps edits over a newer pristine copy', () => {
     const draft = setDraftErrors(editDraft(draftOf(), 'title', 'Edited'), [{ detail: 'No.' }])
     expect(discardDraft(draft, 'form')).toMatchObject({ dirty: [], errors: {}, status: 'idle', origin: 'form', edits: { attributes: {}, relationships: {} } })

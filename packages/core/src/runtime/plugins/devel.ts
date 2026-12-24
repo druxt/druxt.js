@@ -1,8 +1,8 @@
 import { toRaw, watch } from 'vue'
 import { createDruxtDevtools, defineDruxtDevtoolsElement, watchDruxtDevtoolsSummary } from '@druxt/devtools'
 import type { DruxtDevtoolsAction as ToolsAction, DruxtDevtoolsBlock as ToolsBlock, DruxtDevtoolsChannel, DruxtDevtoolsNote as ToolsNote, DruxtDevtoolsRequest } from '@druxt/devtools'
-import { defineNuxtPlugin, useState } from '#app'
-import { DRUXT_API_BASE } from '@druxt/core/routes'
+import { defineNuxtPlugin, useRuntimeConfig, useState } from '#app'
+import { DRUXT_API_BASE, trimEndSlashes } from '@druxt/core/routes'
 import anchors, { site as siteAnchors } from '#build/druxt/anchors.mjs'
 import { nuxtDevtools, vueDevtools } from '#build/druxt/devtools.mjs'
 import { refreshDevtoolsSections, setDevtoolsOrigin } from '../devel/utils/sections'
@@ -20,6 +20,10 @@ import { useDruxtSettings, useDruxtSettingsTiers } from '../settings'
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never
 const typesMatch: [Same<DruxtDevtoolsBlock, ToolsBlock>, Same<DruxtDevtoolsAction, ToolsAction>, Same<DruxtDevtoolsNote, ToolsNote>] = [true, true, true]
 void typesMatch
+
+// Vue Router's `NavigationFailureType.cancelled`: a newer navigation replaced this one. It is written here, as a site
+// with no pages may have no Vue Router to import it from.
+const NAVIGATION_CANCELLED = 8
 
 /** What the Nuxt DevTools tab's frame reads from the app, as `nuxtApp.$druxtDevtools`. */
 export interface DruxtDevtoolsHost {
@@ -51,6 +55,7 @@ export default defineNuxtPlugin({
   dependsOn: ['druxt'],
   setup(nuxtApp) {
     const channel = createDruxtDevtools()
+    const config = useRuntimeConfig()
     const client = nuxtApp.$druxt
 
     // The page is emitted first, then the server render's requests from the payload, then the browser's as they
@@ -100,6 +105,8 @@ export default defineNuxtPlugin({
     // The page changes once the navigation has gone through. One that a guard refuses, or that fails, shows no page.
     // `failure` is typed here, as a site with no pages has a router whose `afterEach` names two arguments.
     nuxtApp.$router.afterEach((to, _from, failure?: unknown) => {
+      // A cancelled navigation ends after the one that replaced it began. That one's requests are still to come.
+      if ((failure as { type?: number } | undefined)?.type === NAVIGATION_CANCELLED) return
       const since = began
       began = undefined
       if (failure) return
@@ -164,8 +171,11 @@ export default defineNuxtPlugin({
     const host: DruxtDevtoolsHost = {
       channel,
       define: defineDruxtDevtoolsElement,
-      createEndpoint: `${DRUXT_API_BASE}/template`,
-      // Vite's open-in-editor endpoint. Nothing is lost if there is none.
+      // The tab posts with the browser's own `fetch()`, which does not add the app's base URL as `$fetch` does.
+      get createEndpoint() {
+        return `${trimEndSlashes(config.app.baseURL)}${DRUXT_API_BASE}/template`
+      },
+      // Vite's open-in-editor endpoint, which is not below the base URL. Nothing is lost if there is none.
       openInEditor: (file) => { fetch(`/__open-in-editor?file=${encodeURIComponent(file)}`).catch(() => {}) },
     }
     return { provide: { druxtDevtools: host } }
