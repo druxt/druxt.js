@@ -17,151 +17,397 @@ script: |
   fenced := []
   code := []
 
-  indent_of := func(line) {
-    m := text.re_find("^[ \t]*", line, 1)
-    if m == undefined {
-      return 0
+  indent_info := func(line) {
+    col := 0
+    i := 0
+    for i < len(line) {
+      ch := line[i:i+1]
+      if ch == " " {
+        col = col + 1
+      } else if ch == "\t" {
+        col = col + 4 - (col % 4)
+      } else {
+        break
+      }
+      i = i + 1
     }
-    return m[0][0].end
+    return [i, col]
   }
 
   is_blank := func(line) {
     return text.re_match("^[ \t\r]*$", line)
   }
 
-  quote_depth := func(line) {
-    m := text.re_find("^((?: {0,3}> ?)+)", line, 1)
-    if m == undefined {
-      return 0
-    }
-    return len(text.re_find(">", m[0][1].text, -1))
-  }
-
-  list_indent := func(line) {
-    ind := indent_of(line)
-    m := text.re_find("^(?:[-+*]|[0-9]{1,9}[.)])(?:[ \t]+|$)", line[ind:], 1)
-    if m == undefined {
-      return -1
-    }
-    marker := m[0][0].text
-    last := marker[len(marker)-1:len(marker)]
-    if last == " " || last == "\t" {
-      return ind + len(marker)
-    }
-    return ind + len(marker) + 1
-  }
-
-  // Vale's fence ranges run unclosed container fences to the end of the file;
-  // stop those at the end of their blockquote or list container.
-  if !is_undefined(fences) {
-    for fence in fences {
-      begin := fence[0]
-      end := fence[1]
-      row := -1
-      i := 0
-      for i < len(line_starts) {
-        if line_starts[i] == begin {
-          row = i
+  // Parse up to `limit` blockquote markers (all when limit is negative).
+  // Returns [ok, depth, rest]; with a limit, ok is false if fewer markers
+  // than requested precede the line.
+  quotes_up_to := func(line, limit) {
+    i := 0
+    depth := 0
+    ok := true
+    for i < len(line) && ok && (limit < 0 || depth < limit) {
+      j := i
+      col := 0
+      stop := false
+      for j < len(line) && !stop {
+        ch := line[j:j+1]
+        if ch == " " {
+          col = col + 1
+          j = j + 1
+        } else if ch == "\t" {
+          col = col + 4 - (col % 4)
+          j = j + 1
+        } else {
+          stop = true
         }
-        i = i + 1
       }
-      container_end := len(scope)
-      if row >= 0 {
-        line := lines[row]
-        depth := quote_depth(line)
-        if depth > 0 {
-          i = row + 1
-          for i < len(lines) {
-            if quote_depth(lines[i]) < depth {
-              container_end = line_starts[i]
-              break
-            }
+      if col > 3 || j >= len(line) || line[j:j+1] != ">" {
+        ok = false
+      } else {
+        i = j + 1
+        if i < len(line) {
+          ch := line[i:i+1]
+          if ch == " " || ch == "\t" {
             i = i + 1
           }
+        }
+        depth = depth + 1
+      }
+    }
+    if limit < 0 {
+      ok = true
+    } else if depth < limit {
+      ok = false
+    }
+    return [ok, depth, line[i:len(line)]]
+  }
+
+  // Returns [end_byte, content_col, end_col] for a list marker, or undefined.
+  parse_marker := func(rest, lead_byte, lead_col) {
+    tail := rest[lead_byte:len(rest)]
+    m := text.re_find("^([-+*]|[0-9]{1,9}[.)])([ \t]+|$)", tail, 1)
+    if m == undefined {
+      return undefined
+    }
+    marker := m[0][1].text
+    ws := m[0][2].text
+    marker_end_col := lead_col + len(marker)
+    col := marker_end_col
+    k := 0
+    for k < len(ws) {
+      ch := ws[k:k+1]
+      if ch == " " {
+        col = col + 1
+      } else if ch == "\t" {
+        col = col + 4 - (col % 4)
+      }
+      k = k + 1
+    }
+    ws_cols := col - marker_end_col
+    pad := 1
+    if len(ws) > 0 && ws_cols <= 4 {
+      pad = ws_cols
+    }
+    content_col := marker_end_col + pad
+    end_byte := lead_byte + m[0][0].end
+    return [end_byte, content_col, col]
+  }
+
+  // Find the content indentation of the list item that encloses this line.
+  enclosing_list_base := func(row, depth, ind_col) {
+    if ind_col <= 0 {
+      return 0
+    }
+    j := row - 1
+    for j >= 0 {
+      q := quotes_up_to(lines[j], -1)
+      if q[1] != depth {
+        return 0
+      }
+      rest := q[2]
+      if is_blank(rest) {
+        j = j - 1
+        continue
+      }
+      lead := indent_info(rest)
+      lm := parse_marker(rest, lead[0], lead[1])
+      if lm != undefined {
+        if lm[1] <= ind_col {
+          return lm[1]
+        }
+        j = j - 1
+        continue
+      }
+      if lead[1] == 0 {
+        return 0
+      }
+      j = j - 1
+    }
+    return 0
+  }
+
+  // Pair fences within their own blockquote/list container. Vale's own
+  // fence ranges can pair an opener inside a container with a closer outside
+  // it, so scan lines with the container indentation checked on each line.
+  row := 0
+  for row < len(lines) {
+    line := lines[row]
+    q := quotes_up_to(line, -1)
+    depth := q[1]
+    rest := q[2]
+    lead := indent_info(rest)
+    lm := parse_marker(rest, lead[0], lead[1])
+    base := 0
+    scan_from := lead[0]
+    fence_col := lead[1]
+    if lm != undefined {
+      ctx_base := enclosing_list_base(row, depth, lead[1])
+      valid_list := false
+      if lead[1] <= 3 {
+        valid_list = true
+      } else if ctx_base > 0 && lead[1] <= ctx_base + 3 {
+        valid_list = true
+      }
+      if valid_list {
+        base = lm[1]
+        scan_from = lm[0]
+        fence_col = lm[2]
+      } else {
+        lm = undefined
+      }
+    }
+    if lm == undefined {
+      base = enclosing_list_base(row, depth, lead[1])
+      scan_from = lead[0]
+      fence_col = lead[1]
+    }
+
+    opened := false
+    fence_char := ""
+    fence_len := 0
+    rel := fence_col - base
+    if rel >= 0 && rel <= 3 {
+      candidate := rest[scan_from:len(rest)]
+      fm := text.re_find("^(`{3,}|~{3,})(.*)$", candidate, 1)
+      if fm != undefined {
+        marker := fm[0][1].text
+        info := fm[0][2].text
+        fence_char = marker[0:1]
+        fence_len = len(marker)
+        if fence_char != "`" || text.re_find("`", info, 1) == undefined {
+          opened = true
+        }
+      }
+    }
+    if !opened {
+      row = row + 1
+      continue
+    }
+
+    closer := -1
+    stop_row := -1
+    r := row + 1
+    for r < len(lines) && closer < 0 && stop_row < 0 {
+      qd := quotes_up_to(lines[r], depth)
+      if !qd[0] {
+        stop_row = r
+      } else {
+        closer_text := qd[2]
+        if is_blank(closer_text) {
+          r = r + 1
+          continue
+        }
+        closer_lead := indent_info(closer_text)
+        closer_column := closer_lead[1]
+        if base > 0 && closer_column < base {
+          stop_row = r
         } else {
-          li := list_indent(line)
-          if li < 0 && indent_of(line) > 0 {
-            ind := indent_of(line)
-            j := row - 1
-            for j >= 0 {
-              prev := lines[j]
-              if is_blank(prev) {
-                j = j - 1
-                continue
+          closer_relative := closer_column - base
+          if closer_relative >= 0 && closer_relative <= 3 {
+            closer_candidate := closer_text[closer_lead[0]:len(closer_text)]
+            cm := text.re_find("^(`+|~+)([ \t\r]*)$", closer_candidate, 1)
+            if cm != undefined {
+              closer_marker := cm[0][1].text
+              if closer_marker[0:1] == fence_char && len(closer_marker) >= fence_len {
+                closer = r
               }
-              pl := list_indent(prev)
-              if pl > 0 && pl <= ind {
-                li = pl
-                break
-              }
-              if indent_of(prev) == 0 {
-                break
-              }
-              j = j - 1
             }
           }
-          if li > 0 {
-            i = row + 1
-            for i < len(lines) {
-              if !is_blank(lines[i]) && indent_of(lines[i]) < li {
-                container_end = line_starts[i]
-                break
-              }
-              i = i + 1
-            }
+          if closer < 0 {
+            r = r + 1
           }
         }
       }
-      if container_end < end {
-        end = container_end
-      }
-      fenced = append(fenced, [begin, end])
+    }
+    if closer >= 0 {
+      fenced = append(fenced, [line_starts[row], line_starts[closer + 1]])
+      row = closer + 1
+    } else if stop_row >= 0 {
+      fenced = append(fenced, [line_starts[row], line_starts[stop_row]])
+      row = stop_row
+    } else {
+      fenced = append(fenced, [line_starts[row], len(scope)])
+      row = len(lines)
     }
   }
   for span in fenced {
     code = append(code, span)
   }
 
-  // A code span closes only on a backtick run of the same length, and not
-  // across a blank line or a fence.
-  runs := text.re_find("`+", scope, -1)
-  if !is_undefined(runs) {
-    open_begin := -1
-    open_end := 0
-    open_len := 0
-    for run in runs {
-      rb := run[0].begin
-      re := run[0].end
+  in_fence := func(offset) {
+    for span in fenced {
+      if offset >= span[0] && offset < span[1] {
+        return true
+      }
+    }
+    return false
+  }
+
+  is_heading := func(rest, lead) {
+    if lead[1] > 3 {
+      return false
+    }
+    tail := rest[lead[0]:len(rest)]
+    return text.re_match("^#{1,6}(?:[ \t]|$)", tail)
+  }
+
+  is_rule := func(rest, lead) {
+    if lead[1] > 3 {
+      return false
+    }
+    tail := rest[lead[0]:len(rest)]
+    if len(tail) == 0 {
+      return false
+    }
+    return text.re_match("^(?:(?:\\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$", tail)
+  }
+
+  is_underline := func(rest, lead) {
+    if lead[1] > 3 {
+      return false
+    }
+    tail := rest[lead[0]:len(rest)]
+    if len(tail) == 0 {
+      return false
+    }
+    return text.re_match("^(?:=+|-+)[ \t]*$", tail)
+  }
+
+  // Code spans cannot cross a heading, list item, blockquote paragraph
+  // break, blank line, or fence, but may continue across lines in one
+  // paragraph.
+  segments := []
+  seg_start := -1
+  seg_end := -1
+  seg_depth := -1
+  row = 0
+  for row < len(lines) {
+    line_start := line_starts[row]
+    line_end := line_starts[row + 1]
+    if in_fence(line_start) {
+      if seg_start >= 0 {
+        segments = append(segments, [seg_start, seg_end])
+        seg_start = -1
+      }
+      row = row + 1
+      continue
+    }
+    q := quotes_up_to(lines[row], -1)
+    depth := q[1]
+    rest := q[2]
+    if is_blank(rest) {
+      if seg_start >= 0 {
+        segments = append(segments, [seg_start, seg_end])
+        seg_start = -1
+      }
+      row = row + 1
+      continue
+    }
+    lead := indent_info(rest)
+    if is_heading(rest, lead) {
+      if seg_start >= 0 {
+        segments = append(segments, [seg_start, seg_end])
+        seg_start = -1
+      }
+      segments = append(segments, [line_start, line_end])
+      row = row + 1
+      continue
+    }
+    if is_rule(rest, lead) || is_underline(rest, lead) {
+      if seg_start >= 0 {
+        segments = append(segments, [seg_start, seg_end])
+        seg_start = -1
+      }
+      row = row + 1
+      continue
+    }
+    lm := parse_marker(rest, lead[0], lead[1])
+    if lm != undefined || (seg_start >= 0 && depth != seg_depth) {
+      if seg_start >= 0 {
+        segments = append(segments, [seg_start, seg_end])
+        seg_start = -1
+      }
+    }
+    if seg_start < 0 {
+      seg_start = line_start
+      seg_end = line_end
+      seg_depth = depth
+    } else {
+      seg_end = line_end
+    }
+    row = row + 1
+  }
+  if seg_start >= 0 {
+    segments = append(segments, [seg_start, seg_end])
+  }
+
+  // A code span closes on the next backtick run of the same length. If no
+  // matching run exists in the block, the opener is literal text and later
+  // runs can still open a span. A backslash escapes an opener only.
+  for seg in segments {
+    seg_text := scope[seg[0]:seg[1]]
+    runs := text.re_find("`+", seg_text, -1)
+    if runs == undefined {
+      continue
+    }
+    i := 0
+    for i < len(runs) {
+      m := runs[i][0]
+      rb := m.begin
+      re := m.end
+      backslashes := 0
+      k := rb - 1
+      for k >= 0 {
+        if seg_text[k:k+1] == "\\" {
+          backslashes = backslashes + 1
+          k = k - 1
+        } else {
+          break
+        }
+      }
       n := re - rb
-      in_fence := false
-      for span in fenced {
-        if rb >= span[0] && rb < span[1] {
-          in_fence = true
-        }
+      if backslashes % 2 == 1 {
+        rb = rb + 1
+        n = n - 1
       }
-      if in_fence {
-        open_begin = -1
-        continue
-      }
-      if open_begin >= 0 {
-        crossed := text.re_match("[\\r]?\\n[ \t]*[\\r]?\\n", scope[open_end:rb])
-        for span in fenced {
-          if span[0] > open_begin && span[0] < rb {
-            crossed = true
+      if n > 0 {
+        j := i + 1
+        found := -1
+        for j < len(runs) && found < 0 {
+          c := runs[j][0]
+          if c.end - c.begin == n {
+            found = j
           }
+          j = j + 1
         }
-        if crossed {
-          open_begin = -1
+        if found >= 0 {
+          close_end := runs[found][0].end
+          code = append(code, [seg[0] + rb, seg[0] + close_end])
+          i = found + 1
+          continue
         }
       }
-      if open_begin < 0 {
-        open_begin = rb
-        open_end = re
-        open_len = n
-      } else if n == open_len {
-        code = append(code, [open_begin, re])
-        open_begin = -1
-      }
+      i = i + 1
     }
   }
 
