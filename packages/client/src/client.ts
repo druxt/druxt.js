@@ -313,8 +313,10 @@ export class DruxtClient {
    * - A write whose refresh was refused before it was sent is not sent at all. It rejects with the token request's
    *   error.
    *
-   * A refresh that fails any other way, such as a timeout, keeps the session. The request is sent with the token it
-   * has, and its 401 is not retried.
+   * A refresh that fails any other way, such as a timeout, keeps the session:
+   *
+   * - When it fails before the request, the request is sent with the token it has. A 401 to it is refreshed again.
+   * - When it fails after a 401, that 401 is returned, and the request is not sent again.
    *
    * A session with no refresh token cannot refresh. A 401 to its read ends the session, and the read is repeated as
    * the anonymous visitor. A 401 to its write is not retried, and the session is kept.
@@ -406,8 +408,9 @@ export class DruxtClient {
     } else if (response.status === 401 && auth && carried && sent !== undefined && read) {
       // A read got a 401, and there is nothing to refresh with. Either the session has no refresh token, or another
       // read's refused refresh ended it first. The session the read was sent with ends, unless another was stored
-      // since. The read is repeated as the anonymous visitor only when the client is signed out by then.
-      auth.drop(sent)
+      // since. The read is repeated as the anonymous visitor only when the client is signed out by then. A session
+      // stored since can hold the same token, as a site's own token route may hand over. The epoch tells it apart.
+      if (auth.epoch === epoch) auth.drop(sent)
       if (!auth.loggedIn && !once) response = await this.send<T>(url, anonymous(options))
     }
 
@@ -1022,8 +1025,9 @@ export class DruxtClient {
     }
 
     // Built once for the same cached responses, whichever client asks. A response that is not from the cache, such
-    // as one read with credentials, gives an index of this client's own.
-    const index = derive(`index:${this.indexKey}:${prefix}`, documents.map((document) => this.cacheEntry(document)), build)
+    // as one read with credentials, gives an index of this client's own. The known prefixes decide which links are
+    // rewritten, so a client with other prefixes builds its own from the same responses.
+    const index = derive(`index:${this.indexKey}:${JSON.stringify([...known].sort())}:${prefix}`, documents.map((document) => this.cacheEntry(document)), build)
     return { index, lifetime: Math.min(...documents.map((document) => this.cacheLifetime(document))) }
   }
 

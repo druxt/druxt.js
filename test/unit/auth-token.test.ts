@@ -150,6 +150,12 @@ describe('POST /api/_druxt/auth/token, holding the session', () => {
     expect(Number(state.set['druxt.auth.session']?.value)).toBeGreaterThan(Date.now())
   })
 
+  it('takes an expires_in of 0 as an expiry, so the marker is not one for a session that never expires', async () => {
+    await request({ status: 200, body: { token_type: 'Bearer', access_token: 'access-secret', expires_in: 0 } })
+    expect(state.set['druxt.auth.expires_at']?.value).toMatch(/^\d+$/)
+    expect(state.set['druxt.auth.session']?.value).toBe(state.set['druxt.auth.expires_at']?.value)
+  })
+
   it('marks the cookies Secure on an https site, over https, and not over plain http', async () => {
     await request(tokens)
     expect(state.set['druxt.auth.access_token']?.options.secure).toBe(false)
