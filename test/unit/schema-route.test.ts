@@ -1,117 +1,100 @@
-import { schemaHandler } from '../../src/server-middleware/schema'
+// cspell:ignore Bdrupal Bentity Bbundle (percent-encoded brackets in the route keys)
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createStorage } from 'unstorage'
+import { DruxtClient } from '../../packages/client/src'
+import { schemaResponse } from '../../packages/schema/src/runtime/server/utils/response'
+import { BASE_URL, display, displays, drupal, index } from './fake-drupal'
 
-const response = () => ({
-  statusCode: 0,
-  headers: {},
-  body: undefined,
-  setHeader(name, value) {
-    this.headers[name] = value
-  },
-  end(body) {
-    this.body = body
-  },
+const runtime = vi.hoisted(() => ({ storage: undefined as unknown, client: undefined as unknown, filter: undefined as unknown, reads: 0 }))
+
+vi.mock('nitropack/runtime', () => ({
+  defineNitroPlugin: (plugin: unknown) => plugin,
+  useStorage: () => runtime.storage,
+}))
+vi.mock('#imports', () => ({
+  useRuntimeConfig: () => ({ public: { druxt: { baseUrl: 'https://drupal.test' } }, app: { buildId: 'b1' } }),
+}))
+vi.mock('#druxt/schema-prefixes', () => ({ default: ['es'], buildBaseUrl: '' }))
+vi.mock('@druxt/core/server', () => ({ useDruxtServerClient: async () => runtime.client, useDruxtAnonymousClient: async () => runtime.client, druxtSettingsFrom: async () => { runtime.reads++; return { schema: { filter: runtime.filter } } } }))
+
+const ID = 'node--article--default--view'
+const DISPLAYS = 'GET /jsonapi/entity_view_display/entity_view_display?sort=drupal_internal__id'
+
+const site = (views: object) => drupal({
+  'GET /jsonapi': index('', ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+  [DISPLAYS]: views,
+  'GET /jsonapi/entity_view_display/entity_view_display?filter%5Bdrupal_internal__id%5D=node.article.default': displays('view', [display('node', 'article', 'default')]),
+  'GET /jsonapi/field_config/field_config?filter%5Bentity_type%5D=node&filter%5Bbundle%5D=article': { data: [] },
 })
-const request = async (handler, url, method = 'GET') => {
-  const res = response()
-  await handler({ method, url }, res)
-  return res
-}
 
-describe('schemaHandler', () => {
-  test('serves a held schema as JSON', async () => {
-    const getSchemaById = jest.fn(async (id) => ({ id }))
-    const handler = schemaHandler(getSchemaById)
+describe('the schema route and its Nitro plugin', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    runtime.storage = createStorage()
+  })
 
-    const res = await request(handler, '/node--page--default--view')
-    expect(res.statusCode).toBe(200)
-    expect(res.headers['Content-Type']).toBe('application/json')
-    expect(res.headers['Cache-Control']).toBe('no-store')
-    expect(JSON.parse(res.body)).toStrictEqual({
-      id: 'node--page--default--view',
+  it('serves the build until a Druxt cache clear, which the plugin passes to the hold', async () => {
+    const { fetch, calls } = site(displays('view', [display('node', 'article', 'default')]))
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    const { useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    const { default: plugin } = await import('../../packages/schema/src/runtime/server/plugins/schema')
+
+    const hooks: Record<string, () => Promise<void>> = {}
+    ;(plugin as unknown as (app: object) => void)({ hooks: { hook: (name: string, fn: () => Promise<void>) => { hooks[name] = fn } } })
+
+    expect(await useSchemaHold().get(ID)).toBeUndefined()
+    expect(calls).toEqual([])
+
+    // Before any request made the hold: the clear makes it, and moves the epoch.
+    await hooks['druxt:cache:clear']!()
+    expect(await (runtime.storage as ReturnType<typeof createStorage>).getItem('schema:b1:epoch')).toBe(1)
+    const schema = await useSchemaHold().get(ID)
+    expect(typeof schema === 'object' && schema.id).toBe(ID)
+  })
+
+  it('answers 502, not missing, when the Consumer lacks a permission to read displays', async () => {
+    const help = `${BASE_URL}/jsonapi/omitted-help`
+    const { fetch } = site({
+      ...displays('view', []),
+      meta: { omitted: { detail: 'Some resources have been omitted because of insufficient authorization.', links: {
+        help: { href: help },
+        a: { href: `${BASE_URL}/jsonapi/x`, meta: { rel: 'item', detail: 'The \'administer display modes\' permission is required.' } },
+      } } },
     })
-    expect(getSchemaById).toHaveBeenCalledWith('node--page--default--view')
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    const { clearSchemaHolds, useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    await clearSchemaHolds()
+    const res = await schemaResponse(ID, (id) => useSchemaHold().get(id))
+    expect(res.status).toBe(502)
+    expect(res.headers['X-Druxt-Schema']).toBeUndefined()
   })
 
-  test('answers only GET', async () => {
-    const res = await request(
-      schemaHandler(jest.fn()),
-      '/node--page--default--view',
-      'POST',
-    )
-    expect(res.statusCode).toBe(405)
-    expect(res.headers.Allow).toBe('GET')
+  it('regenerates a language\'s schema under its prefix, through a generator of its own', async () => {
+    const { fetch, calls } = drupal({
+      'GET /es/jsonapi': index('/es', ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+      [`GET /es${DISPLAYS.slice(4)}`]: displays('view', [display('node', 'article', 'default')]),
+      'GET /es/jsonapi/entity_view_display/entity_view_display?filter%5Bdrupal_internal__id%5D=node.article.default': displays('view', [display('node', 'article', 'default')]),
+      'GET /es/jsonapi/field_config/field_config?filter%5Bentity_type%5D=node&filter%5Bbundle%5D=article': { data: [] },
+    })
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    const { useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    await useSchemaHold().clear()
+    const schema = await useSchemaHold().get(ID, 'es')
+    expect(schema && typeof schema === 'object' && schema.id).toBe(ID)
+    expect(calls.map((c) => new URL(c.url).pathname).every((path) => path.startsWith('/es/jsonapi'))).toBe(true)
   })
 
-  test('refuses anything but a schema ID, without asking Drupal', async () => {
-    const getSchemaById = jest.fn()
-    const handler = schemaHandler(getSchemaById)
-
-    for (const url of [
-      '/',
-      '/node--page',
-      `/..${encodeURIComponent('/')}node--page--default--view`,
-      '/%E0%A4%A',
-      '/node--page--default--view/extra',
-    ]) {
-      const res = await request(handler, url)
-      expect(res.statusCode).toBe(404)
-      expect(res.headers['X-Druxt-Schema']).toBe(undefined)
-    }
-    expect(getSchemaById).not.toHaveBeenCalled()
-  })
-
-  test('404 when Drupal has no such display, 502 when generation fails', async () => {
-    const getSchemaById = jest
-      .fn()
-      .mockResolvedValueOnce(false)
-      .mockRejectedValueOnce(new Error('down'))
-    const handler = schemaHandler(getSchemaById)
-
-    const missing = await request(handler, '/node--page--teaser--view')
-    expect(missing.statusCode).toBe(404)
-    expect(missing.headers['X-Druxt-Schema']).toBe('missing')
-    expect(missing.headers['Cache-Control']).toBe('no-store')
-    const failed = await request(handler, '/node--page--teaser--view')
-    expect(failed.statusCode).toBe(502)
-    expect(failed.headers['X-Druxt-Schema']).toBe(undefined)
-    expect(failed.headers['Cache-Control']).toBe('no-store')
-  })
-
-  test("serves a language's labels from the labels getter", async () => {
-    const getSchemaById = jest.fn()
-    const getLabels = jest.fn(async (langcode) => ({ langcode }))
-    const handler = schemaHandler(getSchemaById, getLabels)
-
-    const res = await request(handler, '/labels/es')
-    expect(res.statusCode).toBe(200)
-    expect(JSON.parse(res.body)).toStrictEqual({ langcode: 'es' })
-
-    // The slash can be encoded.
-    const encoded = await request(
-      handler,
-      `/${encodeURIComponent('labels/pt-br')}`,
-    )
-    expect(encoded.statusCode).toBe(200)
-    expect(JSON.parse(encoded.body)).toStrictEqual({ langcode: 'pt-br' })
-    expect(getSchemaById).not.toHaveBeenCalled()
-  })
-
-  test('labels: 404 for a language Drupal does not have, 502 when the read fails, 404 without a labels getter', async () => {
-    const getLabels = jest
-      .fn()
-      .mockResolvedValueOnce(false)
-      .mockRejectedValueOnce(new Error('down'))
-    const handler = schemaHandler(jest.fn(), getLabels)
-
-    const missing = await request(handler, '/labels/fr')
-    expect(missing.statusCode).toBe(404)
-    expect(missing.headers['X-Druxt-Schema']).toBe('missing')
-    expect((await request(handler, '/labels/es')).statusCode).toBe(502)
-
-    const getSchemaById = jest.fn()
-    const plain = await request(schemaHandler(getSchemaById), '/labels/es')
-    expect(plain.statusCode).toBe(404)
-    expect(plain.headers['X-Druxt-Schema']).toBe(undefined)
-    expect(getSchemaById).not.toHaveBeenCalled()
+  it('reads the filter from the process settings, once, for the generator the hold keeps', async () => {
+    runtime.filter = ['node--article']
+    runtime.reads = 0
+    const { fetch } = site(displays('view', [display('node', 'article', 'default')]))
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    const { useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    // The hold takes no request: no request's own tiers can reach the generator it keeps.
+    expect(useSchemaHold.length).toBe(0)
+    await useSchemaHold().clear()
+    await useSchemaHold().get(ID)
+    await useSchemaHold().get('node--article--default--form')
+    expect(runtime.reads).toBe(1)
   })
 })

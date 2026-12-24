@@ -1,63 +1,61 @@
-import { parseLabelsPath, parseSchemaId } from '../utils/hold'
+import { defineEventHandler, getRouterParam, setResponseHeader, setResponseStatus } from 'h3'
+import { consola } from 'consola'
+import { useStorage } from 'nitropack/runtime'
+import { useRuntimeConfig } from '#imports'
+import prefixes from '#druxt/schema-prefixes'
+import { druxtSettingsFrom, useDruxtServerClient } from '@druxt/core/server'
+import { DruxtSchema } from '../../generator'
+import { createSchemaHold } from '../hold'
+import type { SchemaHold } from '../hold'
+import { schemaResponse } from '../utils/response'
+
+const logger = consola.withTag('druxt:schema')
+
+// The seconds a failed regeneration stands. The other modules' holds wait as long before they read Drupal again.
+const FAILURE_RETRY = 60
+
+// One hold per process. Runtime config gives one `baseUrl`, and the storage keys carry the build.
+let hold: SchemaHold | undefined
+
+/** Gets the process's hold, and makes it on first use. */
+export const useSchemaHold = (): SchemaHold => {
+  if (!hold) {
+    const config = useRuntimeConfig()
+    hold = createSchemaHold({
+      storage: useStorage('druxt'),
+      buildId: (config.app as { buildId?: string }).buildId || 'dev',
+      // The generator is signed in as the build is. It reads under the language's prefix, so the schema carries
+      // Drupal's translation of the config.
+      //
+      // A new generator reads the index afresh too, because another instance may have cleared.
+      create: async (prefix) => {
+        const druxtClient = await useDruxtServerClient()
+        druxtClient.indexCache.clear()
+        const settings = await druxtSettingsFrom(config) as { schema?: { filter?: Array<string | RegExp>, withoutPages?: string[] } }
+        return new DruxtSchema(druxtClient.options.baseUrl!, { schema: { filter: settings.schema?.filter || [], withoutPages: settings.schema?.withoutPages || [] }, druxtClient, prefix })
+      },
+      failureMaxAge: FAILURE_RETRY,
+      onError: (id, error) => logger.error(`Schema ${id} could not be regenerated: ${(error as Error)?.message || error}`),
+    })
+  }
+  return hold
+}
 
 /**
- * Server middleware that serves a schema regenerated from Drupal.
+ * Clears the hold, for the Nitro plugin.
  *
- * Mounted at `/_druxt/schema`, it answers `GET /_druxt/schema/<id>` for a
- * schema ID, and `GET /_druxt/schema/labels/<langcode>` with a language's
- * translated field labels. It serves only what the build already puts in the
- * browser bundle as schema files.
- *
- * @param {Function} getSchema - Returns a promise of the schema for an ID, or of false when there is none.
- * @param {Function} [getLabels] - Returns a promise of the labels for a langcode, or of false when Drupal has no
- *   such language. Without it, the labels path is not served.
- *
- * @returns {Function} A Connect handler.
+ * It makes the hold when there is none yet, so a clear before any request still moves the epoch.
  */
-export const schemaHandler = (getSchema, getLabels) => async (req, res) => {
-  // Every answer, a missing schema included, can change with the next clear, so
-  // none is cached.
-  res.setHeader('Cache-Control', 'no-store')
+export const clearSchemaHolds = (): Promise<void> => useSchemaHold().clear()
 
-  if (req.method !== 'GET') {
-    res.statusCode = 405
-    res.setHeader('Allow', 'GET')
-    return res.end()
-  }
-
-  let id
-  try {
-    id = decodeURIComponent(
-      String(req.url || '')
-        .split('?')[0]
-        .replace(/^\/+/, ''),
-    )
-  } catch (err) {
-    id = ''
-  }
-  const langcode = getLabels && parseLabelsPath(id)
-  if (!parseSchemaId(id) && !langcode) {
-    res.statusCode = 404
-    return res.end()
-  }
-
-  let schema
-  try {
-    schema = await (langcode ? getLabels(langcode) : getSchema(id))
-  } catch (err) {
-    res.statusCode = 502
-    return res.end()
-  }
-
-  if (!schema) {
-    // Tells a browser that Drupal has no such schema, as against a host without
-    // this route.
-    res.statusCode = 404
-    res.setHeader('X-Druxt-Schema', 'missing')
-    return res.end()
-  }
-
-  res.statusCode = 200
-  res.setHeader('Content-Type', 'application/json')
-  res.end(JSON.stringify(schema))
-}
+// Answers `GET /api/_druxt/schema/<id>` for the default language, and `GET /api/_druxt/schema/<prefix>/<id>` for a
+// language the site has.
+export default defineEventHandler(async (event) => {
+  // The prefix is compared as the URL carried it. A prefix is plain letters, so an encoded one is never the site's.
+  const prefix = getRouterParam(event, 'prefix')
+  const language = prefix === undefined ? undefined : { prefix, prefixes }
+  const res = await schemaResponse(getRouterParam(event, 'id') || '', (id) => useSchemaHold().get(id, language?.prefix), event.method, language)
+  for (const [name, value] of Object.entries(res.headers)) setResponseHeader(event, name, value)
+  setResponseStatus(event, res.status)
+  return res.body || ''
+})
