@@ -85,6 +85,16 @@ describe('useDruxtSettings()', () => {
     expect(() => { settings.testFrozen[0]!.on = false }).toThrow(TypeError)
   })
 
+  it('gives a read-only view through a sealed list\'s property descriptor too', () => {
+    const item = { on: true }
+    setDrupalSettings('default', { public: { testSealed: Object.seal([item]) } })
+    const settings = useDruxtSettings() as unknown as { testSealed: Array<{ on: boolean }> }
+    const viewed = Object.getOwnPropertyDescriptor(settings.testSealed, '0')!.value as { on: boolean }
+    expect(viewed).toEqual({ on: true })
+    expect(() => { viewed.on = false }).toThrow(TypeError)
+    expect(item.on).toBe(true)
+  })
+
   it('cannot be made non-extensible, so its keys still read after a tier is set', () => {
     const settings = useDruxtSettings()
     expect(Reflect.preventExtensions(settings)).toBe(false)

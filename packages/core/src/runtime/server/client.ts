@@ -45,6 +45,8 @@ export const useDruxtServerClient = (event?: H3Event): Promise<DruxtClient> => {
 /**
  * Gets the client a server route reads Drupal with as a visitor would, with no credentials.
  *
+ * It signs in as nobody. It still sends `druxt.headers`, as a visitor's browser does: those are a client option.
+ *
  * It is used when the build's sign-in has failed, for example. Like `useDruxtServerClient()`, it goes direct to
  * Drupal, with no server cache.
  *

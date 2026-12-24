@@ -60,6 +60,10 @@ export interface DruxtConfigHold<T> {
   clear(): Promise<void>
 }
 
+// The first part of the storage keys Druxt keeps Drupal's settings under: `settings:<connection>` for the two tiers, and
+// `decoupled-settings:assets` for the files they point at. No hold may take either as its name.
+const RESERVED_NAMES = ['settings', 'decoupled-settings']
+
 /**
  * Holds site configuration read from Drupal, once per build and key.
  *
@@ -78,7 +82,7 @@ export interface DruxtConfigHold<T> {
  * formats.
  *
  * @param options - The storage, the build, the hold's name and the reader.
- * @throws A `TypeError` when the name is empty, or has a colon or a slash.
+ * @throws A `TypeError` when the name is empty, has a colon or a slash, or is one Druxt keeps its own entries under.
  *
  * @example @lang ts
  * import { useStorage } from 'nitropack/runtime'
@@ -96,6 +100,8 @@ export const createDruxtConfigHold = <T>({ storage, buildId, name, read, failure
   // unstorage drivers read a colon and a slash as separators, so a name with either would join another hold's keys.
   // Nor may it hold a character a driver reads as more than itself, such as a question mark.
   if (!/^[\w.-]+$/.test(name || '')) throw new TypeError(`[druxt] createDruxtConfigHold() needs a name of letters, digits, dots, dashes and underscores, such as 'date-formats', not '${name}'.`)
+  // Druxt keeps Drupal's settings in the same storage, under these names. A hold of either would sweep them on a clear.
+  if (RESERVED_NAMES.includes(name)) throw new TypeError(`[druxt] createDruxtConfigHold() can't take the name '${name}', which Druxt keeps Drupal's settings under. Give the hold a name of its own, such as 'date-formats'.`)
   // One part of a storage key. The empty part is held as a dash, and a part that starts with a dash gains one. Any
   // character a driver reads as a separator, or drops, is encoded. So no two parts share an entry.
   const part = (text: string) => encodeURIComponent(text === '' || text.startsWith('-') ? `-${text}` : text)
