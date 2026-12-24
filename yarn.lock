@@ -6509,6 +6509,7 @@ __metadata:
     "@nuxt/test-utils": "npm:^4.3.3"
     "@types/node": "npm:^24.19.1"
     "@vue/test-utils": "npm:^2.4.6"
+    consola: "npm:^3.4.2"
     cspell: "npm:^7.3.9"
     drupal-jsonapi-params: "npm:^2.3.2"
     eslint: "npm:^10.12.0"
