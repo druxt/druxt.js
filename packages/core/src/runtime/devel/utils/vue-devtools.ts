@@ -132,7 +132,12 @@ export function setupDruxtVueDevtools(app: App, channel: DruxtDevtoolsChannel, i
       }, 100)
     }
 
+    // The requests already on the timeline, by id. The plugin reports a guard's request again on the page its
+    // navigation reaches, and the server render's on each return to its page. This timeline is kept across pages.
+    const added = new Set<string>()
     const addRequest = (request: DruxtDevtoolsRequest) => {
+      if (added.has(request.id)) return
+      added.add(request.id)
       api.addTimelineEvent({
         layerId: DRUXT_VUE_DEVTOOLS_ID,
         event: {

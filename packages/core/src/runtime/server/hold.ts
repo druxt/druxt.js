@@ -99,12 +99,19 @@ const RESERVED_NAMES = ['settings', 'decoupled-settings']
 export const createDruxtConfigHold = <T>({ storage, buildId, name, read, failureMaxAge = 0 }: DruxtConfigHoldOptions<T>): DruxtConfigHold<T> => {
   // unstorage drivers read a colon and a slash as separators, so a name with either would join another hold's keys.
   // Nor may it hold a character a driver reads as more than itself, such as a question mark.
-  if (!/^[\w.-]+$/.test(name || '')) throw new TypeError(`[druxt] createDruxtConfigHold() needs a name of letters, digits, dots, dashes and underscores, such as 'date-formats', not '${name}'.`)
+  // A name of dots alone is a path segment to a driver, which may refuse it.
+  if (!/^[\w.-]+$/.test(name || '') || /^\.+$/.test(name)) throw new TypeError(`[druxt] createDruxtConfigHold() needs a name of letters, digits, dots, dashes and underscores, such as 'date-formats', not '${name}'.`)
   // Druxt keeps Drupal's settings in the same storage, under these names. A hold of either would sweep them on a clear.
   if (RESERVED_NAMES.includes(name)) throw new TypeError(`[druxt] createDruxtConfigHold() can't take the name '${name}', which Druxt keeps Drupal's settings under. Give the hold a name of its own, such as 'date-formats'.`)
   // One part of a storage key. The empty part is held as a dash, and a part that starts with a dash gains one. Any
   // character a driver reads as a separator, or drops, is encoded. So no two parts share an entry.
-  const part = (text: string) => encodeURIComponent(text === '' || text.startsWith('-') ? `-${text}` : text)
+  //
+  // A part of one dot or two is a path segment to a driver, and a driver may refuse it. Its dots are encoded, which
+  // `encodeURIComponent()` never does to a dot, so the part is no other key's.
+  const part = (text: string) => {
+    const encoded = encodeURIComponent(text === '' || text.startsWith('-') ? `-${text}` : text)
+    return /^\.\.?$/.test(encoded) ? encoded.replace(/\./g, '%2E') : encoded
+  }
   const storageKey = (key: string) => `${name}:${part(buildId)}:${part(key)}`
   // Each clear moves this on, so a read that started before the clear is not held.
   let generation = 0
