@@ -163,6 +163,53 @@ describe('the development tools', () => {
     }
   })
 
+  // The page's start is known once core's plugin runs. An event reported before then is placed at that start, on the
+  // same clock as the events after it.
+  it('times an event reported before the tools were ready at the page\'s start, never after a later one', async () => {
+    const { useDruxtDevtools: early } = await import('../../packages/core/src/runtime/devel/api')
+    const channels = await import('../../packages/core/src/runtime/devel/utils/channel')
+    const { setDevtoolsOrigin } = await import('../../packages/core/src/runtime/devel/utils/sections')
+    const { createDruxtDevtools } = await import('@druxt/devtools')
+    early().event('first')
+    const channel = createDruxtDevtools()
+    try {
+      // As the plugin does: the page's start, then the channel.
+      setDevtoolsOrigin(performance.now())
+      channels.installDruxtDevtools(channel, '/recipes')
+      early().event('second')
+      const timeline = channel.snapshot().timeline
+      expect(timeline.map((event) => event.label)).toEqual(['first', 'second'])
+      expect(timeline[0]!.time).toBe(0)
+      expect(timeline[1]!.time).toBeGreaterThanOrEqual(timeline[0]!.time)
+      expect(new Set(timeline.map((event) => event.id)).size).toBe(2)
+    } finally {
+      channels.setDruxtDevtools(undefined)
+      setDevtoolsOrigin(0)
+    }
+  })
+
+  // The channel copies a section through JSON. Data it cannot copy is the section's error, and no one else's.
+  it('shows a section whose data cannot be copied as that section\'s error, and the sections after it', async () => {
+    const { useDruxtDevtools: early } = await import('../../packages/core/src/runtime/devel/api')
+    const channels = await import('../../packages/core/src/runtime/devel/utils/channel')
+    const { createDruxtDevtools } = await import('@druxt/devtools')
+    const loop: Record<string, unknown> = {}
+    loop.self = loop
+    const bad = early().section({ id: 'bad', label: 'Bad' }, () => [{ type: 'tree', value: loop }])
+    const good = early().section({ id: 'good', label: 'Good' }, () => [{ type: 'pairs', items: { ok: 'yes' } }])
+    const channel = createDruxtDevtools()
+    try {
+      expect(() => channels.installDruxtDevtools(channel, '/recipes')).not.toThrow()
+      const sections = channel.snapshot().sections
+      expect(sections.find((section) => section.id === 'good')?.blocks).toEqual([{ type: 'pairs', items: { ok: 'yes' } }])
+      expect(sections.find((section) => section.id === 'bad')?.blocks).toEqual([{ type: 'pairs', items: { error: expect.stringContaining('circular') } }])
+    } finally {
+      bad.remove()
+      good.remove()
+      channels.setDruxtDevtools(undefined)
+    }
+  })
+
   it('gives the DevTools tab the channel and the create endpoint, and adds nothing to the page', async () => {
     const host = useNuxtApp().$druxtDevtools as { channel: DruxtDevtoolsChannel, createEndpoint: string, define: unknown }
     expect(host.channel.snapshot).toBeTypeOf('function')

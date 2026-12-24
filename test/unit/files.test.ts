@@ -23,6 +23,19 @@ describe('resolveFileUrl()', () => {
     expect(resolveFileUrl(path, { baseUrl, proxyFiles: 'example' }).rewritten).toBe(true)
   })
 
+  // A Drupal served under a path writes that path into its file URLs. The site's proxy serves the files directory
+  // from the site's root.
+  it('keeps a proxied file on the site for a Drupal under a path, without that path', () => {
+    const under = '/drupal/sites/default/files/a.png'
+    expect(resolveFileUrl(under, { baseUrl: 'https://cms.example/drupal', proxyFiles: true })).toEqual({ url: '/sites/default/files/a.png', rewritten: true })
+    expect(resolveFileUrl(under, { baseUrl: 'https://cms.example/drupal/', proxyFiles: true, appBaseURL: '/app/' })).toEqual({ url: '/app/sites/default/files/a.png', rewritten: true })
+    // With Drupal's address left out of the pages, the page still has the path Drupal is served under.
+    expect(resolveFileUrl(under, { baseUrl: '', basePath: '/drupal', proxyFiles: true })).toEqual({ url: '/sites/default/files/a.png', rewritten: true })
+    // A path that only starts with the same letters is not under it, and the proxy off keeps Drupal's URL.
+    expect(resolveFileUrl('/drupal-old/sites/default/files/a.png', { baseUrl: 'https://cms.example/drupal', proxyFiles: true }).url).toBe('https://cms.example/drupal-old/sites/default/files/a.png')
+    expect(resolveFileUrl(under, { baseUrl: 'https://cms.example/drupal' })).toEqual({ url: 'https://cms.example/drupal/sites/default/files/a.png', rewritten: true })
+  })
+
   it('makes it absolute on filesUrl when set', () => {
     expect(resolveFileUrl(path, { baseUrl, filesUrl: 'https://cdn.example.com' }).url).toBe(`https://cdn.example.com${path}`)
   })

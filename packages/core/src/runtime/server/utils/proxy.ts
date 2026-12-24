@@ -372,7 +372,8 @@ export const writtenResource = (path: string, endpoint: string): ((url: string) 
     if (id && url.includes(id)) return true
     // A response read with an include may hold the written resource in its `included`, which no URL names.
     if (id && new URLSearchParams((url.split('#')[0] || '').split('?')[1] || '').has('include')) return true
-    // The type's collections go, under any prefix. Another resource's document stays.
-    return stored.endsWith(collection)
+    // The type's collections go, under any prefix, with or without a trailing slash: the client keeps one in a URL,
+    // and Drupal reads the path without it. Another resource's document stays.
+    return trimEndSlashes(stored).endsWith(collection)
   }
 }

@@ -79,6 +79,34 @@ describe('Druxt core components', () => {
     expect(onInner).toHaveBeenCalledTimes(1)
   })
 
+  // `false` and an empty string are values: `aria-expanded="false"` says the thing is closed, and a bare attribute
+  // such as `data-nosnippet` is written with no value.
+  it('keeps an attribute the site set to false or to an empty string, on the element around a rootless wrapper', async () => {
+    const Rootless = defineComponent({ druxtRootless: true, setup: () => () => [h('span', 'one'), h('span', 'two')] } as never)
+    const wrapper = await mountSuspended(nest(Module), { attrs: { 'class': 'hero', 'aria-expanded': false, 'data-nosnippet': '', 'aria-label': 'Menu', 'title': undefined }, global: { components: { DruxtTestDefault: Rootless } } })
+    await settle(() => expect(wrapper.find('.hero').exists()).toBe(true))
+    expect(wrapper.find('.hero').attributes()).toMatchObject({ 'aria-expanded': 'false', 'data-nosnippet': '', 'aria-label': 'Menu' })
+    expect(wrapper.find('.hero').attributes()).not.toHaveProperty('title')
+  })
+
+  // With the `wrapper` prop the module has an element of its own, and the site's attributes are that element's. An
+  // id is on one element, and so is a class.
+  it('puts the site\'s id and class on the module\'s own element alone, when the wrapper prop gives it one', async () => {
+    const Rootless = defineComponent({ druxtRootless: true, setup: () => () => [h('span', 'one'), h('span', 'two')] } as never)
+    for (const components of [{}, { DruxtTestDefault: Rootless }] as Array<Record<string, typeof Rootless>>) {
+      const wrapper = await mountSuspended(nest(Module), {
+        props: { wrapper: { component: 'section' } },
+        attrs: { id: 'site', class: 'hero', role: 'region' },
+        slots: { default: () => h('span', 'Hi') },
+        global: { components },
+      })
+      await settle(() => expect(wrapper.find('span').exists()).toBe(true))
+      expect(wrapper.findAll('#site').map((found) => found.element.tagName)).toEqual(['SECTION'])
+      expect(wrapper.findAll('.hero')).toHaveLength(1)
+      expect(wrapper.findAll('[role="region"]')).toHaveLength(1)
+    }
+  })
+
   it('<Druxt> renders a module by name, with modelValue only', async () => {
     const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(resolveComponent('Druxt'), { module: 'test', modelValue: 'm' }) }), {
       global: { components: { DruxtTest: Module, DruxtTestDefault: defineComponent({ props: { modelValue: String }, setup: (p) => () => h('p', p.modelValue) }) } },
