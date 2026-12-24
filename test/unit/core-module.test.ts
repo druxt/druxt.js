@@ -331,10 +331,12 @@ describe('the core module\'s own routes', () => {
   }
 
   // The decoupled_settings Drupal module is optional, and the read is on unless the site turns it off.
-  it('serves the settings\' logo and favicon unless druxt.decoupledSettings is false', async () => {
+  it('serves the settings\' logo and favicon unless druxt.decoupledSettings, or its assets, is false', async () => {
     expect(await loadWith({})).toContain('/api/_druxt/settings/assets/:name')
     expect(await loadWith({ decoupledSettings: { consumerId: 'frontend' } })).toContain('/api/_druxt/settings/assets/:name')
     expect(await loadWith({ decoupledSettings: false })).not.toContain('/api/_druxt/settings/assets/:name')
+    // With no route, a URL that an earlier run left in a shared storage can't be read through the site.
+    expect(await loadWith({ decoupledSettings: { assets: false } })).not.toContain('/api/_druxt/settings/assets/:name')
   }, 120_000)
 
   it('registers them under /api/_druxt, beside a proxy for a JSON:API Drupal serves at /api', async () => {

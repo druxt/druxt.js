@@ -3,7 +3,9 @@ import { useRuntimeConfig } from '#imports'
 import type { DruxtDecoupledSettingsOptions } from '../../utils/decoupled-settings'
 import { druxtSettingsFromDecoupled } from '../../utils/decoupled-settings'
 import { useDruxtServerClient } from '../client'
-import { DRUXT_SETTINGS_ASSETS_KEY, readDecoupledSettings } from '../utils/decoupledSettings'
+import { serverAuthConfig } from '../signIn'
+import type { DruxtPrivateConfig } from '../../types'
+import { DRUXT_SETTINGS_ASSETS_KEY, readDecoupledSettings, settingsConsumerId } from '../utils/decoupledSettings'
 import { storeDrupalSettings } from '../storage'
 
 /**
@@ -20,8 +22,9 @@ import { storeDrupalSettings } from '../storage'
  */
 export default defineNitroPlugin(async (nitroApp) => {
   const config = useRuntimeConfig()
-  const druxt = config.public.druxt as { baseUrl?: string, endpoint?: string, staticBuild?: boolean, staticFiles?: boolean, decoupledSettings?: DruxtDecoupledSettingsOptions | boolean } | undefined
+  const druxt = config.public.druxt as { baseUrl?: string, endpoint?: string, staticBuild?: boolean, staticFiles?: boolean, auth?: object, decoupledSettings?: DruxtDecoupledSettingsOptions | boolean } | undefined
   const options = typeof druxt?.decoupledSettings === 'object' ? druxt.decoupledSettings : {}
+  const consumerId = settingsConsumerId(druxt, serverAuthConfig((config.druxt as Partial<DruxtPrivateConfig> | undefined)?.build?.auth || {}))
   // Each message is logged once, however many cache clears read again.
   const said = new Set<string>()
   const log = (level: 'info' | 'warn', message: string) => {
@@ -42,7 +45,6 @@ export default defineNitroPlugin(async (nitroApp) => {
   const read = async (): Promise<void> => {
     try {
       const client = await useDruxtServerClient()
-      const consumerId = options.consumerId || (client as { consumer?: { id?: string } }).consumer?.id
       const answer = await readDecoupledSettings(client as never, { consumerId, endpoint: druxt?.endpoint })
       if (answer.status !== 'read') {
         if (answer.status === 'missing') log('info', 'Drupal publishes no decoupled settings, so the site\'s settings come from nuxt.config alone. The decoupled_settings Drupal module publishes them. Set `druxt.decoupledSettings: false` to skip the read.')

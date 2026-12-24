@@ -151,6 +151,13 @@ describe('resolveSiteLink()', () => {
     expect(resolveSiteLink('https://drupal.example.com', site)).toEqual({ to: '/' })
   })
 
+  // As a route, `//other.example.com` is a link to that host.
+  it('links a URL whose path starts with two slashes as it is written', () => {
+    for (const url of ['https://drupal.example.com//other.example.com/about', '//drupal.example.com//other.example.com', 'https://drupal.example.com/\\other.example.com/about']) {
+      expect(resolveSiteLink(url, site), url).toEqual({ href: url })
+    }
+  })
+
   it('leaves every other link to the caller', () => {
     expect(resolveSiteLink('https://druxtjs.org/guide', site)).toBeUndefined()
     expect(resolveSiteLink('https://drupal.example.com.evil.test/about', site)).toBeUndefined()

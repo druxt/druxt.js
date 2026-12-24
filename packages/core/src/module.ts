@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { addComponent, addDevServerHandler, addImports, addPlugin, addRouteMiddleware, addServerHandler, addServerImports, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, tryUseNuxt, useLogger } from '@nuxt/kit'
+import { addComponent, addDevServerHandler, addImports, addPlugin, addRouteMiddleware, addServerHandler, addServerImports, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, runWithNuxtContext, tryUseNuxt, useLogger } from '@nuxt/kit'
 import { defineEventHandler, setResponseHeader } from 'h3'
 import type { NuxtPage } from '@nuxt/schema'
 import { clientOptions } from '@druxt/client'
@@ -19,7 +19,7 @@ import { DRUXT_PRERENDER_MANIFEST, copyFiles, fileCollector, prerenderCollector,
 import type { DruxtStaticFile, DruxtStaticState } from './utils/static'
 import type { DruxtStaticOptions } from './runtime/types'
 import { DRUXT_SETTINGS_ASSET_NAMES, DRUXT_SETTINGS_ASSETS_PATH, druxtSettingsFromDecoupled } from './runtime/utils/decoupled-settings'
-import { readDecoupledSettings } from './runtime/server/utils/decoupledSettings'
+import { readDecoupledSettings, settingsConsumerId } from './runtime/server/utils/decoupledSettings'
 import type { DecoupledSettingsRead } from './runtime/server/utils/decoupledSettings'
 import type { DruxtDecoupledSettingsOptions } from './runtime/utils/decoupled-settings'
 
@@ -251,8 +251,10 @@ export interface DruxtOptions {
 // One signed-in build client for each backend, endpoint and set of credentials, so a build signs in once.
 const buildClients = new Map<string, Promise<DruxtClient>>()
 
-// A build's reads of the decoupled settings, by Drupal, endpoint and Consumer. A build asks once.
-const buildDecoupledSettings = new Map<string, Promise<DecoupledSettingsRead>>()
+// The reads of the decoupled settings, one for each backend, endpoint and Consumer. In a build, the site module's check
+// and the static copy share one read. Outside a build, such as in a test, the process shares one.
+const buildSettingsReads = new WeakMap<object, Map<string, Promise<DecoupledSettingsRead>>>()
+const processSettingsReads = new Map<string, Promise<DecoupledSettingsRead>>()
 
 /**
  * Reads Drupal's decoupled settings for the build, once.
@@ -260,27 +262,36 @@ const buildDecoupledSettings = new Map<string, Promise<DecoupledSettingsRead>>()
  * The build's checks and its static copy share the answer, so a build asks Drupal one time. The read is the build
  * client's, signed in when the build has credentials.
  *
- * It never throws. A build that cannot sign in or reach Drupal is `unreachable`.
+ * It never throws. A build that cannot sign in or reach Drupal is `unreachable`. That answer is forgotten, so the next
+ * call asks again.
  *
  * @param options - The module's options.
  * @param client - The build's client. One is made when none is given.
  * @returns The document, or why there is none: `missing`, `refused` or `unreachable`.
  */
 export const readBuildDecoupledSettings = (options: DruxtOptions, client?: DruxtClient): Promise<DecoupledSettingsRead> => {
-  const own = typeof options.decoupledSettings === 'object' ? options.decoupledSettings : {}
-  const key = JSON.stringify([options.baseUrl, options.endpoint, own.consumerId])
-  if (!buildDecoupledSettings.has(key)) {
-    buildDecoupledSettings.set(key, (async (): Promise<DecoupledSettingsRead> => {
+  const nuxt = tryUseNuxt()
+  let reads = processSettingsReads
+  if (nuxt) {
+    reads = buildSettingsReads.get(nuxt) || new Map()
+    buildSettingsReads.set(nuxt, reads)
+  }
+  const consumerId = settingsConsumerId(options, buildAuth(options))
+  const key = JSON.stringify([options.baseUrl, options.endpoint, consumerId])
+  let read = reads.get(key)
+  if (!read) {
+    read = (async (): Promise<DecoupledSettingsRead> => {
       try {
         const reader = client || await createBuildClient(options)
-        const consumerId = own.consumerId || (reader as { consumer?: { id?: string } }).consumer?.id
         return await readDecoupledSettings(reader as never, { consumerId, endpoint: options.endpoint })
       } catch (error) {
         return { status: 'unreachable', message: (error as Error)?.message || String(error) }
       }
-    })())
+    })()
+    reads.set(key, read)
+    void read.then((answer) => { if (answer.status === 'unreachable') reads.delete(key) })
   }
-  return buildDecoupledSettings.get(key)!
+  return read
 }
 
 /**
@@ -455,7 +466,8 @@ const warnOnce = (message: string): void => {
  * Reads Drupal's languages and their URL prefixes, at build, through the build client.
  *
  * Drupal keeps the prefixes in `language.negotiation`, which no JSON:API resource holds. So they are read from Drupal's
- * own answers. The questions are asked without signing in, so no negotiator by user or session takes part:
+ * own answers. The questions are asked without signing in. No negotiator by user or session then takes part, unless
+ * `druxt.headers` holds credentials:
  *
  * - An unprefixed request is answered in the default language, which Drupal names in its `Content-Language` header. The
  *   index's `self` link carries that language's prefix, which is empty when it has none.
@@ -857,8 +869,12 @@ export default defineNuxtModule<DruxtOptions>({
     addServerPlugin(await resolvePath(resolve('./runtime/server/plugins/origin')))
 
     // Drupal's decoupled settings, read at server start and on a cache clear, and the two files they name.
+    const settingsAssets = options.decoupledSettings !== false && (typeof options.decoupledSettings !== 'object' || options.decoupledSettings.assets !== false)
     if (options.decoupledSettings !== false) {
       addServerPlugin(await resolvePath(resolve('./runtime/server/plugins/decoupledSettings')))
+    }
+    // With `assets` off there is no route, so a URL an earlier run stored is never read through the site.
+    if (settingsAssets) {
       addServerHandler({ route: `${DRUXT_SETTINGS_ASSETS_PATH}/:name`, method: 'get', handler: resolve('./runtime/server/routes/settingsAsset') })
     }
     addServerImports([
@@ -978,10 +994,13 @@ export default defineNuxtModule<DruxtOptions>({
           logger.info(`Copied ${copied} of ${files.files.length} files the pages name from Drupal into the static build.`)
           // The logo and favicon the decoupled settings name. No page's HTML holds their paths on Drupal, so they are
           // read from the settings and copied to the paths the asset route serves them at.
-          if (options.decoupledSettings !== false && (typeof options.decoupledSettings !== 'object' || options.decoupledSettings.assets !== false)) {
-            const assets = await staticSettingsAssets(await createBuildClient(options), options)
+          if (settingsAssets) {
+            const client = await createBuildClient(options)
+            // The hook runs outside the Nuxt context, which holds the read the build has already made.
+            const assets = await runWithNuxtContext(nuxt, () => staticSettingsAssets(client, options))
             if (assets.length) {
-              const done = await copyFiles(assets, { origin: '', publicDir: nitro.options.output.publicDir, warn: (message) => logger.warn(message) })
+              // As with the asset route, a redirect is not followed. The settings picked this host, and not the next.
+              const done = await copyFiles(assets, { origin: '', publicDir: nitro.options.output.publicDir, redirect: 'manual', warn: (message) => logger.warn(message) })
               logger.info(`Copied ${done} of ${assets.length} files the decoupled settings name from Drupal into the static build.`)
             }
           }

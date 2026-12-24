@@ -495,6 +495,31 @@ describe('useDruxtAuth()', () => {
     expect(auth.user.value).toEqual({ sub: '1', name: 'Editor' })
   })
 
+  it('leaves the state alone when the session it read the user of has been replaced', async () => {
+    const answers: Array<(response: Response) => void> = []
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index(),
+      [`POST ${TOKEN_URL}`]: () => json({ access_token: 'second-access', token_type: 'Bearer' }),
+      'GET /oauth/userinfo': () => new Promise<Response>((resolve) => { answers.push(resolve) }),
+    }).fetch)
+    signInAs('First')
+    const auth = await composable()
+    const late = auth.fetchUser()
+    await vi.waitFor(() => expect(answers).toHaveLength(1))
+
+    // The session ends, and another visitor signs in on the page. The first read is still out.
+    useNuxtApp().$druxt.auth!.clearTokens()
+    const signingIn = auth.loginWithPassword({ username: 'other', password: 'secret' })
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    answers[1]!(json({ sub: '2', name: 'Second' }))
+    await signingIn
+    expect(auth.user.value).toMatchObject({ name: 'Second' })
+
+    answers[0]!(json({ sub: '1', name: 'First' }))
+    expect(await late).toBeUndefined()
+    expect(auth.user.value).toMatchObject({ name: 'Second' })
+  })
+
   it('never gives the last session\'s user under a new sign-in, though the new user can\'t be read', async () => {
     vi.stubGlobal('fetch', drupal({
       'GET /jsonapi': index(),
