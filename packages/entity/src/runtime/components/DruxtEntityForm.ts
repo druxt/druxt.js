@@ -1,379 +1,590 @@
-<script>
-import { default as DruxtEntity } from './DruxtEntity.vue'
+import { computed, defineComponent, getCurrentInstance, h, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, resolveDynamicComponent, useModel, watch } from 'vue'
+import type { Component, PropType, Ref, VNodeChild } from 'vue'
+import type { JsonApiError, JsonApiResource } from '@druxt/client'
+import { entityAnchors } from '@druxt/core/anchors'
+import { draftResource } from '@druxt/core/edit'
+import { useDruxtEditStore } from '@druxt/core/edit-store'
+import type { DruxtEditingSettings } from '@druxt/core/edit-store'
+import { useDruxtSettings } from '@druxt/core/settings'
+import { druxtModuleEmits, druxtModuleProps, useDruxtAnchors, useDruxtClasses, useDruxtDevtools, useDruxtModule } from '@druxt/core/runtime'
+import type { DruxtModuleContext } from '@druxt/core/runtime'
+import { entityContract, failureText } from '../contract'
+import { DRUXT_ENTITY_FORM } from '../form'
+import type { DruxtEntityFormStatus } from '../form'
+import type { DruxtEntityModel, DruxtEntitySettings } from '../types'
+import { labelFor } from '../field'
+import { matchesField } from '../fields'
+import { isEmpty } from '../query'
+
+/** The code of the development error for a v-model whose type is not the form's. */
+const DRUXT_E_FORM_TYPE = 'DRUXT_E04001'
+
+/** The code development logs for a form display component with no widget and no field. The form skips it. */
+const DRUXT_E_FORM_COMPONENT = 'DRUXT_E04006'
+
+// Counts the forms created. Each form names itself to its draft by the count, so a new entity's draft is its own.
+// The count is never rendered, so the server and the browser need not agree. Unlike useId(), it repeats on no page.
+let forms = 0
+
+// The skipped components already warned about. Each is warned about once for each process.
+const warnedComponents = new Set<string>()
+
+/** Makes a deep copy of plain data, so a snapshot never shares an object with the model. */
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+/** A value as JSON, with `null` for none. It is compared to tell whether the value changed. */
+const asJson = (value: unknown): string => JSON.stringify(value ?? null)
 
 /**
- * Merges the edits made while a save ran into the data Drupal returned.
- * Without the merge, the returned data would replace those edits.
+ * The DruxtEntityForm component renders a Drupal entity's form display, and saves the entity to Drupal.
  *
- * @param {object} saved - The resource data Drupal returned.
- * @param {object} sent - The model as it was sent.
- * @param {object} model - The model now.
- * @return {object} A copy of the saved data, with the fields edited since the save started taken from the model.
- */
-const withLaterEdits = (saved, sent, model) => {
-  const data = JSON.parse(JSON.stringify(saved))
-  for (const part of ['attributes', 'relationships']) {
-    // The field input handler deletes a field from the model when the editor
-    // empties it. Delete it from the saved data too, or the save would bring
-    // the old value back.
-    for (const key of Object.keys(sent[part] || {})) {
-      if (!(key in (model[part] || {})) && data[part]) delete data[part][key]
-    }
-    for (const [key, value] of Object.entries(model[part] || {})) {
-      if (JSON.stringify(value) === JSON.stringify((sent[part] || {})[key]))
-        continue
-      data[part] = {
-        ...(data[part] || {}),
-        [key]: JSON.parse(JSON.stringify(value)),
-      }
-    }
-  }
-  return data
-}
-
-/**
- * The DruxtEntityForm component renders a Drupal Content Entity edit form by
- * JSON:API resource type, UUID, view mode and schema type.
+ * It loads the form display's schema and, given a `uuid`, the entity, as DruxtEntity does. It renders each field's
+ * widget through DruxtField, then the buttons. Without a `uuid` or a v-model value, it starts a new entity.
  *
- * Fields are rendered as DruxtField components, based on the Drupal display
- * mode configuration.
+ * Submitting saves the entity through the Druxt client, as the signed-in user: a POST for a new entity, a PATCH for
+ * one with an id.
  *
- * @example @lang vue
- * <DruxtEntityForm
- *   :type="resourceType"
- *   :uuid="uuid"
- *   :mode="displayMode"
- *   v-on:error="onError()"
- *   v-on:reset="onReset()"
- *   v-on:submit="onSubmit()"
- * />
+ * - The client sends the browser's token itself, through the site's proxy when it has one. So no token is ever in the
+ *   markup or the payload.
+ * - The form sends the fields its display shows, to its `type`'s endpoint. So a v-model of another type is never
+ *   saved, and development logs `DRUXT_E04001`.
+ * - Without a form display, it renders no buttons and saves nothing.
  *
- * @example <caption>DruxtEntityForm Wrapper component boilerplate</caption> @lang vue
- * <template>
- *   <DruxtDebug :json="entity" />
- * </template>
+ * The form keeps its edits in the entity's draft in the edit store, `useDruxtEditStore()`. Every editor of the entity
+ * shares the draft: an inline editor's change to a field shows in the form, and the form's change shows in the
+ * editor.
  *
- * <script>
- * import { DruxtEntityMixin } from 'druxt-entity'
- * export default {
- *   mixins: [DruxtEntityMixin]
- * }
+ * - The save goes through the draft's destination, which is Drupal's JSON:API by default, with the form's client. It
+ *   fires the `druxt:edit:save` app hook.
+ * - A reset discards the draft's edits and fires `druxt:edit:cancel`.
  *
- * @example <caption>DruxtEntityForm default slot (template injection)</caption> @lang vue
- * <DruxtEntityForm type="">
- *   <template #default="{ entity }">
- *     <!-- Do whatever you want here -->
- *     <DruxtDebug :json="entity" />
- *   </template>
- * </DruxtEntity>
+ * What a save does:
  *
- * @extends DruxtEntity
- * @see {@link ./DruxtEntity|DruxtEntity}
+ * - A save that succeeds puts the saved entity in the Druxt store, so a DruxtEntity of the same entity on the page
+ *   renders it. It sets the entity on the v-model and emits `submit` with it.
+ * - A destination that stages the change elsewhere answers no entity. The edits stay in place, the form's status
+ *   reads `Staged`, and it emits `submit` with `undefined`.
+ * - A save that fails keeps Drupal's response and emits `error` with it, or with `undefined` when no response came
+ *   back. Its JSON:API errors are the form's `v-model:errors`, and each reaches the field it names.
+ * - A failure that doesn't name a field shows as the form error. That is the status text of the response, such as
+ *   `Forbidden`, or `Request failed`.
+ *
+ * Reset restores the entity as it was loaded or last saved, and clears the errors.
+ *
+ * Without a wrapper, the form renders `<form class="druxt-entity-form">`, with `aria-busy="true"` while it saves. It
+ * holds, in order:
+ *
+ * - `div.druxt-form__alert`: the form error, with `role="alert"`, focused when it appears.
+ * - One `druxt-form__widget druxt-form__widget--<kind>` for each field, described below.
+ * - The Submit and Reset buttons, DruxtEntityFormButtons, disabled while the form saves.
+ * - `span.druxt-form__status`, with `role="status"`. It is empty, or `Unsaved changes` while the draft holds edits,
+ *   then `Saving…` while it saves, `Saved` with `druxt-form__status--saved`, `Staged` when the destination staged the
+ *   change elsewhere, `Not saved`, or `Reset`.
+ *
+ * A field's widget is a `<div>` that holds the label, the control, the field's description
+ * (`p.druxt-form__description`) and its errors (`p.druxt-form__error`).
+ *
+ * - It is a `<fieldset>` with a `<legend>` when it holds several controls. Examples are a link's URL and text, a
+ *   reference's nested form, and one control per value of a field that allows several.
+ * - The control names the description and the errors with `aria-describedby`.
+ * - The control carries `aria-invalid="true"` with an error, and `required` for a required field.
+ *
+ * A reference field renders the referenced entity's form in a `<details>`. That form is a `<div>`, never a second
+ * `<form>`, and has no buttons of its own. The outer form saves its own entity only.
+ *
+ * A field that allows several values renders one control per value, and one more while its cardinality allows
+ * another. Adding, removing and reordering values come in 2.1.
+ *
+ * A wrapper component with one root element receives the form's attributes: its classes, `aria-busy` and the `submit`
+ * and `reset` listeners. So a wrapper makes its root a `<form>`. A wrapper can call `useDruxtEntityForm()` for the
+ * save, the reset and the state.
+ *
+ * @slot default { entity, fields, schema, langcode, modelValue } - The form error, every field's widget in the display's order, the buttons and the status. A template used in place of a wrapper component receives the wrapper's props.
+ * @slot [field] - One slot per field in the display, named by its id, rendering DruxtField with the field's schema, value and errors.
+ * @slot buttons - The buttons, DruxtEntityFormButtons, given the schema and whether the form is saving.
+ *
  * @see https://druxtjs.org/modules/entity
+ *
+ * @example <caption>A new article</caption> @lang vue
+ * <DruxtEntityForm type="node--article" @submit="onSubmit" @error="onError" />
+ *
+ * @example <caption>Edit an entity, with its errors bound</caption> @lang vue
+ * <DruxtEntityForm v-model="entity" v-model:errors="errors" type="node--article" :uuid="uuid" />
+ *
+ * @example <caption>DruxtEntityForm wrapper component boilerplate</caption> @lang vue
+ * <script setup lang="ts">
+ * defineProps(druxtEntityProps)
+ * const { submitting } = useDruxtEntityForm()
+ * </script>
+ *
+ * <template>
+ *   <form>
+ *     <slot name="title" />
+ *     <slot name="body" />
+ *     <slot name="buttons" />
+ *   </form>
+ * </template>
  */
-export default {
+export default defineComponent({
   name: 'DruxtEntityForm',
 
-  /**
-   * @see {@link ./DruxtEntity|DruxtEntity}
-   */
-  extends: DruxtEntity,
-
-  /**
-   * Vue.js Properties.
-   */
   props: {
+    ...druxtModuleProps,
     /**
-     * Drupal display schema type, 'view' or 'form'.
+     * The JSON:API resource type.
      *
-     * @type {('view'|'form')}
-     * @default form
+     * @example @lang vue
+     * <DruxtEntityForm type="node--page" />
      */
-    schemaType: {
-      type: String,
-      default: 'form',
-    },
+    type: { type: String, required: true },
+    /** The entity's UUID. Without one, or a v-model value, the form starts a new entity. */
+    uuid: { type: String, default: undefined },
+    /** The Drupal form mode, such as `default`. A mode with no form display uses `default`. */
+    mode: { type: String, default: 'default' },
+    /** The Drupal display schema type. `form` when not set. */
+    schemaType: { type: String, default: undefined },
+    /** Settings merged over `druxt.entity` and the wrapper's `druxt` settings. */
+    settings: { type: Object as PropType<Partial<DruxtEntitySettings>>, default: undefined },
+    /**
+     * The JSON:API errors of the last save: `v-model:errors`.
+     *
+     * It is a new array after each save. It is empty after a successful save or a reset.
+     */
+    errors: { type: Array as PropType<JsonApiError[]>, default: undefined },
   },
 
-  /**
-   * Vue.js Data object.
-   *
-   * @property {object} response - The form submission response data.
-   * @property {boolean} submitting - Whether the form is currently being submitted.
-   */
-  data: () => ({
-    response: undefined,
-    submitting: false,
-  }),
+  // Spread into a new array, because Vue types `emits` as a mutable array.
+  emits: [...druxtModuleEmits, 'update:errors', 'submit', 'error', 'reset'],
 
-  /**
-   * Vue.js Computed properties.
-   */
-  computed: {
-    /**
-     * An array of errors if present in the form submission response data.
-     *
-     * @param {object} vm - The component ViewModel.
-     * @param {object} vm.response - The form submission response data.
-     * @return {object[]} The JSON:API errors from the form submission response, or `undefined`.
-     */
-    errors: ({ response }) => (response || {}).errors,
-  },
+  setup(props, { emit }) {
+    const classes = useDruxtClasses()
+    const anchors = useDruxtAnchors()
+    const devtools = useDruxtDevtools()
+    // The steps the fields run before a save, such as a picker creating the terms it offered.
+    const steps = new Set<() => Promise<JsonApiError[]>>()
+    // A form inside another form's field renders a `<div>` with the entity's widgets. It has no buttons and no status.
+    const nested = !!inject(DRUXT_ENTITY_FORM, undefined)
+    const errors = useModel(props, 'errors') as Ref<JsonApiError[] | undefined>
+    const contract = entityContract({ props, schemaType: 'form', errors: () => errors.value })
+    const { model, schema } = contract
 
-  /**
-   * Vue.js Watchers.
-   */
-  watch: {
-    /**
-     * Drops edits typed while another entity loads when `uuid` changes back
-     * to the entity the model still holds.
-     */
-    uuid() {
-      if (this.value !== undefined && this.value !== null) return
-      if (!this.uuid || (this.model || {}).id !== this.uuid) return
-      if (this.storedEntity && this.hasModelFields(this.storedEntity)) {
-        this.setModelFromStore(this.entity)
-      } else {
-        const copy =
-          typeof this._druxtPristine === 'string'
-            ? JSON.parse(this._druxtPristine)
-            : {}
-        if (copy.id !== this.uuid) return
-        // The copy keeps the language it loaded in, which a language change
-        // made meanwhile hasn't loaded yet. A save waits for that language.
-        const data = { ...copy, included: (this.model || {}).included }
-        this.setPristine(data, this._druxtPristineLang)
-        this.model = JSON.parse(JSON.stringify(data))
-      }
-    },
-  },
+    /** The entity as it was loaded or last saved. A reset restores it. */
+    const saved = ref<DruxtEntityModel | undefined>()
+    // The entity's draft, which the form shares with every other editor of the entity.
+    const edits = useDruxtEditStore()
+    // How the form names itself to the draft. With the name, it skips its own changes and applies another editor's.
+    // A new entity's draft is the form's own until it is saved and has an id.
+    const local = String(++forms)
+    const origin = `DruxtEntityForm:${local}`
+    const key = ref<string>()
+    const draft = computed(() => (key.value ? edits.drafts[key.value] : undefined))
+    // The form holds the draft it shows, so a batch save knows a new entity's draft is still on the page.
+    // The watcher runs at once, so a save-all in the same tick already sees the hold.
+    watch(key, (next, before) => {
+      if (before) edits.release(before, origin)
+      if (next) edits.hold(next, origin)
+    }, { flush: 'sync' })
+    // A new entity's draft goes with its form. Nothing can find it again, so a batch save never creates it. A saved
+    // entity's draft goes too when the site sets `druxt.editing.persistDrafts: false`.
+    const druxtSettings = useDruxtSettings()
+    onBeforeUnmount(() => {
+      const current = draft.value
+      if (!key.value) return
+      edits.release(key.value, origin)
+      const persist = (druxtSettings.editing as DruxtEditingSettings | undefined)?.persistDrafts !== false
+      if (current && (!current.pristine.id || !persist)) edits.close(key.value)
+    })
+    // Whether the form runs its own steps before the draft's save, such as creating a picker's new terms.
+    const preparing = ref(false)
+    /** Whether a save runs. That is the form's steps, or the draft's write, whichever editor started it. */
+    const submitting = computed({
+      get: () => preparing.value || draft.value?.status === 'saving',
+      set: (value: boolean) => {
+        preparing.value = value
+      },
+    })
+    const response = ref<unknown>()
+    const status = ref<DruxtEntityFormStatus>('idle')
+    /** The form error: the text of a failure that doesn't name a field. */
+    const failure = ref<string | undefined>()
 
-  methods: {
-    /**
-     * Reset event handler:
-     * - Sets `model` back to the stored entity, or to the pristine copy when
-     *   the store holds none or holds a copy with fewer fields.
-     * - Unsets `response` data.
-     * - Emits `reset`.
-     *
-     * @return {(boolean|undefined)} `false` while the next language or another entity loads, because there is nothing to reset to yet.
-     */
-    onReset() {
-      // Until this language loads, `entity` can still be the previous
-      // language's model. A reset now would mark that model as this language's.
-      if (this._druxtLoaded && this._druxtModelLang !== this.lang) return false
-      // A parent's value is the model whatever the store has, so `entity` is
-      // that value.
-      const fromParent = this.value !== undefined && this.value !== null
-      if (
-        this.storedEntity &&
-        (fromParent || this.hasModelFields(this.storedEntity))
-      ) {
-        this.setModelFromStore(this.entity)
-      } else if (!fromParent && (this.uuid || this.storedEntity)) {
-        // The store doesn't have the whole entity, as happens while it loads
-        // again after a flush. Reset to the pristine copy instead. While
-        // another entity loads, that copy is still the previous entity's, so it
-        // is used only when its ID matches.
-        const copy =
-          typeof this._druxtPristine === 'string'
-            ? JSON.parse(this._druxtPristine)
-            : {}
-        if (copy.id !== (this.uuid || (this.model || {}).id)) return false
-        this.setModelFromStore({
-          ...copy,
-          included: (this.model || {}).included,
-        })
-      }
-      this.response = undefined
-      /**
-       * Emitted once the form shows the stored entity again, without its
-       * unsaved edits or the last submission's response. Not emitted while the
-       * next language or another entity loads.
-       */
-      this.$emit('reset')
-    },
+    // The module context, read from the hooks. The save and the reset use it outside them.
+    let context: DruxtModuleContext | undefined
+    const keep = (ctx: DruxtModuleContext) => {
+      context = ctx
+    }
 
-    /**
-     * Submit event handler:
-     * - Sends data to backend via POST or PATCH.
-     * - Catches errors.
-     * - Emits `submit` or `error` event.
-     *
-     * @return {Promise<(boolean|undefined)>} `false` when nothing is sent: a save is already running, or the next language or another entity is still loading.
-     */
-    async onSubmit() {
-      if (this.submitting) return false
-      // After a language change, the model is still the previous language's
-      // until this language loads. A save now would write it to this language.
-      if (this._druxtLoaded && this._druxtModelLang !== this.lang) return false
-      // While another entity loads, the model is still the previous entity's.
-      // A save now would write to that entity.
-      const fromParent = this.value !== undefined && this.value !== null
-      if (
-        !fromParent &&
-        this.uuid &&
-        (this.model || {}).id &&
-        this.model.id !== this.uuid
-      )
-        return false
-      this.submitting = true
+    // The type, uuid and language the form's entity was last loaded for. While they differ from the form's, another
+    // entity or another translation loads, and the model is still the previous one's.
+    let loadedFor: string | undefined
+    const identity = () => JSON.stringify([props.type, props.uuid || null, context?.lang.value || null])
+    const loading = () => loadedFor !== undefined && loadedFor !== identity()
 
-      let method = 'createResource'
-      if (this.model.id) {
-        method = 'updateResource'
-      }
-
-      // Keep the language the form is submitted in. The form's language can
-      // change while the request runs.
-      const lang = this.lang
-      // Keep a copy of the model as sent. An edit made while the request runs
-      // is found by comparing the model with this copy.
-      const sent = JSON.parse(JSON.stringify(this.model))
-      // Record the running save. A language change during the save reads it
-      // to find those edits and put them away.
-      this._druxtSaving = { id: sent.id, lang, sent: this.pristineOf(sent) }
-
+    // A model the form sets itself, when it saves or resets, keeps its status. An edit makes the form idle again.
+    let setting = false
+    const setModel = (entity: DruxtEntityModel) => {
+      if (!context) return
+      setting = true
       try {
-        // Send the request in the form's language, which is also where its
-        // answer is stored. Send a copy of `sent` and not the model: the client
-        // builds the request after a wait, and the model can change by then.
-        this.response = await this.$druxt[method](
-          JSON.parse(JSON.stringify(sent)),
-          lang,
-        )
-        const resource = this.response.data.data
-        // Store Drupal's answer, so every component that shows the entity shows
-        // what was saved. No request from before the save can replace it.
-        this.$store.dispatch('druxt/storeResource', {
-          resource: { ...this.response.data },
-          prefix: lang,
-        })
-        const stored = (
-          ((this.$store.state.druxt.resources[resource.type] || {})[
-            resource.id
-          ] || {})[lang] || {}
-        ).data
-        const saved = stored || resource
-        if ((this.model || {}).id !== sent.id) {
-          // The form shows another entity now, so leave its model alone. The
-          // answer is already in the store.
-        } else if (this.lang === lang) {
-          // The form still shows the saved language. Make the answer the model
-          // and keep any edit made since the save started. After a language
-          // change and back, the model can still be the other language's, and
-          // then it doesn't hold edits to this one. A new entity's form has
-          // not loaded an entity before its first save. Its model counts as
-          // this language's.
-          const model = this.model
-          const inLang = !this._druxtLoaded || this._druxtModelLang === lang
-          // Those edits are in the model when it is this language's. When it
-          // isn't, the change to the other language put them away, and this
-          // language has not loaded again since the change back. Either way,
-          // the edits put away for this language are deleted.
-          const drafts = this._druxtDrafts || {}
-          const later = inLang ? model : (drafts[lang] || {}).model
-          delete drafts[lang]
-          this.setModelFromStore({ ...saved, included: model.included })
-          if (later && this.pristineOf(later) !== this.pristineOf(sent)) {
-            this.model = {
-              ...withLaterEdits(saved, sent, later),
-              included: later.included,
-            }
-          }
-        } else if ((this._druxtDrafts || {})[lang]) {
-          // The form shows another language now, and the saved language's
-          // edits are put away. Rebuild them on what was saved, so that
-          // language comes back with the saved data and any later edit.
-          const draft = this._druxtDrafts[lang]
-          if (this.pristineOf(draft.model) === this.pristineOf(sent)) {
-            delete this._druxtDrafts[lang]
-          } else {
-            this._druxtDrafts[lang] = {
-              model: {
-                ...withLaterEdits(saved, sent, draft.model),
-                included: draft.model.included,
-              },
-              pristine: this.pristineOf(saved),
-            }
-          }
-        } else if (
-          this._druxtLoaded &&
-          this._druxtModelLang === lang &&
-          this._druxtPristineLang === lang
-        ) {
-          // Another language is chosen but has not started loading, as happens
-          // while a fetch waits out its delay. The form's model is still in the
-          // saved language. Make what was saved the pristine copy, or the
-          // language change would put the saved model away as unsaved edits.
-          const model = this.model
-          const edited = this.pristineOf(model) !== this.pristineOf(sent)
-          this.setPristine(saved, lang)
-          this.model = {
-            ...(edited
-              ? withLaterEdits(saved, sent, model)
-              : JSON.parse(JSON.stringify(saved))),
-            included: model.included,
+        contract.commit(context, entity)
+      } finally {
+        setting = false
+      }
+    }
+    watch(model, (entity) => {
+      if (!setting && (status.value === 'saved' || status.value === 'staged' || status.value === 'reset')) status.value = 'idle'
+      // An edit goes to the draft. A model of another entity, as when a new uuid loads, is not this draft's. Input
+      // typed while another entity loads belongs to neither entity, so it never reaches the draft.
+      const current = draft.value
+      if (!setting && !loading() && current && entity.type === current.type && (entity.id || undefined) === current.id) edits.update(current.key, entity, origin)
+    }, { flush: 'sync' })
+
+    /**
+     * Sets the draft's values on the model where they differ. Those are edits that survived a navigation, or another
+     * editor's.
+     *
+     * Fields only the model holds, such as a relationship never loaded, stay as they are.
+     */
+    const applyDraft = () => {
+      const current = draft.value
+      if (!current) return
+      const resource = draftResource(current)
+      const attributes = { ...model.value.attributes }
+      const relationships = { ...model.value.relationships } as Record<string, unknown>
+      let changed = false
+      for (const [id, value] of Object.entries(resource.attributes || {})) {
+        if (asJson(value) === asJson(attributes[id])) continue
+        attributes[id] = value
+        changed = true
+      }
+      for (const [id, value] of Object.entries(resource.relationships || {})) {
+        const data = (value as { data?: unknown }).data
+        const held = relationships[id] as { data?: unknown } | undefined
+        if (asJson(data) === asJson(held?.data)) continue
+        relationships[id] = { ...held, data }
+        changed = true
+      }
+      if (changed) setModel({ ...model.value, attributes, relationships: relationships as DruxtEntityModel['relationships'] })
+    }
+    // Another editor's change arrives as a new revision of the same draft. Opening a draft applies its edits itself.
+    watch(() => [key.value, draft.value?.revision] as const, ([next, revision], [before]) => {
+      if (next === before && revision !== undefined && draft.value && draft.value.origin !== origin) applyDraft()
+    })
+
+    /**
+     * Opens the entity's draft, from the entity as it was loaded or last saved.
+     *
+     * A draft that already holds edits, from before a navigation or from another editor, keeps them, and the form
+     * shows them.
+     */
+    const openDraft = (ctx: DruxtModuleContext) => {
+      const entity = saved.value || model.value
+      const langcode = entity.attributes?.langcode
+      key.value = edits.open({
+        type: props.type,
+        ...(entity.id ? { id: entity.id } : { local }),
+        ...(typeof langcode === 'string' ? { langcode } : {}),
+      }, { ...entity, type: props.type }, { prefix: ctx.lang.value })
+      applyDraft()
+    }
+    // When the type and uuid change back to the entity the form holds, before another entity arrived, the form shows
+    // that entity as it was loaded or last saved, with its draft's edits. Input typed in between is dropped.
+    watch(identity, (next) => {
+      if (next !== loadedFor || !saved.value) return
+      setModel(copy(saved.value))
+      applyDraft()
+    })
+    // A restored form opens its draft once mounted.
+    const instance = getCurrentInstance()
+    let restored: DruxtModuleContext | undefined
+    onMounted(() => {
+      if (restored) openDraft(restored)
+      restored = undefined
+    })
+    // The form's errors are the draft's, keyed by their pointer, for any editor that reads them.
+    watch(errors, (list) => {
+      if (key.value) edits.setErrors(key.value, list)
+    })
+
+    /** Whether a value is an item with nothing in it: a formatted text with no text, or a link with no URL. */
+    const emptied = (value: unknown): boolean => {
+      const items = Array.isArray(value) ? value : [value]
+      return items.length > 0 && items.every((item) => {
+        if (typeof item !== 'object' || item === null) return false
+        const { value: text, uri } = item as { value?: unknown, uri?: unknown }
+        if ('uri' in item) return typeof uri !== 'string' || !uri.trim()
+        return 'value' in item && (typeof text !== 'string' || !text.trim())
+      })
+    }
+
+    /**
+     * Gets the errors for the required fields left empty, as Drupal words them. Each names its field.
+     *
+     * The form sets `novalidate` and checks them itself. So a required control the browser cannot show, such as one
+     * inside a closed `<details>`, never stops the save without a message.
+     */
+    const requiredErrors = (): JsonApiError[] => (schema.value?.fields || [])
+      .filter((field) => field.type !== null && field.required)
+      .flatMap((field) => {
+        const relationship = !!field.settings?.storage?.target_type || !!model.value.relationships?.[field.id]
+        const value = relationship ? model.value.relationships?.[field.id] : model.value.attributes?.[field.id]
+        if (!isEmpty(value) && !emptied(value)) return []
+        const label = labelFor(field, 'form', { entityType: schema.value?.config.entityType }).text || field.id
+        return [{ status: '422', title: 'Unprocessable Content', detail: `${label} field is required.`, source: { pointer: `/data/${relationship ? 'relationships' : 'attributes'}/${field.id}` } }]
+      })
+
+    /** The ids of the fields the form display shows. A JSON:API error can name one of them. */
+    const fieldIds = (): string[] => (schema.value?.fields || []).filter((field) => field.type !== null).map((field) => field.id)
+
+    const submit = async (): Promise<JsonApiResource | false | undefined> => {
+      // There is nothing to save without a form display, and nothing is saved while a save runs.
+      if (submitting.value || !context || !schema.value) return false
+      // While another entity loads, the model is still the previous entity's. A save now would write to that entity.
+      if (loading()) return false
+      // The save endpoint follows the `type` prop. A model of another type is the parent's mistake, and is never
+      // saved.
+      if (model.value.type && model.value.type !== props.type) {
+        if (import.meta.dev) console.error(`[druxt] ${DRUXT_E_FORM_TYPE}: DruxtEntityForm's v-model is a ${model.value.type}, but its type is ${props.type}. The form saves to its type's endpoint, so it did not save. Give the form the model's type, or a model of its type.`)
+        return false
+      }
+      const ctx = context
+      // Required fields are checked first. An empty one is its field's error, and nothing is sent.
+      const missing = requiredErrors()
+      if (missing.length) {
+        errors.value = missing
+        failure.value = undefined
+        status.value = 'error'
+        return undefined
+      }
+      submitting.value = true
+      status.value = 'idle'
+      // Cleared first, so a repeated failure appears again, and is announced and focused again.
+      failure.value = undefined
+      try {
+        // The fields' own steps, such as creating a picker's new terms. An error stops the save.
+        const stepErrors = (await Promise.all([...steps].map((step) => step()))).flat()
+        if (stepErrors.length) {
+          errors.value = stepErrors
+          status.value = 'error'
+          return undefined
+        }
+        if (!key.value) openDraft(ctx)
+        edits.update(key.value!, model.value, origin)
+        // The save goes through the draft's destination, with the form's client, so the write carries its
+        // credentials. A saved entity sends the display's fields that changed since it was loaded or last saved. A
+        // new entity sends every field of the display.
+        // The entity and the language the save is for.
+        const savedFor = identity()
+        const outcome = await edits.save(key.value!, { client: ctx.client, prefix: ctx.lang.value, fields: fieldIds(), origin })
+        if (outcome.skipped === 'saving') return false
+        // The form moved to another entity, or to another translation, while the save was out. Its answer is in the
+        // store for any reader of the entity it was for. The entity on screen now is left alone: its model, its
+        // saved copy, its errors and its status.
+        if (identity() !== savedFor) return outcome.ok && outcome.data ? (outcome.data as JsonApiResource) : undefined
+        if (outcome.ok && outcome.data) {
+          key.value = outcome.key
+          const data = outcome.data as JsonApiResource
+          const entity: DruxtEntityModel = { ...copy(data), ...(model.value.included ? { included: model.value.included } : {}) } as DruxtEntityModel
+          setModel(entity)
+          saved.value = copy(entity)
+          response.value = outcome.response
+          // A new array, so the fields built from the errors are built again.
+          errors.value = []
+          failure.value = undefined
+          status.value = 'saved'
+          emit('submit', data)
+          return data
+        }
+        // A destination that stages the change elsewhere answers no entity. The draft keeps its edits, because Drupal
+        // doesn't hold them, and the form says it staged them.
+        if (outcome.ok) {
+          response.value = outcome.response
+          errors.value = []
+          status.value = 'staged'
+          emit('submit', undefined)
+          return undefined
+        }
+        const document = outcome.response as { errors?: unknown } | undefined
+        response.value = document
+        const list = [...outcome.errors] as JsonApiError[]
+        errors.value = list
+        const ids = fieldIds()
+        const unmatched = !list.length || list.some((error) => !ids.some((id) => matchesField(error, id)))
+        failure.value = unmatched ? failureText({ statusCode: outcome.statusCode, network: outcome.network }) : undefined
+        status.value = 'error'
+        emit('error', document)
+        return undefined
+      } finally {
+        submitting.value = false
+      }
+    }
+
+    const reset = (): void => {
+      // While another entity loads, the model and the draft are still the previous entity's. A reset then would
+      // discard that entity's edits, and put it back on screen.
+      if (loading()) return
+      if (key.value) edits.discard(key.value, origin)
+      setModel(copy(saved.value || { attributes: {}, relationships: {}, type: props.type }))
+      response.value = undefined
+      errors.value = []
+      failure.value = undefined
+      status.value = 'reset'
+      emit('reset')
+    }
+
+    provide(DRUXT_ENTITY_FORM, {
+      submit,
+      reset,
+      submitting,
+      errors,
+      response,
+      model: computed({
+        get: () => model.value,
+        set: (entity) => {
+          if (entity) setModel(entity)
+        },
+      }),
+      status,
+      saved: computed(() => saved.value),
+      beforeSave: (step) => {
+        steps.add(step)
+        return () => steps.delete(step)
+      },
+    })
+
+    // The form error takes the focus when it appears, so a keyboard or screen reader user lands on it.
+    let alert: HTMLElement | null = null
+    watch(failure, async (text) => {
+      if (!text || !import.meta.client) return
+      await nextTick()
+      alert?.focus()
+    })
+
+    const statusText = (): string => {
+      if (submitting.value) return 'Saving…'
+      if (status.value === 'saved') return 'Saved'
+      if (status.value === 'staged') return 'Staged'
+      if (status.value === 'reset') return 'Reset'
+      if (status.value === 'error') return 'Not saved'
+      // The draft holds edits: the form's own, another editor's, or ones kept from before a navigation.
+      if (draft.value?.dirty.length) return 'Unsaved changes'
+      return ''
+    }
+    const classAttr = (names: string[]) => (names.length ? { class: names } : {})
+    const part = (name: 'alert' | 'status', variant?: string) => classAttr(classes({ element: 'form', part: name, variant, type: props.type, mode: props.mode }))
+
+    const onSubmit = (event: Event) => {
+      event.preventDefault()
+      submit()
+    }
+    const onReset = (event: Event) => {
+      event.preventDefault()
+      reset()
+    }
+
+    return useDruxtModule(props, {
+      ...contract,
+
+      async fetchConfig(ctx, run) {
+        keep(ctx)
+        await contract.fetchConfig!(ctx, run)
+        // A component with no widget and no field, such as a module's extra field, has nothing to edit. It is
+        // skipped, and development names it.
+        if (!import.meta.dev) return
+        for (const field of schema.value?.fields || []) {
+          if (field.type !== null || field.label?.text) continue
+          const title = `Skipped ${field.id} in the ${schema.value!.id} form display: it has no widget and no field.`
+          const detail = 'Drupal lists it among the display\'s components, such as a module\'s extra field, but JSON:API has no value for it. A DruxtEntityForm wrapper component can render it.'
+          devtools.note(ctx, { kind: `form-component-skipped:${field.id}`, title, detail })
+          if (!warnedComponents.has(`${schema.value!.id}:${field.id}`)) {
+            warnedComponents.add(`${schema.value!.id}:${field.id}`)
+            console.warn(`[druxt] ${DRUXT_E_FORM_COMPONENT}: ${title} ${detail}`)
           }
         }
-        /**
-         * Emitted with the saved JSON:API resource once Drupal accepts the
-         * submission.
-         *
-         * @type {object}
-         */
-        this.$emit('submit', resource)
-      } catch (err) {
-        // Network-level failures reject without a response object.
-        this.response = (err.response || {}).data
-        /**
-         * Emitted when the submission fails, with Drupal's JSON:API error
-         * document, or `undefined` when no response arrived.
-         *
-         * @type {object}
-         */
-        this.$emit('error', this.response)
-      }
+      },
 
-      this._druxtSaving = undefined
-      this.submitting = false
-    },
-  },
+      /** Loads the entity, as DruxtEntity does, and keeps a copy for a reset. */
+      async fetchData(ctx, settings, run) {
+        keep(ctx)
+        const before = model.value
+        const asked = identity()
+        await contract.fetchData!(ctx, settings, run)
+        if (identity() === asked) loadedFor = asked
+        if (model.value !== before || !saved.value) {
+          saved.value = copy(model.value)
+          openDraft(ctx)
+        }
+      },
 
-  druxt: {
-    ...DruxtEntity.druxt,
-
-    /**
-     * Adds a `buttons` slot to the DruxtEntity scope slots.
-     *
-     * @param {Function} h - The Vue createElement function.
-     * @return {object} The DruxtEntity scoped slots, with an added `buttons` slot and a default slot that appends the form buttons after the fields.
-     */
-    slots(h) {
-      // Use DruxtEntity to build the Field based slots.
-      const scopedSlots = DruxtEntity.druxt.slots.call(this, h)
-
-      scopedSlots.buttons = (attrs) =>
-        h('DruxtEntityFormButtons', {
-          attrs,
-          on: {
-            reset: this.onReset,
-            submit: this.onSubmit,
-          },
-          props: {
-            schema: this.schema || {},
-          },
-          ref: 'buttons',
+      /**
+       * The wrapper component's scoped slots.
+       *
+       * - DruxtEntity's slots, one per field in the display.
+       * - `buttons`, which renders DruxtEntityFormButtons.
+       * - `default`, which renders the form error, the fields, the buttons and the status.
+       *
+       * A form nested in a reference field's `default` renders its fields only.
+       */
+      slots: (ctx) => {
+        keep(ctx)
+        const slots = contract.slots!(ctx)
+        const fields = slots.default!
+        slots.buttons = (attrs) => h(resolveDynamicComponent('DruxtEntityFormButtons') as Component, {
+          ...attrs,
+          schema: schema.value || {},
+          submitting: submitting.value,
         })
+        if (nested) return slots
+        slots.default = (attrs) => {
+          const children: VNodeChild[] = []
+          if (failure.value) {
+            children.push(h('div', {
+              ...part('alert'),
+              role: 'alert',
+              tabindex: '-1',
+              ref: (el: unknown) => {
+                alert = el as HTMLElement | null
+              },
+            }, failure.value))
+          }
+          const output = fields(attrs)
+          children.push(...(Array.isArray(output) ? output : [output]))
+          // No buttons without a form display, because there is nothing to save.
+          if (schema.value) children.push(slots.buttons!({}))
+          children.push(h('span', { ...part('status', status.value === 'saved' && !submitting.value ? 'saved' : undefined), role: 'status' }, statusText()))
+          return children
+        }
+        return slots
+      },
 
-      // Build default slot.
-      scopedSlots.default = (attrs) => [
-        ...Object.entries(this.fields).map(([id]) => scopedSlots[id](attrs)),
-        scopedSlots.buttons(attrs),
-      ]
+      /**
+       * The form's root attributes: `druxt-entity-form` and the entity's anchors. The outer form also gets
+       * `aria-busy` while it saves, and the `submit` and `reset` listeners.
+       */
+      wrapperAttrs: () => {
+        const entity = model.value
+        const langcode = entity.attributes?.langcode
+        return {
+          ...classAttr(classes({ element: 'form', type: props.type, mode: props.mode })),
+          ...(anchors.enabled ? entityAnchors(entity.type || props.type, entity.id, typeof langcode === 'string' ? langcode : undefined) : {}),
+          ...(nested ? {} : { 'novalidate': true, 'aria-busy': submitting.value ? 'true' : undefined, 'onSubmit': onSubmit, 'onReset': onReset }),
+        }
+      },
 
-      return scopedSlots
-    },
+      wrapperTag: nested ? 'div' : 'form',
+
+      /** The entity, its schema and the copy a reset restores, sent in the payload. */
+      state: { ...contract.state, saved },
+
+      restore(ctx) {
+        keep(ctx)
+        contract.restore!(ctx)
+        loadedFor = identity()
+        // The draft opens once mounted. So hydration renders exactly what the server did, and no draft change reaches
+        // its render.
+        if (instance?.isMounted) openDraft(ctx)
+        else restored = ctx
+      },
+    })
   },
-}
-</script>
+})

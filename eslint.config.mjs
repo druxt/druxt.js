@@ -14,8 +14,6 @@ export default createConfigForNuxt({
       'packages/blocks/**',
       'packages/breadcrumb/**',
       'packages/docgen/**',
-      'packages/entity/templates/**',
-      'packages/entity/test/**',
       'packages/menu/**',
       'packages/site/**',
       'packages/views/**',

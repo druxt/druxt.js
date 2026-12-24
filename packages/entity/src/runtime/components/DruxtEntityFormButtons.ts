@@ -1,114 +1,116 @@
-<script>
-import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+import { defineComponent, h } from 'vue'
+import type { PropType, VNode } from 'vue'
+import { druxtModuleEmits, druxtModuleProps, useDruxtModule } from '@druxt/core/runtime'
+import type { DruxtSlots } from '@druxt/core/types'
+import type { Schema } from '@druxt/schema/types'
+import { useDruxtEntityForm } from '../form'
 
 /**
- * Used by the DruxtEntityForm component to render Druxt Wrapper themeable
- * buttons.
+ * The DruxtEntityFormButtons component renders a DruxtEntityForm's Submit and Reset buttons.
+ *
+ * DruxtEntityForm renders it with the form display's schema, and whether the form is saving.
+ *
+ * Without a wrapper, it renders two buttons: Submit, `type="submit"`, and Reset, `type="reset"`. The form holds them
+ * as direct children. Both are disabled while the form saves.
+ *
+ * - Inside a `<form>`, they submit and reset it as any button does, so the browser checks the required fields first.
+ * - Outside one, as in a wrapper's own layout, they call `submit()` and `reset()` from `useDruxtEntityForm()`.
+ *
+ * @slot default { schema, submitting, langcode, modelValue } - Both buttons, Submit then Reset.
+ * @slot submit - The Submit button.
+ * @slot reset - The Reset button.
+ *
+ * @see https://druxtjs.org/modules/entity
+ *
+ * @example <caption>DruxtEntityFormButtons wrapper component boilerplate</caption> @lang vue
+ * <script setup lang="ts">
+ * const props = defineProps(druxtEntityFormButtonsProps)
+ * const { submit } = useDruxtEntityForm()
+ * </script>
+ *
+ * <template>
+ *   <button type="button" :disabled="props.submitting" @click="submit()">Save</button>
+ * </template>
  */
-export default {
+export default defineComponent({
   name: 'DruxtEntityFormButtons',
 
-  extends: DruxtModule,
-
   props: {
-    /**
-     * Drupal Field schema information.
-     *
-     * @type {object}
-     */
-    schema: {
-      type: Object,
-      required: true,
-    },
+    ...druxtModuleProps,
+    /** The form display's schema. Its entity type, bundle and mode name the wrappers. */
+    schema: { type: Object as PropType<Schema>, required: true },
+    /** Whether the form is saving. Both buttons are then disabled. */
+    submitting: { type: Boolean, default: false },
   },
 
-  methods: {
-    /**
-     * Get scoped slots for Entity form buttons.
-     *
-     * @return {object} Scoped slots for the `submit` and `reset` buttons, and a default slot rendering both.
-     */
-    getScopedSlots() {
-      const buttons = ['submit', 'reset']
+  // Spread into a new array, because Vue types `emits` as a mutable array.
+  emits: [...druxtModuleEmits],
 
-      const scopedSlots = Object.fromEntries(
-        buttons.map((button) => [
-          button,
-          (attrs) =>
-            this.$createElement(
-              'button',
-              {
-                attrs,
-                domProps: {
-                  id: button,
-                },
-                on: {
-                  click: (e) => {
-                    e.preventDefault()
-                    if (button === 'submit') {
-                      /**
-                       * Emitted when the Submit button is pressed, with the
-                       * buttons' own `value`. DruxtEntityForm binds none, so
-                       * there it is `null`.
-                       */
-                      this.$emit('submit', this.model)
-                    } else {
-                      /**
-                       * Emitted when the Reset button is pressed, with the
-                       * buttons' own `value`. DruxtEntityForm binds none, so
-                       * there it is `null`.
-                       */
-                      this.$emit('reset', this.model)
-                    }
-                  },
-                },
-              },
-              [button.charAt(0).toUpperCase() + button.slice(1)],
-            ),
-        ]),
-      )
+  setup(props) {
+    const form = useDruxtEntityForm()
 
-      // Build default slot.
-      scopedSlots.default = (attrs) =>
-        Object.keys(scopedSlots)
-          .filter((key) => !['default', '_normalized'].includes(key))
-          .map((key) => scopedSlots[key](attrs))
+    /** Makes a button that submits or resets its form. Outside a `<form>`, it acts through the form's context. */
+    const button = (action: 'submit' | 'reset', text: string) => (attrs?: Record<string, unknown>): VNode => h('button', {
+      ...attrs,
+      type: action,
+      disabled: props.submitting || form.submitting.value || undefined,
+      onClick: (event: Event) => {
+        if ((event.currentTarget as HTMLButtonElement | null)?.form) return
+        event.preventDefault()
+        form[action]()
+      },
+    }, text)
 
-      return scopedSlots
-    },
-  },
-
-  druxt: {
-    /**
-     * Provides the available component naming options for the Druxt Wrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {object} context.schema - The DruxtSchema object.
-     * @returns {Array} The component naming options.
-     */
-    componentOptions: ({ schema }) => {
-      let options = []
-      // Ensure that the schema config data is present.
-      if (schema.config) {
-        options = [
-          [
-            schema.config.entityType,
-            schema.config.bundle,
-            schema.config.mode,
-            schema.config.schemaType,
-          ],
-          [schema.resourceType, schema.config.mode, schema.config.schemaType],
-          [
-            schema.config.entityType,
-            schema.config.bundle,
-            schema.config.schemaType,
-          ],
-          [schema.resourceType, schema.config.schemaType],
+    return useDruxtModule(props, {
+      /**
+       * The wrapper component naming options.
+       *
+       * They come from the schema's entity type, bundle, mode and schema type. `default` comes last.
+       *
+       * @example <caption>A page's default form</caption> @lang js
+       * [
+       *   'DruxtEntityFormButtonsNodePageDefaultForm',
+       *   'DruxtEntityFormButtonsNodePageDefault',
+       *   'DruxtEntityFormButtonsNodePageForm',
+       *   'DruxtEntityFormButtonsNodePage',
+       *   'DruxtEntityFormButtonsNode',
+       *   'DruxtEntityFormButtonsDefault',
+       * ]
+       */
+      componentOptions: () => {
+        const config = props.schema?.config
+        return [
+          ...(config
+            ? [
+                [config.entityType, config.bundle, config.mode, config.schemaType],
+                [props.schema.resourceType, config.mode, config.schemaType],
+                [config.entityType, config.bundle, config.schemaType],
+                [props.schema.resourceType, config.schemaType],
+              ]
+            : []),
+          ['default'],
         ]
-      }
-      options.push(['default'])
-      return options
-    },
+      },
+
+      /** The wrapper component's props: the schema, and whether the form is saving. */
+      propsData: () => ({ schema: props.schema, submitting: props.submitting }),
+
+      /** The wrapper component's scoped slots: `submit`, `reset`, and `default`, which renders both. */
+      slots: () => {
+        const slots: DruxtSlots = { submit: button('submit', 'Submit'), reset: button('reset', 'Reset') }
+        slots.default = (attrs) => [slots.submit!(attrs), slots.reset!(attrs)]
+        return slots
+      },
+
+      /** What a wrapper created by the development template tool starts with. */
+      template: {
+        debug: '{ schema, submitting }',
+        from: '@druxt/entity/runtime',
+        props: 'druxtEntityFormButtonsProps',
+      },
+
+      /** Runs the pipeline again when the schema changes, to resolve its wrapper. */
+      watch: () => [props.schema?.id],
+    })
   },
-}
-</script>
+})
