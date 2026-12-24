@@ -56,13 +56,23 @@ const blockData = (block: DruxtDevtoolsBlock): unknown => {
  * Gets a module section's data for the console.
  *
  * A section with one block gives that block's data. A section with more gives an object with each block's data under
- * the block's title. A block without a title is under its position, counted from 1.
+ * the block's title. A block without a title is under its position, counted from 1. When an earlier block has the same
+ * name, a number follows it, as in `Query (2)`.
  *
  * @param section - The section.
  * @returns The data.
  */
-export const sectionData = (section: Pick<DruxtDevtoolsModuleSection, 'blocks'>): unknown =>
-  section.blocks.length === 1 ? blockData(section.blocks[0]!) : Object.fromEntries(section.blocks.map((block, index) => [block.title || String(index + 1), blockData(block)]))
+export const sectionData = (section: Pick<DruxtDevtoolsModuleSection, 'blocks'>): unknown => {
+  if (section.blocks.length === 1) return blockData(section.blocks[0]!)
+  const data = new Map<string, unknown>()
+  section.blocks.forEach((block, index) => {
+    const name = block.title || String(index + 1)
+    let key = name
+    for (let count = 2; data.has(key); count += 1) key = `${name} (${count})`
+    data.set(key, blockData(block))
+  })
+  return Object.fromEntries(data)
+}
 
 /**
  * Prints what the tools would show to the console, once the page settles.

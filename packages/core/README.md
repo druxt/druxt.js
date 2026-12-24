@@ -335,8 +335,8 @@ The request to Drupal:
 - The method and the headers pass through, and the body streams through.
 - `Host`, `Accept` and `Accept-Encoding` are not forwarded, so Drupal sees its own host. Nor is `Connection`, a header it names, or another header for one hop only, such as `TE` and `Proxy-Authorization`.
 - `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` are set from the site's own view of the request. Every other forwarding header the browser sent is dropped: `Forwarded`, `X-Real-IP`, and any `X-Forwarded-*` such as `X-Forwarded-Port` and `X-Forwarded-Prefix`.
-- Of the browser's cookies, Drupal gets only its own session cookie: `SESS` or `SSESS` and a hash, or the one `cache.sessionCookie` matches. Drupal never gets Druxt's `druxt.auth.*` cookies, another module's, such as nuxt-auth-utils' `nuxt-session`, or the site's own. A request with none of Drupal's goes to Drupal without a `Cookie` header.
-- When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add credentials to a request that sends `X-Druxt-Auth: none`. A token cookie that does not decode, such as a bare `%`, counts as none, and the request goes to Drupal anonymously.
+- Of the browser's cookies, Drupal gets only its own session cookie: `SESS` or `SSESS` and a hash. A `cache.sessionCookie` pattern replaces that one. Drupal never gets Druxt's `druxt.auth.*` cookies, another module's, such as nuxt-auth-utils' `nuxt-session`, or the site's own. A request with none of Drupal's goes to Drupal without a `Cookie` header.
+- When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add that token to a request that sends `X-Druxt-Auth: none`. A token cookie that does not decode, such as a bare `%`, counts as none. Either way, the request keeps an `Authorization` header of its own and Drupal's session cookie.
 
 The response to the browser:
 
@@ -350,7 +350,7 @@ The response to the browser:
 Behind a front proxy, such as a hosting platform's nginx, Drupal sees that proxy as every visitor. Its flood control counts them as one. Set `proxy.trustForwarded`, or `NUXT_DRUXT_PROXY_TRUST_FORWARDED=true` at runtime, to pass the front proxy's headers on:
 
 - The visitor's address is added to the front proxy's `X-Forwarded-For` chain.
-- Its `X-Forwarded-Host`, `X-Forwarded-Proto` and the other forwarding headers pass through.
+- Its other `X-Forwarded-*` headers pass through, such as `X-Forwarded-Host` and `X-Forwarded-Proto`, and its `X-Real-IP` too. A `Forwarded` header never does.
 
 It is safe only when a front proxy the site trusts sets those headers on every request. Otherwise a browser can forge them. It is server only, in the private runtime config.
 
@@ -791,7 +791,7 @@ The cache keeps these:
 - A tenth of each cache area holds responses that have been asked for once. A run of requests that are never repeated then does not push out the pages visitors read.
 - A response larger than the limit is not kept.
 - The modules' holds beside the cache, such as the schema, the date formats and the languages, are config. They are small and are not bounded by `maxSize` and `ttl`. The same clear drops them.
-- `cache: false` turns off the response cache and the clear route. The modules' holds are still kept, so a change to that config in Drupal shows after the server restarts.
+- `cache: false` turns off the response cache and the clear route. The modules' holds are still kept, in Nitro's `druxt` storage. That is in memory by default, so a change to that config in Drupal shows after the server restarts. With a persistent storage, it shows after the next build.
 - A static build, as `nuxt generate` makes it, has no server, so none of this applies to it. The prerender manifest route is never cached.
 
 After a write:
