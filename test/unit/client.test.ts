@@ -445,8 +445,9 @@ describe('index links', () => {
       const client = new DruxtClient('https://example.test/drupal', { fetch, proxy: { api: true } })
       expect(await client.getIndex('node--article')).toEqual({ href: '/jsonapi/node/article' })
       await client.getCollection('node--article')
-      // No request goes to Drupal's own address: the page may not be able to reach it, and its token would not go.
-      expect(urls.filter((url) => url.startsWith('https://example.test'))).toEqual([])
+      // Every request goes to the site, and none to Drupal's own address: the page may not be able to reach it, and
+      // its token would not go. The host is read from the parsed URL, as a prefix of the text says nothing of the host.
+      expect(urls.map((url) => new URL(url).host)).toEqual(['site.test', 'site.test'])
       expect(urls[1]).toBe(urls[0]!.replace(/\/jsonapi$/, '/jsonapi/node/article'))
     } finally {
       vi.unstubAllGlobals()
@@ -735,6 +736,22 @@ describe('request()', () => {
     }
     const client = new DruxtClient(BASE_URL, { fetch })
     const body = { async *[Symbol.asyncIterator]() { yield bytes } }
+    await client.request('/jsonapi/file/upload', { method: 'POST', body: body as never })
+    expect(received).toEqual(['bytes'])
+    expect(duplex).toEqual(['half'])
+  })
+
+  it('sends an async iterable that is a function as it streams too', async () => {
+    const bytes = new TextEncoder().encode('bytes')
+    const received: string[] = []
+    const duplex: unknown[] = []
+    const fetch: DruxtFetch = async (url, init) => {
+      duplex.push((init as { duplex?: string }).duplex)
+      received.push(await new Request(url, init as RequestInit).text())
+      return json({}, 201)
+    }
+    const client = new DruxtClient(BASE_URL, { fetch })
+    const body = Object.assign(() => {}, { async *[Symbol.asyncIterator]() { yield bytes } })
     await client.request('/jsonapi/file/upload', { method: 'POST', body: body as never })
     expect(received).toEqual(['bytes'])
     expect(duplex).toEqual(['half'])
