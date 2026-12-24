@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineAsyncComponent, defineComponent, h, ref, resolveComponent, toRaw, useModel } from 'vue'
+import { defineAsyncComponent, defineComponent, h, ref, resolveComponent, Suspense, toRaw, useModel } from 'vue'
 import type { Component, VNode } from 'vue'
 import { createError, isNuxtError, refreshNuxtData, useNuxtApp, useState } from '#imports'
 import { DRUXT_LANGUAGES_STATE, druxtModuleEmits, druxtModuleProps, useDruxtLanguages, useDruxtModule, useDruxtModuleContext } from '@druxt/core/runtime'
@@ -755,6 +755,27 @@ describe('useDruxtModule()', () => {
     // A cache clear, as a login or a logout makes, empties the store while the first instance stays on the page.
     useDruxtStore().clearCache()
     held.clear()
+    const second = await mountSuspended(Probe)
+    await settle(() => expect(fetchData).toHaveBeenCalledTimes(2))
+    await settle()
+    expect(fetchData).toHaveBeenCalledTimes(2)
+    first.unmount()
+    second.unmount()
+  })
+
+  it('reads again for an instance mounted after a cache clear, though the entry\'s read ended after it', async () => {
+    const held = new Set<string>()
+    let end = (): void => {}
+    // The first read is out when the caches are cleared, so the store does not keep what it brings back.
+    const fetchData = vi.fn(() => fetchData.mock.calls.length > 1 ? void held.add('read') : new Promise<void>((resolve) => { end = resolve }))
+    const contract = { ...article, fetchData, key: () => 'crossed', restore: () => held.has('read') }
+    const Probe = testModule(contract, { DruxtTestDefault: defineComponent({ setup: () => () => h('p', 'shown') }) })
+    const Peer = defineComponent({ setup: () => () => h(Suspense, null, { default: () => h(Probe) }) })
+    const first = await mountSuspended(Peer)
+    await settle(() => expect(fetchData).toHaveBeenCalledTimes(1))
+    useDruxtStore().clearCache()
+    end()
+    await settle(() => expect(first.text()).toBe('shown'))
     const second = await mountSuspended(Probe)
     await settle(() => expect(fetchData).toHaveBeenCalledTimes(2))
     await settle()
