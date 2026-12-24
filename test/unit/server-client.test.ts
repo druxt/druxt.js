@@ -100,6 +100,26 @@ describe('signedInClient()', () => {
     expect([...clients.keys()].join(' ')).not.toMatch(/one-value|two-value/)
   })
 
+  // The client reads its index, its prefixed links and its resource types by these, and keeps the first caller's.
+  it('keeps a client for each set of language prefixes, and for each JSON:API resource config', async () => {
+    stubTokens(300)
+    const clients = new Map()
+    const get = (options: Record<string, unknown>) => signedInClient(clients, 'https://drupal.test', options, credentials)
+    const plain = await get({})
+    const spanish = await get({ prefixes: { en: '', es: 'spanish' } })
+    expect(spanish).not.toBe(plain)
+    expect(spanish.options.prefixes).toEqual({ en: '', es: 'spanish' })
+    // The same prefixes in another order are the same client's.
+    expect(await get({ prefixes: { es: 'spanish', en: '' } })).toBe(spanish)
+    expect(await get({ prefixes: { en: '', es: 'es' } })).not.toBe(spanish)
+    // No prefixes is written as none, and as an empty object.
+    expect(await get({ prefixes: {} })).toBe(plain)
+
+    const renamed = await get({ jsonapiResourceConfig: 'resource_config--resource_config' })
+    expect(renamed).not.toBe(plain)
+    expect(renamed.options.jsonapiResourceConfig).toBe('resource_config--resource_config')
+  })
+
   it('names no secret or password in a client\'s key', async () => {
     stubTokens(300)
     const clients = new Map<string, Promise<unknown>>()

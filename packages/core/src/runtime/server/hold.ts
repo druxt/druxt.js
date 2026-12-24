@@ -49,6 +49,13 @@ interface Held<T> {
   cleared?: string
 }
 
+/** A read in flight, which the callers of its key share. */
+interface Shared<T> {
+  request: Promise<DruxtHeld<T>>
+  /** The last clear when the read started. Undefined before the hold's first clear. */
+  cleared: Promise<string | undefined>
+}
+
 /** Site configuration read from Drupal, held for the process, by key. */
 export interface DruxtConfigHold<T> {
   /**
@@ -79,10 +86,11 @@ const RESERVED_NAMES = ['settings', 'decoupled-settings', CLEARED]
  * as Drupal's date formats or a theme's block placements. A read made with the build's credentials is held for
  * everyone.
  *
- * - Concurrent reads of one key share a request.
+ * - Concurrent reads of one key share a request. A read that starts after a clear shares none from before it.
  * - A read that spans a clear is handed to its callers but not held. With a storage that instances share, it can be
  *   any instance's clear.
- * - A failed read stands for `failureMaxAge` seconds, so a failing Drupal is not read again on every render.
+ * - A failed read stands for `failureMaxAge` seconds, so a failing Drupal is not read again on every render. A clear
+ *   ends it, any instance's.
  * - Each value is stored under `<name>:<buildId>:<key>`, with `-` for an empty key.
  * - A clear removes every key under `<name>:`, and names itself under `cleared:<name>`. An entry read before the last
  *   clear counts as none, even one that was stored after it.
@@ -124,47 +132,62 @@ export const createDruxtConfigHold = <T>({ storage, buildId, name, read, failure
   }
   const storageKey = (key: string) => `${name}:${part(buildId)}:${part(key)}`
   const clearedKey = `${CLEARED}:${name}`
-  // Each clear moves this on, so a read that started before the clear is not held.
-  let generation = 0
-  const pending = new Map<string, Promise<DruxtHeld<T>>>()
-  // Each key's last failed read, and when it stops standing. Kept in this process only.
-  const failures = new Map<string, { error: unknown, until: number }>()
+  // The hold's last clear. It may be another instance's, on a storage that instances share.
+  const lastClear = async (): Promise<string | undefined> => (await storage.getItem<string>(clearedKey)) ?? undefined
+  // Each key's read in flight. A clear takes a read out of here, and what that read finds is then not held.
+  const pending = new Map<string, Shared<T>>()
+  // Each key's last failed read, when it stops standing, and the last clear when it started. Kept in this process only.
+  const failures = new Map<string, { error: unknown, until: number, cleared?: string }>()
 
   // Reads a key: from storage, else from a failure that still stands, else from Drupal.
-  const fetch = async (key: string, since: number): Promise<DruxtHeld<T>> => {
-    // The last clear is read before Drupal is. It may be another instance's, on a storage that instances share.
-    const [held, cleared] = await Promise.all([storage.getItem<Held<DruxtHeld<T>>>(storageKey(key)), storage.getItem<string>(clearedKey)])
-    if (held && typeof held === 'object' && 'value' in held && held.cleared === (cleared ?? undefined) && (held.expires === undefined || held.expires > Date.now())) return held.value
+  const fetch = async (key: string, last: Promise<string | undefined>, isCurrent: () => boolean): Promise<DruxtHeld<T>> => {
+    // The last clear is read before Drupal is.
+    const [held, cleared] = await Promise.all([storage.getItem<Held<DruxtHeld<T>>>(storageKey(key)), last])
+    if (held && typeof held === 'object' && 'value' in held && held.cleared === cleared && (held.expires === undefined || held.expires > Date.now())) return held.value
     const failed = failures.get(key)
-    if (failed && failed.until > Date.now()) throw failed.error
+    if (failed && failed.cleared === cleared && failed.until > Date.now()) throw failed.error
     let result: DruxtConfigRead<T>
     try {
       result = await read(key)
     } catch (error) {
-      if (failureMaxAge && since === generation) failures.set(key, { error, until: Date.now() + failureMaxAge * 1000 })
+      if (failureMaxAge && isCurrent()) failures.set(key, { error, until: Date.now() + failureMaxAge * 1000, cleared })
       throw error
     }
     // A read from before a clear leaves a failure since the clear standing.
-    if (since === generation) failures.delete(key)
+    if (isCurrent()) failures.delete(key)
     const { maxAge } = result
     // `undefined` is held as null, so a JSON driver keeps the key and the entry counts as held.
     const value = (result.value === undefined ? null : result.value) as DruxtHeld<T>
-    if (since === generation) await storage.setItem<Held<DruxtHeld<T>>>(storageKey(key), { value, ...(maxAge ? { expires: Date.now() + maxAge * 1000 } : {}), ...(cleared ? { cleared } : {}) })
+    if (isCurrent()) await storage.setItem<Held<DruxtHeld<T>>>(storageKey(key), { value, ...(maxAge ? { expires: Date.now() + maxAge * 1000 } : {}), ...(cleared ? { cleared } : {}) })
     return value
   }
 
+  // Starts a key's read, for its callers to share.
+  const start = (key: string): Promise<DruxtHeld<T>> => {
+    const cleared = lastClear()
+    // The read rejects with a storage that fails, so its callers hear of it there.
+    cleared.catch(() => {})
+    const shared: Shared<T> = {
+      cleared,
+      request: fetch(key, cleared, () => pending.get(key) === shared).finally(() => {
+        if (pending.get(key) === shared) pending.delete(key)
+      }),
+    }
+    pending.set(key, shared)
+    return shared.request
+  }
+
   return {
-    get(key = '') {
-      if (!pending.has(key)) {
-        const request = fetch(key, generation).finally(() => {
-          if (pending.get(key) === request) pending.delete(key)
-        })
-        pending.set(key, request)
+    async get(key = '') {
+      for (let shared = pending.get(key); shared; shared = pending.get(key)) {
+        // Another instance's clear reaches this one only through the storage. A read from before it is not joined.
+        const [now, then] = await Promise.all([lastClear(), shared.cleared])
+        if (now === then) return shared.request
+        if (pending.get(key) === shared) pending.delete(key)
       }
-      return pending.get(key)!
+      return start(key)
     },
     async clear() {
-      generation += 1
       pending.clear()
       failures.clear()
       // The clear is named first. A read that started before it, here or on another instance, may still be stored after

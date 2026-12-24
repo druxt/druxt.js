@@ -141,7 +141,8 @@ export interface DruxtOptions {
    * - `secret` turns on `POST /api/_druxt/cache/clear`. Prefer NUXT_DRUXT_CACHE_SECRET at runtime.
    *
    * `false` also leaves out the clear route. The config the modules hold, such as the schema and the date formats, is
-   * still held, until the server restarts.
+   * still held in Nitro's `druxt` storage. In memory, the default, it is held until the server restarts. A persistent
+   * storage holds it until the next build.
    */
   cache?: false | { content?: boolean, maxSize?: number, ttl?: number, sessionCookie?: string, vary?: string[], secret?: string }
   auth?: DruxtAuthModuleOptions
