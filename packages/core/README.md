@@ -529,7 +529,8 @@ The read:
 - It fills `site.name`, `site.slogan`, `site.frontPage`, `site.logo`, `site.favicon`, `site.theme`, `site.regions` and `site.regionsHidden` in the public tier. `@druxt/site` and the branding block of `@druxt/blocks` read them.
 - The whole document goes to the server tier, under `decoupled`. A signed-in read can hold settings a visitor may not see, so only the `site` keys and the objects named in `decoupledSettings.public` reach the browser.
 - Each of the two files keeps its extension in its path on the site, such as `/api/_druxt/settings/assets/logo.svg`.
-- A static build has no server to serve them. With `static.files`, the build copies the logo and favicon to those paths. Without it, they point at Drupal.
+- Each file is served with a `Content-Security-Policy` of `sandbox`. A script in an SVG logo then never runs on the site's origin, even when a visitor opens the file's URL.
+- A static build has no server to serve them. With `static.files`, the build copies the logo and favicon to those paths, where the static host sets the headers. Without it, they point at Drupal.
 
 Each answer from Drupal has a log line and a fallback:
 

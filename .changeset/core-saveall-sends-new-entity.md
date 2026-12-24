@@ -2,6 +2,6 @@
 '@druxt/core': minor
 ---
 
-feat(#980): `saveAll()` sends a new entity only while its draft is held by an editor, and reports one that nobody holds as `skipped: 'unheld'`.
+feat(#980): `saveAll()` sends a new entity only while its draft is held by an editor. One that nobody holds is left out. Named in `keys`, or let go during the batch, it is reported as `skipped: 'unheld'`.
 
-A save that a cache clear overtook publishes nothing to the core store.
+A save that a cache clear overtook publishes nothing to the core store. Two `saveAll()` calls that overlap send each draft once.

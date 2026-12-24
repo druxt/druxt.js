@@ -248,6 +248,19 @@ describe('@druxt/core/edit', () => {
     expect(findDraft(drafts, { entity: ID, field: 'uid', delta: 1 })?.item).toBeUndefined()
   })
 
+  it('finds the draft in an anchor\'s language before one opened with no language', () => {
+    // The entity was opened twice: once with no language, and once in Spanish. The draft with none is the older one.
+    const bare = createDraft({ type: 'node--page', id: ID }, page)
+    const es = editDraft(createDraft({ type: 'node--page', id: ID, langcode: 'es' }, page, { prefix: 'es' }), 'title', 'Acerca')
+    const drafts = { [bare.key]: bare, [es.key]: es }
+    const match = findDraft(drafts, { entity: ID, langcode: 'es', field: 'title' })
+    expect(match?.draft.key).toBe(`node--page:${ID}:es`)
+    expect(match?.field).toMatchObject({ value: 'Acerca', dirty: true })
+    // A language no draft was opened in still finds the draft with none, and so does an anchor with none.
+    expect(findDraft(drafts, { entity: ID, langcode: 'fr' })?.draft.key).toBe(bare.key)
+    expect(findDraft(drafts, { entity: ID })?.draft.key).toBe(bare.key)
+  })
+
   it('reads the anchors around an element, so a click inside a field names its draft', () => {
     const root = document.createElement('article')
     Object.entries(entityAnchors('node--page', ID, 'en')).forEach(([name, value]) => root.setAttribute(name, value))
