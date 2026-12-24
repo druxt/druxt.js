@@ -82,6 +82,24 @@ describe('signedInClient()', () => {
     expect(clients.size).toBe(6)
   })
 
+  // A client holds its headers from its first caller too. In development, an edit to `druxt.headers` loads the module
+  // again in the same process, and the build's reads then go out with the new headers.
+  it('keeps a client for each set of headers, and names no header\'s value in its key', async () => {
+    stubTokens(300)
+    const clients = new Map<string, Promise<unknown>>()
+    const one = await signedInClient(clients as never, 'https://drupal.test', { headers: { 'X-Consumer-ID': 'one-value' } }, credentials)
+    const two = await signedInClient(clients as never, 'https://drupal.test', { headers: { 'X-Consumer-ID': 'two-value' } }, credentials)
+    expect(two).not.toBe(one)
+    expect(two.options.headers).toEqual({ 'X-Consumer-ID': 'two-value' })
+    // The same headers in another case, and in another order, are the same client's.
+    expect(await signedInClient(clients as never, 'https://drupal.test', { headers: { 'x-consumer-id': 'two-value' } }, credentials)).toBe(two)
+    const both = await signedInClient(clients as never, 'https://drupal.test', { headers: { A: '1', B: '2' } }, credentials)
+    expect(await signedInClient(clients as never, 'https://drupal.test', { headers: { b: '2', a: '1' } }, credentials)).toBe(both)
+    // No headers is a client of its own, as before.
+    expect(await signedInClient(clients as never, 'https://drupal.test', {}, credentials)).not.toBe(one)
+    expect([...clients.keys()].join(' ')).not.toMatch(/one-value|two-value/)
+  })
+
   it('names no secret or password in a client\'s key', async () => {
     stubTokens(300)
     const clients = new Map<string, Promise<unknown>>()
