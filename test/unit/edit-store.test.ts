@@ -335,6 +335,30 @@ describe('useDruxtEditStore()', () => {
     edits.release(loose, 'form')
   })
 
+  it('sends a draft once when two batches overlap, as each reads the draft again when its turn comes', async () => {
+    const { edits } = setup()
+    const held = deferred<unknown>()
+    const save = vi.fn(async (draft: DruxtDraft) => { if (draft.id === 'a') await held.promise })
+    edits.addDestination(defineDruxtEditDestination({ name: 'review', save }))
+    const a = edits.open({ type: 'node--page', id: 'a' }, { type: 'node--page', id: 'a' }, { destination: 'review' })
+    const b = edits.open({ type: 'node--page', id: 'b' }, { type: 'node--page', id: 'b' }, { destination: 'review' })
+    edits.edit(a, 'title', 'A2')
+    edits.edit(b, 'title', 'B2')
+
+    // The first batch waits on A. The second finds A being saved and stages B. The first then comes to B.
+    const first = edits.saveAll()
+    const second = await edits.saveAll()
+    expect(second.map((outcome) => [outcome.key, outcome.ok, outcome.skipped])).toEqual([[a, false, 'saving'], [b, true, undefined]])
+    held.settle(undefined)
+    expect((await first).map((outcome) => [outcome.key, outcome.ok])).toEqual([[a, true]])
+    expect(save.mock.calls.map(([draft]) => draft.id)).toEqual(['a', 'b'])
+    expect(edits.get(b)).toMatchObject({ status: 'staged' })
+
+    // A draft the caller names is still sent, staged or not.
+    expect((await edits.saveAll([b])).map((outcome) => outcome.ok)).toEqual([true])
+    expect(save).toHaveBeenCalledTimes(3)
+  })
+
   it('keeps a write in flight through a discard, so a new entity is never created twice', async () => {
     const { edits } = setup()
     const written = deferred<unknown>()

@@ -45,6 +45,27 @@ describe('filterFieldMarkup()', () => {
     expect(filterFieldMarkup('before <a title="x>y</a> after')).toBe('before ')
     expect(filterFieldMarkup('before <a title=\'x>y</a> after')).toBe('before ')
     expect(filterFieldMarkup('before <a title="x">y</a> after')).toBe('before <a title="x">y</a> after')
+    // The markup can end in a `>` that is inside the open quote. That `>` closes no tag.
+    expect(filterFieldMarkup('before <a title="x>y</a>')).toBe('before ')
+    expect(filterFieldMarkup('before <a title=\'x>y</a>')).toBe('before ')
+    expect(filterFieldMarkup('before <img alt="x>')).toBe('before ')
+  })
+
+  it('reads a tag\'s name with its hyphens, as Drupal and a browser do', () => {
+    // A custom element is not the allowed tag its name starts with.
+    expect(filterFieldMarkup('<b-custom>text</b-custom>')).toBe('text')
+    expect(filterFieldMarkup('<img-slider src="/x.png">')).toBe('')
+    // Nor is it a script, so its text is kept.
+    expect(filterFieldMarkup('<script-x>shown</script-x> after')).toBe('shown after')
+    expect(filterFieldMarkup('<b>text</b>')).toBe('<b>text</b>')
+  })
+
+  it('drops the slash that ends a tag before it reads the attributes, as Drupal does', () => {
+    expect(filterFieldMarkup('line<br/>line<br />')).toBe('line<br>line<br>')
+    expect(filterFieldMarkup('<img src="/a.png" alt="A"/>')).toBe('<img src="/a.png" alt="A">')
+    // Drupal's filter takes the slash off a bare value too, so the two give the same link.
+    expect(filterFieldMarkup('<a href=/path/>x</a>')).toBe('<a href="/path">x</a>')
+    expect(filterFieldMarkup('<a href="/path/">x</a>')).toBe('<a href="/path/">x</a>')
   })
 
   // Each character is read once, however the markup is built.

@@ -35,13 +35,13 @@ const letter = (character: string | undefined): boolean => character !== undefin
  *
  * @param source - The markup.
  */
-const tokens = function* (source: string): Generator<[index: number, token: string]> {
+const tokens = function* (source: string): Generator<[index: number, token: string, closed: boolean]> {
   const end = source.length
   let at = 0
   while (at < end) {
     const character = source[at]
     if (character === '>') {
-      yield [at, '>']
+      yield [at, '>', true]
       at += 1
       continue
     }
@@ -55,20 +55,23 @@ const tokens = function* (source: string): Generator<[index: number, token: stri
       const comment = source.startsWith('<!--', at)
       const close = comment ? source.indexOf('-->', at + 4) : source.indexOf('>', at + 2)
       at = close < 0 ? end : close + (comment ? 3 : 1)
-      yield [start, source.slice(start, at)]
+      yield [start, source.slice(start, at), close >= 0]
       continue
     }
     if (!letter(next) && !(next === '/' && letter(source[at + 2]))) {
       // A `<` before anything but a letter or a slash is a token of its own. Any other `<` is text.
-      if (next !== undefined && next !== '/') yield [at, '<']
+      if (next !== undefined && next !== '/') yield [at, '<', true]
       at += 1
       continue
     }
     at += next === '/' ? 3 : 2
+    // Whether a `>` outside any quote ended the tag. One inside a quote that never closes ends nothing.
+    let closed = false
     while (at < end) {
       const inside = source[at]
       if (inside === '>') {
         at += 1
+        closed = true
         break
       }
       if (inside === '"' || inside === '\'') {
@@ -78,12 +81,13 @@ const tokens = function* (source: string): Generator<[index: number, token: stri
         at += 1
       }
     }
-    yield [start, source.slice(start, at)]
+    yield [start, source.slice(start, at), closed]
   }
 }
 
-// A tag's name, at the start of what follows its `<` or `</`.
-const NAME = /^[a-z][a-z\d]*/i
+// A tag's name, at the start of what follows its `<` or `</`. A hyphen is part of it, as in a custom element's name, so
+// `<b-custom>` is not a `<b>`. Drupal's filter reads a name the same way.
+const NAME = /^[a-z][a-z\d-]*/i
 
 // One attribute of a tag: its name, and its value in double quotes, in single quotes, or bare.
 const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
@@ -133,6 +137,8 @@ const readTag = (token: string): { closing: boolean, name: string, body: string 
   const closing = token[1] === '/'
   const rest = token.slice(closing ? 2 : 1, -1)
   const name = NAME.exec(rest)?.[0]
+  // The slash that ends a tag is no part of its attributes. Drupal's filter takes it off before it reads them too, so
+  // a bare value that ends in a slash, as in `<a href=/path/>`, loses it in both.
   return name ? { closing, name: name.toLowerCase(), body: rest.slice(name.length).replace(/\/$/, '') } : undefined
 }
 
@@ -178,10 +184,11 @@ export function filterFieldMarkup(html: string | null | undefined): string {
   let last = 0
   // The element whose content is being dropped, until its closing tag.
   let dropping: string | undefined
-  for (const [index, token] of tokens(source)) {
+  for (const [index, token, closed] of tokens(source)) {
     if (!dropping) out += escapeText(source.slice(last, index))
     last = index + token.length
-    const tag = readTag(token)
+    // A tag left open at the end of the markup is no tag, even when the markup's last character is a `>`.
+    const tag = closed ? readTag(token) : undefined
     if (dropping) {
       if (tag?.closing && tag.name === dropping) dropping = undefined
       continue

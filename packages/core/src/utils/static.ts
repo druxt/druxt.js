@@ -145,8 +145,13 @@ export const fileCollector = (appBaseURL = '/') => {
   const found = new Map<string, string>()
   return {
     scan(text: string): void {
-      for (const match of text.matchAll(pattern)) {
-        const request = beforeUnopenedBracket(match[1]!).replace(/&amp;/g, '&')
+      pattern.lastIndex = 0
+      for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+        const path = beforeUnopenedBracket(match[1]!)
+        // The search goes on from the end of the path that was kept. What a closing bracket cut off can hold the next
+        // path, as two `url()` in minified CSS do.
+        pattern.lastIndex = match.index + match[0].length - (match[1]!.length - path.length)
+        const request = path.replace(/&amp;/g, '&')
         const file = request.split(/[?#]/)[0]!
         if (!found.has(file)) found.set(file, request)
       }
