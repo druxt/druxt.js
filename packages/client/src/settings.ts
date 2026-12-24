@@ -1,4 +1,4 @@
-import type { DruxtClientOptions, DruxtConnectionConfig, DruxtConsumer } from './types'
+import type { DruxtAuthOptions, DruxtClientOptions, DruxtConnectionConfig, DruxtConsumer } from './types'
 
 /**
  * The settings Druxt's modules read.
@@ -13,9 +13,14 @@ export interface DruxtSettings {
   [module: string]: unknown
 }
 
+// The client's options without `auth`. `Omit` would lose the declared keys, as the interface has an index signature.
+type OptionsWithoutAuth = { [K in keyof DruxtClientOptions as K extends 'auth' ? never : K]: DruxtClientOptions[K] }
+
 /** The flat shape a site writes: the client's options and the module settings together. */
-export type DruxtConfig = DruxtClientOptions & DruxtSettings & {
+export type DruxtConfig = OptionsWithoutAuth & DruxtSettings & {
   baseUrl: string
+  /** The browser's OAuth options. The `clientId` may be left out: `build.auth` can name the Consumer. */
+  auth?: Partial<DruxtAuthOptions> | { type: false }
   /** The Consumer's credentials, for build-time and server reads. */
   build?: {
     auth?: Partial<{ clientId: string, clientSecret: string, scope: string, username: string, password: string }>

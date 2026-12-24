@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DruxtClient, normalEndpoint, clearHttpCache, trimEndSlashes, trimStartSlashes } from '../../packages/client/src'
+import { DruxtClient, normalEndpoint, clearHttpCache, omittedResources, trimEndSlashes, trimStartSlashes } from '../../packages/client/src'
 import type { DruxtFetch } from '../../packages/client/src'
 import { BASE_URL, drupal, index, json, requested } from './fake-drupal'
 
@@ -144,6 +144,11 @@ describe('URL building', () => {
       .addPageLimit(5)
     const url = client.buildQueryUrl('/jsonapi/node/article', params.getQueryObject())
     expect(decodeURIComponent(url)).toBe(`/jsonapi/node/article?${decodeURIComponent(params.getQueryString())}`)
+  })
+
+  it('writes a bigint, as a node ID too large for a number can be', () => {
+    const url = client.buildQueryUrl('/jsonapi/node/article', { 'page[limit]': 5n, 'filter': { nid: 9007199254740993n } })
+    expect(decodeURIComponent(url)).toBe('/jsonapi/node/article?page[limit]=5&filter[nid]=9007199254740993')
   })
 
   it('encodes an object, repeating the key for each value of an array', () => {
@@ -828,6 +833,13 @@ describe('the request hook', () => {
     ])
   })
 
+  it('passes a listener none of a URL that does not parse, as its secrets cannot be found', async () => {
+    const urls: string[] = []
+    const client = new DruxtClient('http://editor:hunter2@', { fetch: async () => { throw new TypeError('Failed to parse URL') }, onRequest: (event) => { urls.push(event.url) } })
+    await expect(client.request('/oauth/token?refresh_token=r1')).rejects.toThrow()
+    expect(urls).toEqual(['(a URL that does not parse)', '(a URL that does not parse)'])
+  })
+
   it('marks a response Drupal omitted resources from, with Drupal\'s reason, in the listener\'s end event', async () => {
     const detail = 'Some resources have been omitted because of insufficient authorization.'
     const { fetch } = drupal({ 'GET /jsonapi/view/view': { data: [], meta: { omitted: { detail, links: {} } } }, 'GET /jsonapi/node/page': { data: [] } })
@@ -839,6 +851,16 @@ describe('the request hook', () => {
       expect.objectContaining({ url: `${BASE_URL}/jsonapi/view/view`, status: 200, omitted: detail }),
       expect.not.objectContaining({ omitted: expect.anything() }),
     ])
+  })
+
+  it('leaves out a withheld resource whose link does not parse, and still answers the read', async () => {
+    const detail = 'Some resources have been omitted because of insufficient authorization.'
+    const links = { help: { href: 'https://www.drupal.org/docs' }, a: { href: `${BASE_URL}/jsonapi/view/view/v1` }, b: { href: 'http://' } }
+    const omitted = { data: [], meta: { omitted: { detail, links } } }
+    expect(omittedResources(omitted)).toEqual({ detail, resources: [{ type: 'view--view', id: 'v1' }] })
+    const { fetch } = drupal({ 'GET /jsonapi': index('', ['view--view']), 'GET /jsonapi/view/view': omitted })
+    const client = new DruxtClient(BASE_URL, { fetch, logger: { info: () => {}, warn: () => {} }, warnOmitted: true })
+    expect((await client.getCollection('view--view')).data).toEqual([])
   })
 
   it('warns once per resource type, when asked, naming the type and quoting Drupal\'s reason', async () => {
