@@ -27,7 +27,9 @@ const PATTERNS: Array<{ name: string, test: RegExp, allowed: Record<string, stri
 ]
 
 /** The offending lines of a source file, as `name:line`. */
-const violations = (file: string, source: string): string[] => {
+const violations = (path: string, source: string): string[] => {
+  // The allowed files are written with slashes. Windows writes a path with backslashes.
+  const file = path.replaceAll('\\', '/')
   const found: string[] = []
   source.split('\n').forEach((text, index) => {
     for (const { name, test, allowed } of PATTERNS) {
@@ -54,6 +56,7 @@ describe('the settings guard', () => {
     expect(violations('packages/router/src/runtime/x.ts', 'const a = nuxtApp.$druxt.settings')).toHaveLength(1)
     expect(violations('packages/router/src/runtime/x.ts', 'const a = this.$druxt.settings!.router')).toHaveLength(1)
     expect(violations('packages/core/src/runtime/settings.ts', 'config.public.druxt')).toEqual([])
+    expect(violations('packages\\core\\src\\runtime\\settings.ts', 'config.public.druxt')).toEqual([])
   })
 
   it('keeps every module runtime off the raw public config and the client settings', () => {
