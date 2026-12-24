@@ -75,6 +75,14 @@ describe('the access token', () => {
     expect(requested(calls)).toEqual([`GET ${ARTICLE}`])
   })
 
+  it('is expired at once with an expires_in of 0, which is not a missing one', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const client = signedIn(drupal({}).fetch)
+    client.auth.setTokens({ access_token: 'spent', refresh_token: 'refresh-1', expires_in: 0 })
+    expect(client.auth.storage.get(AUTH_STORAGE_KEYS.expiresAt)).toBe(String(Date.now()))
+    expect(client.auth.expired).toBe(true)
+  })
+
   it('replaces a client Authorization header of any case, sending one', async () => {
     const { fetch, calls } = simpleOauth(() => true)
     const client = signedIn(fetch)
@@ -675,6 +683,26 @@ describe('refresh and retry', () => {
     expect(calls.map((call) => call.headers.Authorization)).toEqual(['Bearer access-1'])
   })
 
+  it('keeps a session signed in again with the same token while a read was pending, as it is another session', async () => {
+    let refuse = () => {}
+    const { fetch, calls } = drupal({
+      [`GET ${ARTICLE}`]: (call) => (call.headers.Authorization
+        ? new Promise<Response>((resolve) => { refuse = () => resolve(json({ errors: [{ title: 'Unauthorized' }] }, 401)) })
+        : json(article)),
+    })
+    const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } }) as DruxtClient & { auth: DruxtAuth }
+    client.auth.setTokens({ access_token: 'access-1' })
+    const read = client.request(ARTICLE)
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    // A site's own token route can hand the same token over again. The storage then holds what it held as the read left.
+    client.auth.setTokens({ access_token: 'access-1' })
+    refuse()
+    // The read's 401 stands, and the session stored since is kept: the read is not repeated as the anonymous visitor.
+    await expect(read).rejects.toMatchObject({ response: { status: 401 } })
+    expect(client.auth.loggedIn).toBe(true)
+    expect(calls.map((call) => call.headers.Authorization)).toEqual(['Bearer access-1'])
+  })
+
   it('shares one refresh between concurrent requests', async () => {
     const { fetch, calls } = simpleOauth((authorization) => authorization === 'Bearer access-2')
     const client = signedIn(fetch)
@@ -1072,6 +1100,14 @@ describe('a session the site\'s server holds', () => {
     expect(sessionClient(drupal({}).fetch, marker(String(Date.now() - 1000)).storage).auth.expired).toBe(true)
     expect(sessionClient(drupal({}).fetch, marker(String(Date.now() + 1000)).storage).auth.expired).toBe(false)
     expect(sessionClient(drupal({}).fetch, marker('on').storage).auth.expired).toBe(false)
+  })
+
+  it('takes an expires_in of 0 as an expiry, so its marker is no marker with none', () => {
+    const { values, storage } = marker()
+    const client = sessionClient(drupal({}).fetch, storage)
+    client.auth.setTokens({ access_token: '', expires_in: 0 })
+    expect(values.get(AUTH_STORAGE_KEYS.session)).not.toBe('on')
+    expect(client.auth.expired).toBe(true)
   })
 
   it('signs in through the site\'s token route, keeping no token, only the marker', async () => {

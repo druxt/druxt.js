@@ -29,9 +29,9 @@ export const indexPath = (href: string, baseUrl: string): string => {
     return `/${link.pathname.slice(root.length).replace(/^\/+/, '')}${link.search}`
   }
 
-  // The link is outside the base URL's path, so it keeps its own path on the base URL's host.
-  const origin = /^https?:\/\//.test(baseUrl) ? base.origin : ''
-  return `${origin}${origin ? link.pathname : link.pathname.replace(/^\/+/, '/')}${link.search}`
+  // The link is outside the base URL's path, as when a proxy in front of Drupal takes that path off. Its own path goes
+  // under the base URL, as in 1.x. An absolute URL here would leave the site's proxy and the session's token behind.
+  return `${link.pathname.replace(/^\/+/, '/')}${link.search}`
 }
 
 /**
