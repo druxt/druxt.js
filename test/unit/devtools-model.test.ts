@@ -154,6 +154,18 @@ describe('the model\'s module extensions', () => {
     expect(devtools.snapshot().sections.map((section) => section.id)).toEqual(['route'])
   })
 
+  // A caller may reuse one object for several actions. The registration is for the id it had when it was made.
+  it('withdraws the action it registered, whatever the caller\'s object says by then', async () => {
+    const devtools = createDruxtDevtools()
+    devtools.emit({ type: 'section', section: { id: 'views', label: 'Views', blocks: [] } })
+    const action = { id: 'views:clear', label: 'Clear the cache', section: 'views' }
+    const withdraw = devtools.registerAction(action, () => 'Cleared.')
+    action.id = 'views:other'
+    withdraw()
+    expect(devtools.snapshot().sections.flatMap((section) => section.actions)).toEqual([])
+    await expect(devtools.runAction('views:clear')).rejects.toThrow('No Druxt devtools action "views:clear".')
+  })
+
   it('keeps an action registered again with the same handler when the first registration is withdrawn', async () => {
     const devtools = createDruxtDevtools()
     devtools.emit({ type: 'section', section: { id: 'views', label: 'Views', blocks: [] } })

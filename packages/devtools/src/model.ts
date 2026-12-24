@@ -487,11 +487,14 @@ export function createDruxtDevtools(): DruxtDevtoolsChannel {
       // An object marks this registration. The handler cannot, because a later registration under the same id may
       // pass the same function.
       const registration = {}
-      handlers.set(action.id, handler)
-      registrations.set(action.id, registration)
+      // The id is read once. A caller may reuse its object for another action, and this registration is for the id
+      // the object had when it was made.
+      const { id } = action
+      handlers.set(id, handler)
+      registrations.set(id, registration)
       this.emit({ type: 'action', action })
       return () => {
-        if (registrations.get(action.id) === registration) this.emit({ type: 'action:removed', id: action.id })
+        if (registrations.get(id) === registration) this.emit({ type: 'action:removed', id })
       }
     },
     async runAction(id) {

@@ -734,6 +734,53 @@ describe('refresh and retry', () => {
     expect(requested(calls)).toEqual(['POST /api/password-token', 'POST /api/password-token', `GET ${ARTICLE}`])
     expect(form(calls[1])).toEqual({ grant_type: 'refresh_token', refresh_token: 'refresh-2', client_id: 'druxt-password', client_secret: 'secret' })
   })
+
+  // Tokens a site hands over are a new session, and it was not the last session's Consumer that issued them.
+  it('refreshes tokens a site handed over as the client\'s own Consumer, whichever issued the session before', async () => {
+    const { fetch, calls } = drupal({
+      'POST /api/password-token': () => json({ access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 300 }),
+      'POST /oauth/token': () => json({ access_token: 'access-4', refresh_token: 'refresh-4', expires_in: 300 }),
+      [`GET ${ARTICLE}`]: article,
+    })
+    const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt', passwordClientId: 'druxt-password', clientSecret: 'secret', passwordTokenUrl: '/api/password-token' } })
+    await client.auth!.loginWithPassword({ username: 'editor', password: 'correct horse' })
+    client.auth!.setTokens({ access_token: 'access-3', refresh_token: 'refresh-3', expires_in: 300 })
+    expect(client.auth!.storage.get(AUTH_STORAGE_KEYS.clientId)).toBeUndefined()
+    expire(client)
+    await client.request(ARTICLE)
+    expect(requested(calls)).toEqual(['POST /api/password-token', 'POST /oauth/token', `GET ${ARTICLE}`])
+    expect(form(calls[1])).toEqual({ grant_type: 'refresh_token', refresh_token: 'refresh-3', client_id: 'druxt' })
+    // A refresh's answer keeps the Consumer that issued the session, and a Consumer given with the tokens is kept.
+    client.auth!.setTokens({ access_token: 'access-5' }, 'druxt-password')
+    client.auth!.setTokens({ access_token: 'access-6' }, undefined, true)
+    expect(client.auth!.storage.get(AUTH_STORAGE_KEYS.clientId)).toBe('druxt-password')
+  })
+
+  // A 307 or a 308 would send the form again, with the user's password or the Consumer's secret, wherever it points.
+  it('follows no redirect from the token endpoint, for a sign-in or for a refresh', async () => {
+    const inits: RequestInit[] = []
+    const fake = drupal({
+      'POST /oauth/token': () => new Response(null, { status: 307, headers: { Location: 'http://elsewhere.test/oauth/token' } }),
+      [`GET ${ARTICLE}`]: article,
+    })
+    const fetch: DruxtFetch = (url, init) => {
+      inits.push(init as RequestInit)
+      return fake.fetch(url, init)
+    }
+    const fresh = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } })
+    await expect(fresh.auth!.loginWithPassword({ username: 'editor', password: 'pw' })).rejects.toMatchObject({ response: { status: 307 } })
+    expect(inits.map((init) => init.redirect)).toEqual(['manual'])
+    expect(fresh.auth!.loggedIn).toBe(false)
+
+    // A refresh that is answered with a redirect has failed, and was not refused: the session is kept.
+    const client = signedIn(fetch)
+    expire(client)
+    await client.request(ARTICLE)
+    expect(client.auth.loggedIn).toBe(true)
+    expect(requested(fake.calls)).toEqual(['POST /oauth/token', 'POST /oauth/token', `GET ${ARTICLE}`])
+    // The token requests alone: a read follows a redirect as before.
+    expect(inits.map((init) => init.redirect)).toEqual(['manual', 'manual', undefined])
+  })
 })
 
 describe('DruxtAuth', () => {

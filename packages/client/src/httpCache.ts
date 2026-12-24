@@ -339,7 +339,8 @@ export const derive = <T>(name: string, entries: Array<HttpCacheEntry | undefine
   if (!entries.length || entries.some((entry) => !entry)) return build()
   const all = entries as HttpCacheEntry[]
   const values = derived.get(all[0]!) || {}
-  const kept = values[name]
+  // A value may have any name, one that every object inherits a member of too, such as `constructor`.
+  const kept = Object.prototype.hasOwnProperty.call(values, name) ? values[name] : undefined
   const same = kept && kept.entries.length === all.length && kept.entries.every((entry, i) => entry === all[i])
   if (same) return kept.value as T
   const value = build()
