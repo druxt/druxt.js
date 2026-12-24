@@ -617,19 +617,24 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   // Runs the pipeline for a miss, past Nuxt's cache. A refresh during hydration, or a refresh of shared prerender
   // data, would answer with the very entry that missed.
   //
-  // The run carries its key. A read that ends after the inputs or the language moved on is dropped. The pipeline has
-  // by then put the state its hooks set back from the current entry.
+  // The run carries its key and its number. A read that ends after the inputs or the language moved on is dropped, and
+  // so is one that ends after a newer run for the same key, such as a refresh. The pipeline has by then put the state
+  // its hooks set back from the current entry.
   const rerun = async (): Promise<void> => {
     missed = false
     const key = dataKey()
+    const reading = pipeline()
+    // The pipeline counts its run before its first `await`.
+    const run = runs
+    const current = (): boolean => run === runs && dataKey() === key
     try {
-      const result = await pipeline()
-      if (dataKey() !== key) return
+      const result = await reading
+      if (!current()) return
       asyncData.data.value = result
       // As Nuxt's own run does: the error of a read before this one is not this one's.
       asyncData.error.value = undefined
     } catch (err) {
-      if (dataKey() !== key) return
+      if (!current()) return
       asyncData.error.value = err as typeof asyncData.error.value
     }
   }

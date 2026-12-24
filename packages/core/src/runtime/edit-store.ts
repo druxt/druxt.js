@@ -443,6 +443,10 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
           delete drafts[key]
           openings.delete(key)
           openings.set(next.key, opening!)
+          // The editors that hold it hold it under its new key.
+          const held = holders.get(key)
+          holders.delete(key)
+          for (const holder of held || []) hold(next.key, holder)
         }
         drafts[next.key] = next
       }

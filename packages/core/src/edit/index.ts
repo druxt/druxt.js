@@ -498,8 +498,9 @@ export function rebaseDraft(draft: DruxtDraft, pristine: DruxtEditResource): Dru
  * - A sent field that was set back to its old value while the write ran keeps that value, as an edit.
  *
  * Without one, the destination staged the change elsewhere. Drupal does not hold the edits, so they stay. The draft is
- * `staged` when it still holds what was sent. A draft that changed while the write ran is `idle`, so a batch save
- * sends the edits it then has. One set back to the pristine resource has none, and the destination keeps what it took.
+ * `staged` when it still holds what was sent, and has no other edit that it may send. A draft that changed while the
+ * write ran is `idle`, and so is one with an edit the save's `fields` left out. A batch save then sends the edits it
+ * has. One set back to the pristine resource has none, and the destination keeps what it took.
  *
  * @param draft - The draft, as it was while saving.
  * @param sent - What the save sent.
@@ -509,8 +510,14 @@ export function rebaseDraft(draft: DruxtDraft, pristine: DruxtEditResource): Dru
  */
 export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: DruxtEditResource, fields?: string[]): DruxtDraft {
   const done = { status: 'saved' as const, pending: null, errors: {}, revision: draft.revision + 1 }
-  // The destination holds what was sent. A draft that would send something else now was changed since.
-  if (!saved) return { ...draft, ...done, status: asJson(draftPayload(draft, fields)) === asJson(sent) ? 'staged' : 'idle' }
+  if (!saved) {
+    // The destination holds what was sent. A draft that would send something else now was changed since.
+    const same = asJson(draftPayload(draft, fields)) === asJson(sent)
+    // The save may have been for some of the fields. An edit to another one, which the draft may send, has gone nowhere.
+    const own = draftPayload(draft)
+    const left = draft.dirty.some((field) => (['attributes', 'relationships'] as const).some((part) => field in own[part] && !(field in sent[part])))
+    return { ...draft, ...done, status: same && !left ? 'staged' : 'idle' }
+  }
   const pristine = editResource({ ...saved, type: draft.type })
   const id = pristine.id || draft.id
   // An edit equal to what was sent is now Drupal's, so it is cleared. An edit made since then stays.
