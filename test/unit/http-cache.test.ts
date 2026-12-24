@@ -343,6 +343,16 @@ describe('cachedRequest', () => {
     expect(kept()).toHaveLength(1)
   })
 
+  // The cookies a site's server sets when it holds the session. They are credentials whatever the session cookie is named.
+  it('a request with one of Druxt\'s token cookies is sent, and neither reads nor fills the cache', async () => {
+    const send = sender()
+    await cachedRequest(options, request({ cookie: 'druxt.auth.access_token=abc' }), send)
+    await cachedRequest(options, request({ cookie: 'theme=dark; druxt.auth.refresh_token=def' }), send)
+    await cachedRequest({ ...options, sessionCookie: 'site_session' }, request({ cookie: 'druxt.auth.access_token=abc' }), send)
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(kept()).toHaveLength(0)
+  })
+
   describe('probation', () => {
     // An answer of 50 bytes takes about 1,200 with its URL, headers and fixed
     // cost: room for one unread, and for many that have been read.
@@ -501,6 +511,29 @@ describe('forgetHttpCache', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  // A removal is remembered for five minutes. A read that takes longer can't tell whether one happened meanwhile.
+  it('keeps out the answer to a request still in flight once a removal of its URL is no longer remembered', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      let release: (() => void) | undefined
+      const slow = vi.fn(() => new Promise<HttpCacheResponse>((resolve) => {
+        release = () => resolve({ status: 200, headers: { 'cache-control': 'public, max-age=300' }, body: '"before the write"' })
+      }))
+      const inFlight = cachedRequest(options, request(), slow)
+      while (!release) await new Promise((resolve) => setImmediate(resolve))
+      forgetHttpCache('content', () => true)
+      vi.setSystemTime(Date.now() + 5 * 60 * 1000 + 1)
+      release!()
+      expect((await inFlight).entry).toBeUndefined()
+
+      const send = sender({ body: '"after the write"' })
+      expect((await cachedRequest(options, request(), send)).body).toBe('"after the write"')
+      expect(send).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('removes nothing from an area that does not exist', () => {
     expect(forgetHttpCache('menu', () => true)).toBe(0)
   })
@@ -522,6 +555,9 @@ describe('hasCredentials', () => {
     [{ cookie: '_ga=1; OTHER0123abc=1' }, undefined, false],
     [{ cookie: 'site=1' }, 'site', true],
     [{ cookie: 'SESS0123abc=1' }, 'site', false],
+    [{ cookie: 'druxt.auth.access_token=abc' }, undefined, true],
+    [{ cookie: 'theme=dark; druxt.auth.refresh_token=def' }, 'site', true],
+    [{ cookie: 'druxt_auth_access_token=abc' }, undefined, false],
     [{}, undefined, false],
   ])('%j with the pattern %s: %s', (headers, pattern, expected) => {
     expect(hasCredentials(headers, pattern)).toBe(expected)

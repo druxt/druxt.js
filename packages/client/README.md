@@ -41,13 +41,13 @@ Create a client with `new DruxtClient(baseUrl, options)`. The base URL is requir
 | `get(url, options?)`                                       | Sends a GET request. It uses the server cache when that is on.  | The HTTP response                        |
 | `request(url, options?)`                                   | Sends any request, as the signed-in user when there is one.     | The HTTP response                        |
 | `buildQueryUrl(url, query?)`                               | Adds a query to a URL.                                          | The URL                                  |
-| `url(path)`                                                | Joins a path to the Drupal base URL.                            | The absolute URL                         |
+| `url(path)`                                                | Joins a path to the Drupal base URL, or to the proxy's.         | The absolute URL, or a path on a server  |
 | `urlPrefix(prefix?)`                                       | Gets the URL prefix for a langcode, from the `prefixes` option. | The prefix                               |
 | `addHeaders(headers)`                                      | Adds headers to every request.                                  | Nothing                                  |
 | `onRequest(listener)`                                      | Listens to the start and end of each request.                   | A function that stops listening          |
 | `clearCache()`                                             | Empties the index and the server cache.                         | Nothing                                  |
 | `cacheLifetime(document)`                                  | Tells how long a fetched document may still be cached.          | Seconds, or `0`                          |
-| `checkPermissions(response)`                               | Throws when Drupal omitted resources for lack of permissions.   | Nothing                                  |
+| `checkPermissions(response)`                               | Throws when Drupal omitted resources and named a permission.    | Nothing                                  |
 | `error(error, context?)`                                   | Throws a formatted error for a failed request.                  | Never returns                            |
 
 The arguments mean the same in every method:
@@ -82,7 +82,8 @@ A method throws a `TypeError` when a required argument, such as `type` or `id`, 
 Notes on the options:
 
 - The client's `Authorization`, `Proxy-Authorization` and `Cookie` headers are sent only to Drupal's origin, as the access token is. A header passed to one request, in its own options, is sent as given.
-- An `onRequest` listener gets each request's method and URL when it starts, and its status and duration when it ends. It never gets headers or a body. The URL has no user name or password, and the values of the `token`, `access_token`, `code`, `password` and `client_secret` query keys are emptied.
+- With `proxy.api`, `url()` joins a path to the page's origin. A server has no page, so there it returns the path alone, under `proxy.base`.
+- An `onRequest` listener gets each request's method and URL when it starts, and its status and duration when it ends. When the response never came, or its body could not be read, the request ends as `failed`. It never gets headers or a body. The URL has no user name or password, and the values of the `token`, `access_token`, `code`, `password` and `client_secret` query keys are emptied.
 - The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.
 
 ## JSON:API index
@@ -110,7 +111,7 @@ It works at the HTTP layer: it reads each request as it is sent, and Drupal's `C
 | `cache.sessionCookie` | `string`   | `S?SESS[0-9a-f]+` | A pattern for the name of the session cookie.                                   |
 | `cache.vary`          | `string[]` | None              | Request headers that change Drupal's answer when its `Vary` does not name them. |
 
-- Only a response to a request without credentials is kept. A client that sends an `Authorization` header, a session cookie or an `Origin` header, or that is signed in, does not use the cache.
+- Only a response to a request without credentials is kept. A client that sends an `Authorization` header, a session cookie or an `Origin` header, or that is signed in, does not use the cache. The cache reads the headers the client sends. It can't see a credential that a `fetch` of your own adds, so leave the cache off for a client with such a `fetch`.
 - A response is kept for as long as its `Cache-Control` lets a shared cache keep it.
 - With `cache.content`, a `get()` is kept when Drupal answers with a 200 whose body is a JSON object or array. A request with its own headers or body is not kept, because they could change the response.
 - A read with `bypassCache` goes to Drupal. Its answer replaces the entry when it may be kept. Any other answer removes the entry, as a 404 does. A server error, or a request that fails because Drupal can't be reached, leaves the entry.
@@ -148,7 +149,7 @@ With `auth.session`, the site's server stores the tokens in httpOnly cookies and
 
 - `get()` and the resource methods throw a formatted error when a request fails. Its message has the status, the URL and the detail of Drupal's first JSON:API error. The response is on `error.response`.
 - `request()` throws for any status but a 2xx. Pass `validateStatus` in its options to choose which statuses throw.
-- `checkPermissions(response)` throws a `DruxtPermissionsError` when Drupal omitted resources for lack of permissions. Its `permissions` lists the permissions Drupal named.
+- `checkPermissions(response)` throws a `DruxtPermissionsError` when Drupal omitted resources and named the permissions they need. Its `permissions` lists them. When Drupal names none, it doesn't throw, so read `omittedResources()` to see what is missing.
 - `isSuperseded(error)` tells an error for a replaced session from a failure. See [Auth](#auth).
 
 Drupal can omit resources from a response without an error, as it does for lack of permission:

@@ -882,6 +882,19 @@ describe('the request hook', () => {
     await expect(client.request('/x')).rejects.toThrow('fetch failed')
     expect(ends).toEqual([{ type: 'end', id: 1, method: 'GET', url: 'https://drupal.test/x', duration: expect.any(Number), failed: true }])
   })
+
+  it('ends a request whose response came and whose body could not be read, with its status and as failed', async () => {
+    // The headers arrive, then the connection drops: the body's stream fails as it is read.
+    const fetch: DruxtFetch = vi.fn(async () => new Response(new ReadableStream({ pull(controller) { controller.error(new TypeError('terminated')) } }), { status: 200 }))
+    const client = new DruxtClient(BASE_URL, { fetch })
+    const events: unknown[] = []
+    client.onRequest((event) => { events.push(event) })
+    await expect(client.request('/x')).rejects.toThrow('terminated')
+    expect(events).toEqual([
+      { type: 'start', id: 1, method: 'GET', url: `${BASE_URL}/x` },
+      { type: 'end', id: 1, method: 'GET', url: `${BASE_URL}/x`, status: 200, duration: expect.any(Number), failed: true },
+    ])
+  })
 })
 
 describe('headers', () => {

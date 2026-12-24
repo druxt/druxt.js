@@ -2,4 +2,6 @@
 '@druxt/client': major
 ---
 
-feat(#979)!: a resource URL for a type the JSON:API index does not list now keeps the language prefix, and `getCollection` fetches that fallback URL instead of returning `false`.
+feat(#979)!: `getCollection()` and `getCollectionAll()` read a type the JSON:API index does not list from its conventional URL, under the language prefix.
+
+On 1.x both returned `false` for such a type.
