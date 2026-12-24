@@ -188,10 +188,15 @@ export function resolveSiteLink(url: string, { hosts = [], basePath, fileUrl }: 
   return { to: `${target.pathname}${target.search}${target.hash}` }
 }
 
-// A comment, an element whose content is text (its tag, then its name and the content), or any other tag. A quoted value
-// is read whole, so a `>` inside one does not end the tag. Text between tags is not part of one, so words in it that look
-// like an attribute are left alone. A comment or a text element with no end runs to the end of the markup.
-const MARKUP = /<!--[\s\S]*?(?:-->|$)|(<(script|style|textarea)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(?=<\/\2[\s/>]|$)|<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi
+// A comment, a self-closed tag, an element whose content is text (its tag, then its name and the content), or any other
+// tag. A quoted value is read whole, so a `>` inside one does not end the tag. Text between tags is not part of one, so
+// words in it that look like an attribute are left alone. A comment or a text element with no end runs to the end of the
+// markup.
+//
+// - HTML closes a comment at `-->` and at `--!>`. It reads `<!-->` and `<!--->` as whole comments.
+// - A self-closed `<script/>` or `<style/>` has no text in an SVG. HTML gives it text, but there it is a mistake in the
+//   markup. Reading it as closed in both keeps the files after an SVG's.
+const MARKUP = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*\/>|(<(script|style|textarea)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(?=<\/\2[\s/>]|$)|<[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi
 
 // An attribute and its value, from the space before it. The value runs to the quote that opened it, so a file name may
 // hold the other quote, and words in the value that look like an attribute are not read as one.
