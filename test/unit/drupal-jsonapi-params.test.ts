@@ -36,6 +36,22 @@ describe('getDrupalJsonApiParams()', () => {
     expect(getDrupalJsonApiParams('include[0]=uid').getQueryObject()).toMatchObject({ include: 'uid' })
   })
 
+  it('reads a query that has getQueryString() alone, as the client does', () => {
+    // The client takes anything with getQueryString(). The library looks for getQueryObject(), and read such a query as empty.
+    const source = { getQueryString: () => 'include=uid&filter[status]=1' }
+    expect(getDrupalJsonApiParams(source).getQueryObject()).toMatchObject({ include: 'uid', filter: { status: '1' } })
+    // Two of them are two queries, so the store keeps a collection for each.
+    expect(getDrupalJsonApiParams({ getQueryString: () => 'filter[status]=0' }).getQueryString()).not.toBe(getDrupalJsonApiParams(source).getQueryString())
+    expect(getDrupalJsonApiParams({ getQueryString: () => 'include[]=uid&include[]=field_tags' }).getQueryObject()).toMatchObject({ include: 'uid,field_tags' })
+    // A params object is read through its query object, as before.
+    expect(getDrupalJsonApiParams(params()).getQueryString()).toBe(params().getQueryString())
+  })
+
+  it('reads a query string with a leading question mark, as the client does', () => {
+    expect(getDrupalJsonApiParams('?include=uid&sort=-created').getQueryObject()).toMatchObject({ include: 'uid', sort: '-created' })
+    expect(getDrupalJsonApiParams({ getQueryString: () => '?include=uid' }).getQueryObject()).toMatchObject({ include: 'uid' })
+  })
+
   it('leaves the query it was given as it was', () => {
     const query = { include: ['uid'], sort: ['-created'] }
     getDrupalJsonApiParams(query)

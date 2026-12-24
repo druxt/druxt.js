@@ -426,6 +426,32 @@ describe('index links', () => {
     await client.getCollection('node--page')
     expect(urls).toEqual([`${base}/jsonapi`, `${base}/jsonapi/node/article`, `${base}/jsonapi/node/page`])
   })
+
+  it('reads a link outside the base URL\'s path as a path under the base URL, as 1.x did', async () => {
+    // A proxy in front of Drupal serves it under /drupal and takes that path off. Drupal's links then lack it.
+    const base = 'https://example.test/drupal'
+    const { fetch, urls } = answer({ 'node--article': 'http://drupal:8080/jsonapi/node/article?resourceVersion=id%3A1', 'node--page': 'https://example.test//jsonapi/node/page' })
+    const client = new DruxtClient(base, { fetch })
+    expect(await client.getIndex()).toEqual({ 'node--article': { href: '/jsonapi/node/article?resourceVersion=id%3A1' }, 'node--page': { href: '/jsonapi/node/page' } })
+    await client.getCollection('node--article')
+    await client.getCollection('node--page')
+    expect(urls).toEqual([`${base}/jsonapi`, `${base}/jsonapi/node/article?resourceVersion=id%3A1`, `${base}/jsonapi/node/page`])
+  })
+
+  it('sends a link outside the base URL\'s path through the site\'s proxy, with the rest', async () => {
+    vi.stubGlobal('location', { origin: 'https://site.test' })
+    try {
+      const { fetch, urls } = answer({ 'node--article': 'http://drupal:8080/jsonapi/node/article' })
+      const client = new DruxtClient('https://example.test/drupal', { fetch, proxy: { api: true } })
+      expect(await client.getIndex('node--article')).toEqual({ href: '/jsonapi/node/article' })
+      await client.getCollection('node--article')
+      // No request goes to Drupal's own address: the page may not be able to reach it, and its token would not go.
+      expect(urls.filter((url) => url.startsWith('https://example.test'))).toEqual([])
+      expect(urls[1]).toBe(urls[0]!.replace(/\/jsonapi$/, '/jsonapi/node/article'))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe('the process cache', () => {
@@ -777,7 +803,12 @@ describe('the request hook', () => {
     const urls: string[] = []
     const client = new DruxtClient(BASE_URL, { fetch, onRequest: (event) => { if (event.type === 'start') urls.push(event.url) } })
     await client.request('/oauth/callback?code=abc&state=xyz&Access_Token=t1&password=p&client_secret=s&token=t2&page=2', { validateStatus: () => true })
-    expect(urls).toEqual([`${BASE_URL}/oauth/callback?code=&state=xyz&Access_Token=&password=&client_secret=&token=&page=2`])
+    // A refresh token and a code verifier are credentials too, when a caller puts one in a URL.
+    await client.request('/oauth/token?refresh_token=r1&code_verifier=v1&grant_type=refresh_token', { validateStatus: () => true })
+    expect(urls).toEqual([
+      `${BASE_URL}/oauth/callback?code=&state=xyz&Access_Token=&password=&client_secret=&token=&page=2`,
+      `${BASE_URL}/oauth/token?refresh_token=&code_verifier=&grant_type=refresh_token`,
+    ])
   })
 
   it('marks a response Drupal omitted resources from, with Drupal\'s reason, in the listener\'s end event', async () => {

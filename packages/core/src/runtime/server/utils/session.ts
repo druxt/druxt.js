@@ -170,7 +170,8 @@ export const cookieBytes = (name: string, value: string, options: Parameters<typ
  */
 export const setSession = (event: H3Event, tokens: DruxtSessionTokens, clientId: string, at = Date.now()): DruxtOversizedCookie | undefined => {
   const hidden = sessionCookieOptions(event, true)
-  const expiresAt = tokens.expires_in ? String(at + tokens.expires_in * 1000) : undefined
+  // An `expires_in` of 0 is an expiry, as the client reads it. Only a missing one means the token does not expire.
+  const expiresAt = tokens.expires_in != null ? String(at + tokens.expires_in * 1000) : undefined
   const cookies: [string, string, ReturnType<typeof sessionCookieOptions>][] = [
     [AUTH_STORAGE_KEYS.accessToken, tokens.access_token, hidden],
     ...(tokens.refresh_token ? [[AUTH_STORAGE_KEYS.refreshToken, tokens.refresh_token, hidden] as [string, string, typeof hidden]] : []),
