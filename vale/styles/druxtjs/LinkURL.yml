@@ -14,18 +14,157 @@ scope: raw
 script: |
   text := import("text")
   matches := []
+  fenced := []
   code := []
+
+  indent_of := func(line) {
+    m := text.re_find("^[ \t]*", line, 1)
+    if m == undefined {
+      return 0
+    }
+    return m[0][0].end
+  }
+
+  is_blank := func(line) {
+    return text.re_match("^[ \t\r]*$", line)
+  }
+
+  quote_depth := func(line) {
+    m := text.re_find("^((?: {0,3}> ?)+)", line, 1)
+    if m == undefined {
+      return 0
+    }
+    return len(text.re_find(">", m[0][1].text, -1))
+  }
+
+  list_indent := func(line) {
+    ind := indent_of(line)
+    m := text.re_find("^(?:[-+*]|[0-9]{1,9}[.)])(?:[ \t]+|$)", line[ind:], 1)
+    if m == undefined {
+      return -1
+    }
+    marker := m[0][0].text
+    last := marker[len(marker)-1:len(marker)]
+    if last == " " || last == "\t" {
+      return ind + len(marker)
+    }
+    return ind + len(marker) + 1
+  }
+
+  // Vale's fence ranges run unclosed container fences to the end of the file;
+  // stop those at the end of their blockquote or list container.
   if !is_undefined(fences) {
     for fence in fences {
-      code = append(code, [fence[0], fence[1]])
+      begin := fence[0]
+      end := fence[1]
+      row := -1
+      i := 0
+      for i < len(line_starts) {
+        if line_starts[i] == begin {
+          row = i
+        }
+        i = i + 1
+      }
+      container_end := len(scope)
+      if row >= 0 {
+        line := lines[row]
+        depth := quote_depth(line)
+        if depth > 0 {
+          i = row + 1
+          for i < len(lines) {
+            if quote_depth(lines[i]) < depth {
+              container_end = line_starts[i]
+              break
+            }
+            i = i + 1
+          }
+        } else {
+          li := list_indent(line)
+          if li < 0 && indent_of(line) > 0 {
+            ind := indent_of(line)
+            j := row - 1
+            for j >= 0 {
+              prev := lines[j]
+              if is_blank(prev) {
+                j = j - 1
+                continue
+              }
+              pl := list_indent(prev)
+              if pl > 0 && pl <= ind {
+                li = pl
+                break
+              }
+              if indent_of(prev) == 0 {
+                break
+              }
+              j = j - 1
+            }
+          }
+          if li > 0 {
+            i = row + 1
+            for i < len(lines) {
+              if !is_blank(lines[i]) && indent_of(lines[i]) < li {
+                container_end = line_starts[i]
+                break
+              }
+              i = i + 1
+            }
+          }
+        }
+      }
+      if container_end < end {
+        end = container_end
+      }
+      fenced = append(fenced, [begin, end])
     }
   }
-  inline := text.re_find("`+[^`\\n]*`+", scope, -1)
-  if !is_undefined(inline) {
-    for span in inline {
-      code = append(code, [span[0].begin, span[0].end])
+  for span in fenced {
+    code = append(code, span)
+  }
+
+  // A code span closes only on a backtick run of the same length, and not
+  // across a blank line or a fence.
+  runs := text.re_find("`+", scope, -1)
+  if !is_undefined(runs) {
+    open_begin := -1
+    open_end := 0
+    open_len := 0
+    for run in runs {
+      rb := run[0].begin
+      re := run[0].end
+      n := re - rb
+      in_fence := false
+      for span in fenced {
+        if rb >= span[0] && rb < span[1] {
+          in_fence = true
+        }
+      }
+      if in_fence {
+        open_begin = -1
+        continue
+      }
+      if open_begin >= 0 {
+        crossed := text.re_match("[\\r]?\\n[ \t]*[\\r]?\\n", scope[open_end:rb])
+        for span in fenced {
+          if span[0] > open_begin && span[0] < rb {
+            crossed = true
+          }
+        }
+        if crossed {
+          open_begin = -1
+        }
+      }
+      if open_begin < 0 {
+        open_begin = rb
+        open_end = re
+        open_len = n
+      } else if n == open_len {
+        code = append(code, [open_begin, re])
+        open_begin = -1
+      }
     }
   }
+
   label := "(?i)\\[\\s*(?:https?://|www\\.)[^\\]]*\\](?:\\(|\\[)|<a\\b[^>]*>\\s*(?:https?://|www\\.)[^<]*</a>"
   links := text.re_find(label, scope, -1)
   if links == undefined { links = [] }
