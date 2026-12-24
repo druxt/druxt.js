@@ -94,7 +94,12 @@ export const readDocumentCookie = (cookies: string, key: string): string | undef
  * const storage = sessionMarkerStorage(() => document.cookie, ref())
  */
 export const sessionMarkerStorage = (cookies: () => string, seen: { value: string | undefined }): AuthStorage & { sync: () => void } => {
-  const read = () => readDocumentCookie(cookies(), AUTH_STORAGE_KEYS.session)
+  // A server render that refreshes the session writes the marker through Nuxt's `useCookie`, which puts a string of
+  // digits in quotes. The expiry is read without them. With them it is no number, and the session never expires.
+  const read = () => {
+    const marker = readDocumentCookie(cookies(), AUTH_STORAGE_KEYS.session)
+    return marker === undefined ? undefined : /^"(\d+)"$/.exec(marker)?.[1] ?? marker
+  }
   seen.value = read()
   return {
     get: (key) => {
