@@ -26,6 +26,15 @@ describe('JsonApiIndexCache', () => {
     expect(fetchIndex).toHaveBeenCalledTimes(1)
   })
 
+  it('fetches the index for a prefix that every object has a member named after', async () => {
+    const { cache: index, fetchIndex } = cache()
+    // A site can map a language to any prefix. One such as `constructor` is no index until it is fetched.
+    for (const prefix of ['constructor', 'toString', '__proto__']) {
+      expect(await index.get(prefix)).toEqual(fetched(prefix).index)
+    }
+    expect(fetchIndex.mock.calls.map(([prefix]) => prefix)).toEqual(['constructor', 'toString', '__proto__'])
+  })
+
   it('retries after a failed fetch instead of keeping the failure', async () => {
     const fetchIndex = vi.fn<(prefix: string) => Promise<FetchedIndex>>().mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(fetched(''))
     const { cache: index } = cache(fetchIndex)
@@ -86,6 +95,25 @@ describe('JsonApiIndexCache', () => {
       expect(sent).toHaveLength(asked * 2)
     })
 
+    it('builds an index for each client\'s own prefixes, though both read the same kept responses', async () => {
+      // Drupal answers with links under /es. A client that knows `es` as a language's prefix takes it off a link.
+      const fetch: DruxtFetch = async () => json({ links: { 'node--page': { href: `${BASE_URL}/es/jsonapi/node/page` } } }, 200, PUBLIC)
+      const mapped = { prefixes: { en: '', es: 'es' } }
+      const href = async (options: object) => (await new DruxtClient(BASE_URL, { fetch, cache: {}, ...options }).getIndex('node--page'))?.href
+      clearHttpCache()
+      const withMap = await href(mapped)
+      clearHttpCache()
+      const without = await href({})
+      expect(withMap).not.toBe(without)
+      // Together, in either order, each gets what it gets alone.
+      for (const order of [[mapped, {}], [{}, mapped]]) {
+        clearHttpCache()
+        const hrefs: Array<string | undefined> = []
+        for (const options of order) hrefs.push(await href(options))
+        expect(hrefs).toEqual(order.map((options) => (options === mapped ? withMap : without)))
+      }
+    })
+
     it('keeps an index under the headers it was read with, whatever the client\'s headers become meanwhile', async () => {
       clearHttpCache()
       let answer = () => {}
@@ -96,7 +124,9 @@ describe('JsonApiIndexCache', () => {
       }
       const client = new DruxtClient(BASE_URL, { fetch, cache: {}, headers: { 'Accept-Language': 'en' } })
       const first = client.getIndex()
-      await vi.waitFor(() => expect(client.indexRequests).not.toEqual({}))
+      // The request has reached the transport. The index is asked for before the cache's libraries have loaded, so the
+      // client's own record of the fetch is there too early to wait on.
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0))
       client.addHeaders({ 'Accept-Language': 'es' })
       // A caller who joins the fetch now shares its answer, sent with the headers the client had before.
       const joined = client.getIndex()
@@ -116,10 +146,15 @@ describe('JsonApiIndexCache', () => {
     it('does not keep an index that was in flight when the index area was forgotten', async () => {
       clearHttpCache()
       let answer = () => {}
-      const fetch: DruxtFetch = () => new Promise<Response>((resolve) => { answer = () => resolve(json(drupalIndex(), 200, PUBLIC)) })
+      let asked = 0
+      const fetch: DruxtFetch = () => {
+        asked += 1
+        return new Promise<Response>((resolve) => { answer = () => resolve(json(drupalIndex(), 200, PUBLIC)) })
+      }
       const client = new DruxtClient(BASE_URL, { fetch, cache: {} })
       const first = client.getIndex()
-      await vi.waitFor(() => expect(client.indexRequests).not.toEqual({}))
+      // Until the request has reached the transport, there is no answer to give it.
+      await vi.waitFor(() => expect(asked).toBeGreaterThan(0))
       // A module that adds resource types is enabled, and the site forgets its index, while the fetch is answered.
       forgetHttpCache('index', () => true)
       answer()
