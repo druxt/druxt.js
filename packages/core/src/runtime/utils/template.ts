@@ -114,7 +114,10 @@ export function templatePath({ component, name }: DruxtTemplateRequest): string 
   const suffix = words(rest)
   const collapses = rest.toLowerCase() === 'index'
     || prefix.some((_, at) => prefix.slice(at).every((word, i) => suffix[i] === word))
-  return ['druxt', ...prefix, `${collapses ? name : rest}.vue`].join('/')
+  // Nuxt gives each word of a directory one capital letter. A module named with an acronym, such as DruxtAPI, is then
+  // not named by its directory, `druxt/api`, and its wrapper is written under its whole name too.
+  const named = `Druxt${prefix.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join('')}` === component
+  return ['druxt', ...prefix, `${collapses || !named ? name : rest}.vue`].join('/')
 }
 
 /**

@@ -60,30 +60,41 @@ export default defineComponent({
   slots: Object as SlotsType<{ default: Record<string, unknown> }>,
 
   computed: {
+    // The attributes the site set on the module, for this wrapper's element. With an element of the module's own,
+    // from the `wrapper` prop, they are on that element, and none is repeated here: an id is on one element.
+    moduleSiteAttrs(): Record<string, unknown> {
+      const module = this.druxtModule as DruxtModuleContext | null
+      return module && !module.ownElement?.value ? module.attrs : {}
+    },
+
     // The class, style and id set on the module or on this wrapper. Only an element can carry them.
     elementAttrs(): { id?: string, class?: ClassValue, style?: StyleValue } {
-      const module = this.druxtModule as DruxtModuleContext | null
-      const { id, style } = { ...this.moduleAttrs, ...this.$attrs, ...module?.attrs }
+      const { id, style } = { ...this.moduleAttrs, ...this.$attrs, ...this.moduleSiteAttrs }
       // The module's own classes, such as DruxtEntity's, joined with the site's. Each class appears once. As the
       // module's root, this wrapper's attributes already hold the site's classes.
-      const classes = [...new Set(normalizeClass([this.moduleAttrs?.class, this.$attrs.class, module?.attrs.class]).split(/\s+/).filter(Boolean))]
+      const classes = [...new Set(normalizeClass([this.moduleAttrs?.class, this.$attrs.class, this.moduleSiteAttrs.class]).split(/\s+/).filter(Boolean))]
       return { id: id === undefined || id === null ? undefined : String(id), class: classes.join(' '), style: style as StyleValue }
     },
 
     // The element's attributes, without any left empty. A server render would write an empty style as `style=""`.
     // The module's other attributes, such as DruxtEntity's `data-druxt-*` anchors, go on the element too.
+    //
+    // An attribute the site set is kept as the site wrote it. `false` and an empty string are values there, as in
+    // `aria-expanded="false"` and a bare `data-nosnippet`. Only a missing one is left out.
     elementBindings(): Record<string, unknown> {
       const { id, class: _class, style, ...others } = this.moduleAttrs || {}
       void id
       void _class
       void style
-      return Object.fromEntries(Object.entries({ ...this.elementAttrs, ...others }).filter(([, value]) => !isEmptyAttr(value)))
+      const site = { ...this.$attrs, ...this.moduleSiteAttrs }
+      return Object.fromEntries(Object.entries({ ...this.elementAttrs, ...others }).filter(([name, value]) => (
+        name in others && name in site ? value !== undefined && value !== null : !isEmptyAttr(value)
+      )))
     },
 
     // What the site set, on the module or on this wrapper. It keeps the element even with nothing in it.
     siteBindings(): Record<string, unknown> {
-      const module = this.druxtModule as DruxtModuleContext | null
-      return { ...bindings(this.$attrs), ...bindings(module?.attrs || {}) }
+      return { ...bindings(this.$attrs), ...bindings(this.moduleSiteAttrs) }
     },
 
     // The module's attributes, for the default slot. The `id` is left out, as only one element can have it.

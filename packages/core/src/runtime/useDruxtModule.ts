@@ -260,6 +260,15 @@ const asSlot = (slot: DruxtSlot): Slot => (props?: Record<string, unknown>) => {
  */
 const producedByApp = new WeakMap<object, { generation: number, results: WeakSet<DruxtModulePayload> }>()
 
+/**
+ * The read of the instance that is asking for a refresh, per app, while it asks.
+ *
+ * Nuxt keeps one handler for an entry that instances share: the handler of the instance that made the entry. That
+ * instance may have moved to other inputs since, or left the page. Nuxt calls the handler within `refresh()`, so the
+ * handler finds here whose read the refresh is.
+ */
+const askingByApp = new WeakMap<object, { read?: () => Promise<DruxtModulePayload> }>()
+
 /** What a module's name is read from: the component's `name`, or else the name `<script setup>` gets from its file. */
 interface ModuleType {
   name?: string
@@ -436,6 +445,11 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     store: useDruxtStore(),
     propsData: computed(() => ({ langcode: lang.value, ...contract.propsData?.(ctx), modelValue: model.value })),
     attrs: useAttrs(),
+    // As the render function works it out: the `wrapper` prop names a component, or gives a class, a style or props.
+    ownElement: computed(() => {
+      const option: WrapperOption = typeof props.wrapper === 'object' && props.wrapper ? props.wrapper : {}
+      return !!option.component || Object.values({ class: option.class, style: option.style, ...option.propsData }).some((value) => value !== undefined)
+    }),
     refresh: () => refresh(),
     wrapper: computed(() => resolved.value?.is),
     wrapperComponent: computed(() => {
@@ -551,10 +565,36 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   // `contract.watch()` builds is new on each run, and Vue compares watch sources by reference. Watching it directly
   // would run the pipeline again on every unrelated change too.
   const dataKey = (): string => moduleKey(name, lang.value, variant(), contract.key, contract.watch) ?? fallback()
-  const asyncData = useAsyncData(dataKey, pipeline, { dedupe: 'defer', watch: [lang, wantsWrapper, ...(contract.watch ? [() => JSON.stringify(contract.watch!())] : [])] })
+  const asking = (): { read?: () => Promise<DruxtModulePayload> } => {
+    let held = askingByApp.get(nuxtApp)
+    if (!held) {
+      held = {}
+      askingByApp.set(nuxtApp, held)
+    }
+    return held
+  }
+  // What Nuxt runs for an entry this instance made. Another instance that shares the entry may be the one asking for
+  // a refresh, and then the read is that instance's: its inputs, its hooks and its state.
+  const handler = (): Promise<DruxtModulePayload> => {
+    const held = asking()
+    const read = held.read
+    held.read = undefined
+    return read ? read() : pipeline()
+  }
+  const asyncData = useAsyncData(dataKey, handler, { dedupe: 'defer', watch: [lang, wantsWrapper, ...(contract.watch ? [() => JSON.stringify(contract.watch!())] : [])] })
   // The initial run defers, so instances that share a key share a fetch. An explicit refresh cancels, so a cache
-  // clear always starts a new run.
-  refresh = () => asyncData.refresh({ dedupe: 'cancel' })
+  // clear always starts a new run. The refresh is this instance's read, whichever instance made the entry.
+  refresh = () => {
+    const held = asking()
+    held.read = pipeline
+    try {
+      return asyncData.refresh({ dedupe: 'cancel' })
+    } finally {
+      // Nuxt has called the handler by now. When it did not, as for an entry it answers from its cache, no later run
+      // is taken for this one.
+      held.read = undefined
+    }
+  }
 
   // The render reads straight from the async data. During SSR, an immediate watcher runs once at setup and never
   // again. A separate ref set by such a watcher would stay null through the render that follows.
@@ -765,8 +805,9 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     if (ownsWrapper && payload.rootless && is !== 'DruxtWrapper') {
       const inner = h(registeredOrGlobal(is), { ...delivered, ...listeners }, renderSlots())
       // The site's other attributes, such as a role or aria and data attributes, go on the element too, because the
-      // wrapper has no root to take them. DruxtWrapper adds the site's class, id and style itself.
-      const site = Object.fromEntries(Object.entries(ctx.attrs).filter(([key]) => !['class', 'id', 'style'].includes(key) && !/^on[A-Z]/.test(key)))
+      // wrapper has no root to take them. DruxtWrapper adds the site's class, id and style itself. With an element of
+      // the module's own, Vue has put every one of them on that element, and none is repeated.
+      const site = element ? {} : Object.fromEntries(Object.entries(ctx.attrs).filter(([key]) => !['class', 'id', 'style'].includes(key) && !/^on[A-Z]/.test(key)))
       // The wrapper has no root to take the site's listeners either. With an element of the module's own, Vue puts
       // them on that. With none, they go on DruxtWrapper's element here, so each is heard once.
       const heard = element ? {} : Object.fromEntries(Object.entries(ctx.attrs).filter(([key]) => /^on[A-Z]/.test(key) && key !== 'onUpdate:modelValue'))

@@ -43,6 +43,12 @@ export interface DruxtModuleContext {
   /** The attributes set on the module. */
   attrs: Record<string, unknown>
   /**
+   * Whether the module renders an element of its own, as the `wrapper` prop asks for.
+   *
+   * Vue puts the attributes set on the module on that element. A wrapper then leaves them there.
+   */
+  ownElement: ComputedRef<boolean>
+  /**
    * The name of the wrapper the module resolved, such as `DruxtMenuMain`.
    *
    * It is `DruxtWrapper` when no wrapper of the site's or a module's matched. Undefined until the pipeline resolves.

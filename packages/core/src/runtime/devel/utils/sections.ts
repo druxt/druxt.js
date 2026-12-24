@@ -31,6 +31,9 @@ export const showSection = (channel: DruxtDevtoolsChannel, id: string, { label, 
   let blocks: DruxtDevtoolsBlock[]
   try {
     blocks = provider()
+    // The channel copies a section through JSON. Data that can't be copied, such as an object that holds itself, is
+    // this section's error. It would otherwise throw out of whoever told the channel, core's plugin among them.
+    JSON.stringify(blocks)
   } catch (error) {
     blocks = [{ type: 'pairs', items: { error: (error as Error)?.message || String(error) } }]
   }
@@ -52,5 +55,11 @@ export const refreshDevtoolsSections = (channel: DruxtDevtoolsChannel): void => 
 /** The module sections, by id. Only in development, in the browser. */
 export const sectionProviders = (): Map<string, SectionProvider> => (providers ||= new Map())
 
-/** The time now on the page's clock, in milliseconds, for a timeline event. */
-export const devtoolsTime = (): number => performance.now() - origin
+/**
+ * A moment on the page's clock, in milliseconds, for a timeline event.
+ *
+ * A moment before the page's start is the start: an event can be reported before core's plugin knows the start.
+ *
+ * @param at - The moment on the browser's clock, from `performance.now()`. Now, by default.
+ */
+export const devtoolsTime = (at = performance.now()): number => Math.max(0, at - origin)
