@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearServerClients, serverAuthConfig, serverAuthOptions, signedInClient } from '../../packages/core/src/runtime/server/signIn'
-import { BASE_URL, drupal, index, json } from './fake-drupal'
+import { BASE_URL, drupal, index, json, requested } from './fake-drupal'
 
 describe('serverAuthOptions()', () => {
   it('signs in with client credentials when a client id and secret are set', () => {
@@ -97,6 +97,47 @@ describe('signedInClient()', () => {
     expect(clients.size).toBe(0)
     await expect(signedInClient(clients, 'https://drupal.test', {}, credentials)).rejects.toThrow()
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('signs in again once Drupal has refused its token and the client has dropped the session', async () => {
+    let issued = 0
+    const { fetch, calls } = drupal({
+      'POST /oauth/token': () => json({ access_token: `token-${++issued}`, token_type: 'Bearer', expires_in: 300 }),
+      // Drupal refuses the first token, as it does once its keys are rotated or its database is restored.
+      'GET /jsonapi/node/page': (call) => (call.headers.Authorization === 'Bearer token-1' ? json({ errors: [{ status: '401', title: 'Unauthorized' }] }, 401) : json({ data: [] })),
+    })
+    const tokens = () => requested(calls).filter((call) => call === 'POST /oauth/token')
+    const clients = new Map()
+    const first = await signedInClient(clients, BASE_URL, { fetch }, credentials)
+    // With no refresh token the client reads again as a visitor, and forgets the session.
+    await first.request('/jsonapi/node/page')
+    expect(first.auth!.loggedIn).toBe(false)
+    expect(first.auth!.expired).toBe(false)
+
+    // Callers arriving together share the one new sign-in.
+    const [a, b] = await Promise.all([
+      signedInClient(clients, BASE_URL, { fetch }, credentials),
+      signedInClient(clients, BASE_URL, { fetch }, credentials),
+    ])
+    expect(a).toBe(first)
+    expect(b).toBe(first)
+    expect(first.auth!.loggedIn).toBe(true)
+    expect(tokens()).toHaveLength(2)
+
+    await first.request('/jsonapi/node/page')
+    expect(calls.at(-1)!.headers.Authorization).toBe('Bearer token-2')
+    // A session that is held is left alone.
+    await signedInClient(clients, BASE_URL, { fetch }, credentials)
+    expect(tokens()).toHaveLength(2)
+  })
+
+  it('asks for no token without credentials, however often it is called', async () => {
+    const { fetch, calls } = drupal({ 'GET /jsonapi/node/page': () => json({ data: [] }) })
+    const clients = new Map()
+    const first = await signedInClient(clients, BASE_URL, { fetch }, {})
+    expect(await signedInClient(clients, BASE_URL, { fetch }, {})).toBe(first)
+    await first.request('/jsonapi/node/page')
+    expect(requested(calls)).toEqual(['GET /jsonapi/node/page'])
   })
 })
 

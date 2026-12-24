@@ -8,6 +8,7 @@
 
 import type CachePolicyClass from 'http-cache-semantics'
 import type { LRUCache as LRUCacheClass } from 'lru-cache'
+import { DRUXT_TOKEN_COOKIE } from './cacheHeaders'
 
 /** Request or response headers, names in lower case. */
 export type HttpCacheHeaders = Record<string, string | string[] | undefined>
@@ -182,13 +183,14 @@ const write = (area: Area, url: string, read: HttpCacheEntry[], unread: HttpCach
  * Says whether a request's headers carry credentials.
  *
  * @param headers - The request headers, names in lower case.
- * @param sessionCookie - A pattern for the session cookie's name. Drupal's own when not set.
- * @returns True for an Authorization header or a Drupal session cookie.
+ * @param sessionCookie - A pattern for the session cookie's name. Drupal's own when not set. Druxt's token cookies
+ *   count whatever it is.
+ * @returns True for an Authorization header, a session cookie or one of Druxt's token cookies.
  */
 export const hasCredentials = (headers: HttpCacheHeaders, sessionCookie = DRUPAL_SESSION_COOKIE): boolean => {
   if (headers.authorization) return true
   const cookie = headers.cookie
-  return new RegExp(`(^|;\\s*)${sessionCookie}=`).test(Array.isArray(cookie) ? cookie.join('; ') : String(cookie || ''))
+  return new RegExp(`(^|;\\s*)(?:${sessionCookie}|${DRUXT_TOKEN_COOKIE})=`).test(Array.isArray(cookie) ? cookie.join('; ') : String(cookie || ''))
 }
 
 /**
@@ -260,9 +262,13 @@ export const cachedRequest = async <R extends HttpCacheResponse>(
 
   const since = generation.value
   const started = ++state.sequence
+  const startedAt = Date.now()
   const response = await send()
   // A server error is a failed read, not Drupal's answer, so what is kept stays.
   if (!response || response.status >= 500) return response
+  // A removal is remembered for `FORGET_FOR`. A read that took as long may predate one that is no longer remembered,
+  // so its answer is not kept.
+  if (Date.now() - startedAt >= FORGET_FOR) return response
   // A clear while the request was in flight: the answer predates it. So does a removal of this URL's answers, as
   // after a write to Drupal.
   if (since !== generation.value) return response
@@ -341,7 +347,7 @@ export const derive = <T>(name: string, entries: Array<HttpCacheEntry | undefine
   return value
 }
 
-// How long a removal is remembered. No request is in flight for longer.
+// How long a removal is remembered. A read in flight for as long keeps nothing: see `cachedRequest()`.
 const FORGET_FOR = 5 * 60 * 1000
 
 /** Gets the removals that a request still in flight may predate. */

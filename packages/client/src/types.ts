@@ -290,7 +290,7 @@ export type DruxtRequestEvent =
     status?: number
     /** Milliseconds from start to the response, or to the failure. */
     duration: number
-    /** Set when no response came, such as a network failure. */
+    /** Set when no response came, such as a network failure, or when one came and its body could not be read. */
     failed?: boolean
     /** Drupal's reason, when it omitted resources from the response, as for lack of permission. */
     omitted?: string
@@ -386,7 +386,7 @@ export interface DruxtConnectionConfig extends DruxtClientOptions {
    * It can name a different client than the Consumer, such as a PKCE client with no secret. With `clientId` left
    * out, it is the Consumer's own client. `secret` is a confidential client's, and stays on the server.
    */
-  browser?: Omit<DruxtPublicAuthOptions, 'clientId'> & { clientId?: string, secret?: string }
+  browser?: Partial<Omit<DruxtPublicAuthOptions, 'clientId'>> & { clientId?: string, secret?: string }
 }
 
 /** What `DruxtClient.error()` throws. */

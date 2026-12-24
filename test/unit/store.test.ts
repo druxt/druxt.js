@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { DruxtClient } from '../../packages/client/src'
 import { useDruxtStore } from '../../packages/core/src/runtime/store'
 import { BASE_URL, drupal, index, individual, json, requested } from './fake-drupal'
+import type { Call } from './fake-drupal'
 
 const page = { type: 'node--page', id: 'p1', attributes: { title: 'About' }, relationships: { uid: { data: { type: 'user--user', id: 'u1' } } } }
 const user = { type: 'user--user', id: 'u1', attributes: { name: 'editor' } }
@@ -67,6 +68,20 @@ describe('useDruxtStore().getResource()', () => {
     expect(first.error?.statusCode).toBe(500)
     expect(second.error?.statusCode).toBe(500)
     expect(resources()).toEqual(['GET /jsonapi/node/page/p1?fields[node--page]=title'])
+  })
+
+  it('shares one failed request for the fields a stored copy lacks, too', async () => {
+    // Drupal answers the title, and fails once it is asked for the author.
+    const failing = (call: Call) => (new URL(call.url).searchParams.get('fields[node--page]') || '').split(',').includes('uid')
+      ? json({ errors: [{ status: '500', title: 'Internal Server Error' }] }, 500)
+      : (individual(page, [user]) as (call: Call) => Response)(call)
+    const { store, resources } = sparseStoreFor(failing)
+    await store.getResource({ type: 'node--page', id: 'p1', query: { fields: { 'node--page': 'title' } } })
+    const query = { fields: { 'node--page': 'title,uid' } }
+    const [first, second] = await Promise.all([store.getResource({ type: 'node--page', id: 'p1', query }), store.getResource({ type: 'node--page', id: 'p1', query })])
+    expect(first.error?.statusCode).toBe(500)
+    expect(second.error?.statusCode).toBe(500)
+    expect(resources()).toEqual(['GET /jsonapi/node/page/p1?fields[node--page]=title', 'GET /jsonapi/node/page/p1?fields[node--page]=uid'])
   })
 
   it('waits on a sparse request in flight, then asks only for the fields it lacks', async () => {
@@ -868,4 +883,3 @@ describe('useDruxtStore() rules carried from 0.25.x', () => {
     expect(result.data).toBeUndefined()
   })
 })
-
