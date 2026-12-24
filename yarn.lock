@@ -1350,7 +1350,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@druxt/core@workspace:packages/core":
+"@druxt/core@workspace:^, @druxt/core@workspace:packages/core":
   version: 0.0.0-use.local
   resolution: "@druxt/core@workspace:packages/core"
   dependencies:
@@ -1390,6 +1390,23 @@ __metadata:
   resolution: "@druxt/devtools@workspace:packages/devtools"
   dependencies:
     unbuild: "npm:^3.6.1"
+  languageName: unknown
+  linkType: soft
+
+"@druxt/schema@workspace:packages/schema":
+  version: 0.0.0-use.local
+  resolution: "@druxt/schema@workspace:packages/schema"
+  dependencies:
+    "@druxt/client": "workspace:^"
+    "@druxt/core": "workspace:^"
+    "@nuxt/kit": "npm:^4.4.4"
+    consola: "npm:^3.4.2"
+    drupal-jsonapi-params: "npm:^2.3.2"
+    h3: "npm:^1.15.11"
+    pinia: "npm:^4.0.3"
+    unstorage: "npm:^1.17.5"
+  peerDependencies:
+    nuxt: ^4.4.4
   languageName: unknown
   linkType: soft
 

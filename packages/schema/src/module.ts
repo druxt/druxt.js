@@ -1,153 +1,233 @@
-import consola from 'consola'
-import { resolve } from 'path'
-
-import { DruxtSchema } from './schema'
-import { createSchemaRefresh } from './refresh'
-import { parseLabelsPath, parseSchemaId } from './utils/hold'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { addImports, addPlugin, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, useLogger } from '@nuxt/kit'
+import { buildAuth, buildCredentialsHint, createBuildClient, getLanguages } from '@druxt/core'
+import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE } from '@druxt/core/kit'
+import type { DruxtLanguage, DruxtOptions } from '@druxt/core'
+import { DruxtSchema } from './runtime/generator'
+import { noSchemasMessage } from './utils/no-schemas'
+import type { Schema as SchemaData } from './runtime/types'
 
 /**
- * The Nuxt.js module function.
+ * Serializes the parts of a schema that Drupal can translate: its fields, its groups and its third-party settings.
  *
- * - Adds the Schema plugin to Nuxt.js.
- * - Adds the Schema Vuex store to Nuxt.js.
- * - Builds the Schema data via the `builder:prepared` hook, and each language's
- *   translated field labels.
- * - With `druxt.schema.refresh`, regenerates schemas on the server after each
- *   cache clear, or on each request under `nuxt dev`.
+ * A language's schema shares these with the default language's when Drupal translates nothing in it.
+ */
+const translatable = (schema: SchemaData): string => JSON.stringify([schema.fields, schema.groups, schema.config.thirdPartySettings])
+
+/** The schema template's empty module. It is used for `nuxt prepare`, and for a build that could not read Drupal. */
+const EMPTY = 'export default {}\nexport const localized = {}\nexport const excluded = []\n'
+
+/** The `druxt.schema` options in nuxt.config. */
+export interface DruxtSchemaModuleOptions {
+  /** Patterns a schema id must match for the schema to be generated. */
+  filter?: Array<string | RegExp>
+
+  /**
+   * Whether the server regenerates a schema after a Druxt cache clear. It reads Drupal through the build Consumer.
+   *
+   * It is on by default, and off for a site with no Nuxt server.
+   */
+  refresh?: boolean
+
+  /**
+   * Entity types with no page of their own, besides the ones Druxt knows.
+   *
+   * No display is synthesized for these types. An example is a contrib type that is rendered only inside another.
+   */
+  withoutPages?: string[]
+}
+
+/**
+ * The Druxt schema Nuxt module.
  *
- * The module function should not be used directly, but rather installed via
- * your Nuxt.js configuration file.
+ * It builds one schema for each Drupal display at build time. The schemas are written to the build directory, where
+ * the runtime imports them lazily.
  *
- * A Nuxt module configures the Nuxt application, and is unrelated to a Drupal
- * module.
+ * `nuxt start` never runs modules, so a production start does not need Drupal. `nuxt prepare` skips the fetch.
  *
- * Options are set on the root level `druxt` Nuxt.js config object.
+ * @see {@link https://druxtjs.org/modules/schema|Schema module guide}
  *
- * @example @lang js
- * // `nuxt.config.js`
- * module.exports = {
- *   modules: [
- *     'druxt-schema'
- *   ],
+ * @example <caption>nuxt.config.ts</caption> @lang ts
+ * export default defineNuxtConfig({
+ *   modules: ['@druxt/schema'],
  *   druxt: {
  *     baseUrl: 'https://example.com'
  *   }
- * }
- *
- * @todo Document options.
- *
- * @see {@link https://druxtjs.org/modules/schema|Schema module guide}
- * @see {@link https://druxtjs.org/explanation/nuxt-for-drupal-developers|Nuxt for Drupal developers}
- *
- * @param {object} moduleOptions - Nuxt.js module options object.
+ * })
  */
-const DruxtSchemaNuxtModule = function (moduleOptions = {}) {
-  // Set default options.
-  const options = {
-    baseUrl: moduleOptions.baseUrl,
-    ...((this.options || {}).druxt || {}),
-    schema: {
-      ...(((this.options || {}).druxt || {}).schema || {}),
-      ...moduleOptions,
-    },
-  }
+export default defineNuxtModule({
+  meta: {
+    name: '@druxt/schema',
+  },
 
-  // Add plugin.
-  this.addPlugin({
-    src: resolve(__dirname, '../templates/plugin.js'),
-    fileName: 'druxt-schema.js',
-    options,
-  })
+  async setup(_options, nuxt) {
+    const { resolve } = createResolver(import.meta.url)
+    const logger = useLogger('druxt-schema')
 
-  // Enable Vuex Store.
-  this.options.store = true
+    // The options are read through a plain type, because Nuxt types `druxt` from whichever app was prepared.
+    const nuxtOptions = nuxt.options as unknown as { druxt?: DruxtOptions & { schema?: DruxtSchemaModuleOptions } }
 
-  // Add Vuex plugin.
-  this.addPlugin({
-    src: resolve(__dirname, '../templates/store.js'),
-    fileName: 'store/druxt-schema.js',
-    options,
-  })
+    // Core is installed below, and it requires the `baseUrl`.
+    nuxtOptions.druxt = nuxtOptions.druxt || {} as DruxtOptions
 
-  if (options.schema.refresh) {
-    // Schemas are generated with the same access the build uses. Under `nuxt
-    // dev` there is no cache or clear, so each request regenerates.
-    const { getSchema, getLabels, handler } = createSchemaRefresh(
-      options.baseUrl,
-      options,
-      { hold: !this.options.dev },
-    )
-    this.addServerMiddleware({ path: '/_druxt/schema', handler })
-    // Nuxt runs the server bundle in a new context under `nuxt dev`, sharing
-    // process but not globalThis. Keyed by base URL, so apps for different
-    // sites in one process never share a refresh. The plugin asks by the built
-    // file's path: a schema ID, or `labels/<langcode>` for a language's labels.
-    // A path that is neither resolves to null. The server render then uses the
-    // built file for it.
-    const refreshes =
-      process[Symbol.for('druxt.schemaRefresh')] ||
-      (process[Symbol.for('druxt.schemaRefresh')] = new Map())
-    refreshes.set(options.baseUrl, (path) => {
-      const langcode = parseLabelsPath(path)
-      if (langcode) return getLabels(langcode)
-      return parseSchemaId(path) ? getSchema(path) : Promise.resolve(null)
+    // `own` is the site's own options. At runtime the defaults rank below Drupal's settings. For the build they are
+    // merged here.
+    const own = nuxtOptions.druxt.schema
+    addDruxtDefaults(nuxt, { schema: { refresh: true, filter: [] } })
+    nuxtOptions.druxt.schema = { filter: [], refresh: true, ...own }
+
+    // DruxtSchema's drupal-jsonapi-params is CommonJS. Under pnpm, Vite's development server finds it only when it is
+    // pre-bundled by its nested name. Core's own are chained through this module, for an app that does not list core.
+    await addPrebundle(nuxt, ['@druxt/schema > drupal-jsonapi-params', ...corePrebundle('@druxt/schema')])
+
+    if (!hasNuxtModule('@druxt/core')) {
+      await installModule('@druxt/core')
+    }
+
+    // Only the site's own options go into the public runtime config. A RegExp does not serialize, so each filter is
+    // written as a string, and the server route rebuilds it.
+    const { refresh } = nuxtOptions.druxt.schema
+    const publicDruxt = nuxt.options.runtimeConfig.public.druxt as Record<string, unknown>
+    if (own) publicDruxt.schema = { ...own, ...(own.filter ? { filter: own.filter.map(String) } : {}) }
+    else delete publicDruxt.schema
+
+    const dir = join(nuxt.options.buildDir, 'druxt/schemas')
+    let generated: Promise<{ ids: string[], localized: Record<string, string[]>, excluded: string[] }> | undefined
+
+    // The site's languages, read once for the build. They give each language's schemas, and the route's prefixes.
+    let languages: Promise<DruxtLanguage[]> | undefined
+    const readLanguages = (): Promise<DruxtLanguage[]> => (languages ||= getLanguages(nuxtOptions.druxt!).catch((error: Error) => {
+      logger.warn(`The site's languages could not be read, so every language uses the default language's schemas: ${error?.message || error}`)
+      return []
+    }))
+
+    // Why the schemas could not be generated.
+    //
+    // After a failure the template emits an empty module, so Nuxt reports no template error and Vite finds the import.
+    // The build then stops in this hook, before bundling, with this explanation as its error.
+    let failure: Error | undefined
+    nuxt.hook('build:before', () => {
+      if (failure) throw failure
     })
-  }
 
-  // Generate schemas.
-  this.nuxt.hook('builder:prepared', async () => {
-    const druxtSchema = new DruxtSchema(options.baseUrl, {
-      ...options,
-      // Disable API Proxy, as Proxies aren't available at build.
-      proxy: { ...(options.proxy || {}), api: false },
+    // The template maps each schema id to a lazy import, so each schema is its own chunk.
+    //
+    // - `localized` holds each other language's schemas, by prefix, where Drupal translates the config, such as a label
+    //   or a suffix. The rest are the default language's.
+    // - `excluded` lists the ids that the filter excluded.
+    addTemplate({
+      filename: 'druxt/schemas.mjs',
+      write: true,
+      async getContents() {
+        if (nuxt.options._prepare) return EMPTY
+
+        generated = generated || (async () => {
+          const options = nuxtOptions.druxt!
+          // The client reads as the build user when build credentials are set, so restricted displays are read.
+          const druxtClient = await createBuildClient(options)
+          const druxtSchema = new DruxtSchema(options.baseUrl, { ...options, druxtClient })
+          const auth = buildAuth(options)
+          const { schemas, excluded } = await druxtSchema.get().catch((error: Error) => {
+            // The message keeps Drupal's list of required permissions. The hint names the credentials or the scope.
+            throw new Error(`Druxt schemas could not be generated: ${error.message} ${buildCredentialsHint(auth, error)}`.trim(), { cause: error })
+          })
+          if (!Object.keys(schemas).length) {
+            throw new Error(noSchemasMessage(buildCredentialsHint(auth)))
+          }
+          await mkdir(dir, { recursive: true })
+          await Promise.all(Object.entries(schemas)
+            .filter(([, schema]) => schema)
+            .map(([id, schema]) => writeFile(join(dir, `${id}.json`), JSON.stringify(schema))))
+
+          // Each other language's schemas are read under its prefix, so they carry Drupal's translation of the config.
+          // A schema that Drupal translates nothing in is the default language's, and is written once.
+          const localized: Record<string, string[]> = {}
+          for (const { prefix } of (await readLanguages()).filter((language) => language.prefix && !language.default)) {
+            const own = await new DruxtSchema(options.baseUrl, { ...options, druxtClient, prefix }).get().catch((error: Error) => {
+              logger.warn(`Druxt schemas for the language prefix ${prefix} could not be generated, so it uses the default language's: ${error.message}`)
+              return undefined
+            })
+            const ids = Object.entries(own?.schemas || {})
+              .filter(([id, schema]) => schema && schemas[id] && translatable(schema) !== translatable(schemas[id]!))
+              .map(([id]) => id)
+            if (!ids.length) continue
+            await mkdir(join(dir, prefix), { recursive: true })
+            await Promise.all(ids.map((id) => writeFile(join(dir, prefix, `${id}.json`), JSON.stringify(own!.schemas[id]))))
+            localized[prefix] = ids
+          }
+          const translated = Object.values(localized).reduce((count, ids) => count + ids.length, 0)
+          logger.success(`Druxt schemas generated: ${Object.keys(schemas).length}${translated ? `, and ${translated} translated` : ''}`)
+          return { ids: Object.keys(schemas), localized, excluded }
+        })()
+
+        let result: Awaited<typeof generated>
+        try {
+          result = await generated
+        } catch (error) {
+          failure = error as Error
+          return EMPTY
+        }
+        const { ids, localized, excluded } = result
+        const chunk = (path: string) => `() => import('./schemas/${path}.json').then((m) => m.default || m)`
+        return [
+          `export default {\n${ids.map((id) => `  ${JSON.stringify(id)}: ${chunk(id)},`).join('\n')}\n}`,
+          `export const localized = {\n${Object.entries(localized).map(([prefix, own]) => `  ${JSON.stringify(prefix)}: {\n${own.map((id) => `    ${JSON.stringify(id)}: ${chunk(`${prefix}/${id}`)},`).join('\n')}\n  },`).join('\n')}\n}`,
+          `export const excluded = ${JSON.stringify(excluded)}`,
+          '',
+        ].join('\n')
+      },
     })
-    // The languages are read first, with the build's own read, so the schemas
-    // are in the default language.
-    const { schemas } = await druxtSchema.get({ build: this.nuxt })
 
-    // Throw error if no schema files generated. The message gives both causes,
-    // because Drupal only reports the displays it withheld when `jsonapi.debug`
-    // is on.
-    if (!Object.entries(schemas).length) {
-      throw new Error(
-        [
-          'No Druxt Schema files generated.',
-          ' The build did not find an enabled entity display to generate a schema from.',
-          ' The site may have no content types yet, the `schema.filter` option may exclude them all, or Drupal may be withholding them from the build.',
-          ' Grant the "access druxt resources" permission and check the resources listed at /admin/config/services/druxt.',
-          ' To see what Drupal withheld, set `jsonapi.debug: true` under `parameters` in the services file of a development site, then rebuild its cache.',
+    // The template's type declaration, so the plugin's import of it typechecks.
+    addTypeTemplate({
+      filename: 'types/druxt-schemas.d.ts',
+      getContents: () => [
+        `declare module '#build/druxt/schemas.mjs' {`,
+        `  const schemas: Record<string, () => Promise<import('@druxt/schema/types').Schema>>`,
+        `  export const localized: Record<string, Record<string, () => Promise<import('@druxt/schema/types').Schema>>>`,
+        '  export const excluded: string[]',
+        '  export default schemas',
+        '}',
+        '',
+      ].join('\n'),
+    })
+
+    addPlugin(resolve('./runtime/plugins/schema'))
+
+    for (const [name, file] of [['useDruxtSchema', './runtime/composables'], ['useDruxtSchemaStore', './runtime/store']] as const) {
+      addImports({ name, from: await resolvePath(resolve(file)) })
+    }
+
+    if (refresh) {
+      // This template holds two things for the server.
+      //
+      // The first is the language prefixes the route regenerates under, read from Drupal at build. An unknown prefix
+      // is refused without a read, so no visitor can make the server read Drupal for a prefix the site lacks.
+      //
+      // The second is the base URL the build read the schemas from. A server that starts with another base URL
+      // regenerates the schemas at once.
+      const prefixes = addTemplate({
+        filename: 'druxt/schema-prefixes.mjs',
+        write: true,
+        getContents: async () => [
+          `export default ${JSON.stringify(nuxt.options._prepare ? [] : (await readLanguages()).map((language) => language.prefix).filter(Boolean))}`,
+          `export const buildBaseUrl = ${JSON.stringify(nuxtOptions.druxt?.baseUrl || '')}`,
+          '',
         ].join('\n'),
-      )
-    }
-
-    for (const name in schemas) {
-      const schema = schemas[name]
-      if (typeof schema === 'undefined') continue
-
-      this.addTemplate({
-        src: resolve(__dirname, '../templates/schema.json'),
-        fileName: `schemas/${name}.json`,
-        options: { schema },
       })
-    }
-
-    // The field labels each language translates, as the schemas are in the
-    // default language.
-    const labels = await druxtSchema.getAllLabels({ build: this.nuxt })
-    for (const langcode in labels) {
-      if (!Object.keys(labels[langcode]).length) continue
-
-      this.addTemplate({
-        src: resolve(__dirname, '../templates/schema.json'),
-        fileName: `schemas/labels/${langcode}.json`,
-        options: { schema: labels[langcode] },
+      nuxt.hook('nitro:config', (nitroConfig) => {
+        nitroConfig.alias = { ...nitroConfig.alias, '#druxt/schema-prefixes': prefixes.dst }
       })
+      addTypeTemplate({
+        filename: 'types/druxt-schema-prefixes.d.ts',
+        getContents: () => [`declare module '#druxt/schema-prefixes' {`, '  const prefixes: string[]', '  export default prefixes', '  export const buildBaseUrl: string', '}', ''].join('\n'),
+      }, { nuxt: true, nitro: true })
+      const handler = await resolvePath(resolve('./runtime/server/routes/schema'))
+      // The default language's route has no prefix. Each language also has a route under its prefix.
+      addServerHandler({ route: `${DRUXT_API_BASE}/schema/:id`, handler })
+      addServerHandler({ route: `${DRUXT_API_BASE}/schema/:prefix/:id`, handler })
+      addServerPlugin(await resolvePath(resolve('./runtime/server/plugins/schema')))
     }
-
-    consola.success('Druxt schema files generated')
-  })
-}
-
-DruxtSchemaNuxtModule.meta = require('../package.json')
-
-export { DruxtSchemaNuxtModule }
+  },
+})

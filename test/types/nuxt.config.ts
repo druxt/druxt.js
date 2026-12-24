@@ -3,7 +3,7 @@
 // Each package's port adds its own.
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-01',
-  modules: ['@druxt/core'],
+  modules: ['@druxt/core', '@druxt/schema'],
   druxt: {
     baseUrl: 'http://127.0.0.1:8888',
   },

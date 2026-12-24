@@ -2,141 +2,285 @@
 
 # DruxtSchema
 
-[![npm](https://badgen.net/npm/v/druxt-schema)](https://www.npmjs.com/package/druxt-schema)
-[![dev](https://badgen.net/npm/v/druxt-schema/dev)](https://www.npmjs.com/package/druxt-schema/v/dev)
+[![npm](https://badgen.net/npm/v/@druxt/schema)](https://www.npmjs.com/package/@druxt/schema)
+[![dev](https://badgen.net/npm/v/@druxt/schema/dev)](https://www.npmjs.com/package/@druxt/schema/v/dev)
 [![CI](https://github.com/druxt/druxt.js/actions/workflows/ci.yml/badge.svg)](https://github.com/druxt/druxt.js/actions/workflows/ci.yml)
 [![Known Vulnerabilities](https://snyk.io/test/github/druxt/druxt.js/badge.svg?targetFile=package.json)](https://snyk.io/test/github/druxt/druxt.js?targetFile=package.json)
 [![codecov](https://codecov.io/gh/druxt/druxt.js/graph/badge.svg)](https://codecov.io/gh/druxt/druxt.js)
 
-> Generate schemas for Drupal content entities in Druxt, with support for view and form displays.
+The Druxt schema module for Nuxt. At build time it reads Drupal's display configuration and writes one schema for each entity type, bundle and display mode, for view and form displays. A schema records which fields a display shows, in what order and with which settings. The Entity module renders from these schemas. The frontend follows Drupal's display configuration without reading it on every request.
 
-DruxtSchema turns Drupal display configuration into build-time schemas. For
-each entity type, bundle and display mode it records which fields render, in
-what order and with which formatter settings, and stores the result in a Vuex
-store. The Entity module renders from these schemas at runtime, so your
-frontend follows Drupal's display configuration without querying it on every
-request.
+## Install
 
-## Features
+> Included with [`@druxt/site`](https://druxtjs.org/modules/site). Install it separately only when composing modules yourself.
 
-- **Generates schemas on build**
-- **Configurable schema filter**
-- **View and Form schemas**
-- **Field labels in each language Drupal translates them into**
+```sh
+npm i @druxt/schema
+```
 
-## Installation
-
-> Included with [`druxt-site`](https://druxtjs.org/modules/site). Install it separately only when composing modules yourself.
-
-1. Install the package:
-
-   ```sh
-   npm i druxt-schema
-   ```
-
-2. Add the module to `nuxt.config.js`:
-
-   ```js
-   export default {
-     modules: ['druxt-schema'],
-     druxt: {
-       baseUrl: 'https://api.umami.demo.druxtjs.org',
-     },
-   }
-   ```
-
-   Drupal needs the Druxt module too: see the [Druxt install steps](https://druxtjs.org/modules/druxt).
+It needs Node `^22.19.0`, `^24.11.0` or `>=26.0.0`, and Nuxt `^4.4.4`.
 
 ### Development releases
 
-A merge to `0.x` that adds or changes a changeset publishes a development release under the `dev` tag:
+Every change merged to `develop` is published under the `dev` tag:
 
 ```sh
-npm i druxt-schema@dev
+npm i @druxt/schema@dev
 ```
 
 These are unreleased builds. See [development releases](https://druxtjs.org/how-to/use-development-releases) before using one.
 
-## Settings
+## Quick start
 
-### Filter schemas
+Add the module to `nuxt.config.ts`, with the Drupal base URL:
 
-The module generates a schema for every content entity type, bundle, display mode and schema type. Limit them with `druxt.schema.filter` in `nuxt.config.js`:
-
-```js
-export default {
-  modules: ['druxt-schema'],
+```ts
+export default defineNuxtConfig({
+  modules: ['@druxt/schema'],
   druxt: {
-    schema: {
-      filter: [
-        // List specific schema files to generate.
-        'node--page--default--view',
-        'media--image--square--view',
-        // Or use a regular expression.
-        '.*?--form',
-      ],
-    },
+    baseUrl: 'https://demo-api.druxtjs.org',
   },
-}
+})
 ```
 
-### Refresh schemas without a rebuild
+Then load a schema in a component:
 
-Schemas are generated at build time, so a change to a display in Drupal needs a new build to show. Set `druxt.schema.refresh` to regenerate them on the Nuxt server instead:
+```vue
+<script setup lang="ts">
+const { schema } = useDruxtSchema({ resourceType: 'node--recipe' })
+</script>
 
-```js
-export default {
-  modules: ['druxt-schema'],
-  druxt: {
-    cache: { secret: process.env.DRUXT_CACHE_SECRET },
-    schema: { refresh: true },
-  },
-}
+<template>
+  <ul v-if="schema">
+    <li v-for="field of schema.fields" :key="field.id">{{ field.id }}: {{ field.type }}</li>
+  </ul>
+</template>
 ```
 
-- The server regenerates a schema the first time a page needs it, and holds it until the next cache clear, `POST /_druxt/cache/clear` or `druxt/clearCache`. Have Drupal call the clear when configuration changes, as for content.
-- The browser requests a schema from the server at `/_druxt/schema/<id>` and never reads Drupal's configuration itself. The server generates with the same access the build uses.
-- Regeneration only covers schemas the build could generate. When it fails, the schema from the build is used.
-- The hold is per server process, so a site with several instances needs each one cleared.
-- A server started with a different base URL from its build still refreshes when it serves one site. A process serving several sites matches each by the base URL it was built with.
-- `nuxt dev` has no cache to clear. Each request regenerates the schemas it uses.
-- A static site (`nuxt generate`) has no server and keeps the schemas from its build.
-
-#### On your own server
-
-A static site served by its own Node server can offer the same refresh. Serve the route the browser asks, and clear the held schemas where the server handles Drupal's purge:
-
-```js
-const { createSchemaRefresh } = require('druxt-schema')
-
-const schemas = createSchemaRefresh('https://example.com')
-
-// In the request handler.
-if (pathname.startsWith('/_druxt/schema/')) {
-  req.url = pathname.slice('/_druxt/schema'.length)
-  return schemas.handler(req, res)
-}
-
-// Where the server handles Drupal's purge.
-schemas.clear()
-```
-
-Create the refresh once and keep it. A `DruxtSchema` instance keeps the configuration it has read for as long as it lives, so one held by your own code never shows a renamed field. The refresh starts a new instance on each clear.
-
-### Translated field labels
-
-Schemas are generated in Drupal's default language. For each other language, the build also reads the field labels and descriptions that Drupal's configuration translation gives. DruxtEntity shows a field's label in the entity's language. A label without a translation stays in the default language. With `schema.refresh`, the labels are read again after each cache clear.
-
-API: [DruxtSchema](https://druxtjs.org/api/packages/schema)
+The build writes the schemas into the build directory, and the runtime imports each one when it is first needed. `nuxt start` never runs modules, so a production start does not need Drupal.
 
 ## Options
 
-| Option           | Type      | Required | Default | Description                                                                  |
-| ---------------- | --------- | -------- | ------- | ---------------------------------------------------------------------------- |
-| `schema.filter`  | `array`   | No       | `[]`    | Array of regular expression rules to filter generated schemas.               |
-| `schema.refresh` | `boolean` | No       | `false` | Regenerate schemas on the Nuxt server after each cache clear, with no build. |
+Set these under `druxt.schema` in `nuxt.config.ts`.
 
-`baseUrl` is required. It and the other base options are in the [Druxt module's options](https://druxtjs.org/modules/druxt).
+| Option                | Type                      | Default | Description                                                                                                                              |
+| --------------------- | ------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema.filter`       | `Array<string \| RegExp>` | `[]`    | Patterns a schema id must match for its schema to be generated. See [Filter schemas](#filter-schemas).                                   |
+| `schema.refresh`      | `boolean`                 | `true`  | Regenerates schemas on the Nuxt server after a cache clear. See [Refresh schemas without a rebuild](#refresh-schemas-without-a-rebuild). |
+| `schema.withoutPages` | `string[]`                | None    | More entity types with no page of their own. See [A bundle with no stored display](#a-bundle-with-no-stored-display).                    |
+
+The module installs [`@druxt/core`](https://druxtjs.org/modules/core), and uses its options:
+
+| Option     | Type     | Default    | Description                                      |
+| ---------- | -------- | ---------- | ------------------------------------------------ |
+| `baseUrl`  | `string` | Required   | The base URL of the Drupal site.                 |
+| `endpoint` | `string` | `/jsonapi` | The JSON:API endpoint's path on the Drupal site. |
+
+Read the module's settings at runtime with `useDruxtSettings().schema`. `$druxt.settings` is gone.
+
+## Composables and store
+
+`useDruxtSchema()` and `useDruxtSchemaStore()` are auto-imported.
+
+| Call                                   | What it does                                                         | Returns                                                |
+| -------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------ |
+| `useDruxtSchema(context)`              | Loads a schema in a component. The context can be a ref or a getter. | `{ schema, pending, refresh }`                         |
+| `useDruxtSchemaStore().get(context)`   | Loads a schema outside a component, and keeps it in the store.       | The schema, or `undefined` when the context names none |
+| `useDruxtSchemaStore().flushSchemas()` | Removes the stored schemas, so each is loaded again.                 | Nothing                                                |
+| `$druxtSchema.import(id, prefix?)`     | Gets a schema by id. The store loads through it.                     | The schema                                             |
+
+A context identifies one schema:
+
+| Key            | Default   | Description                                                                   |
+| -------------- | --------- | ----------------------------------------------------------------------------- |
+| `id`           | None      | A schema id, such as `node--page--default--view`, in place of the keys below. |
+| `resourceType` | None      | The JSON:API resource type, such as `node--page`.                             |
+| `entityType`   | `node`    | The entity type, with `bundle`, in place of `resourceType`.                   |
+| `bundle`       | None      | The bundle, with `entityType`.                                                |
+| `mode`         | `default` | The display mode.                                                             |
+| `schemaType`   | `view`    | The schema type, `view` or `form`.                                            |
+| `prefix`       | See below | The URL prefix of a language, such as `es`.                                   |
+
+A schema id is `<entity type>--<bundle>--<mode>--<view|form>`.
+
+`useDruxtSchema()` is for a component that is not a Druxt module, such as a site's own form:
+
+```vue
+<script setup lang="ts">
+const { schema, pending, refresh } = useDruxtSchema({
+  resourceType: 'node--article',
+  mode: 'default',
+  schemaType: 'view',
+})
+</script>
+```
+
+- `schema` is `undefined` until it loads.
+- The schema is sent to the browser in the payload when the server rendered with it.
+- A mode that Drupal has no display for falls back to the `default` mode's schema.
+- Its `prefix` defaults to the URL's language. The store's `get()` reads the default language without one.
+
+## Schema fields and settings
+
+A schema is `{ id, resourceType, fields, groups, config }`. Its `fields` are sorted by weight. Each field has:
+
+| Key                     | Description                                                     |
+| ----------------------- | --------------------------------------------------------------- |
+| `id`                    | The field's name, as the JSON:API names it.                     |
+| `label`                 | `{ text, position }`: the label, and where the display puts it. |
+| `description`           | The field's description.                                        |
+| `required`              | Whether the field is required.                                  |
+| `type`                  | The formatter of a view schema, or the widget of a form schema. |
+| `weight`                | The field's place in the display.                               |
+| `cardinality`           | The field storage's cardinality, or `-1` for unlimited.         |
+| `settings.display`      | The formatter's or the widget's settings.                       |
+| `settings.config`       | The field's settings.                                           |
+| `settings.storage`      | The field storage's settings.                                   |
+| `settings.translatable` | Whether the field is translatable.                              |
+| `settings.workflow`     | The workflow of a form schema's moderation state field.         |
+| `thirdPartySettings`    | The third-party settings of the field in the display.           |
+
+Field storage:
+
+- `settings.storage` holds a reference's `target_type`, a list's `allowed_values`, a date's `datetime_type` and a decimal's `scale`. With them, the Entity module's default output renders a list's label, and renders a multi-value field as a list.
+- A Drupal that doesn't list `field_storage_config` still gives view schemas, without `settings.storage` and `cardinality`.
+
+Translatable fields:
+
+- `settings.translatable` comes from the field config, or for a base field from its base field override.
+- It is `true` when Drupal gives neither, because a base field definition's own flag isn't in the JSON:API.
+- A base field override is read only where Drupal lists it to the build. The override also gives a base field its label, description and required flag.
+
+Third-party settings and workflows:
+
+- The schema's `config.thirdPartySettings` holds the display's own third-party settings, such as `layout_builder: { enabled: true }` on a display that Layout Builder manages.
+- A form schema's moderation state field has the workflow that moderates the bundle in `settings.workflow`, when the build's credentials can read it. The Entity module then lists the transitions for an editor who can't read workflow config.
+- The copy leaves out the build user's permitted transitions.
+- The schema route serves the workflow's states and transitions to anyone who may read schemas.
+
+## Warnings
+
+The build logs each warning once for each resource type.
+
+| Code           | What happened                                                                                                                               | What to do                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `DRUXT_E02002` | The build could not read a bundle's base field overrides. Its base fields keep Drupal's default labels, such as Title.                      | Give the role of the build's credentials the `administer <entity type> fields` permission, and rebuild. |
+| `DRUXT_E04007` | The build could not read the workflow that moderates a bundle. Its moderation state widget is a text input for an editor who can't read it. | Give the role of the build's credentials the `administer workflows` permission, and rebuild.            |
+
+## A bundle with no stored display
+
+A vocabulary made in the UI has no saved display, so Drupal renders and edits its terms through implicit default displays. Druxt's build makes those displays too.
+
+Which bundles get one:
+
+- Every content entity bundle that the JSON:API index lists, and that lacks a stored `default` view or form display.
+- A bundle's resource type differs from its entity type. A type with no bundles, such as `user--user`, counts only when its entity type has stored displays.
+- An entity type with no page of its own, such as `oauth2_token`, `path_alias` or `menu_link_content`, gets none.
+- The JSON:API index doesn't say which types have pages. List the site's own such types in `druxt.schema.withoutPages`, such as a contrib type rendered only inside another.
+
+The display holds:
+
+- Both displays start with the base fields Drupal shows by default, such as a term's name and description.
+- Then come the bundle's fields, in the order the field config lists them, which is by config id.
+- The view display gives each field its field type's default formatter, such as `string`, `text_default`, `entity_reference_label` or `image`, with the label above.
+- The form display gives each field its field type's default widget, such as `string_textfield` or `entity_reference_autocomplete`.
+
+The schema is marked `synthesized: true`, and the Entity module notes it in the Druxt DevTools tab. A stored display always takes precedence. A mode with no display of its own falls back to the synthesized display, as it does to any `default` display.
+
+## Schemas per language
+
+Drupal translates display and field config, such as a field's label or a number's suffix. The build reads each language's config under its URL prefix. A Spanish page then renders "Etiquetas" and " minutos" where an English one renders "Tags" and " minutes".
+
+- The default language is read once, unprefixed.
+- Another language's schema is kept only where Drupal translates something in it. The default language's schema serves it otherwise.
+- The store keys schemas by the URL prefix of their language, then by id.
+- `get()` and `useDruxtSchema()` take a `prefix`. `useDruxtSchema()` defaults to the URL's, and the Entity module passes the URL's.
+
+## Filter schemas
+
+The module generates a schema for every content entity type's bundles, display modes and schema types. To generate fewer, set `druxt.schema.filter`. A schema is generated only when its id matches one of the patterns.
+
+```ts
+export default defineNuxtConfig({
+  modules: ['@druxt/schema'],
+  druxt: {
+    schema: {
+      filter: [
+        // List specific schemas to generate.
+        'node--page--default--view',
+        'media--image--square--view',
+        // Or use a regular expression.
+        /.*?--form/,
+      ],
+    },
+  },
+})
+```
+
+- The filter takes strings and RegExps at build.
+- The server route uses the same list. There, a string shaped `/.../flags` is read as a RegExp.
+- The build records the ids of the displays the filter excluded.
+- An excluded display never falls back to the `default` display, as a mode that Drupal has no display for does. For such a display, the Entity module doesn't render anything, and warns in development.
+- Keep every display a page renders in the filter, the referenced entities' displays included.
+
+## Refresh schemas without a rebuild
+
+The schemas generated at build are the default and the starting point. With `druxt.schema.refresh`, which is on by default, the Nuxt server regenerates them after a Druxt cache clear. A change to a display in Drupal then reaches the site with no build. Set `druxt.schema.refresh: false` to turn it off.
+
+Before and after a clear:
+
+- Until the first `POST /api/_druxt/cache/clear` for a build, every page uses the schemas generated at build, and nothing is regenerated.
+- After a clear, the Nuxt server regenerates a schema through the build Consumer the first time a page needs it. The server stores the schema until the next clear.
+- Have Drupal call the clear when configuration changes, as for content.
+
+The schema route:
+
+- The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.
+- A prefix the site has no language for gets a 404, with no read of Drupal.
+- The page payload tells the browser that this build has been cleared. The browser requests the route only from then on.
+- A browser tab opened before the first clear keeps using the built schemas until its next full load.
+- A route rendered with `ssr: false` has no server payload to say the build was cleared. It uses the built schemas until its next server render.
+
+Failures:
+
+- A regeneration that fails, such as while Drupal is unreachable, keeps the schema held before it. The server waits 60 seconds before it tries that schema again.
+- A server that starts with another `baseUrl` than its build, such as a container with `NUXT_PUBLIC_DRUXT_BASE_URL` set, regenerates at start, with a line in the log. This way, it never serves schemas read from another Drupal.
+
+Storage:
+
+- The server keeps the regenerated schemas in the Nitro storage mount `druxt`, which is memory per process by default. Mount shared storage there, and a clear sent to one instance applies to every instance.
+- A clear removes the schemas held for earlier builds, so a persistent driver does not keep them.
+- A static site (`nuxt generate`) has no server, and uses the schemas generated at build. Refreshing them needs a rebuild.
+
+Credentials:
+
+- The server signs in with `NUXT_DRUXT_BUILD_AUTH_CLIENT_ID` and `NUXT_DRUXT_BUILD_AUTH_CLIENT_SECRET`, or with `DRUXT_BUILD_CLIENT_ID` and `DRUXT_BUILD_CLIENT_SECRET` when they are present at runtime.
+- A secret given only to the build is never included in the server bundle. Because of this, the server needs its own `NUXT_DRUXT_BUILD_AUTH_*` variables even when the build had credentials.
+
+## Restricted display configuration
+
+When Drupal restricts display configuration, the build signs in with the credentials in `druxt.build.auth` or the `DRUXT_BUILD_*` variables.
+
+- Give a client id and its secret, or a client id, a username and a password.
+- Set `DRUXT_BUILD_SCOPE` too. A Simple OAuth token has no roles unless a scope is requested. With no scope, Drupal omits the displays and the build fails.
+- The build's error keeps the permissions Drupal names, and says whether the credentials or the scope is missing.
+
+## Schemas from a Node script
+
+`@druxt/schema/generator` exports `DruxtSchema`, the generator the build uses. It doesn't import a framework, so a plain Node script can build a schema with it. An example is a content script that checks a field's settings before it writes.
+
+```js
+import { DruxtSchema } from '@druxt/schema/generator'
+
+const generator = new DruxtSchema('https://example.com')
+const schema = await generator.getSchemaById('node--article--default--view')
+```
+
+`getSchemaById()` returns `undefined` when the id is not a schema id, when its resource type is not in the JSON:API index, or when Drupal has no enabled display for it.
+
+## API
+
+For the full class and store reference, see the [DruxtSchema API documentation](https://druxtjs.org/api/packages/schema).
 
 ## Links
 

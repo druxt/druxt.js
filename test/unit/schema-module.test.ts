@@ -1,182 +1,131 @@
-import DruxtSchemaNuxtModule, { DruxtSchema } from '../src'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadNuxt } from 'nuxt/kit'
+import type { Nuxt, NuxtTemplate } from 'nuxt/schema'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { readFile } from 'node:fs/promises'
+import { BASE_URL, display, drupal, index, json } from './fake-drupal'
 
-jest.mock('../src/schema')
-let mock
+const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
-describe('Nuxt module', () => {
-  beforeEach(() => {
-    mock = {
-      addPlugin: jest.fn(),
-      addServerMiddleware: jest.fn(),
-      addTemplate: jest.fn(),
-      nuxt: {
-        hook: async (hook, fn) => await fn(),
+let nuxt: Nuxt
+beforeAll(async () => {
+  nuxt = await loadNuxt({ cwd: join(repository, 'test/unit/fixtures/schema-module'), ready: true, overrides: { _prepare: true } })
+}, 120_000)
+afterAll(async () => {
+  await nuxt?.close()
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+/** The schema template's contents, as a build compiles it. */
+const compile = async (): Promise<string> => {
+  const template = nuxt.options.build.templates.find((t: NuxtTemplate) => t.filename === 'druxt/schemas.mjs')!
+  nuxt.options._prepare = false
+  try {
+    return await template.getContents!({ nuxt, app: nuxt.apps.default!, options: {} } as never)
+  } finally {
+    nuxt.options._prepare = true
+  }
+}
+
+// Drupal omitting every display from an anonymous build, and naming the permission it wants.
+const omitted = {
+  data: [],
+  meta: {
+    omitted: {
+      detail: 'Some resources have been omitted because of insufficient authorization.',
+      links: {
+        help: { href: 'https://jsonapi.org/format/#fetching-sparse-fieldsets' },
+        item: { href: 'https://drupal.test/jsonapi/entity_view_display/entity_view_display/x', meta: { rel: 'item', detail: 'The \'administer display modes\' permission is required.' } },
       },
-      options: {
-        druxt: {
-          baseUrl: 'https://api.umami.demo.druxtjs.org',
-        },
-      },
-      DruxtSchemaNuxtModule,
-    }
-  })
+    },
+  },
+}
 
-  test('Default', async () => {
-    DruxtSchema.mockImplementation(() => ({
-      get: () => ({
-        schemas: {
-          'node--page--default--view': {},
-          'node--article--default--view': undefined,
-        },
-      }),
-      getAllLabels: async () => ({}),
-    }))
-    await DruxtSchemaNuxtModule.call(mock)
-    expect(mock.addPlugin).toHaveBeenCalled()
-    expect(mock.addTemplate).toHaveBeenCalledTimes(1)
-  })
-
-  test('No schemas', async () => {
-    DruxtSchema.mockImplementation(() => ({
-      get: () => ({ schemas: {} }),
-    }))
-    // Drupal stopped reporting what it withheld in SA-CORE-2026-020, so an
-    // empty build names access as a cause alongside a site with no content.
-    let prepared
-    mock.nuxt.hook = (hook, fn) => {
-      prepared = fn()
-    }
-    await DruxtSchemaNuxtModule.call(mock)
-    await expect(prepared).rejects.toThrow('No Druxt Schema files generated.')
-    await expect(prepared).rejects.toThrow('access druxt resources')
-    await expect(prepared).rejects.toThrow('/admin/config/services/druxt')
-    await expect(prepared).rejects.toThrow('jsonapi.debug: true')
-    await expect(prepared).rejects.toThrow('under `parameters`')
-    // The filter option and disabled displays also empty a build, so the
-    // message doesn't say what Drupal returned.
-    await expect(prepared).rejects.not.toThrow(
-      'Drupal returned no entity displays',
-    )
-    expect(mock.addTemplate).toHaveBeenCalledTimes(0)
-  })
-  test('Refresh', async () => {
-    const refresh = Symbol.for('druxt.schemaRefresh')
-    delete process[refresh]
-    const getSchemaById = jest.fn(async (id) => ({ id }))
-    DruxtSchema.mockImplementation(() => ({
-      get: () => ({ schemas: { 'node--page--default--view': {} } }),
-      getAllLabels: async () => ({}),
-      getSchemaById,
-    }))
-
-    await DruxtSchemaNuxtModule.call(mock)
-    expect(mock.addServerMiddleware).not.toHaveBeenCalled()
-    expect(process[refresh]).toBe(undefined)
-
-    mock.options.druxt.schema = { refresh: true }
-    await DruxtSchemaNuxtModule.call(mock)
-    expect(mock.addServerMiddleware).toHaveBeenCalledWith({
-      path: '/_druxt/schema',
-      handler: expect.any(Function),
+describe('the schema template', () => {
+  it('ends the build on the permissions explanation, with an empty module so no later error buries it', async () => {
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['node--page', 'entity_view_display--entity_view_display', 'entity_form_display--entity_form_display']),
+      'GET /jsonapi/entity_view_display/entity_view_display?sort=drupal_internal__id': omitted,
+      'GET /jsonapi/entity_form_display/entity_form_display?sort=drupal_internal__id': omitted,
     })
-    const site = (id) =>
-      process[refresh].get('https://api.umami.demo.druxtjs.org')(id)
-    expect(await site('node--page--default--view')).toStrictEqual({
-      id: 'node--page--default--view',
-    })
-    // Generation runs without the API proxy, as the build does.
-    expect(DruxtSchema).toHaveBeenLastCalledWith(
-      'https://api.umami.demo.druxtjs.org',
-      expect.objectContaining({ proxy: { api: false } }),
-    )
+    vi.stubGlobal('fetch', fetch)
+    // Everything the template and the hook print, so the explanation is seen to be the one report.
+    const logged: string[] = []
+    const capture = (...args: unknown[]) => { logged.push(args.map(String).join(' ')) }
+    for (const method of ['error', 'warn', 'log', 'info'] as const) vi.spyOn(console, method).mockImplementation(capture)
+    vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => { capture(chunk); return true }) as never)
+    vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown) => { capture(chunk); return true }) as never)
 
-    // An ID it cannot parse uses the built file.
-    expect(await site('not a schema id')).toBe(null)
+    // The template compiles: an empty module, so Nuxt reports no template error and Vite finds the import.
+    const contents = await compile()
+    expect(contents).toBe('export default {}\nexport const localized = {}\nexport const excluded = []\n')
 
-    // Held in production.
-    await site('node--page--default--view')
-    expect(getSchemaById).toHaveBeenCalledTimes(1)
-
-    // Regenerated on each request under `nuxt dev`.
-    mock.options.dev = true
-    await DruxtSchemaNuxtModule.call(mock)
-    await site('node--page--default--view')
-    await site('node--page--default--view')
-    expect(getSchemaById).toHaveBeenCalledTimes(3)
-
-    // Another site in the same process gets its own refresh.
-    mock.options.druxt.baseUrl = 'https://other.example.com'
-    await DruxtSchemaNuxtModule.call(mock)
-    expect([...process[refresh].keys()]).toStrictEqual([
-      'https://api.umami.demo.druxtjs.org',
-      'https://other.example.com',
-    ])
-    delete process[refresh]
+    // The build then stops on the explanation, with Drupal's permission and the credentials hint in it.
+    const stopped = await Promise.resolve(nuxt.callHook('build:before')).then(() => undefined, (error: Error) => error)
+    expect(stopped).toBeInstanceOf(Error)
+    expect(stopped!.message).toContain('Druxt schemas could not be generated')
+    expect(stopped!.message).toContain('administer display modes')
+    expect(stopped!.message).toContain('DRUXT_BUILD_SCOPE')
+    // Said once, by the error that stops the build: nothing printed it before, and no template or import error follows.
+    expect(stopped!.message.match(/Druxt schemas could not be generated/g)).toHaveLength(1)
+    expect(logged.filter((line) => /could not be generated|Could not compile|schemas\.mjs|error/i.test(line))).toEqual([])
   })
-  test('Labels', async () => {
-    const getAllLabels = jest.fn(async () => ({
-      en: {},
-      es: {
-        'node--recipe': {
-          field_difficulty: { label: 'Dificultad', description: null },
-        },
-      },
-    }))
-    const get = jest.fn(() => ({
-      schemas: { 'node--recipe--default--view': {} },
-    }))
-    DruxtSchema.mockImplementation(() => ({ get, getAllLabels }))
-    // The build hook runs on after the module returns.
-    let built
-    mock.nuxt.hook = (hook, fn) => {
-      built = fn()
+})
+
+describe('the schema template, on a site with languages', () => {
+  let multilingual: Nuxt
+  afterAll(async () => {
+    await multilingual?.close()
+  })
+
+  // English unprefixed, the default, and Spanish under /es, where Drupal translates the article's tags label. The page's
+  // config has nothing translated. At a base URL of its own, as the build's client and its index are kept per backend.
+  const root = '/multilingual'
+  const site = () => {
+    const types = ['node--article', 'node--page', 'entity_view_display--entity_view_display', 'field_config--field_config', 'configurable_language--configurable_language']
+    const content = { field_tags: { type: 'entity_reference_label', label: 'above', weight: 0, settings: {} } }
+    const views = (bundles: string[]) => ({ data: bundles.map((bundle) => ({ ...display('node', bundle, 'default'), attributes: { ...display('node', bundle, 'default').attributes, content } })) })
+    const field = (label: string) => ({ data: [{ type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_tags', label, settings: {} } }] })
+    return drupal({
+      [`GET ${root}/jsonapi`]: () => json(index(root, types), 200, { 'Content-Language': 'en' }),
+      [`GET ${root}/es/jsonapi`]: () => json(index(`${root}/es`, types), 200, { 'Content-Language': 'es' }),
+      [`GET ${root}/jsonapi/configurable_language/configurable_language`]: () => json({ data: ['en', 'es'].map((langcode) => ({ type: 'configurable_language--configurable_language', id: langcode, attributes: { drupal_internal__id: langcode } })) }),
+      ...Object.fromEntries(['', '/es'].flatMap((prefix) => [
+        [`GET ${root}${prefix}/jsonapi/entity_view_display/entity_view_display`, (call: { url: string }) => {
+          const id = new URL(call.url).searchParams.get('filter[drupal_internal__id]')
+          return json(id ? views([id.split('.')[1]!]) : views(['article', 'page']))
+        }],
+        [`GET ${root}${prefix}/jsonapi/field_config/field_config`, (call: { url: string }) => {
+          const bundle = new URL(call.url).searchParams.get('filter[bundle]')
+          return json(field(prefix && bundle === 'article' ? 'Etiquetas' : 'Tags'))
+        }],
+      ])),
+    })
+  }
+
+  it('builds each other language\'s schemas, and keeps those Drupal translates as chunks under the prefix', async () => {
+    multilingual = await loadNuxt({ cwd: join(repository, 'test/unit/fixtures/schema-module'), ready: true, overrides: { _prepare: true, druxt: { baseUrl: `${BASE_URL}${root}` } } as never })
+    const { fetch, calls } = site()
+    vi.stubGlobal('fetch', fetch)
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const template = multilingual.options.build.templates.find((t: NuxtTemplate) => t.filename === 'druxt/schemas.mjs')!
+    multilingual.options._prepare = false
+    let contents: string
+    try {
+      contents = await template.getContents!({ nuxt: multilingual, app: multilingual.apps.default!, options: {} } as never)
+    } finally {
+      multilingual.options._prepare = true
     }
-    await DruxtSchemaNuxtModule.call(mock)
-    await built
-
-    // One file for each language with translated labels, read with the build's own language read.
-    expect(get).toHaveBeenCalledWith({ build: mock.nuxt })
-    expect(getAllLabels).toHaveBeenCalledWith({ build: mock.nuxt })
-    expect(
-      mock.addTemplate.mock.calls.map(([{ fileName }]) => fileName),
-    ).toStrictEqual([
-      'schemas/node--recipe--default--view.json',
-      'schemas/labels/es.json',
-    ])
-    expect(mock.addTemplate).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        options: {
-          schema: {
-            'node--recipe': {
-              field_difficulty: { label: 'Dificultad', description: null },
-            },
-          },
-        },
-      }),
-    )
-  })
-
-  test('Labels in refresh', async () => {
-    const refresh = Symbol.for('druxt.schemaRefresh')
-    delete process[refresh]
-    const getSchemaById = jest.fn(async (id) => ({ id }))
-    const getLabels = jest.fn(async (langcode) => ({ langcode }))
-    DruxtSchema.mockImplementation(() => ({
-      get: () => ({ schemas: { 'node--page--default--view': {} } }),
-      getAllLabels: async () => ({}),
-      getSchemaById,
-      getLabels,
-    }))
-    mock.options.druxt.schema = { refresh: true }
-    await DruxtSchemaNuxtModule.call(mock)
-
-    // The plugin asks by the built file's path, and the labels come from the labels read.
-    const refreshed = process[refresh].get('https://api.umami.demo.druxtjs.org')
-    expect(await refreshed('labels/es')).toStrictEqual({ langcode: 'es' })
-    expect(getSchemaById).not.toHaveBeenCalled()
-    expect(await refreshed('node--page--default--view')).toStrictEqual({
-      id: 'node--page--default--view',
-    })
-    delete process[refresh]
+    expect(contents).toContain(`export const localized = {\n  "es": {\n    "node--article--default--view": () => import('./schemas/es/node--article--default--view.json')`)
+    // The page's config is the same in Spanish, so the default language's chunk serves it.
+    expect(contents).not.toContain('./schemas/es/node--page--default--view.json')
+    const spanish = JSON.parse(await readFile(join(multilingual.options.buildDir, 'druxt/schemas/es/node--article--default--view.json'), 'utf8'))
+    expect(spanish.fields[0].label.text).toBe('Etiquetas')
+    // The default language is read once, unprefixed: nothing under its own prefix.
+    expect(calls.map((c) => c.url.slice(`${BASE_URL}${root}`.length)).filter((path) => path.startsWith('/en/'))).toEqual([])
   })
 })

@@ -8,7 +8,6 @@
     "packages/entity/**",
     "packages/menu/**",
     "packages/router/**",
-    "packages/schema/**",
     "packages/site/**",
     "packages/views/**",
     "test/mixins.test.js",
@@ -46,6 +45,15 @@
     "packages/client": {
       // The types of http-cache-semantics, which the cache imports as a type only and loads on first use.
       "ignoreDependencies": ["@types/http-cache-semantics"],
+    },
+    "packages/schema": {
+      "entry": [
+        "src/module.ts",
+        "src/runtime/**/*.{ts,vue}",
+        "build.config.ts",
+      ],
+      // nitropack: Nuxt's own server runtime, imported for defineNitroPlugin() and useStorage().
+      "ignoreDependencies": ["nitropack"],
     },
     "packages/core": {
       // build.config.ts: unbuild's, read by nuxt-module-build for the kit entry.
