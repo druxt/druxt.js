@@ -27,8 +27,13 @@ export interface JsonApiIndexCacheOptions {
  * caller fetches again. A failed fetch is dropped the same way, so the next call retries.
  */
 export class JsonApiIndexCache {
-  /** The index for each prefix. `''` is the index with no prefix. */
-  readonly indexes: Record<string, JsonApiIndex> = {}
+  /**
+   * The index for each prefix. `''` is the index with no prefix.
+   *
+   * It has no prototype. A site can give a language any prefix, and one such as `constructor` would otherwise read as
+   * an index that was never fetched.
+   */
+  readonly indexes: Record<string, JsonApiIndex> = Object.create(null) as Record<string, JsonApiIndex>
 
   /** The fetches in flight, by key and prefix. Concurrent callers share them. */
   readonly requests: Record<string, Promise<FetchedIndex> | undefined> = {}

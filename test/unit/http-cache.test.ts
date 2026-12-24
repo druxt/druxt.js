@@ -614,3 +614,16 @@ describe('derive', () => {
     expect(build).toHaveBeenCalledTimes(3)
   })
 })
+
+// The built declarations import the policy's type from http-cache-semantics, which has no types of its own. A site
+// that checks its dependencies' types needs them installed with the client.
+describe('the types the client\'s declarations import', () => {
+  it('are a dependency of the client, as the library they describe is', async () => {
+    const { readFileSync } = await import('node:fs')
+    const text = (path: string) => readFileSync(new URL(`../../packages/client/${path}`, import.meta.url), 'utf8')
+    expect(text('src/httpCache.ts')).toMatch(/^import type \w+ from 'http-cache-semantics'$/m)
+    const manifest = JSON.parse(text('package.json')) as { dependencies: Record<string, string>, devDependencies: Record<string, string> }
+    expect(Object.keys(manifest.dependencies)).toEqual(expect.arrayContaining(['http-cache-semantics', '@types/http-cache-semantics']))
+    expect(Object.keys(manifest.devDependencies)).not.toContain('@types/http-cache-semantics')
+  })
+})
