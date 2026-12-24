@@ -44,7 +44,8 @@ export const isDruxtRoute = (path: string): boolean => {
  * It is the same path and query on Drupal's base URL. That holds when the path is one of the proxied routes and is
  * not below Druxt's own routes.
  *
- * A route is a path, or ends in `/**` for the path and everything below it.
+ * A route is a path, or ends in `/**` for the path and everything below it. It is written as the site configures it,
+ * so a language prefix such as `français` matches the `fran%C3%A7ais` a browser sends.
  *
  * The path is compared as a URL would resolve it, with encoded slashes and dot segments resolved. So
  * `/jsonapi/%2e%2e/user/login` is not below `/jsonapi`, and a leading `//` is a path, never a host. Nitro's proxy
@@ -63,9 +64,11 @@ export const proxyTarget = (path: string, baseUrl: string, routes: readonly stri
   const pathname = resolvedPath(path)
   if (pathname === undefined || inDruxtRoutes(pathname)) return undefined
   const matched = routes.some((route) => {
-    if (!route.endsWith('/**')) return pathname === route
-    const base = route.slice(0, -3)
-    return pathname === base || pathname.startsWith(`${base}/`)
+    const below = route.endsWith('/**')
+    const written = below ? route.slice(0, -3) : route
+    // The request's path is as a URL writes it, so the route's is too.
+    const base = resolvedPath(written) ?? written
+    return pathname === base || (below && pathname.startsWith(`${base}/`))
   })
   if (!matched) return undefined
   // The URL sent resolves the path's dot segments after Drupal's base path, so a path could leave it. It must resolve

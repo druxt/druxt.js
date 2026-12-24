@@ -321,6 +321,15 @@ describe('the console summary', () => {
     expect(sectionData({ blocks: [{ type: 'tree', title: 'Query', value: { a: 1 } }, { type: 'pairs', items: { b: 2 } }] })).toEqual({ Query: { a: 1 }, 2: { b: 2 } })
   })
 
+  it('keeps every block of a section, though two share a title or one is titled as another\'s position', () => {
+    const pairs = (value: number, title?: string) => ({ type: 'pairs' as const, ...(title ? { title } : {}), items: { value } })
+    expect(sectionData({ blocks: [pairs(1, 'Query'), pairs(2, 'Query'), pairs(3, 'Query')] })).toEqual({ 'Query': { value: 1 }, 'Query (2)': { value: 2 }, 'Query (3)': { value: 3 } })
+    expect(sectionData({ blocks: [pairs(1, 'Query'), pairs(2, 'Query (2)'), pairs(3, 'Query')] })).toEqual({ 'Query': { value: 1 }, 'Query (2)': { value: 2 }, 'Query (3)': { value: 3 } })
+    expect(sectionData({ blocks: [pairs(1, '2'), pairs(2)] })).toEqual({ '2': { value: 1 }, '2 (2)': { value: 2 } })
+    // A title every object inherits is a title like another.
+    expect(Object.keys(sectionData({ blocks: [pairs(1, 'constructor'), pairs(2, '__proto__')] }) as object)).toEqual(['constructor', '__proto__'])
+  })
+
   it('counts entries, not instances', () => {
     const devtools = createDruxtDevtools()
     for (const id of ['1', '2', '3']) devtools.emit({ type: 'module:missing', module: module(id) })

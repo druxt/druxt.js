@@ -136,6 +136,49 @@ describe('createDruxtConfigHold()', () => {
     expect(read.mock.calls.length).toBeLessThanOrEqual(2)
   })
 
+  it('reads again after another instance cleared, though its own read from before the clear is still running', async () => {
+    const storage = createStorage()
+    const stale = [{ ...FORMATS[0]!, id: 'stale' }]
+    let finish: (read: { value: typeof FORMATS }) => void = () => {}
+    const read = vi.fn<(prefix: string) => Promise<{ value: typeof FORMATS }>>().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve })).mockResolvedValue({ value: FORMATS })
+    const reader = createDateFormatHold({ storage, buildId: 'b1', read })
+    const other = createDateFormatHold({ storage, buildId: 'b1', read: async () => ({ value: FORMATS }) })
+    const spanning = reader.get('en')
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    await other.clear()
+    // Callers since the clear share one read of their own, and wait for nothing from before it.
+    expect(await Promise.all([reader.get('en'), reader.get('en')])).toEqual([FORMATS, FORMATS])
+    expect(read).toHaveBeenCalledTimes(2)
+    finish({ value: stale })
+    expect(await spanning).toEqual(stale)
+    expect(await reader.get('en')).toEqual(FORMATS)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads again after another instance cleared, though a failure from before the clear still stands here', async () => {
+    const storage = createStorage()
+    const read = vi.fn<(prefix: string) => Promise<{ value: typeof FORMATS }>>().mockRejectedValueOnce(new Error('503')).mockResolvedValue({ value: FORMATS })
+    const reader = createDateFormatHold({ storage, buildId: 'b1', read, failureMaxAge: 60 })
+    const other = createDateFormatHold({ storage, buildId: 'b1', read: async () => ({ value: FORMATS }) })
+    await expect(reader.get('en')).rejects.toThrow('503')
+    await other.clear()
+    expect(await reader.get('en')).toEqual(FORMATS)
+  })
+
+  it('keeps no failure for a read that another instance\'s clear overtook', async () => {
+    const storage = createStorage()
+    let fail: (error: Error) => void = () => {}
+    const read = vi.fn<(prefix: string) => Promise<{ value: typeof FORMATS }>>().mockImplementationOnce(() => new Promise((_, reject) => { fail = reject })).mockResolvedValue({ value: FORMATS })
+    const reader = createDateFormatHold({ storage, buildId: 'b1', read, failureMaxAge: 60 })
+    const other = createDateFormatHold({ storage, buildId: 'b1', read: async () => ({ value: FORMATS }) })
+    const spanning = reader.get('en')
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    await other.clear()
+    fail(new Error('503'))
+    await expect(spanning).rejects.toThrow('503')
+    expect(await reader.get('en')).toEqual(FORMATS)
+  })
+
   it('reads again after a clear, though the driver was still writing an entry from before it', async () => {
     const storage = createStorage()
     const setItem = storage.setItem.bind(storage)

@@ -563,6 +563,54 @@ describe('the create action\'s states', () => {
     expect(element.shadowRoot!.activeElement?.getAttribute('aria-label')).toBe('Starter for components/druxt/entity/NodePageFull.vue, selected to copy')
   })
 
+  // The page can report the entry again while a file is made. A wrapper that exists by then is no longer offered.
+  it('leaves an answer off another candidate\'s form when the one it was for is no longer offered', async () => {
+    let answer: (response: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
+    const channel = createDruxtDevtools()
+    channel.emit({ type: 'module:missing', module: module('1', { templates: [template('DruxtEntityNodeArticleFull'), template('DruxtEntityNodeArticle')] }) })
+    const element = mount(channel)
+    element.createEndpoint = createEndpoint
+    const opened: string[] = []
+    element.openInEditor = (file) => opened.push(file)
+    element.render()
+    $(element, '.dt-create button')!.click()
+    await frame()
+    expect($(element, '.dt-create')!.dataset.state).toBe('busy')
+
+    channel.emit({ type: 'module:missing', module: module('1', { templates: [template('DruxtEntityNodeArticle')] }) })
+    await frame()
+    expect($(element, '.dt-create')!.dataset.state).toBe('idle')
+    answer(new Response(JSON.stringify({ file: '/app/components/druxt/entity/NodeArticleFull.vue' }), { status: 200 }))
+    await frame()
+    expect($(element, '.dt-create')!.dataset.state).toBe('idle')
+    expect(text($(element, '.dt-path'))).toBe('components/druxt/entity/NodeArticle.vue')
+    expect($(element, '[role="status"]')).toBeNull()
+    // The file was made all the same, so it opens.
+    expect(opened).toEqual(['/app/components/druxt/entity/NodeArticleFull.vue'])
+  })
+
+  it('leaves a copy\'s outcome off another candidate\'s form when another was chosen while it ran', async () => {
+    let refuse: (error: Error) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => new Promise((_, reject) => { refuse = reject }) } })
+    const element = setup()
+    $(element, '.dt-create button')!.click()
+    await frame()
+    $(element, '.dt-button-secondary')!.click()
+    const select = $(element, '.dt-create select') as HTMLSelectElement
+    select.value = 'DruxtEntityNodeArticle'
+    select.dispatchEvent(new Event('change'))
+    $(element, '.dt-create button')!.click()
+    await frame()
+    expect(text($(element, '.dt-button-secondary'))).toBe('Copy path and starter')
+    refuse(new Error('Denied'))
+    await frame()
+    // The second candidate's path was never copied, so its button still offers to.
+    expect(text($(element, '.dt-button-secondary'))).toBe('Copy path and starter')
+    expect($(element, 'pre[data-select]')).toBeNull()
+  })
+
   it('keeps a create\'s state through a new connection, as the file is written whichever channel is attached', async () => {
     let answer: (response: Response) => void = () => {}
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
