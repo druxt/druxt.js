@@ -18,6 +18,9 @@ describe('resolveStatic()', () => {
     expect(resolveStatic({ enabled: false, files: true }, true)).toEqual({ enabled: false, routes: false, files: false, hybrid: false })
     expect(resolveStatic({ routes: false }, true)).toEqual({ enabled: true, routes: false, files: false, hybrid: false })
     expect(resolveStatic({ hybrid: true }, true)).toEqual({ enabled: true, routes: true, files: false, hybrid: true })
+    expect(resolveStatic({ routes: ['node--article', /^taxonomy_term--/] }, true)).toEqual({ enabled: true, routes: true, types: ['node--article', /^taxonomy_term--/], files: false, hybrid: false })
+    expect(resolveStatic({ routes: ['node--article'] }, false)).toEqual({ enabled: false, routes: false, files: false, hybrid: false })
+    expect(resolveStatic({ enabled: true, routes: ['node--article'] }, false)).toEqual({ enabled: true, routes: true, types: ['node--article'], files: false, hybrid: false })
   })
 })
 
@@ -40,6 +43,16 @@ describe('the prerender manifest', () => {
     collect.add({ route: '/en/recipes/a', fileName: '/en/recipes/a/index.html', contents: '<html>A</html>' })
     collect.add({ route: '/broken', fileName: '/broken/index.html', contents: '<html>500</html>', error: new Error('500') })
     expect(collect.manifest()).toEqual({ routes: ['/', '/en/recipes/a'], redirects: { '/node': '/en' } })
+  })
+})
+
+describe('the manifest\'s path', () => {
+  it('is where the router reads it as where core writes it', async () => {
+    const core = await import('../../packages/core/src/utils/static')
+    const router = await import('../../packages/router/src/runtime/utils/static')
+    expect(router.DRUXT_PRERENDER_MANIFEST).toBe(core.DRUXT_PRERENDER_MANIFEST)
+    expect(router.manifestPath('/en/recipes/a/')).toBe('/en/recipes/a')
+    expect(router.manifestPath('/')).toBe('/')
   })
 })
 
