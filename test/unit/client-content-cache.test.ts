@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DruxtClient, clearHttpCache, dumpHttpCache, forgetHttpCache } from '../../packages/client/src'
+import { AUTH_STORAGE_KEYS, DruxtClient, clearHttpCache, dumpHttpCache, forgetHttpCache } from '../../packages/client/src'
 import type { DruxtFetch } from '../../packages/client/src'
 import { BASE_URL, json } from './fake-drupal'
 
@@ -194,6 +194,34 @@ describe('the content cache', () => {
     expect(spanish.data.data.attributes.lang).toBe('es')
     const english = await client(fetch, { content: true }, { headers: { 'Accept-Language': 'en' } }).get<{ data: { attributes: { lang: string } } }>(page)
     expect(english.data.data.attributes.lang).toBe('en')
+    expect(fetches()).toBe(2)
+  })
+
+  // A read can wait on a refresh before it is sent. A header added meanwhile goes out with it, and parts its answer.
+  it('keeps a response under a header the client gained while the read waited to be sent', async () => {
+    let refuse = () => {}
+    const fetch: DruxtFetch = async (input, init) => {
+      const url = new URL(String(input))
+      sent.push(url.pathname)
+      if (url.pathname === '/oauth/token') {
+        await new Promise<void>((resolve) => { refuse = resolve })
+        return json({ error: 'invalid_grant' }, 400)
+      }
+      const lang = (init?.headers as Record<string, string>)['Accept-Language'] || 'en'
+      return json({ data: { id: uuid, type: 'node--page', attributes: { lang } } }, 200, PUBLIC)
+    }
+    const shared = client(fetch, { content: true }, { auth: { clientId: 'druxt' } })
+    shared.auth!.setTokens({ access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 300 })
+    shared.auth!.storage.set(AUTH_STORAGE_KEYS.expiresAt, String(Date.now() - 1000))
+    const read = shared.get<{ data: { attributes: { lang: string } } }>(page)
+    await vi.waitFor(() => expect(fetches('/oauth/token')).toBe(1))
+    shared.addHeaders({ 'Accept-Language': 'es' })
+    refuse()
+    // Drupal refused the refresh, so the read went out as the anonymous visitor, in Spanish.
+    expect((await read).data.data.attributes.lang).toBe('es')
+    // A client with no such header asks Drupal, and is never given the Spanish answer.
+    const plain = await client(fetch).get<{ data: { attributes: { lang: string } } }>(page)
+    expect(plain.data.data.attributes.lang).toBe('en')
     expect(fetches()).toBe(2)
   })
 

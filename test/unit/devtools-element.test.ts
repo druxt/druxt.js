@@ -14,6 +14,8 @@ const mount = (channel: DruxtDevtoolsSource = createDruxtDevtools(), section?: s
   const element = document.createElement(DRUXT_DEVTOOLS_TAG)
   expectTypeOf(element).toEqualTypeOf<DruxtDevtoolsElement>()
   expectTypeOf(document.createElement('druxt-devtools')).toEqualTypeOf<DruxtDevtoolsElement>()
+  // A frame's window is typed as a `Window`. A host defines the element in it with no cast.
+  expectTypeOf(defineDruxtDevtoolsElement).toBeCallableWith(document.createElement('iframe').contentWindow!)
   if (section) element.setAttribute('section', section)
   document.body.append(element)
   element.connect(channel)
@@ -324,6 +326,30 @@ describe('a module\'s section', () => {
     expect(text($(element, '.dt-action [role="alert"]'))).toBe('No route.')
   })
 
+  // A disabled button loses the keyboard's focus, and nothing gives it back. While it is busy the button says so, and
+  // a second press does nothing.
+  it('keeps the keyboard\'s place on an action\'s button while it runs and after, and runs it once', async () => {
+    const channel = setup()
+    let finish: (value: string) => void = () => {}
+    const handler = vi.fn(() => new Promise<string>((resolve) => { finish = resolve }))
+    channel.registerAction({ id: 'route:reload', label: 'Fetch again', section: 'route' }, handler)
+    const element = mount(channel, 'x-route')
+    const button = () => $(element, '.dt-action button')!
+    button().focus()
+    button().click()
+    await frame()
+    expect(button().getAttribute('aria-disabled')).toBe('true')
+    expect(button().hasAttribute('disabled')).toBe(false)
+    expect(element.shadowRoot!.activeElement?.getAttribute('data-focus')).toBe('action-route:reload')
+    button().click()
+    await frame()
+    expect(handler).toHaveBeenCalledTimes(1)
+    finish('Fetched.')
+    await frame()
+    expect(button().hasAttribute('aria-disabled')).toBe(false)
+    expect(element.shadowRoot!.activeElement?.getAttribute('data-focus')).toBe('action-route:reload')
+  })
+
   it('starts each connection with its actions idle, and shows nothing from an action the last one started', async () => {
     const first = setup()
     let finish: (value: string) => void = () => {}
@@ -338,7 +364,7 @@ describe('a module\'s section', () => {
     second.registerAction({ id: 'route:reload', label: 'Fetch again', section: 'route' }, () => 'Second.')
     element.connect(second)
     expect($(element, '.dt-action')!.dataset.state).toBe('idle')
-    expect($(element, '.dt-action button')!.hasAttribute('disabled')).toBe(false)
+    expect($(element, '.dt-action button')!.hasAttribute('aria-disabled')).toBe(false)
 
     // The first channel's action answers late: nothing of it shows.
     finish('First.')
@@ -465,6 +491,48 @@ describe('the create action\'s states', () => {
     await frame()
     expect(text($(element, '.dt-button-secondary'))).toBe('Copy unavailable: select and copy below')
     expect($(element, 'pre[data-select]')!.getAttribute('aria-label')).toBe('Starter for components/druxt/entity/NodeArticleFull.vue, selected to copy')
+  })
+
+  it('keeps the keyboard\'s place on the Create button while it posts and after, and posts once', async () => {
+    let answer: (response: Response) => void = () => {}
+    const fetch = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve }))
+    vi.stubGlobal('fetch', fetch)
+    const element = setup()
+    const button = () => $(element, '.dt-create button[type="submit"]')!
+    button().focus()
+    button().click()
+    await frame()
+    expect(button().getAttribute('aria-disabled')).toBe('true')
+    expect(button().hasAttribute('disabled')).toBe(false)
+    expect(element.shadowRoot!.activeElement?.getAttribute('data-focus')).toMatch(/^create-/)
+    button().click()
+    await frame()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    answer(new Response(JSON.stringify({ file: '/app/components/druxt/entity/NodeArticleFull.vue' }), { status: 200 }))
+    await frame()
+    expect($(element, '.dt-create')!.dataset.state).toBe('done')
+    expect(element.shadowRoot!.activeElement?.getAttribute('data-focus')).toMatch(/^create-/)
+  })
+
+  // The tools render again on every event a page reports. The starter stays selected through it.
+  it('keeps the starter selected to copy by hand when the tools render again', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('Denied')) } })
+    const channel = createDruxtDevtools()
+    channel.emit({ type: 'module:missing', module: module('1', { templates: [template('DruxtEntityNodeArticleFull')] }) })
+    const element = mount(channel)
+    element.createEndpoint = createEndpoint
+    element.render()
+    $(element, '.dt-create button')!.click()
+    await frame()
+    $(element, '.dt-button-secondary')!.click()
+    await frame()
+    expect(element.shadowRoot!.activeElement?.getAttribute('aria-label')).toBe('Starter for components/druxt/entity/NodeArticleFull.vue, selected to copy')
+
+    channel.emit({ type: 'request', request: request('1') })
+    await frame()
+    expect(element.shadowRoot!.activeElement?.getAttribute('aria-label')).toBe('Starter for components/druxt/entity/NodeArticleFull.vue, selected to copy')
+    expect(window.getSelection()!.anchorNode?.isConnected).toBe(true)
   })
 
   it('selects the starter of the entry whose copy was asked for, with another entry\'s still shown', async () => {
