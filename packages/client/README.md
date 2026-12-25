@@ -15,7 +15,7 @@ It needs Node `^22.19.0`, `^24.11.0` or `>=26.0.0`.
 ```js
 import { DruxtClient } from '@druxt/client'
 
-const druxt = new DruxtClient('https://demo-api.druxtjs.org')
+const druxt = new DruxtClient('https://api.umami.demo.druxtjs.org')
 const recipes = await druxt.getCollection('node--recipe', { 'page[limit]': 3 })
 
 for (const recipe of recipes.data) {

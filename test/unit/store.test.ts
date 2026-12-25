@@ -86,6 +86,15 @@ describe('useDruxtStore().getResource()', () => {
     expect(resources()).toEqual(['GET /jsonapi/node/page/p1?fields[node--page]=title', 'GET /jsonapi/node/page/p1?fields[node--page]=uid'])
   })
 
+  // A query with the flat key the READMEs show. Read as no fieldset at all, the sparse answer was stored as the
+  // complete resource, and every later read was given that copy with no request.
+  it('stores a read with a flat fields key as a partial copy, and reads the resource when all of it is asked for', async () => {
+    const { store, resources } = sparseStoreFor()
+    await store.getResource({ type: 'node--page', id: 'p1', query: { 'fields[node--page]': 'title' } })
+    await store.getResource({ type: 'node--page', id: 'p1' })
+    expect(resources()).toEqual(['GET /jsonapi/node/page/p1?fields[node--page]=title', 'GET /jsonapi/node/page/p1'])
+  })
+
   it('waits on a sparse request in flight, then asks only for the fields it lacks', async () => {
     const { store, resources } = sparseStoreFor()
     const [, both] = await Promise.all([

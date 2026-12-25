@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { builtinModules } from 'node:module'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
@@ -126,6 +126,19 @@ describe('runtime imports', () => {
       'packages/schema/src/runtime/utils/schemaId.ts',
       'packages/schema/src/runtime/server/routes/schema.ts',
     ]))
+  })
+
+  // The build writes the runtime file by file, and bundles the rest of a package under other names. A relative
+  // path from a runtime file to one outside its directory then names a file the package does not have, and a site's
+  // development server cannot load it. Such a file is imported by the package's own name.
+  it('loads nothing outside its runtime directory by a relative path', () => {
+    const found = runtimeFiles().flatMap((file) => {
+      const runtime = join(root, 'packages', file.slice(root.length + 1).split(sep)[1]!, 'src', 'runtime') + sep
+      return loaded(readFileSync(file, 'utf8'), file)
+        .filter((module) => module.from.startsWith('.') && !resolve(dirname(file), module.from).startsWith(runtime))
+        .map((module) => `${file.slice(root.length + 1).replaceAll('\\', '/')} loads ${module.from}`)
+    })
+    expect(found).toEqual([])
   })
 
   it('imports no global from #imports', () => {
