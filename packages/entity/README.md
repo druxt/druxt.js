@@ -42,7 +42,7 @@ Add the module to `nuxt.config.ts`, with the URL of your Drupal site:
 export default defineNuxtConfig({
   modules: ['@druxt/entity'],
   druxt: {
-    baseUrl: 'https://demo-api.druxtjs.org',
+    baseUrl: 'https://api.umami.demo.druxtjs.org',
   },
 })
 ```

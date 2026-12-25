@@ -176,6 +176,39 @@ describe('DruxtRouter', () => {
     }
   })
 
+  // The payload restores the parent's model as a copy of the route the server resolved. That is the server's own
+  // route, not one the parent gave, so a new path is looked up as on any other page.
+  it('looks a new path up after hydration, when the parent\'s model holds the route the server resolved', async () => {
+    site()
+    const nuxtApp = useNuxtApp()
+    await useRouter().push('/')
+    const Router = defineComponent({ ...DruxtRouterComponent, components: { DruxtRouterEntity: defineComponent({ render: () => h('i') }), DruxtRouterView: defineComponent({ render: () => h('b') }) } }) as Component
+    const label = (route: unknown) => (route as { label?: string } | undefined)?.label
+    const bound = (path: { value: string }, value: { value: unknown }) => defineComponent({
+      setup: () => () => h(Router, { 'path': path.value, 'modelValue': value.value, 'onUpdate:modelValue': (next: unknown) => { value.value = next } }),
+    })
+
+    // The server's render: the router resolves the path and sets the parent's model.
+    const resolved = ref<unknown>()
+    const server = await mountSuspended(bound(ref('/node/1'), resolved))
+    await settle(() => expect(label(resolved.value)).toBeTruthy())
+    expect(label(resolved.value)).not.toBe('Home')
+    server.unmount()
+
+    // The browser: a copy of the model, as `useState()` restores one from the payload.
+    const value = ref<unknown>(JSON.parse(JSON.stringify(resolved.value)))
+    const path = ref('/node/1')
+    nuxtApp.isHydrating = true
+    try {
+      await mountSuspended(bound(path, value))
+      await settle()
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+    path.value = '/'
+    await settle(() => expect(label(value.value)).toBe('Home'))
+  })
+
   it('resolves its route again when the routes are flushed, as a cache clear does, and not for a route it was given', async () => {
     site()
     const fetch = vi.fn(globalThis.fetch)
