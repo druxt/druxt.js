@@ -231,6 +231,8 @@ export default defineNuxtConfig({
 
 The schemas generated at build are the default and the starting point. With `druxt.schema.refresh`, which is on by default, the Nuxt server regenerates them after a Druxt cache clear. A change to a display in Drupal then reaches the site with no build. Set `druxt.schema.refresh: false` to turn it off.
 
+With `false` in the site's own config, the build leaves the schema route out. A settings source at runtime, such as [Drupal's settings](https://druxtjs.org/modules/core), can turn it off for a build that has the route. The route then answers 404 and reads nothing from Drupal.
+
 Before and after a clear:
 
 - Until the first `POST /api/_druxt/cache/clear` for a build, every page uses the schemas generated at build, and nothing is regenerated.
@@ -249,6 +251,7 @@ Failures:
 
 - A regeneration that fails, such as while Drupal is unreachable, keeps the schema held before it. The server waits 60 seconds before it tries that schema again.
 - A server that starts with another `baseUrl` than its build, such as a container with `NUXT_PUBLIC_DRUXT_BASE_URL` set, regenerates at start, with a line in the log. While it can't read Drupal, it serves the schemas from the build, which describe the Drupal the build read.
+- The server stores each schema with the `baseUrl` it was read from. A server that starts with another `baseUrl` on the same storage reads its own, and never serves one read from the other Drupal.
 
 Storage:
 
