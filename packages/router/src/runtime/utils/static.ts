@@ -13,17 +13,39 @@ export const DRUXT_PRERENDER_MANIFEST = `${DRUXT_API_BASE.slice(1)}/prerender.js
 // The read of the manifest, shared by every caller.
 let loading: Promise<DruxtPrerenderManifest | null> | undefined
 
+/** A path without a trailing slash, which a link or a static host may add. The root stays `/`. */
+const listed = (path: string): string => withoutTrailingSlash(path) || '/'
+
+/**
+ * Gets the manifest from what the site answered.
+ *
+ * A host can answer the manifest's URL with JSON of its own, so the two collections are checked. The build lists a
+ * page as it was linked, which may be with a trailing slash, and the middleware looks a path up without one.
+ *
+ * @param body - The parsed answer.
+ * @returns The manifest with each path as `manifestPath()` gives one, or null when the answer is not a manifest.
+ */
+const manifestFrom = (body: unknown): DruxtPrerenderManifest | null => {
+  const { routes, redirects } = (body || {}) as Partial<DruxtPrerenderManifest>
+  if (!Array.isArray(routes) || !redirects || typeof redirects !== 'object' || Array.isArray(redirects)) return null
+  return {
+    routes: routes.map((route) => listed(String(route))),
+    redirects: Object.fromEntries(Object.entries(redirects).map(([from, to]) => [listed(from), String(to)])),
+  }
+}
+
 /**
  * Loads the static build's prerender manifest.
  *
  * It is read once, from the site, which serves it as a file. It is never read from Drupal.
  *
  * @param baseURL - The app's base URL.
- * @returns The manifest, or null when the site has none. After a null, the next call reads again.
+ * @returns The manifest, or null when the site has none or answers something else. After a null, the next call reads
+ *   again.
  */
 export const loadPrerenderManifest = (baseURL: string): Promise<DruxtPrerenderManifest | null> => {
   loading ||= globalThis.fetch(joinURL(baseURL, DRUXT_PRERENDER_MANIFEST))
-    .then(async (response) => (response.ok ? await response.json() as DruxtPrerenderManifest : null))
+    .then(async (response) => (response.ok ? manifestFrom(await response.json()) : null))
     .catch(() => null)
     .then((manifest) => {
       if (!manifest) loading = undefined
@@ -42,11 +64,10 @@ export const loadPrerenderManifest = (baseURL: string): Promise<DruxtPrerenderMa
  * @returns The path.
  */
 export const manifestPath = (path: string): string => {
-  const listed = withoutTrailingSlash(path) || '/'
   try {
-    return decodeURI(listed)
+    return decodeURI(listed(path))
   } catch {
     // Not valid percent-encoding, so it is used as written.
-    return listed
+    return listed(path)
   }
 }
