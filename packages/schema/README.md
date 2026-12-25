@@ -188,6 +188,7 @@ The display holds:
 - Then come the bundle's fields, in the order the field config lists them, which is by config id.
 - The view display gives each field its field type's default formatter, such as `string`, `text_default`, `entity_reference_label` or `image`, with the label above.
 - The form display gives each field its field type's default widget, such as `string_textfield` or `entity_reference_autocomplete`.
+- A field whose type has no default formatter or widget that Druxt knows is left out. Store a display in Drupal for the bundle to show such a field.
 
 The schema is marked `synthesized: true`, and the Entity module notes it in the Druxt DevTools tab. A stored display always takes precedence. A mode with no display of its own falls back to the synthesized display, as it does to any `default` display.
 
@@ -258,15 +259,18 @@ Failures:
 
 Storage:
 
-- The server keeps the regenerated schemas in the Nitro storage mount `druxt`, which is memory per process by default. Mount shared storage there, and a clear sent to one instance applies to every instance.
+- The server keeps the regenerated schemas in the Nitro storage mount `druxt`, which is memory per process by default. Mount shared storage there, and a clear sent to one instance applies to every instance of that build.
 - Give instances that read different Drupals a storage mount each. On a shared mount, each replaces the schema the other stored, and neither has one to fall back on while it can't read its Drupal.
 - A clear removes the schemas held for other builds, so a persistent driver does not keep them. During a rolling deploy, an earlier build that was cleared before regenerates its schemas on its next request.
+- A clear sent to one build does not move on another build that was never cleared. That build keeps the schemas it was built with until a clear arrives at one of its own instances. Send the clear again once a deploy has finished.
+- A held schema was generated with the filter and the Consumer the server had at that time. The server serves it until the next clear, so clear the cache after changing either.
 - A static site (`nuxt generate`) has no server, and uses the schemas generated at build. Refreshing them needs a rebuild.
 
 Credentials:
 
 - The server signs in with `NUXT_DRUXT_BUILD_AUTH_CLIENT_ID` and `NUXT_DRUXT_BUILD_AUTH_CLIENT_SECRET`, or with `DRUXT_BUILD_CLIENT_ID` and `DRUXT_BUILD_CLIENT_SECRET` when they are present at runtime.
 - A secret given only to the build is never included in the server bundle. Because of this, the server needs its own `NUXT_DRUXT_BUILD_AUTH_*` variables even when the build had credentials.
+- Give the server the scope too, in `NUXT_DRUXT_BUILD_AUTH_SCOPE` or `DRUXT_BUILD_SCOPE`. A Simple OAuth token has no roles without a scope, and a regeneration then can't read restricted displays.
 
 ## Restricted display configuration
 
