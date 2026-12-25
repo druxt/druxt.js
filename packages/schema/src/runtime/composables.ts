@@ -1,6 +1,6 @@
 import { computed, ref, toValue } from 'vue'
 import type { MaybeRefOrGetter, Ref } from 'vue'
-import { useAsyncData, useRoute } from '#imports'
+import { useAsyncData, useNuxtApp, useRoute } from '#imports'
 import { useDruxtLanguages } from '@druxt/core/runtime'
 import { schemaIdFor } from './utils/schemaId'
 import { useDruxtSchemaStore } from './store'
@@ -40,25 +40,35 @@ export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { sche
   })
 
   const store = useDruxtSchemaStore()
+  const nuxtApp = useNuxtApp()
 
   // The payload holds null when there is no schema, because Nuxt fetches again at hydration when it holds undefined.
   // The returned ref gives undefined.
   const key = () => `druxt:schema:${prefix.value ? `${prefix.value}:` : ''}${id.value}`
   const asyncData = useAsyncData(key, async () => (id.value ? (await store.get({ id: id.value, prefix: prefix.value })) ?? null : null), { watch: [id, prefix], default: () => undefined })
 
-  // The store loads the schema first, and the components that share the key then read it from there. A failed load
-  // therefore never empties their schema, as a failed `asyncData.refresh()` does.
+  // The store loads the schema, and its answer goes to the components that share the key. A failed load therefore
+  // never empties their schema, as a failed `asyncData.refresh()` does.
+  //
+  // The handler above is not run for it. For a display Drupal has removed, the store holds nothing, so the handler
+  // would import a second time, and that import can give the build's schema again.
   const reloads = ref(0)
   const refresh = async (): Promise<void> => {
-    if (id.value) {
-      reloads.value += 1
-      try {
-        await store.get({ id: id.value, prefix: prefix.value }, { reload: true })
-      } finally {
-        reloads.value -= 1
-      }
+    if (!id.value) {
+      await asyncData.refresh()
+      return
     }
-    await asyncData.refresh()
+    const asked = key()
+    reloads.value += 1
+    try {
+      const schema = await store.get({ id: id.value, prefix: prefix.value }, { reload: true })
+      // The context may have changed since. The watch loads the new one's schema itself.
+      //
+      // The payload's copy is set too, as a refresh of the async data sets it.
+      if (key() === asked) nuxtApp.payload.data[asked] = asyncData.data.value = schema ?? null
+    } finally {
+      reloads.value -= 1
+    }
   }
 
   return {

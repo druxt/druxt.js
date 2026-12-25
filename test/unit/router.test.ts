@@ -1,3 +1,4 @@
+// cspell:ignore Bmore (a percent-encoded plus before a word)
 import { describe, expect, it } from 'vitest'
 import { createApp } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -71,8 +72,27 @@ describe('DruxtRouter', () => {
 
     it('percent-encodes the prefix as one segment, whichever way the path writes it', async () => {
       const { asked } = prefixed({ en: '', fr: 'français' })
-      expect(await asked('/français/recipes')).toEqual(['GET /fran%C3%A7ais/router/translate-path?path=/français/recipes'])
-      expect(await asked('/fran%C3%A7ais/recipes')).toEqual(['GET /fran%C3%A7ais/router/translate-path?path=/fran%C3%A7ais/recipes'])
+      expect(await asked('/français/recipes')).toEqual(['GET /fran%C3%A7ais/router/translate-path?path=/fran%25C3%25A7ais/recipes'])
+      expect(await asked('/fran%C3%A7ais/recipes')).toEqual(['GET /fran%C3%A7ais/router/translate-path?path=/fran%25C3%25A7ais/recipes'])
+    })
+
+    // Decoupled Router reads the parameter's value as the path of a URL, and decodes it once more than the query.
+    // So the lookup sends the path as Drupal writes it in a URL, encoded again for the query.
+    //
+    // A path reaches the router in more than one spelling. The browser's URL has an alias's `+` as `%2B`, and
+    // Vue Router gives that same path with a `+`, as it does on a hard load. Both are one path.
+    it('sends the path as Drupal writes it in a URL, whichever way the path is spelled', async () => {
+      const { asked } = prefixed()
+      const lookup = ['GET /router/translate-path?path=/research%2526development%252Bmore']
+      expect(await asked('/research%26development%2Bmore')).toEqual(lookup)
+      expect(await asked('/research&development+more')).toEqual(lookup)
+      expect(await asked('/a b/c')).toEqual(['GET /router/translate-path?path=/a%2520b/c'])
+      expect(await asked('/a%20b/c')).toEqual(['GET /router/translate-path?path=/a%2520b/c'])
+      // A slash a segment encodes stays part of its segment.
+      expect(await asked('/a%2Fb/c')).toEqual(['GET /router/translate-path?path=/a%252Fb/c'])
+      // Not valid percent-encoding, so it is encoded as written.
+      expect(await asked('/100%')).toEqual(['GET /router/translate-path?path=/100%2525'])
+      expect(await asked('/recipes/deep-mediterranean_quiche.html')).toEqual(['GET /router/translate-path?path=/recipes/deep-mediterranean_quiche.html'])
     })
 
     it('reads the prefix from the path alone, not from its query', async () => {
@@ -154,6 +174,18 @@ describe('DruxtRouter', () => {
     expect(homePathFor({ props: { langcode: 'en' } })).toBe('/en')
     expect(homePathFor({ props: {} })).toBe('/')
     expect(homePathFor({})).toBe('/')
+  })
+
+  // Drupal gives the clean path as a URL has it, and Vue Router gives the page's path with an `&` or a `+` as text.
+  // Compared as written, the page would redirect to itself for ever.
+  it('redirects to the clean path of a route, and not when the path is that same path in another spelling', () => {
+    const route = { type: 'entity', resolvedPath: '/research%26development%2Bmore', props: { langcode: 'en', type: 'node--page', uuid: 'u' } }
+    const router = new DruxtRouter(BASE_URL, { prefixes: { en: '' } })
+    expect(router.getRedirect('/node/5', route)).toEqual({ to: '/research%26development%2Bmore', status: 301 })
+    expect(router.getRedirect('/node/5?page=2', route)).toEqual({ to: '/research%26development%2Bmore?page=2', status: 301 })
+    expect(router.getRedirect('/research%26development%2Bmore', route)).toBeUndefined()
+    expect(router.getRedirect('/research&development+more', route)).toBeUndefined()
+    expect(router.getRedirect('/caf%C3%A9', { ...route, resolvedPath: '/café' })).toBeUndefined()
   })
 
   // An entity front page reports the entity's langcode, which is `en` on a site that serves English with no prefix.

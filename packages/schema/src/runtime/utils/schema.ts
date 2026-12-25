@@ -211,6 +211,10 @@ class Schema {
    * by the id it starts after. Drupal Canvas 1.12.0 answers 500 to any page of a configuration collection that is
    * asked for by its offset, as the `next` link asks.
    *
+   * Drupal can omit every resource of a page for the reader, and still link the next page. Such a page has no id to
+   * go on from, so the page after it is asked for by the offset in its `next` link, and the read fails where Drupal
+   * refuses that.
+   *
    * @param resource - The JSON:API resource type.
    * @param query - The JSON:API query's parameters.
    * @param prefix - The URL prefix of the language.
@@ -224,18 +228,28 @@ class Schema {
 
     const data: ConfigResource[] = []
     let after: string | undefined
+    // How many resources to pass over from `after`, while Drupal omits whole pages for the reader.
+    let offset = 0
     for (;;) {
       const page = await read({
         sort: 'drupal_internal__id',
         ...(after ? { 'filter[after][condition][path]': 'drupal_internal__id', 'filter[after][condition][operator]': '>', 'filter[after][condition][value]': after } : {}),
+        ...(offset ? { 'page[offset]': offset } : {}),
       })
       data.push(...page.data)
+      if (!page.links?.next) return { ...first, data }
 
-      // Drupal can omit every resource of a page for the reader. There is then no id to go on from.
       const last = page.data[page.data.length - 1]?.attributes.drupal_internal__id as string | undefined
-      if (!page.links?.next || !last) return { ...first, data }
+      if (last === undefined) {
+        // Readable resources may follow a page with none, so the collection is not returned as if it ended here.
+        const next = Number(new URL(page.links.next.href, 'http://localhost').searchParams.get('page[offset]'))
+        if (!(next > offset)) throw new Error(`Drupal omitted a page of ${resource} and gave no offset for the next, so the rest of it could not be read.`)
+        offset = next
+        continue
+      }
       if (last === after) throw new Error(`Drupal answered the same page of ${resource} twice, so the rest of it could not be read.`)
       after = last
+      offset = 0
     }
   }
 
