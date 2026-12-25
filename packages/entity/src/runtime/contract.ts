@@ -981,15 +981,20 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     /**
      * The wrapper component's props: the entity, its fields and the schema.
      *
+     * `mode` is the view mode the entity was asked for. The schema's `config.mode` is the mode of the display found,
+     * which is `default` when the asked mode has no display of its own. A wrapper that declares a `mode` prop can tell
+     * a routed page from a listed one with it.
+     *
      * @example @lang js
      * {
      *   entity: { type: 'node--page', id: 'd8dfd355-7f2f-4fc3-a149-288e4e293bdd', attributes: {}, relationships: {} },
      *   fields: { body: { id: 'body', errors: [], relationship: false, schema: {}, value: {} } },
      *   schema: { id: 'node--page--default--view', resourceType: 'node--page', fields: [], groups: [], config: {} },
      *   headings: [{ id: 'method', text: 'Method', level: 2, field: 'body' }],
+     *   mode: 'full',
      * }
      */
-    propsData: (ctx) => ({ entity: handed(ctx), fields: fields(ctx), schema: schema.value, headings: headings.value.headings }),
+    propsData: (ctx) => ({ entity: handed(ctx), fields: fields(ctx), schema: schema.value, headings: headings.value.headings, mode: props.mode }),
 
     /**
      * The wrapper component's scoped slots.

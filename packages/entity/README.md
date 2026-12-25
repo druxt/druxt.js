@@ -300,6 +300,8 @@ const { classes } = useDruxtEntity(props)
 
 The module delivers only the props a wrapper declares. A wrapper that needs only the entity can declare `entity` alone.
 
+A wrapper that declares a `mode` prop receives the mode the entity was asked for, such as `full` for a router page. Its schema's `config.mode` is the mode of the display found, which is `default` after a fallback.
+
 ### Base fields are the wrapper's
 
 A wrapper reads the entity's base fields from the entity itself, because a display rarely shows them: `entity.attributes.title`, `entity.attributes.created`, `entity.attributes.path.alias`. The build reads a wrapper's direct reads and adds them to the request, so a base field a wrapper names arrives with the entity. See `query.schema` under [Entity queries](#entity-queries).

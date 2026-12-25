@@ -139,7 +139,10 @@ export default defineComponent({
     // Whether a route in the model is the server's own. At hydration it is, unless the server recorded that a parent
     // gave it. The payload restores the parent's model as a copy of the route the server resolved, and that copy is
     // no object this instance has seen. Taken for a given route, it would stop the lookup of every later path.
-    const serverSet = (): boolean => !!nuxtApp.isHydrating && givenOnServer.value !== true
+    //
+    // A route the parent sets while hydration is still pending, such as in `onMounted`, is a given route. The watcher
+    // below marks it as owned, and the model is then the parent's.
+    const serverSet = (): boolean => !!nuxtApp.isHydrating && givenOnServer.value !== true && !owned.value
     watch(() => props.modelValue, (value) => {
       if (value && toRaw(value) !== toRaw(fetched)) {
         owned.value = true
