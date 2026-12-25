@@ -1,3 +1,4 @@
+// cspell:ignore Bmore (a percent-encoded plus before a word)
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, markRaw } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -101,6 +102,16 @@ describe('entityPath()', () => {
     expect(entityPath({ type: 'media--image', attributes: { drupal_internal__mid: 3 } })).toBe('/media/3')
     expect(entityPath({ type: 'paragraph--text', attributes: { drupal_internal__id: 4 } })).toBeUndefined()
     expect(entityPath(undefined)).toBeUndefined()
+  })
+
+  // Drupal gives an alias as text. In a link it is a path, where a `?` or a `#` would end it and Drupal reads a `+`
+  // as a space.
+  it('gives an alias as a URL writes it, each segment percent-encoded', () => {
+    const aliased = (alias: string) => entityPath({ type: 'node--page', attributes: { path: { alias }, drupal_internal__nid: 1 } })
+    expect(aliased('/research&development+more')).toBe('/research%26development%2Bmore')
+    expect(aliased('/what? why/a#b')).toBe('/what%3F%20why/a%23b')
+    expect(aliased('/café/100%')).toBe('/caf%C3%A9/100%25')
+    expect(aliased('/recipes/deep-mediterranean_quiche.html')).toBe('/recipes/deep-mediterranean_quiche.html')
   })
 })
 

@@ -150,6 +150,32 @@ describe('DruxtRouter', () => {
     expect(wrapper.findAll('h1').map((heading) => heading.text())).toEqual(['First', 'Second'])
   })
 
+  // The server's router resolved the route and set the parent's model, which the payload restores. It is not a given
+  // route, so the browser reads the server's data under the key the server used.
+  it('keeps the shared data key at hydration, when the parent\'s model holds the route the server resolved', async () => {
+    site()
+    const nuxtApp = useNuxtApp()
+    const restored = { type: 'entity', component: 'druxt-entity', label: 'Restored', props: {}, isHomePath: false }
+    const keysOf = async (props: Record<string, unknown>) => {
+      for (const key of payloadKeys().filter((key) => key.includes('DruxtRouter:/node/1'))) delete nuxtApp.payload.data[key]
+      const wrapper = await mountSuspended(DruxtRouter, { props: { path: '/node/1', ...props } })
+      await settle(() => expect(payloadKeys().some((key) => key.includes('DruxtRouter:/node/1'))).toBe(true))
+      wrapper.unmount()
+      return payloadKeys().filter((key) => key.includes('DruxtRouter:/node/1'))
+    }
+
+    const shared = await keysOf({})
+    // Outside hydration, a route in the model is the parent's own, and its data is under the instance's key.
+    expect(await keysOf({ modelValue: restored })).not.toEqual(shared)
+
+    nuxtApp.isHydrating = true
+    try {
+      expect(await keysOf({ modelValue: restored })).toEqual(shared)
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+  })
+
   it('resolves its route again when the routes are flushed, as a cache clear does, and not for a route it was given', async () => {
     site()
     const fetch = vi.fn(globalThis.fetch)
