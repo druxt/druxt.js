@@ -309,6 +309,43 @@ describe('createSchemaHold()', () => {
     expect(await next.epoch()).toBe(0)
   })
 
+  // A site's visitors choose the ids the route is asked for, and while Drupal is down each new one fails.
+  it('keeps no more failures than its limit, the newest ones, and reads again for one it dropped', async () => {
+    const getSchemaById = vi.fn(async () => { throw new Error('Drupal is down') })
+    const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create: generator(getSchemaById), failureMaxAge: 60, failureLimit: 2 })
+    await hold.clear()
+    const ids = ['node--a--default--view', 'node--b--default--view', 'node--c--default--view']
+    for (const id of ids) await expect(hold.get(id)).rejects.toThrow('Drupal is down')
+    expect(getSchemaById).toHaveBeenCalledTimes(3)
+
+    // The two newest failures stand, so neither reads Drupal. The oldest was dropped for the third.
+    await expect(hold.get(ids[2]!)).rejects.toThrow('Drupal is down')
+    await expect(hold.get(ids[1]!)).rejects.toThrow('Drupal is down')
+    expect(getSchemaById).toHaveBeenCalledTimes(3)
+    await expect(hold.get(ids[0]!)).rejects.toThrow('Drupal is down')
+    expect(getSchemaById).toHaveBeenCalledTimes(4)
+  })
+
+  it('drops the failures that have stopped standing when it keeps a new one', async () => {
+    vi.useFakeTimers()
+    try {
+      const getSchemaById = vi.fn(async () => { throw new Error('Drupal is down') })
+      const hold = createSchemaHold({ storage: createStorage(), buildId: 'b1', create: generator(getSchemaById), failureMaxAge: 60, failureLimit: 2 })
+      await hold.clear()
+      await expect(hold.get('node--a--default--view')).rejects.toThrow()
+      await expect(hold.get('node--b--default--view')).rejects.toThrow()
+      vi.advanceTimersByTime(61_000)
+      // Both have stopped standing, so the third takes no standing failure's place.
+      await expect(hold.get('node--c--default--view')).rejects.toThrow()
+      await expect(hold.get('node--d--default--view')).rejects.toThrow()
+      expect(getSchemaById).toHaveBeenCalledTimes(4)
+      await expect(hold.get('node--c--default--view')).rejects.toThrow()
+      expect(getSchemaById).toHaveBeenCalledTimes(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   // A server can start with another base URL on the storage it had before, and later with the first one again.
   it('never serves a schema that was read from another Drupal, as current or as the fallback', async () => {
     const storage = createStorage()
