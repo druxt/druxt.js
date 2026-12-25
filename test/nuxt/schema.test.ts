@@ -100,6 +100,29 @@ describe('@druxt/schema', () => {
     await settle(() => expect(wrapper.text()).toBe('summary false'))
   })
 
+  // The reload's own answer is what the page shows. A second import could bring the removed display back.
+  it('refresh() gives no schema once Drupal has removed the display, to every component that shares it, with one import', async () => {
+    const spy = vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockResolvedValue(schema as never)
+    useDruxtSchemaStore().flushSchemas()
+    let refresh: () => Promise<void> = async () => {}
+    const wrapper = await mountSuspended(defineComponent({
+      setup() {
+        const loaded = useDruxtSchema({ resourceType: 'node--removed' })
+        const shared = useDruxtSchema({ resourceType: 'node--removed' })
+        refresh = loaded.refresh
+        return () => h('p', `${loaded.schema.value ? 'schema' : 'none'} ${shared.schema.value ? 'schema' : 'none'} ${loaded.pending.value}`)
+      },
+    }))
+    await settle(() => expect(wrapper.text()).toBe('schema schema false'))
+    expect(spy).toHaveBeenCalledTimes(1)
+
+    spy.mockRejectedValueOnce(Object.assign(new Error('No Druxt schema'), { absent: true }))
+    await refresh()
+    await settle(() => expect(wrapper.text()).toBe('none none false'))
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(useNuxtApp().payload.data['druxt:schema:node--removed--default--view']).toBeNull()
+  })
+
   it('the store answers from itself once loaded', async () => {
     const spy = vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockResolvedValue(schema as never)
     const store = useDruxtSchemaStore()

@@ -3,7 +3,8 @@ import { consola } from 'consola'
 import { useStorage } from 'nitropack/runtime'
 import { useRuntimeConfig } from '#imports'
 import prefixes from '#druxt/schema-prefixes'
-import { druxtSettingsFrom, useDruxtServerClient } from '@druxt/core/server'
+import { druxtSettingsFrom, useDruxtAnonymousClient, useDruxtServerClient, useDruxtServerSettings } from '@druxt/core/server'
+import { trimEndSlashes } from '@druxt/core/routes'
 import { DruxtSchema } from '../../generator'
 import { createSchemaHold } from '../hold'
 import type { SchemaHold } from '../hold'
@@ -34,6 +35,8 @@ export const useSchemaHold = (): SchemaHold => {
         const settings = await druxtSettingsFrom(config) as { schema?: { filter?: Array<string | RegExp>, withoutPages?: string[] } }
         return new DruxtSchema(druxtClient.options.baseUrl!, { schema: { filter: settings.schema?.filter || [], withoutPages: settings.schema?.withoutPages || [] }, druxtClient, prefix })
       },
+      // The base URL as the server's anonymous client has it. That client signs nothing in.
+      backend: async () => trimEndSlashes((await useDruxtAnonymousClient()).options.baseUrl || ''),
       failureMaxAge: FAILURE_RETRY,
       onError: (id, error) => logger.error(`Schema ${id} could not be regenerated: ${(error as Error)?.message || error}`),
     })
@@ -54,7 +57,12 @@ export default defineEventHandler(async (event) => {
   // The prefix is compared as the URL carried it. A prefix is plain letters, so an encoded one is never the site's.
   const prefix = getRouterParam(event, 'prefix')
   const language = prefix === undefined ? undefined : { prefix, prefixes }
-  const res = await schemaResponse(getRouterParam(event, 'id') || '', (id) => useSchemaHold().get(id, language?.prefix), event.method, language)
+
+  // The build registers this route unless its own config turns refresh off. A source at runtime, such as Drupal's
+  // settings, can turn it off later. The route then answers as before any clear, and reads Drupal for no one.
+  const settings = await useDruxtServerSettings(event) as { schema?: { refresh?: boolean } }
+  const read = settings.schema?.refresh === false ? async () => undefined : (id: string) => useSchemaHold().get(id, language?.prefix)
+  const res = await schemaResponse(getRouterParam(event, 'id') || '', read, event.method, language)
   for (const [name, value] of Object.entries(res.headers)) setResponseHeader(event, name, value)
   setResponseStatus(event, res.status)
   return res.body || ''

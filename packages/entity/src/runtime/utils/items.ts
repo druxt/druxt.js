@@ -537,6 +537,10 @@ export function trimText(text: string, length?: unknown): string {
 /**
  * Gets the path of an entity on the site: its alias, else core's path for a node, term, user or media item.
  *
+ * Drupal gives an alias as text. It is returned as a URL writes it, with each segment percent-encoded, as Drupal's
+ * own link to the entity has it. A `?` or a `#` in an alias would otherwise end the path, and Drupal reads a `+` in
+ * a path as a space.
+ *
  * @param resource - A JSON:API resource.
  * @param resource.type - Its type.
  * @param resource.attributes - Its attributes.
@@ -545,7 +549,7 @@ export function trimText(text: string, length?: unknown): string {
 export function entityPath(resource?: { type?: string, attributes?: Record<string, unknown> }): string | undefined {
   const attributes = resource?.attributes || {}
   const alias = (attributes.path as { alias?: unknown } | undefined)?.alias
-  if (typeof alias === 'string' && alias) return alias
+  if (typeof alias === 'string' && alias) return alias.split('/').map(encodeURIComponent).join('/')
   const entityType = resource?.type?.split('--')[0]
   const paths: Record<string, [string, string]> = {
     node: ['/node/', 'drupal_internal__nid'],
