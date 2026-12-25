@@ -3,12 +3,1276 @@
 # WCAG 1.1.1: an img element without an alt attribute. A screen reader falls
 # back to the file name. Any attribute but alt may be on the tag, so a tag
 # carrying alt never matches; alt="" is a decorative image, and is fine.
-# https://www.w3.org/WAI/WCAG22/Understanding/non-text-content
-extends: existence
+# The script leaves out fenced code and inline code, where an img is an
+# example rather than markup.
+# https://www.w3.org/WAI/tutorials/images/decision-tree
+extends: script
 message: 'An img without an alt attribute. Describe it, or mark it decorative with alt="".'
 link: https://www.w3.org/WAI/tutorials/images/decision-tree/
 level: error
 scope: raw
-nonword: true
-raw:
-  - '(?i)<img(?:\s+(?!(?:alt|(?:v-bind)?:alt(?:\.[\w-]+)*)[\s=/>]|v-bind\s*=\s*(?:"[^"]*\balt\b[^"]*"|''[^'']*\balt\b[^'']*''))[^\s=/>"'']+(?:\s*=\s*(?:"[^"]*"|''[^'']*''|[^\s"''>]+))?)*\s*/?>'
+script: |
+  text := import("text")
+  matches := []
+  fenced := []
+  html_blocks := []
+  code := []
+
+  indent_info := func(line) {
+    col := 0
+    i := 0
+    for i < len(line) {
+      ch := line[i:i+1]
+      if ch == " " {
+        col = col + 1
+      } else if ch == "\t" {
+        col = col + 4 - (col % 4)
+      } else {
+        break
+      }
+      i = i + 1
+    }
+    return [i, col]
+  }
+
+  is_blank := func(line) {
+    return text.re_match("^[ \t\r]*$", line)
+  }
+
+  trim_ws := func(s) {
+    b := 0
+    for b < len(s) {
+      ch := s[b:b+1]
+      if ch != " " && ch != "\t" && ch != "\r" && ch != "\n" {
+        break
+      }
+      b = b + 1
+    }
+    e := len(s)
+    for e > b {
+      ch := s[e-1:e]
+      if ch != " " && ch != "\t" && ch != "\r" && ch != "\n" {
+        break
+      }
+      e = e - 1
+    }
+    return s[b:e]
+  }
+
+  is_ws_char := func(ch) {
+    return ch == " " || ch == "\t" || ch == "\r" || ch == "\n" || ch == "\f"
+  }
+
+  count_backslashes := func(s, pos) {
+    count := 0
+    k := pos - 1
+    for k >= 0 {
+      if s[k:k+1] == "\\" {
+        count = count + 1
+        k = k - 1
+      } else {
+        break
+      }
+    }
+    return count
+  }
+
+  is_heading := func(rest, lead) {
+    if lead[1] > 3 {
+      return false
+    }
+    tail := rest[lead[0]:len(rest)]
+    return text.re_match("^#{1,6}(?:[ \t]|$)", tail)
+  }
+
+  is_rule := func(rest, lead) {
+    if lead[1] > 3 {
+      return false
+    }
+    tail := rest[lead[0]:len(rest)]
+    if len(tail) == 0 {
+      return false
+    }
+    return text.re_match("^(?:(?:\\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$", tail)
+  }
+
+  is_underline := func(rest, lead) {
+    if lead[1] > 3 {
+      return false
+    }
+    tail := rest[lead[0]:len(rest)]
+    if len(tail) == 0 {
+      return false
+    }
+    return text.re_match("^(?:=+|-+)[ \t]*$", tail)
+  }
+
+  // Consume `needed` columns of leading whitespace from `s`, starting at
+  // column `start_col`. Returns [rest, end_col], with rest undefined when the
+  // line is not indented far enough. Excess columns of a tab that crosses the
+  // boundary stay as spaces, and leading tabs in the remainder are expanded
+  // from their original columns so they keep their width.
+  strip_cols := func(s, start_col, needed) {
+    col := start_col
+    target := start_col + needed
+    i := 0
+    for i < len(s) && col < target {
+      ch := s[i:i+1]
+      if ch == " " {
+        col = col + 1
+        i = i + 1
+      } else if ch == "\t" {
+        col = col + 4 - (col % 4)
+        i = i + 1
+      } else {
+        return [undefined, col]
+      }
+    }
+    if col < target {
+      return [undefined, col]
+    }
+    rest := ""
+    extra := col - target
+    for extra > 0 {
+      rest = rest + " "
+      extra = extra - 1
+    }
+    k := i
+    done := false
+    for k < len(s) && !done {
+      ch := s[k:k+1]
+      if ch == " " {
+        rest = rest + " "
+        col = col + 1
+      } else if ch == "\t" {
+        width := 4 - (col % 4)
+        for width > 0 {
+          rest = rest + " "
+          col = col + 1
+          width = width - 1
+        }
+      } else {
+        rest = rest + s[k:len(s)]
+        done = true
+      }
+      k = k + 1
+    }
+    return [rest, col]
+  }
+
+  // Parse up to `limit` blockquote markers (all when limit is negative).
+  // Returns [ok, depth, rest]; with a limit, ok is false if fewer markers
+  // than requested precede the line.
+  quotes_up_to := func(line, limit) {
+    i := 0
+    depth := 0
+    ok := true
+    for i < len(line) && ok && (limit < 0 || depth < limit) {
+      j := i
+      col := 0
+      stop := false
+      for j < len(line) && !stop {
+        ch := line[j:j+1]
+        if ch == " " {
+          col = col + 1
+          j = j + 1
+        } else if ch == "\t" {
+          col = col + 4 - (col % 4)
+          j = j + 1
+        } else {
+          stop = true
+        }
+      }
+      if col > 3 || j >= len(line) || line[j:j+1] != ">" {
+        ok = false
+      } else {
+        i = j + 1
+        if i < len(line) {
+          ch := line[i:i+1]
+          if ch == " " || ch == "\t" {
+            i = i + 1
+          }
+        }
+        depth = depth + 1
+      }
+    }
+    if limit < 0 {
+      ok = true
+    } else if depth < limit {
+      ok = false
+    }
+    return [ok, depth, line[i:len(line)]]
+  }
+
+  // Returns [remaining, content_col, end_col, marker, has_content] for a list
+  // marker, or undefined. Indentation beyond the marker's padding stays in
+  // `remaining`.
+  parse_marker := func(rest, lead_byte, lead_col) {
+    tail := rest[lead_byte:len(rest)]
+    m := text.re_find("^([-+*]|[0-9]{1,9}[.)])([ \t]+|$)", tail, 1)
+    if m == undefined {
+      return undefined
+    }
+    marker := m[0][1].text
+    ws := m[0][2].text
+    marker_end_col := lead_col + len(marker)
+    col := marker_end_col
+    k := 0
+    for k < len(ws) {
+      ch := ws[k:k+1]
+      if ch == " " {
+        col = col + 1
+      } else if ch == "\t" {
+        col = col + 4 - (col % 4)
+      }
+      k = k + 1
+    }
+    ws_cols := col - marker_end_col
+    pad := 1
+    if len(ws) > 0 && ws_cols <= 4 {
+      pad = ws_cols
+    }
+    content_col := marker_end_col + pad
+    after := rest[lead_byte+len(marker):len(rest)]
+    if len(ws) > 0 {
+      stripped := strip_cols(after, marker_end_col, pad)
+      if stripped[0] != undefined {
+        after = stripped[0]
+      }
+    }
+    has_content := len(trim_ws(after)) > 0
+    return [after, content_col, col, marker, has_content]
+  }
+
+  // Only a bullet with content, or an ordered marker numbered 1 with content,
+  // can interrupt a paragraph.
+  marker_interrupts := func(lm) {
+    if lm == undefined || !lm[4] {
+      return false
+    }
+    marker := lm[3]
+    last := marker[len(marker)-1:len(marker)]
+    if last == "." || last == ")" {
+      num := marker[0:len(marker)-1]
+      k := 0
+      for k < len(num)-1 && num[k:k+1] == "0" {
+        k = k + 1
+      }
+      return num[k:len(num)] == "1"
+    }
+    return true
+  }
+
+  // Whether two list markers belong to the same list (same bullet or ordered
+  // delimiter).
+  marker_compatible := func(prev, current) {
+    pl := prev[len(prev)-1:len(prev)]
+    cl := current[len(current)-1:len(current)]
+    prev_ordered := pl == "." || pl == ")"
+    cur_ordered := cl == "." || cl == ")"
+    if prev_ordered || cur_ordered {
+      return prev_ordered && cur_ordered && pl == cl
+    }
+    return prev == current
+  }
+
+  // Whether a list marker at `row` (same blockquote depth `depth`, marker
+  // indentation `marker_col`) continues a list already open above it. Markers
+  // such as `2.` that cannot interrupt a paragraph are sibling items when
+  // their list is already open.
+  list_item_open := func(row, depth, marker_col, marker) {
+    current_row := row
+    current_marker := marker
+    found := true
+    guard := 0
+    for found && guard < 1000 {
+      guard = guard + 1
+      k := current_row - 1
+      found = false
+      for k >= 0 && !found {
+        q := quotes_up_to(lines[k], -1)
+        if q[1] != depth {
+          return false
+        }
+        rest := q[2]
+        if is_blank(rest) {
+          k = k - 1
+          continue
+        }
+        lead := indent_info(rest)
+        lm := parse_marker(rest, lead[0], lead[1])
+        if lm != undefined {
+          if lead[1] == marker_col {
+            if !marker_compatible(lm[3], current_marker) {
+              return false
+            }
+            c := lm[1]
+            after_blank := false
+            j := k + 1
+            for j < current_row {
+              qj := quotes_up_to(lines[j], -1)
+              if qj[1] != depth {
+                return false
+              }
+              rest_j := qj[2]
+              if is_blank(rest_j) {
+                after_blank = true
+                j = j + 1
+                continue
+              }
+              lead_j := indent_info(rest_j)
+              if lead_j[1] >= c {
+                after_blank = false
+                j = j + 1
+                continue
+              }
+              if after_blank || is_heading(rest_j, lead_j) || is_rule(rest_j, lead_j) || is_underline(rest_j, lead_j) {
+                return false
+              }
+              j = j + 1
+            }
+            genuine := marker_interrupts(lm)
+            if !genuine {
+              if k == 0 {
+                genuine = true
+              } else {
+                qp := quotes_up_to(lines[k - 1], -1)
+                if qp[1] != depth {
+                  genuine = true
+                } else {
+                  rest_p := qp[2]
+                  if is_blank(rest_p) {
+                    genuine = true
+                  } else {
+                    lead_p := indent_info(rest_p)
+                    if is_heading(rest_p, lead_p) || is_rule(rest_p, lead_p) || is_underline(rest_p, lead_p) {
+                      genuine = true
+                    }
+                  }
+                }
+              }
+            }
+            if genuine {
+              return true
+            }
+            current_row = k
+            current_marker = lm[3]
+            found = true
+          } else if lead[1] < marker_col {
+            return false
+          }
+        }
+        k = k - 1
+      }
+    }
+    return false
+  }
+
+  // Strip alternating blockquote and list-marker prefixes. A list marker that
+  // cannot interrupt an open paragraph is left as paragraph text unless it
+  // continues an already open list.
+  strip_block_prefixes := func(line, paragraph_open, prev_depth, row) {
+    rest := line
+    depth := 0
+    saw_marker := false
+    allow_any := !paragraph_open
+    step := 0
+    for step < 8 {
+      q := quotes_up_to(rest, -1)
+      depth = depth + q[1]
+      rest = q[2]
+      if depth != prev_depth {
+        allow_any = true
+      }
+      if is_blank(rest) {
+        break
+      }
+      lead := indent_info(rest)
+      if saw_marker && lead[1] > 3 {
+        break
+      }
+      lm := parse_marker(rest, lead[0], lead[1])
+      if lm == undefined {
+        break
+      }
+      if !allow_any && !marker_interrupts(lm) && !list_item_open(row, depth, lead[1], lm[3]) {
+        break
+      }
+      rest = lm[0]
+      saw_marker = true
+      allow_any = true
+      step = step + 1
+    }
+    return [rest, depth, saw_marker]
+  }
+
+  // Find the content indentation of the list item that encloses this line.
+  enclosing_list_base := func(row, depth, ind_col) {
+    if ind_col <= 0 {
+      return 0
+    }
+    j := row - 1
+    for j >= 0 {
+      q := quotes_up_to(lines[j], -1)
+      if q[1] != depth {
+        return 0
+      }
+      rest := q[2]
+      if is_blank(rest) {
+        j = j - 1
+        continue
+      }
+      lead := indent_info(rest)
+      lm := parse_marker(rest, lead[0], lead[1])
+      if lm != undefined {
+        if lm[1] <= ind_col {
+          return lm[1]
+        }
+        j = j - 1
+        continue
+      }
+      if lead[1] == 0 {
+        return 0
+      }
+      j = j - 1
+    }
+    return 0
+  }
+
+  // Consume `needed` columns of leading whitespace. Returns the remaining
+  // string, or undefined when the line is not indented far enough.
+  strip_indent_cols := func(s, needed) {
+    return strip_cols(s, 0, needed)[0]
+  }
+
+  // Match a line against the container chain (blockquote and list content
+  // indentation) of an open fence. Returns the content after the containers.
+  match_fence_chain := func(line, chain) {
+    rest := line
+    for entry in chain {
+      if entry[0] == "Q" {
+        q := quotes_up_to(rest, 1)
+        if !q[0] {
+          return undefined
+        }
+        rest = q[2]
+      } else {
+        rest = strip_indent_cols(rest, entry[1])
+        if rest == undefined {
+          return undefined
+        }
+      }
+    }
+    return rest
+  }
+
+  // Byte index just past a CommonMark HTML comment or open/close tag that
+  // starts at `start`, or -1 when the text is not a complete valid tag.
+  html_tag_end := func(s, start) {
+    if start + 3 < len(s) && s[start:start+4] == "<!--" {
+      j := start + 4
+      for j + 2 < len(s) {
+        if s[j:j+3] == "-->" {
+          return j + 3
+        }
+        j = j + 1
+      }
+      return -1
+    }
+    j := start + 1
+    closing := false
+    if j < len(s) && s[j:j+1] == "/" {
+      closing = true
+      j = j + 1
+    }
+    if j >= len(s) || !text.re_match("^[A-Za-z]$", s[j:j+1]) {
+      return -1
+    }
+    j = j + 1
+    for j < len(s) && text.re_match("^[A-Za-z0-9-]$", s[j:j+1]) {
+      j = j + 1
+    }
+    if closing {
+      for j < len(s) && is_ws_char(s[j:j+1]) {
+        j = j + 1
+      }
+      if j < len(s) && s[j:j+1] == ">" {
+        return j + 1
+      }
+      return -1
+    }
+    for j < len(s) {
+      ws_start := j
+      for j < len(s) && is_ws_char(s[j:j+1]) {
+        j = j + 1
+      }
+      if j >= len(s) {
+        return -1
+      }
+      ch := s[j:j+1]
+      if ch == ">" {
+        return j + 1
+      }
+      if ch == "/" {
+        if j + 1 < len(s) && s[j+1:j+2] == ">" {
+          return j + 2
+        }
+        return -1
+      }
+      if j == ws_start {
+        return -1
+      }
+      if !text.re_match("^[A-Za-z_:]$", ch) {
+        return -1
+      }
+      j = j + 1
+      for j < len(s) && text.re_match("^[A-Za-z0-9_.:-]$", s[j:j+1]) {
+        j = j + 1
+      }
+      name_end := j
+      for j < len(s) && is_ws_char(s[j:j+1]) {
+        j = j + 1
+      }
+      if j < len(s) && s[j:j+1] == "=" {
+        j = j + 1
+        for j < len(s) && is_ws_char(s[j:j+1]) {
+          j = j + 1
+        }
+        if j >= len(s) {
+          return -1
+        }
+        q := s[j:j+1]
+        if q == "\"" || q == "'" {
+          j = j + 1
+          found := false
+          for j < len(s) && !found {
+            if s[j:j+1] == q {
+              found = true
+            }
+            j = j + 1
+          }
+          if !found {
+            return -1
+          }
+        } else {
+          value_start := j
+          for j < len(s) {
+            c2 := s[j:j+1]
+            if is_ws_char(c2) || c2 == "\"" || c2 == "'" || c2 == "=" || c2 == "<" || c2 == ">" || c2 == "`" {
+              break
+            }
+            j = j + 1
+          }
+          if j == value_start {
+            return -1
+          }
+        }
+      } else {
+        j = name_end
+      }
+    }
+    return -1
+  }
+
+  // Byte index just past a complete CommonMark autolink starting at `start`,
+  // or -1 when the text there is not a valid autolink.
+  html_autolink_end := func(s, start) {
+    tail := s[start:len(s)]
+    m := text.re_find("^<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^ \t\r\n<>]*>", tail, 1)
+    if m != undefined {
+      return start + m[0][0].end
+    }
+    m = text.re_find("^<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*>", tail, 1)
+    if m != undefined {
+      return start + m[0][0].end
+    }
+    return -1
+  }
+
+  block_tag_re := "(?i)^</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[ \t]|/?>|$)"
+
+  // Identify the kind of CommonMark raw HTML block starting on this line.
+  html_block_kind := func(line, paragraph_open) {
+    q := quotes_up_to(line, -1)
+    rest := q[2]
+    if is_blank(rest) {
+      return ""
+    }
+    lead := indent_info(rest)
+    if lead[1] > 3 {
+      return ""
+    }
+    tail := rest[lead[0]:len(rest)]
+    if text.re_match("(?i)^<script(?:[ \t>]|$)", tail) {
+      return "script"
+    }
+    if text.re_match("(?i)^<pre(?:[ \t>]|$)", tail) {
+      return "pre"
+    }
+    if text.re_match("(?i)^<style(?:[ \t>]|$)", tail) {
+      return "style"
+    }
+    if text.re_match("(?i)^<textarea(?:[ \t>]|$)", tail) {
+      return "textarea"
+    }
+    if len(tail) >= 4 && tail[0:4] == "<!--" {
+      return "comment"
+    }
+    if len(tail) >= 2 && tail[0:2] == "<?" {
+      return "pi"
+    }
+    if len(tail) >= 9 && tail[0:9] == "<![CDATA[" {
+      return "cdata"
+    }
+    if len(tail) >= 3 && tail[0:2] == "<!" && text.re_match("^[A-Za-z]$", tail[2:3]) {
+      return "declaration"
+    }
+    if text.re_match(block_tag_re, tail) {
+      return "block"
+    }
+    if !paragraph_open && tail[0:1] == "<" {
+      tag_end := html_tag_end(tail, 0)
+      if tag_end > 0 && len(trim_ws(tail[tag_end:len(tail)])) == 0 {
+        return "block"
+      }
+    }
+    return ""
+  }
+
+  // Exclusive end row of a raw HTML block starting at `start_row`.
+  html_block_end := func(start_row, kind, depth) {
+    if kind == "script" || kind == "pre" || kind == "style" || kind == "textarea" || kind == "comment" || kind == "pi" || kind == "declaration" || kind == "cdata" {
+      r := start_row
+      for r < len(lines) {
+        if r > start_row {
+          q := quotes_up_to(lines[r], -1)
+          if q[1] != depth {
+            return r
+          }
+        }
+        line := lines[r]
+        if kind == "script" && text.re_find("(?i)</script>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "pre" && text.re_find("(?i)</pre>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "style" && text.re_find("(?i)</style>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "textarea" && text.re_find("(?i)</textarea>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "comment" && text.re_find("-->", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "pi" && text.re_find("\\?>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "declaration" && text.re_find(">", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "cdata" && text.re_find("]]>", line, 1) != undefined {
+          return r + 1
+        }
+        r = r + 1
+      }
+      return len(lines)
+    }
+    r := start_row + 1
+    for r < len(lines) {
+      q := quotes_up_to(lines[r], -1)
+      if q[1] != depth {
+        return r
+      }
+      if is_blank(q[2]) {
+        return r
+      }
+      r = r + 1
+    }
+    return len(lines)
+  }
+
+  // Pair fences within their own blockquote/list containers. Vale's own
+  // fence ranges can pair an opener inside a container with a closer outside
+  // it, so parse the container chain (quotes and list indentation, in order)
+  // and require each candidate line to match it.
+  paragraph_open := false
+  paragraph_depth := 0
+  prev_list_marker := false
+  row := 0
+  for row < len(lines) {
+    line := lines[row]
+    hq := quotes_up_to(line, -1)
+    html_kind := html_block_kind(line, paragraph_open)
+    if html_kind != "" {
+      html_end := html_block_end(row, html_kind, hq[1])
+      html_blocks = append(html_blocks, [row, html_end])
+      paragraph_open = false
+      paragraph_depth = 0
+      prev_list_marker = false
+      row = html_end
+      continue
+    }
+    allow_any := !paragraph_open || prev_list_marker
+    rest := line
+    chain := []
+    saw_list := false
+    quote_count := 0
+    step := 0
+    for step < 8 {
+      q := quotes_up_to(rest, -1)
+      if q[1] > 0 {
+        k := 0
+        for k < q[1] {
+          chain = append(chain, ["Q"])
+          k = k + 1
+        }
+        quote_count = quote_count + q[1]
+        rest = q[2]
+        if paragraph_open && quote_count != paragraph_depth {
+          allow_any = true
+        }
+      }
+      if is_blank(rest) {
+        break
+      }
+      lead := indent_info(rest)
+      if saw_list && lead[1] > 3 {
+        break
+      }
+      lm := parse_marker(rest, lead[0], lead[1])
+      if lm == undefined {
+        break
+      }
+      if !allow_any && !marker_interrupts(lm) && !list_item_open(row, quote_count, lead[1], lm[3]) {
+        break
+      }
+      chain = append(chain, ["L", lm[1]])
+      rest = lm[0]
+      saw_list = true
+      allow_any = true
+      step = step + 1
+    }
+    // A fence on a continuation line inherits the enclosing list's indent.
+    if !saw_list {
+      lead_now := indent_info(rest)
+      ctx_base := enclosing_list_base(row, quote_count, lead_now[1])
+      if ctx_base > 0 && lead_now[1] >= ctx_base {
+        after_indent := strip_indent_cols(rest, ctx_base)
+        if after_indent != undefined {
+          chain = append(chain, ["L", ctx_base])
+          rest = after_indent
+        }
+      }
+    }
+
+    opened := false
+    fence_char := ""
+    fence_len := 0
+    lead := indent_info(rest)
+    if lead[1] <= 3 {
+      candidate := rest[lead[0]:len(rest)]
+      fm := text.re_find("^(`{3,}|~{3,})(.*)$", candidate, 1)
+      if fm != undefined {
+        marker := fm[0][1].text
+        info := fm[0][2].text
+        fence_char = marker[0:1]
+        fence_len = len(marker)
+        if fence_char != "`" || text.re_find("`", info, 1) == undefined {
+          opened = true
+        }
+      }
+    }
+    if !opened {
+      sp := strip_block_prefixes(line, paragraph_open, paragraph_depth, row)
+      state_rest := sp[0]
+      state_depth := sp[1]
+      state_marker := sp[2]
+      if is_blank(state_rest) {
+        paragraph_open = false
+        paragraph_depth = state_depth
+        prev_list_marker = false
+      } else {
+        sll := indent_info(state_rest)
+        if is_heading(state_rest, sll) || is_rule(state_rest, sll) || is_underline(state_rest, sll) {
+          paragraph_open = false
+          paragraph_depth = state_depth
+          prev_list_marker = false
+        } else {
+          paragraph_open = true
+          paragraph_depth = state_depth
+          prev_list_marker = state_marker
+        }
+      }
+      row = row + 1
+      continue
+    }
+
+    has_quote := false
+    for entry in chain {
+      if entry[0] == "Q" {
+        has_quote = true
+      }
+    }
+    closer := -1
+    stop_row := -1
+    r := row + 1
+    for r < len(lines) && closer < 0 && stop_row < 0 {
+      if is_blank(lines[r]) {
+        if has_quote {
+          stop_row = r
+        } else {
+          r = r + 1
+        }
+        continue
+      }
+      matched := match_fence_chain(lines[r], chain)
+      if matched == undefined {
+        stop_row = r
+        continue
+      }
+      if is_blank(matched) {
+        r = r + 1
+        continue
+      }
+      closer_lead := indent_info(matched)
+      if closer_lead[1] <= 3 {
+        closer_candidate := matched[closer_lead[0]:len(matched)]
+        cm := text.re_find("^(`+|~+)([ \t\r]*)$", closer_candidate, 1)
+        if cm != undefined {
+          closer_marker := cm[0][1].text
+          if closer_marker[0:1] == fence_char && len(closer_marker) >= fence_len {
+            closer = r
+          }
+        }
+      }
+      if closer < 0 {
+        r = r + 1
+      }
+    }
+    paragraph_open = false
+    paragraph_depth = 0
+    prev_list_marker = false
+    if closer >= 0 {
+      fence_end := len(scope)
+      if closer + 1 < len(line_starts) {
+        fence_end = line_starts[closer + 1]
+      }
+      fenced = append(fenced, [line_starts[row], fence_end])
+      row = closer + 1
+    } else if stop_row >= 0 {
+      fenced = append(fenced, [line_starts[row], line_starts[stop_row]])
+      row = stop_row
+    } else {
+      fenced = append(fenced, [line_starts[row], len(scope)])
+      row = len(lines)
+    }
+  }
+  for span in fenced {
+    code = append(code, span)
+  }
+
+  in_fence := func(offset) {
+    for span in fenced {
+      if offset >= span[0] && offset < span[1] {
+        return true
+      }
+    }
+    return false
+  }
+
+  in_html_block := func(row_index) {
+    for block in html_blocks {
+      if row_index >= block[0] && row_index < block[1] {
+        return true
+      }
+    }
+    return false
+  }
+
+  // Code spans cannot cross a heading, list item, blockquote paragraph
+  // break, blank line, or fence, but may continue across lines in one
+  // paragraph, including lazy blockquote continuations.
+  segments := []
+  seg_start := -1
+  seg_end := -1
+  seg_depth := -1
+  row = 0
+  for row < len(lines) {
+    line_start := line_starts[row]
+    line_end := line_starts[row + 1]
+    if in_fence(line_start) || in_html_block(row) {
+      if seg_start >= 0 {
+        segments = append(segments, [seg_start, seg_end])
+        seg_start = -1
+      }
+      row = row + 1
+      continue
+    }
+    parsed := strip_block_prefixes(lines[row], seg_start >= 0, seg_depth, row)
+    rest := parsed[0]
+    depth := parsed[1]
+    saw_marker := parsed[2]
+    if is_blank(rest) {
+      if seg_start >= 0 {
+        segments = append(segments, [seg_start, seg_end])
+        seg_start = -1
+      }
+      row = row + 1
+      continue
+    }
+    lead := indent_info(rest)
+    if is_heading(rest, lead) {
+      if seg_start >= 0 {
+        segments = append(segments, [seg_start, seg_end])
+        seg_start = -1
+      }
+      segments = append(segments, [line_start, line_end])
+      row = row + 1
+      continue
+    }
+    if is_rule(rest, lead) || is_underline(rest, lead) {
+      if seg_start >= 0 {
+        segments = append(segments, [seg_start, seg_end])
+        seg_start = -1
+      }
+      row = row + 1
+      continue
+    }
+    if seg_start >= 0 && (saw_marker || depth > seg_depth) {
+      segments = append(segments, [seg_start, seg_end])
+      seg_start = -1
+    }
+    if seg_start < 0 {
+      seg_start = line_start
+      seg_end = line_end
+      seg_depth = depth
+    } else {
+      seg_end = line_end
+    }
+    row = row + 1
+  }
+  if seg_start >= 0 {
+    segments = append(segments, [seg_start, seg_end])
+  }
+
+  // Code spans and HTML tags are recognized in source order: a backtick
+  // inside a valid HTML tag cannot open a span, while HTML text inside a code
+  // span is not parsed. A span closes on the next backtick run of the same
+  // length; if none exists, the opener is literal text. A backslash escapes
+  // an opener only.
+  for seg in segments {
+    seg_text := scope[seg[0]:seg[1]]
+    i := 0
+    for i < len(seg_text) {
+      ch := seg_text[i:i+1]
+      if ch == "<" {
+        if count_backslashes(seg_text, i) % 2 == 0 {
+          auto_end := html_autolink_end(seg_text, i)
+          if auto_end >= 0 {
+            i = auto_end
+            continue
+          }
+          tag_end := html_tag_end(seg_text, i)
+          if tag_end >= 0 {
+            i = tag_end
+            continue
+          }
+        }
+        i = i + 1
+        continue
+      }
+      if ch != "`" {
+        i = i + 1
+        continue
+      }
+      run_end := i
+      for run_end < len(seg_text) && seg_text[run_end:run_end+1] == "`" {
+        run_end = run_end + 1
+      }
+      n := run_end - i
+      start := i
+      if count_backslashes(seg_text, i) % 2 == 1 {
+        start = i + 1
+        n = n - 1
+      }
+      if n <= 0 {
+        i = run_end
+        continue
+      }
+      j := run_end
+      close_end := -1
+      for j < len(seg_text) && close_end < 0 {
+        if seg_text[j:j+1] == "`" {
+          k := j
+          for k < len(seg_text) && seg_text[k:k+1] == "`" {
+            k = k + 1
+          }
+          if k - j == n {
+            close_end = k
+          } else {
+            j = k
+          }
+        } else {
+          j = j + 1
+        }
+      }
+      if close_end >= 0 {
+        code = append(code, [seg[0] + start, seg[0] + close_end])
+        i = close_end
+      } else {
+        i = run_end
+      }
+    }
+  }
+
+  // Read attributes by name so values cannot look like attributes. Leading
+  // slashes before attribute names (e.g. <img/src=...>) are separators.
+  name_re := `^[ \t\r\n\f/]*([^ \t\r\n\f=/>]+)`
+  value_re := `^[ \t\r\n\f/]*([^ \t\r\n\f=/>]+)[ \t\r\n\f]*=[ \t\r\n\f]*("[^"]*"|'[^']*'|[^ \t\r\n\f>]+)`
+
+  // Recognize an alt key or shorthand property at the top level of a v-bind
+  // object literal, ignoring values, nested objects, and hyphenated names.
+  bind_has_alt := func(raw) {
+    v := trim_ws(raw)
+    if len(v) >= 2 {
+      first := v[0:1]
+      last := v[len(v)-1:len(v)]
+      if (first == "\"" && last == "\"") || (first == "'" && last == "'") {
+        v = trim_ws(v[1:len(v)-1])
+      }
+    }
+    for len(v) >= 2 && v[0:1] == "(" && v[len(v)-1:len(v)] == ")" {
+      v = trim_ws(v[1:len(v)-1])
+    }
+    if len(v) < 2 || v[0:1] != "{" || v[len(v)-1:len(v)] != "}" {
+      return false
+    }
+    inner := v[1:len(v)-1]
+    props := []
+    prop_buf := ""
+    depth_p := 0
+    depth_b := 0
+    depth_s := 0
+    quote := ""
+    escaped := false
+    last_sig := ""
+    i := 0
+    for i < len(inner) {
+      ch := inner[i:i+1]
+      if quote != "" {
+        prop_buf = prop_buf + ch
+        if escaped {
+          escaped = false
+        } else if ch == "\\" {
+          escaped = true
+        } else if ch == quote {
+          quote = ""
+          last_sig = "v"
+        }
+        i = i + 1
+        continue
+      }
+      if ch == "/" && i + 1 < len(inner) {
+        next := inner[i+1:i+2]
+        if next == "/" {
+          i = i + 2
+          for i < len(inner) && inner[i:i+1] != "\n" {
+            i = i + 1
+          }
+          continue
+        }
+        if next == "*" {
+          i = i + 2
+          closed := false
+          for i + 1 < len(inner) && !closed {
+            if inner[i:i+1] == "*" && inner[i+1:i+2] == "/" {
+              i = i + 2
+              closed = true
+            } else {
+              i = i + 1
+            }
+          }
+          if !closed {
+            i = len(inner)
+          }
+          continue
+        }
+        regex_ok := true
+        if last_sig == "v" || last_sig == ")" || last_sig == "]" || last_sig == "}" {
+          regex_ok = false
+        } else if len(last_sig) > 0 && text.re_match("^[A-Za-z0-9_$]$", last_sig) {
+          regex_ok = false
+        }
+        if regex_ok {
+          j := i + 1
+          in_class := false
+          reg_escaped := false
+          done := false
+          for j < len(inner) && !done {
+            rc := inner[j:j+1]
+            if reg_escaped {
+              reg_escaped = false
+              j = j + 1
+            } else if rc == "\\" {
+              reg_escaped = true
+              j = j + 1
+            } else if rc == "\n" || rc == "\r" {
+              done = true
+            } else if in_class {
+              if rc == "]" {
+                in_class = false
+              }
+              j = j + 1
+            } else if rc == "[" {
+              in_class = true
+              j = j + 1
+            } else if rc == "/" {
+              j = j + 1
+              done = true
+            } else {
+              j = j + 1
+            }
+          }
+          for j < len(inner) && text.re_match("^[A-Za-z]$", inner[j:j+1]) {
+            j = j + 1
+          }
+          prop_buf = prop_buf + inner[i:j]
+          i = j
+          last_sig = "v"
+          continue
+        }
+      }
+      if ch == "'" || ch == "\"" || ch == "`" {
+        quote = ch
+        prop_buf = prop_buf + ch
+        i = i + 1
+        continue
+      }
+      if ch == "(" {
+        depth_p = depth_p + 1
+      } else if ch == ")" {
+        if depth_p > 0 {
+          depth_p = depth_p - 1
+        }
+      } else if ch == "{" {
+        depth_b = depth_b + 1
+      } else if ch == "}" {
+        if depth_b > 0 {
+          depth_b = depth_b - 1
+        }
+      } else if ch == "[" {
+        depth_s = depth_s + 1
+      } else if ch == "]" {
+        if depth_s > 0 {
+          depth_s = depth_s - 1
+        }
+      } else if ch == "," && depth_p == 0 && depth_b == 0 && depth_s == 0 {
+        props = append(props, prop_buf)
+        prop_buf = ""
+        last_sig = ""
+        i = i + 1
+        continue
+      }
+      if !is_ws_char(ch) {
+        last_sig = ch
+      }
+      prop_buf = prop_buf + ch
+      i = i + 1
+    }
+    props = append(props, prop_buf)
+    for prop in props {
+      p := trim_ws(prop)
+      if len(p) == 0 {
+        continue
+      }
+      if len(p) >= 3 && p[0:3] == "..." {
+        continue
+      }
+      q0 := p[0:1]
+      if q0 == "'" || q0 == "\"" || q0 == "`" {
+        j := 1
+        esc := false
+        key := ""
+        close := -1
+        for j < len(p) {
+          c := p[j:j+1]
+          if esc {
+            key = key + c
+            esc = false
+          } else if c == "\\" {
+            esc = true
+          } else if c == q0 {
+            close = j
+            break
+          } else {
+            key = key + c
+          }
+          j = j + 1
+        }
+        if close >= 0 {
+          after := trim_ws(p[close+1:len(p)])
+          if text.to_lower(key) == "alt" && len(after) > 0 && after[0:1] == ":" {
+            return true
+          }
+        }
+        continue
+      }
+      if text.re_match("(?i)^alt(?:[ \t\r\n]*:|[ \t\r\n]*$)", p) {
+        return true
+      }
+    }
+    return false
+  }
+
+  has_alt := func(tag) {
+    body := tag[4:len(tag)-1]
+    if len(body) > 0 && body[len(body)-1:len(body)] == "/" {
+      body = body[0:len(body)-1]
+    }
+    for len(body) > 0 {
+      name := ""
+      value := ""
+      m := text.re_find(value_re, body, 1)
+      if m != undefined {
+        name = m[0][1].text
+        value = m[0][2].text
+        body = body[m[0][0].end:]
+      } else {
+        m = text.re_find(name_re, body, 1)
+        if m == undefined {
+          break
+        }
+        name = m[0][1].text
+        body = body[m[0][0].end:]
+      }
+      lower_name := text.to_lower(name)
+      if lower_name == "alt" {
+        return true
+      }
+      if text.re_match("^(?:v-bind)?:alt(?:\\.[a-z0-9_-]+)*$", lower_name) {
+        return true
+      }
+      if lower_name == "v-bind" && bind_has_alt(value) {
+        return true
+      }
+    }
+    return false
+  }
+
+  tags := text.re_find(`(?i)<img(?:(?:\s|/)(?:[^>"']|"[^"]*"|'[^']*')*)?>`, scope, -1)
+  if !is_undefined(tags) {
+    for tag in tags {
+      t := tag[0]
+      inside := false
+      for span in code {
+        if t.begin >= span[0] && t.end <= span[1] {
+          inside = true
+        }
+      }
+      if !inside && !has_alt(t.text) {
+        matches = append(matches, {begin: t.begin, end: t.end})
+      }
+    }
+  }
