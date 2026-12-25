@@ -141,7 +141,9 @@ export default defineComponent({
       }),
       slots: () => ({
         default: () => loggedIn.value ? signedIn() : h('div', { class: 'druxt-auth-login' }, [
-          capabilities.value.password && h('form', { onSubmit: (event: Event) => { event.preventDefault(); submit() } }, [
+          // The method is for a submit before the page hydrates, which the browser makes itself. A form with no
+          // method is sent as a GET, with the username and password in the URL.
+          capabilities.value.password && h('form', { method: 'post', onSubmit: (event: Event) => { event.preventDefault(); submit() } }, [
             field('text', 'name', 'Username'),
             field('password', 'pass', 'Password'),
             h('button', { type: 'submit', disabled: busy.value }, 'Sign in'),
