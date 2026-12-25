@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch, setup, useTestContext } from '@nuxt/test-utils/e2e'
+import { withoutComments } from '../html'
 import { filesUnder, installPackages } from './installed'
 
 // Installed as a site installs them, so the output's server/node_modules holds what a deployment ships.
@@ -33,7 +34,7 @@ describe('@druxt/entity, the page title off in nuxt.config', async () => {
 
   it('renders a Spanish page with Spanish config: the field labels and the number suffix', async () => {
     const html = await $fetch<string>('/')
-    const es = html.match(/<section class="es">([\s\S]*?)<\/section>/)?.[1]?.replace(/<!--[\s\S]*?-->/g, '') || ''
+    const es = withoutComments(html.match(/<section class="es">([\s\S]*?)<\/section>/)?.[1] || '')
     expect(es).toMatch(/druxt-field__label--field-tags">Etiquetas</)
     expect(es).toMatch(/druxt-field__item--field-cooking-time">\d+ minutos</)
     expect(es).not.toContain(' minutes')
@@ -77,7 +78,7 @@ describe('@druxt/entity, the page title off in nuxt.config', async () => {
     const html = await $fetch<string>('/')
     const aside = html.match(/<aside class="missing">([\s\S]*?)<\/aside>/)?.[1]
     expect(aside).toBeDefined()
-    expect(aside!.replace(/<!--[\s\S]*?-->/g, '').trim()).toBe('')
+    expect(withoutComments(aside!).trim()).toBe('')
     expect(html).not.toContain('druxt-debug')
   })
 

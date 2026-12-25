@@ -206,6 +206,4 @@ Each module also has a standalone test. It builds a real Nuxt 4 app with that mo
 DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone
 ```
 
-On this branch `yarn test:standalone` runs only the backend's `/jsonapi` check. A pass means the backend answers JSON:API. It doesn't mean a module works alone. The module tests arrive with the packages.
-
 - For more details, refer to the [Vitest documentation](https://vitest.dev/guide/) and [Nuxt's testing guide](https://nuxt.com/docs/getting-started/testing).

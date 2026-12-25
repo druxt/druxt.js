@@ -177,11 +177,11 @@ class Schema {
    * Gets a collection of JSON:API resources. Preloaded data is used where there is some.
    *
    * @param resource - The JSON:API resource type.
-   * @param query - A correctly formatted JSON:API query string or object.
+   * @param query - The JSON:API query's parameters.
    *
-   * @returns The JSON:API collection, the preloaded resource, or undefined when the index does not list the type.
+   * @returns The whole JSON:API collection, the preloaded resource, or undefined when the index does not list the type.
    */
-  async getResources(resource: string, query: DruxtClientQuery): Promise<ConfigCollection | ConfigResource | undefined> {
+  async getResources(resource: string, query: Record<string, unknown>): Promise<ConfigCollection | ConfigResource | undefined> {
     if (this.data[resource]) return this.data[resource]
 
     const client = this.druxtSchema.druxt
@@ -194,7 +194,7 @@ class Schema {
     if (!cache.has(cacheKey)) {
       // A type the index does not list is not exposed, so it is not read. Config entities always carry their
       // attributes.
-      const request = client.getIndex(resource, prefix).then((entry): Promise<ConfigCollection> | undefined => entry ? client.getCollection(resource, query, prefix) as Promise<ConfigCollection> : undefined)
+      const request = client.getIndex(resource, prefix).then((entry): Promise<ConfigCollection> | undefined => entry ? this.readCollection(resource, query, prefix) : undefined)
       cache.set(cacheKey, request)
 
       // A failed request is dropped, so the next call tries again.
@@ -202,6 +202,41 @@ class Schema {
     }
 
     return cache.get(cacheKey)!
+  }
+
+  /**
+   * Reads a collection of config entities to its end.
+   *
+   * Drupal sends 50 resources to a page. A collection with more is read again in id order, and each page is asked for
+   * by the id it starts after. Drupal Canvas 1.12.0 answers 500 to any page of a configuration collection that is
+   * asked for by its offset, as the `next` link asks.
+   *
+   * @param resource - The JSON:API resource type.
+   * @param query - The JSON:API query's parameters.
+   * @param prefix - The URL prefix of the language.
+   * @returns The collection, with every page's resources in its `data`.
+   * @throws When a page fails, so a schema is never generated from part of the configuration.
+   */
+  private async readCollection(resource: string, query: Record<string, unknown>, prefix: string): Promise<ConfigCollection> {
+    const read = (more: Record<string, unknown> = {}) => this.druxtSchema.druxt.getCollection(resource, { ...query, ...more } as DruxtClientQuery, prefix) as Promise<ConfigCollection>
+    const first = await read()
+    if (!first.links?.next) return first
+
+    const data: ConfigResource[] = []
+    let after: string | undefined
+    for (;;) {
+      const page = await read({
+        sort: 'drupal_internal__id',
+        ...(after ? { 'filter[after][condition][path]': 'drupal_internal__id', 'filter[after][condition][operator]': '>', 'filter[after][condition][value]': after } : {}),
+      })
+      data.push(...page.data)
+
+      // Drupal can omit every resource of a page for the reader. There is then no id to go on from.
+      const last = page.data[page.data.length - 1]?.attributes.drupal_internal__id as string | undefined
+      if (!page.links?.next || !last) return { ...first, data }
+      if (last === after) throw new Error(`Drupal answered the same page of ${resource} twice, so the rest of it could not be read.`)
+      after = last
+    }
   }
 
   /**
@@ -465,20 +500,27 @@ class Schema {
     if (!fieldConfig) return false
     const fieldStorageConfig = await this.getResources('field_storage_config--field_storage_config', { 'filter[entity_type]': this.config.entityType }) as ConfigCollection | undefined
 
+    // The bundle's overrides of its base fields, as a stored display's schema has them.
+    const baseFieldOverrides = await this.getResources('base_field_override--base_field_override', { 'filter[entity_type]': this.config.entityType, 'filter[bundle]': this.config.bundle }) as ConfigCollection | undefined
+    this.warnOmittedOverrides(baseFieldOverrides)
+
     const form = this.config.schemaType === 'form'
     const defaults = form ? DEFAULT_WIDGETS : DEFAULT_FORMATTERS
 
     // The base fields Drupal shows by default, in their listed order.
-    const base = ((form ? BASE_FORM_DEFAULTS : BASE_DEFAULTS)[this.config.entityType] || []).map((field, weight): SchemaField => ({
-      id: field.id,
-      description: null,
-      label: { text: field.label, position: field.position },
-      required: !!field.required,
-      type: field.type,
-      weight,
-      settings: { config: {}, display: {} },
-      thirdPartySettings: {},
-    }))
+    const base = ((form ? BASE_FORM_DEFAULTS : BASE_DEFAULTS)[this.config.entityType] || []).map((field, weight): SchemaField => {
+      const override = baseFieldOverrides?.data.find((element) => element.attributes.field_name === field.id)?.attributes || {}
+      return {
+        id: this.resourceFields?.[field.id]?.publicName || field.id,
+        description: override.description ?? null,
+        label: { text: override.label ?? field.label, position: field.position },
+        required: override.required ?? !!field.required,
+        type: field.type,
+        weight,
+        settings: { config: {}, display: {}, translatable: translatableOf(field.id, fieldConfig, baseFieldOverrides) },
+        thirdPartySettings: {},
+      }
+    })
 
     // The bundle's own fields, after the base fields. A field type with no default is left out.
     const own = fieldConfig.data

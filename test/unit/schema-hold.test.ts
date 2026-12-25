@@ -260,6 +260,21 @@ describe('createSchemaHold()', () => {
     expect(await storage.hasItem(`schema:b1:${ID}`)).toBe(false)
   })
 
+  it('does not write a generation over the schema another instance generated after a clear', async () => {
+    const storage = createStorage()
+    let answer: (value: unknown) => void = () => {}
+    const slow = createSchemaHold({ storage, buildId: 'b1', create: generator(() => new Promise((resolve) => { answer = resolve })) })
+    const other = createSchemaHold({ storage, buildId: 'b1', create: generator(async () => ({ id: 'new' })) })
+    await other.clear()
+    const request = slow.get(ID)
+    await vi.waitFor(() => expect(answer.name).not.toBe('answer'))
+    await other.clear()
+    expect(await other.get(ID)).toEqual({ id: 'new' })
+    answer({ id: 'old' })
+    expect(await request).toEqual({ id: 'old' })
+    expect(await storage.getItem(`schema:b1:${ID}`)).toEqual({ epoch: 2, schema: { id: 'new' } })
+  })
+
   it('ignores another build\'s schemas, and a clear sweeps them', async () => {
     const storage = createStorage()
     await storage.setItem('schema:b0:epoch', 4)
@@ -269,6 +284,28 @@ describe('createSchemaHold()', () => {
     expect(await hold.get(ID)).toBeUndefined()
     await hold.clear()
     expect(await hold.get(ID)).toEqual({ id: 'new' })
-    expect((await storage.getKeys('schema:')).sort()).toEqual(['schema:b1:epoch', `schema:b1:${ID}`])
+    expect((await storage.getKeys('schema:')).sort()).toEqual(['schema:b0:epoch', 'schema:b1:epoch', `schema:b1:${ID}`])
+  })
+
+  // During a rolling deploy, two builds run on one storage, and either may get the clear.
+  it('moves another build on with a clear, so it generates again and never goes back to its built schemas', async () => {
+    const storage = createStorage()
+    let version = 1
+    const old = createSchemaHold({ storage, buildId: 'b0', create: generator(async () => ({ id: 'old' })) })
+    const next = createSchemaHold({ storage, buildId: 'b1', create: generator(async () => ({ id: `new ${version}` })) })
+    await next.clear()
+    expect(await next.get(ID)).toEqual({ id: 'new 1' })
+    version = 2
+    await old.clear()
+    expect(await next.epoch()).toBe(2)
+    expect(await next.get(ID)).toEqual({ id: 'new 2' })
+  })
+
+  it('leaves a build that was never cleared on its built schemas', async () => {
+    const storage = createStorage()
+    const next = createSchemaHold({ storage, buildId: 'b1', create: generator(async () => ({ id: 'new' })) })
+    await createSchemaHold({ storage, buildId: 'b0', create: generator(async () => ({ id: 'old' })) }).clear()
+    expect(await next.get(ID)).toBeUndefined()
+    expect(await next.epoch()).toBe(0)
   })
 })

@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, ref, toRaw, watch } from 'vue'
+import { computed, defineComponent, h, ref, toRaw, useId, watch } from 'vue'
 import { joinURL } from 'ufo'
 import { useHead, useNuxtApp, useRoute, useRuntimeConfig } from '#imports'
 import { druxtModuleEmits, druxtModuleProps, useDruxtModule } from '@druxt/core/runtime'
@@ -124,8 +124,16 @@ export default defineComponent({
 
     // This moves on when the parent sets a route through v-model, so the pipeline runs again and renders the route.
     const given = ref(0)
+    // Whether the parent gave the route. Its data is then this instance's own, so the key carries the instance's id,
+    // and two routers given different routes at one path never share an entry. The id is read in setup, so the server
+    // and the browser agree on it.
+    const owned = ref(!!props.modelValue)
+    const id = useId()
     watch(() => props.modelValue, (value) => {
-      if (value && toRaw(value) !== toRaw(fetched)) given.value++
+      if (value && toRaw(value) !== toRaw(fetched)) {
+        owned.value = true
+        given.value++
+      }
     })
 
     // The module's context, from the last read or the last restore. A flush reads again through it.
@@ -135,9 +143,10 @@ export default defineComponent({
       /**
        * Fetches the decoupled route, unless a v-model value is set.
        *
-       * It makes the route the active route when the path is the current Vue route.
+       * It makes the route the active route when the path is the current Vue route. A lookup that a newer one took over
+       * from, such as after the path changed, sets nothing.
        */
-      async fetchConfig(ctx) {
+      async fetchConfig(ctx, run) {
         context = ctx
         const model = ctx.model.value as DruxtStoredRoute | undefined
         if (model && toRaw(model) !== toRaw(fetched)) {
@@ -145,14 +154,16 @@ export default defineComponent({
           return
         }
 
-        const resolved = await store.getRoute(path.value)
+        const requested = path.value
+        const resolved = await store.getRoute(requested)
+        if (!run.current()) return
         fetched = resolved
         route.value = resolved
         ctx.model.value = resolved
 
         // A flush while the route was fetched keeps it out of the cache. So the active route is set from the route
         // itself, not by path.
-        if (path.value === vueRoute.fullPath) store.setRoute({ path: path.value, route: resolved })
+        if (requested === vueRoute.fullPath) store.setRoute({ path: requested, route: resolved })
       },
 
       /**
@@ -222,7 +233,7 @@ export default defineComponent({
         if (own) ctx.model.value = route.value
       },
 
-      key: () => `DruxtRouter:${path.value}`,
+      key: () => `DruxtRouter:${path.value}${owned.value ? `:${id}` : ''}`,
 
       /** Runs the pipeline again when the path changes, or when the parent sets a route through v-model. */
       watch: () => [path.value, given.value],

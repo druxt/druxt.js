@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest'
 import { $fetch } from '@nuxt/test-utils/e2e'
+import { withoutComments } from '../html'
 import { standalone } from './standalone'
 
 /** A section's markup, by its class, without Vue's comments. */
 const section = (html: string, name: string): string =>
-  (html.match(new RegExp(`<section class="${name}">([\\s\\S]*?)</section>`))?.[1] || '').replace(/<!--[\s\S]*?-->/g, '')
+  withoutComments(html.match(new RegExp(`<section class="${name}">([\\s\\S]*?)</section>`))?.[1] || '')
 
 // A production build: the excluded display's development warning and note are test/nuxt/entity.test.ts's.
 standalone('schema-filter', '/', ['field_ingredients'], () => {
