@@ -1,7 +1,8 @@
 import { consola } from 'consola'
 import { defineNitroPlugin } from 'nitropack/runtime'
+import { useRuntimeConfig } from '#imports'
 import { buildBaseUrl } from '#druxt/schema-prefixes'
-import { useDruxtAnonymousClient } from '@druxt/core/server'
+import { druxtSettingsFrom, useDruxtAnonymousClient } from '@druxt/core/server'
 import { clearSchemaHolds, useSchemaHold } from '../routes/schema'
 import { trimEndSlashes } from '@druxt/core/routes'
 
@@ -24,6 +25,11 @@ export default defineNitroPlugin(async (nitroApp) => {
   // read from another Drupal until someone clears the cache. Clearing here regenerates them from this Drupal at once.
   //
   // The base URL is read as the server's anonymous client has it. That client signs nothing in.
+  //
+  // A clear also removes the schemas other builds hold on the same storage. So a server whose settings turn refresh
+  // off, in its config or in a tier stored before it starts, clears nothing here: it serves the build's schemas.
+  const settings = await druxtSettingsFrom(useRuntimeConfig()) as { schema?: { refresh?: boolean } }
+  if (settings.schema?.refresh === false) return
   const runtime = (await useDruxtAnonymousClient()).options.baseUrl
   if (runtime && buildBaseUrl && origin(runtime) !== origin(buildBaseUrl)) {
     logger.info(`The server starts with ${runtime} where the build read ${buildBaseUrl}, so the schemas regenerate from it.`)
