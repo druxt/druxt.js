@@ -237,6 +237,8 @@ On a static build, in `druxt.static` mode, the middleware also reads the prerend
 - A page the build didn't generate answers 404, also with no request to Drupal.
 - With `druxt.static.hybrid`, the middleware asks Drupal about such a page instead. This is for a static site beside a live Drupal. It answers 404 when Drupal can't be reached.
 
+With `hybrid`, the browser asks Drupal at `druxt.baseUrl`. A static build has no server of its own for `druxt.proxy.api` to run on. Leave that option off, or have the static host pass `/jsonapi` and `/router/translate-path` on to Drupal.
+
 ## The front page and languages
 
 The front page has one URL. It is its language's prefixed root, `/en` on a site that serves English under `/en`, and `/` where the language has no prefix. Its alias, such as `/node`, redirects there with a 301. A static build writes the alias as a redirect page.
@@ -246,6 +248,7 @@ The router module reads the language prefixes from Drupal at build, and adds a r
 - When Drupal refuses a production build's read, such as with the wrong build credentials, the build stops with core's `DRUXT_E01008`.
 - When Drupal can't be reached, the build warns once and builds the wildcard route alone.
 - Any failure in development does the same.
+- With `druxt.router.wildcard` off, the module doesn't add routes. It still reads the prefixes, for the proxy and the front page's home path.
 
 A path under a language's prefix is resolved under that prefix: `/es/recipes` asks Drupal at `/es/router/translate-path`. Decoupled Router resolves an unprefixed request in the default language. Asked under the prefix, Drupal answers in the path's own language, which covers its redirects and its labels. `router.pathPrefix(path)` gives the prefix a path starts with.
 

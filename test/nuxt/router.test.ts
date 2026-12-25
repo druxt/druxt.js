@@ -106,6 +106,50 @@ describe('DruxtRouter', () => {
     expect(keys.some((k) => k.startsWith('druxt:DruxtRouter:/:') || k === 'druxt:DruxtRouter:/')).toBe(false)
   })
 
+  // The visitor leaves a slow page for another, and Drupal answers for the first one last.
+  it('leaves the active route alone when a lookup answers after the path changed', async () => {
+    useDruxtRouterStore().flushRoutes()
+    const { fetch } = drupal({
+      'GET /jsonapi': index(),
+      'GET /router/translate-path?path=/': translatePath(homeRoute),
+      'GET /router/translate-path?path=/node/1': translatePath(recipeRoute),
+    })
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => { answer = resolve })
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      if (decodeURIComponent(String(args[0])).endsWith('path=/node/1')) await held
+      return fetch(...args)
+    })
+    await useRouter().push('/')
+    const value = ref<unknown>()
+    const path = ref('/node/1')
+    // Its own name, so the wrapper is this test's.
+    const Router = defineComponent({ ...DruxtRouterComponent, components: { DruxtRouterEntity: defineComponent({ render: () => h('i') }), DruxtRouterView: defineComponent({ render: () => h('b') }) } }) as Component
+    const mounted = mountSuspended(defineComponent({
+      setup: () => () => h(Router, { 'path': path.value, 'modelValue': value.value, 'onUpdate:modelValue': (next: unknown) => { value.value = next } }),
+    }))
+    await settle()
+    path.value = '/'
+    await settle(() => expect((value.value as { label?: string } | undefined)?.label).toBe('Home'))
+    answer()
+    await mounted
+    await settle()
+    expect((value.value as { label?: string }).label).toBe('Home')
+    expect(useDruxtRouterStore().route.label).toBe('Home')
+  })
+
+  it('gives two routers at one path, each given its own route, their own data', async () => {
+    vi.stubGlobal('fetch', drupal({ 'GET /jsonapi': index() }).fetch)
+    const Label = defineComponent({ props: { route: { type: Object, default: undefined } }, setup: (p) => () => h('h1', (p.route as { label?: string } | undefined)?.label ?? 'none') })
+    const Router = defineComponent({ ...DruxtRouterComponent, components: { DruxtRouterEntity: Label } }) as Component
+    const given = (label: string) => ({ type: 'entity', component: 'druxt-entity', label, props: {}, isHomePath: false })
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('div', [h(Router, { modelValue: given('First') }), h(Router, { modelValue: given('Second') })]),
+    }))
+    await settle()
+    expect(wrapper.findAll('h1').map((heading) => heading.text())).toEqual(['First', 'Second'])
+  })
+
   it('resolves its route again when the routes are flushed, as a cache clear does, and not for a route it was given', async () => {
     site()
     const fetch = vi.fn(globalThis.fetch)
@@ -142,7 +186,8 @@ describe('DruxtRouter', () => {
       const input = headInput()
       expect(input.some((i) => i.title === 'Home')).toBe(true)
       const href = canonicalHref()
-      expect(href).toBe(`${useRequestURL().origin}/en`)
+      // The site's one language has no prefix, so its front page is the root. Drupal resolved it to `/node`.
+      expect(href).toBe(`${useRequestURL().origin}/`)
       expect(href).not.toContain('/node')
       expect(href).not.toContain(BASE_URL)
     })
@@ -182,7 +227,7 @@ describe('DruxtRouter', () => {
     try {
       await useRouter().push('/')
       await mountSuspended(DruxtRouter)
-      await settle(() => expect(canonicalHref()).toBe('https://example.test/en'))
+      await settle(() => expect(canonicalHref()).toBe('https://example.test/'))
     }
     finally {
       tier.value = {}
@@ -197,7 +242,7 @@ describe('DruxtRouter', () => {
     try {
       await useRouter().push('/')
       await mountSuspended(DruxtRouter)
-      await settle(() => expect(canonicalHref()).toBe(`${useRequestURL().origin}/app/en`))
+      await settle(() => expect(canonicalHref()).toBe(`${useRequestURL().origin}/app/`))
     }
     finally {
       app.baseURL = original

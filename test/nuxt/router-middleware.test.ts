@@ -77,7 +77,7 @@ describe('the route middleware', () => {
 // wrote, and the middleware reads it for a route neither the store nor the target page's payload holds.
 describe('the route middleware, on a static build', () => {
   const MANIFEST = '/api/_druxt/prerender.json'
-  const built = { routes: ['/', '/en', '/en/about'], redirects: { '/node': '/en', '/old/about': '/en/about' } }
+  const built = { routes: ['/', '/en', '/en/about'], redirects: { '/node': '/en', '/old/about': '/en/about', '/old/café': '/en/about' } }
   // What the site answers for the list: the build's, or a 404 from a site with none.
   let served: typeof built | undefined
   const site = vi.fn(async (input: string) => {
@@ -128,8 +128,10 @@ describe('the route middleware, on a static build', () => {
     const get = vi.spyOn(store(), 'get')
     expect(await run('/node')).toBe('/en')
     expect(await run('/old/about/', '/old/about/?page=2')).toBe('/en/about')
+    // The build lists it decoded, and the browser sends it encoded.
+    expect(await run('/old/caf%C3%A9')).toBe('/en/about')
     expect(get).not.toHaveBeenCalled()
-    // The list is read once for both.
+    // The list is read once for all three.
     expect(reads()).toHaveLength(1)
   })
 
