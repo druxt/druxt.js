@@ -82,12 +82,14 @@ Read the module's settings at runtime with `useDruxtSettings().schema`. `$druxt.
 
 `useDruxtSchema()` and `useDruxtSchemaStore()` are auto-imported.
 
-| Call                                   | What it does                                                         | Returns                                                |
-| -------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------ |
-| `useDruxtSchema(context)`              | Loads a schema in a component. The context can be a ref or a getter. | `{ schema, pending, refresh }`                         |
-| `useDruxtSchemaStore().get(context)`   | Loads a schema outside a component, and keeps it in the store.       | The schema, or `undefined` when the context names none |
-| `useDruxtSchemaStore().flushSchemas()` | Removes the stored schemas, so each is loaded again.                 | Nothing                                                |
-| `$druxtSchema.import(id, prefix?)`     | Gets a schema by id. The store loads through it.                     | The schema                                             |
+| Call                                   | What it does                                                         | Returns                                                    |
+| -------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `useDruxtSchema(context)`              | Loads a schema in a component. The context can be a ref or a getter. | `{ schema, pending, refresh }`                             |
+| `useDruxtSchemaStore().get(context)`   | Loads a schema outside a component, and keeps it in the store.       | The schema, or `undefined` when Drupal has no such display |
+| `useDruxtSchemaStore().flushSchemas()` | Removes the stored schemas, so each is loaded again.                 | Nothing                                                    |
+| `$druxtSchema.import(id, prefix?)`     | Gets a schema by id. The store loads through it.                     | The schema                                                 |
+
+Both `refresh()` and `get(context, { reload: true })` load a schema again. The stored schema stays until the new one arrives. When the load fails, they reject and it stays.
 
 A context identifies one schema:
 
@@ -165,6 +167,7 @@ The build logs each warning once for each resource type.
 | Code           | What happened                                                                                                                               | What to do                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `DRUXT_E02002` | The build could not read a bundle's base field overrides. Its base fields keep Drupal's default labels, such as Title.                      | Give the role of the build's credentials the `administer <entity type> fields` permission, and rebuild. |
+| `DRUXT_E02003` | Drupal omitted some view or form displays without naming a permission. Druxt doesn't build default displays of that kind.                   | Give the role of the build's credentials access to every display, and rebuild.                          |
 | `DRUXT_E04007` | The build could not read the workflow that moderates a bundle. Its moderation state widget is a text input for an editor who can't read it. | Give the role of the build's credentials the `administer workflows` permission, and rebuild.            |
 
 ## A bundle with no stored display
@@ -176,6 +179,7 @@ Which bundles get one:
 - Every content entity bundle that the JSON:API index lists, and that lacks a stored `default` view or form display.
 - A bundle's resource type differs from its entity type. A type with no bundles, such as `user--user`, counts only when its entity type has stored displays.
 - An entity type with no page of its own, such as `oauth2_token`, `path_alias` or `menu_link_content`, gets none.
+- When the build's read is missing some view displays because Drupal omitted them, Druxt doesn't build default view displays, as an omitted one may be the bundle's own. Form displays work alike. The build logs `DRUXT_E02003`.
 - The JSON:API index doesn't say which types have pages. List the site's own such types in `druxt.schema.withoutPages`, such as a contrib type rendered only inside another.
 
 The display holds:
@@ -244,12 +248,12 @@ The schema route:
 Failures:
 
 - A regeneration that fails, such as while Drupal is unreachable, keeps the schema held before it. The server waits 60 seconds before it tries that schema again.
-- A server that starts with another `baseUrl` than its build, such as a container with `NUXT_PUBLIC_DRUXT_BASE_URL` set, regenerates at start, with a line in the log. This way, it never serves schemas read from another Drupal.
+- A server that starts with another `baseUrl` than its build, such as a container with `NUXT_PUBLIC_DRUXT_BASE_URL` set, regenerates at start, with a line in the log. While it can't read Drupal, it serves the schemas from the build, which describe the Drupal the build read.
 
 Storage:
 
 - The server keeps the regenerated schemas in the Nitro storage mount `druxt`, which is memory per process by default. Mount shared storage there, and a clear sent to one instance applies to every instance.
-- A clear removes the schemas held for earlier builds, so a persistent driver does not keep them.
+- A clear removes the schemas held for other builds, so a persistent driver does not keep them. During a rolling deploy, an earlier build that was cleared before regenerates its schemas on its next request.
 - A static site (`nuxt generate`) has no server, and uses the schemas generated at build. Refreshing them needs a rebuild.
 
 Credentials:

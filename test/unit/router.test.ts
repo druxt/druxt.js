@@ -173,6 +173,10 @@ describe('DruxtRouter', () => {
     expect(homePathFor(front, { en: 'english' })).toBe('/english')
     // Without the site's prefixes, as a router made by hand, the langcode is the prefix, as before.
     expect(homePathFor(front)).toBe('/en')
+    // A router on a client that knows the prefixes reads them from it, for the home path as for a redirect.
+    const shared = new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { prefixes: { en: '' } }) })
+    expect(shared.homePath(front)).toBe('/')
+    expect(shared.getRedirect('/getting-started', front)).toEqual({ to: '/', status: 301 })
   })
 
   it('redirects to the front page, to a canonical path, and not to itself', async () => {

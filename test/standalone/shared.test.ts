@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch, setup } from '@nuxt/test-utils/e2e'
+import { withoutComments } from '../html'
 
 /** The keys of the payload's `data`, the entries useAsyncData sent. Devalue stores each value in a flat array, and an object holds indexes. */
 const payloadKeys = (html: string): string[] => {
@@ -75,8 +76,8 @@ describe('useDruxtModule(), instances sharing data in a server render', async ()
     expect(html).not.toContain('druxt-debug')
     expect(html).not.toContain('<details')
     // Every reference denied: the list is empty, a known limit, as the field renders before its references load.
-    expect(section('many').replace(/<!--[\s\S]*?-->/g, '')).toBe('<ul class="druxt-field__items druxt-field__items--field-image"></ul>')
-    expect(section('one').replace(/<!--[\s\S]*?-->/g, '').trim()).toBe('')
+    expect(withoutComments(section('many'))).toBe('<ul class="druxt-field__items druxt-field__items--field-image"></ul>')
+    expect(withoutComments(section('one')).trim()).toBe('')
   })
 
   // A production build: a reference rendered through its display, or through a formatter Druxt does not know, renders
@@ -96,7 +97,7 @@ describe('useDruxtModule(), instances sharing data in a server render', async ()
   // A production build, with no Druxt CSS: each single value is a block element of its own, so two never run together.
   it('renders consecutive single-value fields as separate block elements', async () => {
     const html = await $fetch<string>('/single-values')
-    const main = html.match(/<main>([\s\S]*?)<\/main>/)![1]!.replace(/<!--[\s\S]*?-->/g, '')
+    const main = withoutComments(html.match(/<main>([\s\S]*?)<\/main>/)![1]!)
     expect(main).toBe('<div class="druxt-field__item druxt-field__item--number druxt-field__item--number-integer druxt-field__item--field-cooking-time">30</div>'
       + '<div class="druxt-field__item druxt-field__item--list druxt-field__item--list-default druxt-field__item--field-difficulty">medium</div>')
   })
@@ -104,7 +105,7 @@ describe('useDruxtModule(), instances sharing data in a server render', async ()
   // A production build, with no Druxt CSS: a visually hidden label, as Umami's media images have, hides itself.
   it('renders a visually hidden label that hides itself with an inline style', async () => {
     const html = await $fetch<string>('/single-values')
-    const aside = html.match(/<aside>([\s\S]*?)<\/aside>/)![1]!.replace(/<!--[\s\S]*?-->/g, '')
+    const aside = withoutComments(html.match(/<aside>([\s\S]*?)<\/aside>/)![1]!)
     expect(aside).toBe('<span class="druxt-field__label druxt-field__label--hidden druxt-field__label--field-caption" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;">Caption</span>'
       + '<div class="druxt-field__item druxt-field__item--string druxt-field__item--field-caption">A quiche</div>')
   })
