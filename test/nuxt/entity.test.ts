@@ -153,7 +153,7 @@ describe('DruxtEntity', () => {
     expect(imported).toEqual(['node--page--default--view'])
 
     const props = seen.at(-1)!
-    expect(Object.keys(props)).toEqual(['langcode', 'entity', 'fields', 'schema', 'headings', 'modelValue'])
+    expect(Object.keys(props)).toEqual(['langcode', 'entity', 'fields', 'schema', 'headings', 'mode', 'modelValue'])
     // The wrapper is registered but the build never scanned it, so its entity asks for every field.
     expect(Object.keys(props.entity as object)).toEqual(['type', 'id', 'attributes', 'relationships'])
     // links and content_moderation_control have no type, so only field_body is a field.
@@ -181,6 +181,22 @@ describe('DruxtEntity', () => {
   it('names its wrappers from the schema\'s mode when the mode fell back to default', async () => {
     await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID, mode: 'teaser' } })
     await settle(() => expect(candidates()?.[0]).toBe('DruxtEntityNodePageDefaultView'))
+  })
+
+  it('tells a wrapper named for the default mode the mode it was asked for', async () => {
+    const Wrapper = defineComponent({
+      props: { mode: { type: String, default: undefined }, schema: { type: Object as PropType<Schema>, default: undefined } },
+      setup: (props) => () => h('p', { class: 'modes' }, `${props.mode}/${props.schema?.config.mode}`),
+    })
+    const wrapper = await mountSuspended(entity({ DruxtEntityNodePageDefault: Wrapper }), { props: { type: 'node--page', uuid: PAGE_UUID, mode: 'teaser' } })
+    // The wrapper was asked for the teaser, and the display found is the default.
+    await settle(() => expect(wrapper.find('.modes').text()).toBe('teaser/default'))
+  })
+
+  it('leaves the mode out of the markup of a wrapper that does not declare it', async () => {
+    const wrapper = await mountSuspended(entity({ DruxtEntityNodePageDefault: recording([]) }), { props: { type: 'node--page', uuid: PAGE_UUID, mode: 'teaser' } })
+    await settle(() => expect(wrapper.find('section').exists()).toBe(true))
+    expect(wrapper.html()).not.toMatch(/\smode=/)
   })
 
   it('carries an attribute down to DruxtField, without the module data reaching the markup', async () => {
