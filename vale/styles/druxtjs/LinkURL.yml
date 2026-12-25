@@ -58,6 +58,107 @@ script: |
     return s[b:e]
   }
 
+  is_ws_char := func(ch) {
+    return ch == " " || ch == "\t" || ch == "\r" || ch == "\n" || ch == "\f"
+  }
+
+  count_backslashes := func(s, pos) {
+    count := 0
+    k := pos - 1
+    for k >= 0 {
+      if s[k:k+1] == "\\" {
+        count = count + 1
+        k = k - 1
+      } else {
+        break
+      }
+    }
+    return count
+  }
+
+  is_heading := func(rest, lead) {
+    if lead[1] > 3 {
+      return false
+    }
+    tail := rest[lead[0]:len(rest)]
+    return text.re_match("^#{1,6}(?:[ \t]|$)", tail)
+  }
+
+  is_rule := func(rest, lead) {
+    if lead[1] > 3 {
+      return false
+    }
+    tail := rest[lead[0]:len(rest)]
+    if len(tail) == 0 {
+      return false
+    }
+    return text.re_match("^(?:(?:\\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$", tail)
+  }
+
+  is_underline := func(rest, lead) {
+    if lead[1] > 3 {
+      return false
+    }
+    tail := rest[lead[0]:len(rest)]
+    if len(tail) == 0 {
+      return false
+    }
+    return text.re_match("^(?:=+|-+)[ \t]*$", tail)
+  }
+
+  // Consume `needed` columns of leading whitespace from `s`, starting at
+  // column `start_col`. Returns [rest, end_col], with rest undefined when the
+  // line is not indented far enough. Excess columns of a tab that crosses the
+  // boundary stay as spaces, and leading tabs in the remainder are expanded
+  // from their original columns so they keep their width.
+  strip_cols := func(s, start_col, needed) {
+    col := start_col
+    target := start_col + needed
+    i := 0
+    for i < len(s) && col < target {
+      ch := s[i:i+1]
+      if ch == " " {
+        col = col + 1
+        i = i + 1
+      } else if ch == "\t" {
+        col = col + 4 - (col % 4)
+        i = i + 1
+      } else {
+        return [undefined, col]
+      }
+    }
+    if col < target {
+      return [undefined, col]
+    }
+    rest := ""
+    extra := col - target
+    for extra > 0 {
+      rest = rest + " "
+      extra = extra - 1
+    }
+    k := i
+    done := false
+    for k < len(s) && !done {
+      ch := s[k:k+1]
+      if ch == " " {
+        rest = rest + " "
+        col = col + 1
+      } else if ch == "\t" {
+        width := 4 - (col % 4)
+        for width > 0 {
+          rest = rest + " "
+          col = col + 1
+          width = width - 1
+        }
+      } else {
+        rest = rest + s[k:len(s)]
+        done = true
+      }
+      k = k + 1
+    }
+    return [rest, col]
+  }
+
   // Parse up to `limit` blockquote markers (all when limit is negative).
   // Returns [ok, depth, rest]; with a limit, ok is false if fewer markers
   // than requested precede the line.
@@ -102,8 +203,9 @@ script: |
     return [ok, depth, line[i:len(line)]]
   }
 
-  // Returns [end_byte, content_col, end_col, marker, has_content] for a list
-  // marker, or undefined.
+  // Returns [remaining, content_col, end_col, marker, has_content] for a list
+  // marker, or undefined. Indentation beyond the marker's padding stays in
+  // `remaining`.
   parse_marker := func(rest, lead_byte, lead_col) {
     tail := rest[lead_byte:len(rest)]
     m := text.re_find("^([-+*]|[0-9]{1,9}[.)])([ \t]+|$)", tail, 1)
@@ -130,9 +232,15 @@ script: |
       pad = ws_cols
     }
     content_col := marker_end_col + pad
-    end_byte := lead_byte + m[0][0].end
-    has_content := len(trim_ws(tail[m[0][0].end:len(tail)])) > 0
-    return [end_byte, content_col, col, marker, has_content]
+    after := rest[lead_byte+len(marker):len(rest)]
+    if len(ws) > 0 {
+      stripped := strip_cols(after, marker_end_col, pad)
+      if stripped[0] != undefined {
+        after = stripped[0]
+      }
+    }
+    has_content := len(trim_ws(after)) > 0
+    return [after, content_col, col, marker, has_content]
   }
 
   // Only a bullet with content, or an ordered marker numbered 1 with content,
@@ -154,9 +262,66 @@ script: |
     return true
   }
 
+  // Whether a list marker at `row` (same blockquote depth `depth`, marker
+  // indentation `marker_col`) continues a list already open above it. Markers
+  // such as `2.` that cannot interrupt a paragraph are sibling items when
+  // their list is already open.
+  list_item_open := func(row, depth, marker_col) {
+    k := row - 1
+    for k >= 0 {
+      q := quotes_up_to(lines[k], -1)
+      if q[1] != depth {
+        return false
+      }
+      rest := q[2]
+      if is_blank(rest) {
+        k = k - 1
+        continue
+      }
+      lead := indent_info(rest)
+      lm := parse_marker(rest, lead[0], lead[1])
+      if lm != undefined {
+        if lead[1] == marker_col {
+          c := lm[1]
+          after_blank := false
+          j := k + 1
+          for j < row {
+            qj := quotes_up_to(lines[j], -1)
+            if qj[1] != depth {
+              return false
+            }
+            rest_j := qj[2]
+            if is_blank(rest_j) {
+              after_blank = true
+              j = j + 1
+              continue
+            }
+            lead_j := indent_info(rest_j)
+            if lead_j[1] >= c {
+              after_blank = false
+              j = j + 1
+              continue
+            }
+            if after_blank || is_heading(rest_j, lead_j) || is_rule(rest_j, lead_j) || is_underline(rest_j, lead_j) {
+              return false
+            }
+            j = j + 1
+          }
+          return true
+        }
+        if lead[1] < marker_col {
+          return false
+        }
+      }
+      k = k - 1
+    }
+    return false
+  }
+
   // Strip alternating blockquote and list-marker prefixes. A list marker that
-  // cannot interrupt an open paragraph is left as paragraph text.
-  strip_block_prefixes := func(line, paragraph_open, prev_depth) {
+  // cannot interrupt an open paragraph is left as paragraph text unless it
+  // continues an already open list.
+  strip_block_prefixes := func(line, paragraph_open, prev_depth, row) {
     rest := line
     depth := 0
     saw_marker := false
@@ -169,18 +334,21 @@ script: |
       if depth != prev_depth {
         allow_any = true
       }
-      if is_blank(rest) || saw_marker {
+      if is_blank(rest) {
         break
       }
       lead := indent_info(rest)
+      if saw_marker && lead[1] > 3 {
+        break
+      }
       lm := parse_marker(rest, lead[0], lead[1])
       if lm == undefined {
         break
       }
-      if !allow_any && !marker_interrupts(lm) {
+      if !allow_any && !marker_interrupts(lm) && !list_item_open(row, depth, lead[1]) {
         break
       }
-      rest = rest[lm[0]:len(rest)]
+      rest = lm[0]
       saw_marker = true
       allow_any = true
       step = step + 1
@@ -221,57 +389,10 @@ script: |
     return 0
   }
 
-  is_heading := func(rest, lead) {
-    if lead[1] > 3 {
-      return false
-    }
-    tail := rest[lead[0]:len(rest)]
-    return text.re_match("^#{1,6}(?:[ \t]|$)", tail)
-  }
-
-  is_rule := func(rest, lead) {
-    if lead[1] > 3 {
-      return false
-    }
-    tail := rest[lead[0]:len(rest)]
-    if len(tail) == 0 {
-      return false
-    }
-    return text.re_match("^(?:(?:\\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$", tail)
-  }
-
-  is_underline := func(rest, lead) {
-    if lead[1] > 3 {
-      return false
-    }
-    tail := rest[lead[0]:len(rest)]
-    if len(tail) == 0 {
-      return false
-    }
-    return text.re_match("^(?:=+|-+)[ \t]*$", tail)
-  }
-
   // Consume `needed` columns of leading whitespace. Returns the remaining
   // string, or undefined when the line is not indented far enough.
   strip_indent_cols := func(s, needed) {
-    col := 0
-    i := 0
-    for i < len(s) && col < needed {
-      ch := s[i:i+1]
-      if ch == " " {
-        col = col + 1
-        i = i + 1
-      } else if ch == "\t" {
-        col = col + 4 - (col % 4)
-        i = i + 1
-      } else {
-        return undefined
-      }
-    }
-    if col < needed {
-      return undefined
-    }
-    return s[i:len(s)]
+    return strip_cols(s, 0, needed)[0]
   }
 
   // Match a line against the container chain (blockquote and list content
@@ -329,15 +450,18 @@ script: |
         break
       }
       lead := indent_info(rest)
+      if saw_list && lead[1] > 3 {
+        break
+      }
       lm := parse_marker(rest, lead[0], lead[1])
       if lm == undefined {
         break
       }
-      if saw_list || (!allow_any && !marker_interrupts(lm)) {
+      if !allow_any && !marker_interrupts(lm) && !list_item_open(row, quote_count, lead[1]) {
         break
       }
       chain = append(chain, ["L", lm[1]])
-      rest = rest[lm[0]:len(rest)]
+      rest = lm[0]
       saw_list = true
       allow_any = true
       step = step + 1
@@ -373,7 +497,7 @@ script: |
       }
     }
     if !opened {
-      sp := strip_block_prefixes(line, paragraph_open, paragraph_depth)
+      sp := strip_block_prefixes(line, paragraph_open, paragraph_depth, row)
       state_rest := sp[0]
       state_depth := sp[1]
       state_marker := sp[2]
@@ -470,68 +594,112 @@ script: |
     return false
   }
 
-  // Byte ranges of inline HTML tags. Backtick runs inside a tag cannot open a
-  // Markdown code span.
-  find_html_tag_spans := func(s) {
-    spans := []
-    i := 0
-    for i < len(s) {
-      if s[i:i+1] != "<" {
-        i = i + 1
-        continue
-      }
-      if i + 3 < len(s) && s[i:i+4] == "<!--" {
-        j := i + 4
-        found := -1
-        for j + 2 < len(s) && found < 0 {
-          if s[j:j+3] == "-->" {
-            found = j + 3
-          } else {
-            j = j + 1
-          }
+  // Byte index just past a CommonMark HTML comment or open/close tag that
+  // starts at `start`, or -1 when the text is not a complete valid tag.
+  html_tag_end := func(s, start) {
+    if start + 3 < len(s) && s[start:start+4] == "<!--" {
+      j := start + 4
+      for j + 2 < len(s) {
+        if s[j:j+3] == "-->" {
+          return j + 3
         }
-        if found >= 0 {
-          spans = append(spans, [i, found])
-          i = found
-          continue
-        }
-        i = i + 1
-        continue
-      }
-      j := i + 1
-      if j < len(s) && s[j:j+1] == "/" {
         j = j + 1
       }
-      if j >= len(s) || !text.re_match("^[A-Za-z]$", s[j:j+1]) {
-        i = i + 1
-        continue
+      return -1
+    }
+    j := start + 1
+    closing := false
+    if j < len(s) && s[j:j+1] == "/" {
+      closing = true
+      j = j + 1
+    }
+    if j >= len(s) || !text.re_match("^[A-Za-z]$", s[j:j+1]) {
+      return -1
+    }
+    j = j + 1
+    for j < len(s) && text.re_match("^[A-Za-z0-9-]$", s[j:j+1]) {
+      j = j + 1
+    }
+    if closing {
+      for j < len(s) && is_ws_char(s[j:j+1]) {
+        j = j + 1
       }
-      quote := ""
-      k := j
-      found := -1
-      for k < len(s) && found < 0 {
-        ch := s[k:k+1]
-        if quote != "" {
-          if ch == quote {
-            quote = ""
-          }
-        } else if ch == "\"" || ch == "'" {
-          quote = ch
-        } else if ch == ">" {
-          found = k + 1
-        } else if ch == "<" {
-          break
+      if j < len(s) && s[j:j+1] == ">" {
+        return j + 1
+      }
+      return -1
+    }
+    for j < len(s) {
+      ws_start := j
+      for j < len(s) && is_ws_char(s[j:j+1]) {
+        j = j + 1
+      }
+      if j >= len(s) {
+        return -1
+      }
+      ch := s[j:j+1]
+      if ch == ">" {
+        return j + 1
+      }
+      if ch == "/" {
+        if j + 1 < len(s) && s[j+1:j+2] == ">" {
+          return j + 2
         }
-        k = k + 1
+        return -1
       }
-      if found >= 0 {
-        spans = append(spans, [i, found])
-        i = found
+      if j == ws_start {
+        return -1
+      }
+      if !text.re_match("^[A-Za-z_:]$", ch) {
+        return -1
+      }
+      j = j + 1
+      for j < len(s) && text.re_match("^[A-Za-z0-9_.:-]$", s[j:j+1]) {
+        j = j + 1
+      }
+      name_end := j
+      for j < len(s) && is_ws_char(s[j:j+1]) {
+        j = j + 1
+      }
+      if j < len(s) && s[j:j+1] == "=" {
+        j = j + 1
+        for j < len(s) && is_ws_char(s[j:j+1]) {
+          j = j + 1
+        }
+        if j >= len(s) {
+          return -1
+        }
+        q := s[j:j+1]
+        if q == "\"" || q == "'" {
+          j = j + 1
+          found := false
+          for j < len(s) && !found {
+            if s[j:j+1] == q {
+              found = true
+            }
+            j = j + 1
+          }
+          if !found {
+            return -1
+          }
+        } else {
+          value_start := j
+          for j < len(s) {
+            c2 := s[j:j+1]
+            if is_ws_char(c2) || c2 == "\"" || c2 == "'" || c2 == "=" || c2 == "<" || c2 == ">" || c2 == "`" {
+              break
+            }
+            j = j + 1
+          }
+          if j == value_start {
+            return -1
+          }
+        }
       } else {
-        i = i + 1
+        j = name_end
       }
     }
-    return spans
+    return -1
   }
 
   // Code spans cannot cross a heading, list item, blockquote paragraph
@@ -553,7 +721,7 @@ script: |
       row = row + 1
       continue
     }
-    parsed := strip_block_prefixes(lines[row], seg_start >= 0, seg_depth)
+    parsed := strip_block_prefixes(lines[row], seg_start >= 0, seg_depth, row)
     rest := parsed[0]
     depth := parsed[1]
     saw_marker := parsed[2]
@@ -600,64 +768,68 @@ script: |
     segments = append(segments, [seg_start, seg_end])
   }
 
-  // A code span closes on the next backtick run of the same length. If no
-  // matching run exists in the block, the opener is literal text and later
-  // runs can still open a span. A backslash escapes an opener only.
+  // Code spans and HTML tags are recognized in source order: a backtick
+  // inside a valid HTML tag cannot open a span, while HTML text inside a code
+  // span is not parsed. A span closes on the next backtick run of the same
+  // length; if none exists, the opener is literal text. A backslash escapes
+  // an opener only.
   for seg in segments {
     seg_text := scope[seg[0]:seg[1]]
-    runs := text.re_find("`+", seg_text, -1)
-    if runs == undefined {
-      continue
-    }
-    tag_spans := find_html_tag_spans(seg_text)
     i := 0
-    for i < len(runs) {
-      m := runs[i][0]
-      rb := m.begin
-      re := m.end
-      backslashes := 0
-      k := rb - 1
-      for k >= 0 {
-        if seg_text[k:k+1] == "\\" {
-          backslashes = backslashes + 1
-          k = k - 1
-        } else {
-          break
+    for i < len(seg_text) {
+      ch := seg_text[i:i+1]
+      if ch == "<" {
+        if count_backslashes(seg_text, i) % 2 == 0 {
+          tag_end := html_tag_end(seg_text, i)
+          if tag_end >= 0 {
+            i = tag_end
+            continue
+          }
         }
+        i = i + 1
+        continue
       }
-      n := re - rb
-      if backslashes % 2 == 1 {
-        rb = rb + 1
+      if ch != "`" {
+        i = i + 1
+        continue
+      }
+      run_end := i
+      for run_end < len(seg_text) && seg_text[run_end:run_end+1] == "`" {
+        run_end = run_end + 1
+      }
+      n := run_end - i
+      start := i
+      if count_backslashes(seg_text, i) % 2 == 1 {
+        start = i + 1
         n = n - 1
       }
-      if n > 0 {
-        in_tag := false
-        for span in tag_spans {
-          if m.begin >= span[0] && m.begin < span[1] {
-            in_tag = true
+      if n <= 0 {
+        i = run_end
+        continue
+      }
+      j := run_end
+      close_end := -1
+      for j < len(seg_text) && close_end < 0 {
+        if seg_text[j:j+1] == "`" {
+          k := j
+          for k < len(seg_text) && seg_text[k:k+1] == "`" {
+            k = k + 1
           }
-        }
-        if in_tag {
-          i = i + 1
-          continue
-        }
-        j := i + 1
-        found := -1
-        for j < len(runs) && found < 0 {
-          c := runs[j][0]
-          if c.end - c.begin == n {
-            found = j
+          if k - j == n {
+            close_end = k
+          } else {
+            j = k
           }
+        } else {
           j = j + 1
         }
-        if found >= 0 {
-          close_end := runs[found][0].end
-          code = append(code, [seg[0] + rb, seg[0] + close_end])
-          i = found + 1
-          continue
-        }
       }
-      i = i + 1
+      if close_end >= 0 {
+        code = append(code, [seg[0] + start, seg[0] + close_end])
+        i = close_end
+      } else {
+        i = run_end
+      }
     }
   }
 
