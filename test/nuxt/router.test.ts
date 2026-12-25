@@ -209,6 +209,37 @@ describe('DruxtRouter', () => {
     await settle(() => expect(label(value.value)).toBe('Home'))
   })
 
+  // Hydration is still pending when a parent's own code runs, such as in `onMounted`. A route it gives then is a
+  // given route, as it is after hydration: only the copy the payload restored is the server's own.
+  it('keeps a route the parent gives while hydration is pending', async () => {
+    site()
+    const nuxtApp = useNuxtApp()
+    await useRouter().push('/')
+    const Router = defineComponent({ ...DruxtRouterComponent, components: { DruxtRouterEntity: defineComponent({ render: () => h('i') }), DruxtRouterView: defineComponent({ render: () => h('b') }) } }) as Component
+    const label = (route: unknown) => (route as { label?: string } | undefined)?.label
+    const bound = (value: { value: unknown }) => defineComponent({
+      setup: () => () => h(Router, { 'path': '/node/1', 'modelValue': value.value, 'onUpdate:modelValue': (next: unknown) => { value.value = next } }),
+    })
+
+    // The server's render, then the browser's copy of the model, as `useState()` restores one from the payload.
+    const resolved = ref<unknown>()
+    const server = await mountSuspended(bound(resolved))
+    await settle(() => expect(label(resolved.value)).toBeTruthy())
+    server.unmount()
+    const value = ref<unknown>(JSON.parse(JSON.stringify(resolved.value)))
+
+    nuxtApp.isHydrating = true
+    try {
+      await mountSuspended(bound(value))
+      await settle()
+      value.value = { type: 'entity', component: 'druxt-entity', label: 'Given', props: {}, isHomePath: false }
+      await settle()
+      expect(label(value.value)).toBe('Given')
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+  })
+
   it('resolves its route again when the routes are flushed, as a cache clear does, and not for a route it was given', async () => {
     site()
     const fetch = vi.fn(globalThis.fetch)
