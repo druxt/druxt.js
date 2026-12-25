@@ -190,7 +190,7 @@ describe('the router module\'s proxy routes', () => {
   })
 
   const languages = 'configurable_language--configurable_language'
-  const load = async (api: boolean) => {
+  const load = async (api: boolean, wildcard = true) => {
     // A Drupal with English unprefixed and Spanish under `/es`, as core's language read finds them.
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       const path = new URL(input).pathname
@@ -204,18 +204,48 @@ describe('the router module\'s proxy routes', () => {
     const nuxt = await loadNuxt({
       cwd: join(root, 'test/unit/fixtures/prebundle/router'),
       ready: true,
-      overrides: { druxt: { baseUrl: 'https://drupal.test', proxy: { api }, router: { wildcard: true } } } as Record<string, unknown>,
+      overrides: { druxt: { baseUrl: 'https://drupal.test', proxy: { api }, router: { wildcard } } } as Record<string, unknown>,
     })
     loaded.push(nuxt)
-    return druxtProxyRoutes(nuxt).filter((route) => route.includes('translate-path'))
+    return nuxt
   }
+  const lookups = (nuxt: Nuxt) => druxtProxyRoutes(nuxt).filter((route) => route.includes('translate-path'))
 
   // The browser asks for a path under a language's prefix at that prefix, so the proxy has to answer there too.
   it('proxies translate-path unprefixed and under each language prefix Drupal serves', async () => {
-    expect(await load(true)).toEqual(['/router/translate-path', '/es/router/translate-path'])
+    expect(lookups(await load(true))).toEqual(['/router/translate-path', '/es/router/translate-path'])
   }, 120_000)
 
   it('proxies nothing when druxt.proxy.api is off', async () => {
-    expect(await load(false)).toEqual([])
+    expect(lookups(await load(false))).toEqual([])
+  }, 120_000)
+
+  // A site that renders its own pages still asks for a path under a prefix, and still needs its front page's home path.
+  it('reads the languages without the wildcard route, for the proxy and the home path, and adds no page', async () => {
+    const nuxt = await load(true, false)
+    expect(lookups(nuxt)).toEqual(['/router/translate-path', '/es/router/translate-path'])
+    const template = nuxt.options.build.templates.find(({ filename }) => filename === 'druxt/router-prefixes.mjs')
+    expect(await template!.getContents!({ nuxt, app: {} as never, options: {} })).toBe('export default {"en":"","es":"es"}\n')
+    const pages: NuxtPage[] = []
+    await nuxt.callHook('pages:extend', pages)
+    expect(pages.map((page) => page.name).filter((name) => name?.startsWith('druxt-router'))).toEqual([])
+  }, 120_000)
+})
+
+describe('the router module, without the site\'s own pages', () => {
+  // Core leaves its callback out for a site's page at that path, and `router.pages: false` then drops that page.
+  it('keeps a callback page for sign-in when the page it drops was at that path', async () => {
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/prebundle/router'),
+      ready: true,
+      overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', auth: { clientId: 'site', scope: 'editor' }, router: { wildcard: true, pages: false } } } as Record<string, unknown>,
+    })
+    try {
+      const pages: NuxtPage[] = ['callback', 'about'].map((name) => ({ name, path: `/${name}`, file: join(nuxt.options.srcDir, 'pages', `${name}.vue`) }))
+      await nuxt.callHook('pages:extend', pages)
+      expect(pages.map((page) => page.name)).toEqual(['druxt-auth-login', 'druxt-auth-callback', 'druxt-router'])
+    } finally {
+      await nuxt.close()
+    }
   }, 120_000)
 })

@@ -1,4 +1,6 @@
+// cspell:ignore brûlée (an accented path)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { manifestPath } from '../../packages/router/src/runtime/utils/static'
 import type { DruxtPrerenderManifest } from '../../packages/router/src/runtime/utils/static'
 
 const manifest: DruxtPrerenderManifest = { routes: ['/', '/en'], redirects: { '/node': '/en' } }
@@ -53,5 +55,20 @@ describe('loadPrerenderManifest()', () => {
     expect(second).toBe(first)
     expect(await loadPrerenderManifest('/')).toBe(first)
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('manifestPath()', () => {
+  // The build lists a page by its decoded path, and Vue Router gives the path as the browser sends it.
+  it('gives a path as the build lists it: decoded, with no trailing slash', () => {
+    expect(manifestPath('/')).toBe('/')
+    expect(manifestPath('/en/about/')).toBe('/en/about')
+    expect(manifestPath('/caf%C3%A9/br%C3%BBl%C3%A9e/')).toBe('/café/brûlée')
+    // The build leaves an encoded slash as it is, so it stays part of its segment.
+    expect(manifestPath('/a%2Fb')).toBe('/a%2Fb')
+  })
+
+  it('gives a path that is not valid percent-encoding as it is', () => {
+    expect(manifestPath('/100%/')).toBe('/100%')
   })
 })

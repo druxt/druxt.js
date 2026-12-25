@@ -218,6 +218,8 @@ describe('linkTarget()', () => {
 describe('stripTags()', () => {
   it('removes every tag', () => {
     expect(stripTags('<p>A <em>b</em></p><script')).toBe('A b')
+    expect(stripTags('A <scr<script>ipt>b')).toBe('A ipt>b')
+    expect(stripTags('No tags')).toBe('No tags')
   })
 })
 
@@ -237,6 +239,13 @@ describe('trimHtml()', () => {
 
   it('counts an entity as one character, and never closes a void element', () => {
     expect(trimHtml('<p>A&amp;B<br>C D</p>', 5)).toBe('<p>A&amp;B<br>C</p>')
+  })
+
+  // Each `<` was once read to the end of the text for its `>`, which took seconds here.
+  it('reads the text once, however many tags it leaves open', () => {
+    const started = performance.now()
+    expect(trimHtml('<'.repeat(200_000), 5).length).toBe(5)
+    expect(performance.now() - started).toBeLessThan(1000)
   })
 })
 

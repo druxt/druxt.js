@@ -118,8 +118,14 @@ describe('runtime imports', () => {
     expect(nodeBuiltins("// import fs from 'node:fs'\n/* require('fs') */\nconst hint = \"import fs from 'node:fs'\"")).toEqual([])
   })
 
-  it('reads the runtime files', () => {
-    expect(runtimeFiles().length).toBeGreaterThan(20)
+  it('reads the runtime files, the nested ones too', () => {
+    const files = runtimeFiles().map((file) => file.slice(root.length + 1).replaceAll('\\', '/'))
+    expect(files.length).toBeGreaterThan(20)
+    expect(files).toEqual(expect.arrayContaining([
+      'packages/schema/src/runtime/store.ts',
+      'packages/schema/src/runtime/utils/schemaId.ts',
+      'packages/schema/src/runtime/server/routes/schema.ts',
+    ]))
   })
 
   it('imports no global from #imports', () => {

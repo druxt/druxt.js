@@ -40,17 +40,22 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
      * schema while it loads share the load.
      *
      * @param context - The resource type, or the entity type and bundle, with the mode and the schema type.
-     * @returns The schema, or undefined when the context has no id, resource type or bundle.
+     * @param options - How to get it.
+     * @param options.reload - Loads the schema again when the store has it. The stored one stays until the new one
+     *   arrives, and when the load fails.
+     * @returns The schema. It is undefined when Drupal has no such display, and when the context has no id, resource
+     *   type or bundle.
+     * @throws When the load fails, and when `druxt.schema.filter` excluded the display. That error has `excluded`.
      *
      * @example @lang ts
      * const schema = await useDruxtSchemaStore().get({ resourceType: 'node--page', mode: 'teaser' })
      */
-    async get(context: SchemaContext = {}): Promise<Schema | undefined> {
+    async get(context: SchemaContext = {}, { reload = false }: { reload?: boolean } = {}): Promise<Schema | undefined> {
       const id = schemaIdFor(context)
       if (!id) return undefined
       const prefix = context.prefix || ''
       const held = this.schemas[prefix]?.[id]
-      if (held) return held
+      if (held && !reload) return held
 
       // Another instance may be loading it, such as a field beside its entity. Share that load.
       const pending = loads(this)
@@ -62,8 +67,19 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
         let schema: Schema | undefined
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const since = generation(this)
-          schema = await this.$druxtSchema.import(id, prefix || undefined)
+          try {
+            schema = await this.$druxtSchema.import(id, prefix || undefined)
+          } catch (err) {
+            // A display Drupal does not have is an answer. Any other error is the caller's.
+            if (!(err as { absent?: boolean } | undefined)?.absent) throw err
+            schema = undefined
+          }
           if (since === generation(this)) {
+            if (!schema) {
+              // A reload can find that the display is gone.
+              if (this.schemas[prefix]) delete this.schemas[prefix][id]
+              return undefined
+            }
             const byPrefix = this.schemas[prefix] || (this.schemas[prefix] = {})
             byPrefix[id] = schema
             return byPrefix[id]!
@@ -71,7 +87,7 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
         }
 
         // Every attempt was flushed. The last schema is used but not stored.
-        return schema as Schema
+        return schema
       })()
 
       pending.set(key, load)

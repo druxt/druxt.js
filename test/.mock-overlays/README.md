@@ -45,10 +45,8 @@ top of the preset's own `oracle.txt`.
 The mock's build records each View's routes without a query string, so the
 filtered and paged answers are in the overlay's oracle,
 `oracle/views-recipes-difficulty.json.gz`, rather than in the overlay itself.
-`test/nuxt/views-recorded-filters.test.ts` loads the preset with this overlay
-in its own process and answers those requests from the oracle, as Drupal
-answered them. It mounts `DruxtView` and `DruxtViewPage` against that mock, so
-a filter goes through to the recorded answers and back.
+The views filter tests answer those requests from the oracle, as Drupal
+answered them. They arrive with the views module.
 
 A view asks for its first page with no `page`, as the queries file lists it.
 
