@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { useDruxtRouterStore } from '../../packages/router/src/runtime/store'
+import { druxtRoutePath, useDruxtRouterStore } from '../../packages/router/src/runtime/store'
 
 let getRoute: ReturnType<typeof vi.fn>
 let getRedirect: ReturnType<typeof vi.fn>
@@ -13,6 +13,22 @@ beforeEach(() => {
   pinia.use(() => ({ $druxtRouter: () => ({ getRoute, getRedirect }) as never }))
   createApp({}).use(pinia)
   setActivePinia(pinia)
+})
+
+describe('druxtRoutePath()', () => {
+  it('gives the pathname, without the query, the hash or a trailing slash', () => {
+    expect(druxtRoutePath('/about/?page=2#top')).toBe('/about')
+    expect(druxtRoutePath('/about#top?page=2')).toBe('/about')
+    expect(druxtRoutePath('/?page=2')).toBe('/')
+    expect(druxtRoutePath('')).toBe('/')
+  })
+
+  // Every `?` was once a new search for the end of the text, which took seconds here.
+  it('reads a long run of question marks once', () => {
+    const started = performance.now()
+    expect(druxtRoutePath(`/about${'?'.repeat(200_000)}\n`)).toBe('/about')
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
 })
 
 describe('useDruxtRouterStore()', () => {
