@@ -52,6 +52,24 @@ describe('getDrupalJsonApiParams()', () => {
     expect(getDrupalJsonApiParams({ getQueryString: () => '?include=uid' }).getQueryObject()).toMatchObject({ include: 'uid' })
   })
 
+  // The READMEs write a query with flat keys, such as `{ 'page[limit]': 3 }`. The library keeps a flat key as it was
+  // given, and nothing that reads the query object then finds the fieldset under `fields`.
+  it('nests the flat keys of a query object, as it reads them from a query string', () => {
+    const query = getDrupalJsonApiParams({ 'fields[node--recipe]': 'path', 'page[limit]': 3, 'filter[status][value]': '1', 'include': 'uid' }).getQueryObject()
+    expect(query).toMatchObject({ fields: { 'node--recipe': 'path' }, page: { limit: 3 }, filter: { status: { value: '1' } }, include: 'uid' })
+    expect(Object.keys(query).filter((key) => key.includes('['))).toEqual([])
+    expect(getDrupalJsonApiParams({ 'fields[node--recipe]': 'path' }).getQueryString()).toBe(getDrupalJsonApiParams({ fields: { 'node--recipe': 'path' } }).getQueryString())
+  })
+
+  it('joins a flat key to a nested one of the same name, and leaves a key it cannot nest as it is', () => {
+    const mixed = getDrupalJsonApiParams({ 'fields': { 'node--page': 'title' }, 'fields[user--user]': 'name' }).getQueryObject()
+    expect(mixed.fields).toEqual({ 'node--page': 'title', 'user--user': 'name' })
+    // A key that would reach an object's prototype, and one with an empty part, are not nested.
+    const odd = getDrupalJsonApiParams({ '__proto__[polluted]': 'x', 'filter[tags][]': 'a' }).getQueryObject() as Record<string, unknown>
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect(odd['filter[tags][]']).toBe('a')
+  })
+
   it('leaves the query it was given as it was', () => {
     const query = { include: ['uid'], sort: ['-created'] }
     getDrupalJsonApiParams(query)
