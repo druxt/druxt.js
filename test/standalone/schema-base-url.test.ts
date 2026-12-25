@@ -5,9 +5,18 @@ import { $fetch, fetch, setup } from '@nuxt/test-utils/e2e'
 const ID = 'node--recipe--default--view'
 // The backend the build read, and the same backend under another name, as a container names its Drupal: the schemas
 // the build bundled were read from a URL the server no longer has.
-const built = new URL(process.env.DRUXT_BASE_URL || 'http://127.0.0.1:8888')
-const runtime = new URL(built.href)
-runtime.hostname = built.hostname === 'localhost' ? '127.0.0.1' : 'localhost'
+//
+// A backend on this machine answers to both loopback names. For any other, `DRUXT_BASE_URL_ALIAS` gives its second URL.
+const built = process.env.DRUXT_BASE_URL || 'http://127.0.0.1:8888'
+const alias = (): string => {
+  if (process.env.DRUXT_BASE_URL_ALIAS) return process.env.DRUXT_BASE_URL_ALIAS
+  const url = new URL(built)
+  const other = ({ 'localhost': '127.0.0.1', '127.0.0.1': 'localhost' } as Record<string, string>)[url.hostname]
+  if (!other) throw new Error(`Set DRUXT_BASE_URL_ALIAS to a second URL of the backend at ${built}, so the server can start with another base URL than the build.`)
+  url.hostname = other
+  // The whole URL, so a backend in a subdirectory keeps its path.
+  return url.href.replace(/\/+$/, '')
+}
 
 describe('the schema server started with another base URL than the build', async () => {
   await setup({
@@ -16,7 +25,7 @@ describe('the schema server started with another base URL than the build', async
     server: true,
     setupTimeout: 300_000,
     // Set after the build, as a deployment sets it.
-    env: { NUXT_PUBLIC_DRUXT_BASE_URL: runtime.origin },
+    env: { NUXT_PUBLIC_DRUXT_BASE_URL: alias() },
   })
 
   it('regenerates the schemas at start, with no cache clear, and serves them', async () => {

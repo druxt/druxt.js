@@ -70,6 +70,36 @@ describe('@druxt/schema', () => {
     expect(seen).toStrictEqual({ empty: undefined, none: undefined })
   })
 
+  it('refresh() loads the schema again, and keeps the one on the page until it arrives', async () => {
+    const fields = (id: string) => ({ ...schema, fields: [{ id }] }) as never
+    const spy = vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockResolvedValue(fields('title'))
+    useDruxtSchemaStore().flushSchemas()
+    let refresh: () => Promise<void> = async () => {}
+    const wrapper = await mountSuspended(defineComponent({
+      setup() {
+        const loaded = useDruxtSchema({ resourceType: 'node--refreshed' })
+        refresh = loaded.refresh
+        return () => h('p', `${loaded.schema.value?.fields.map((field) => field.id).join(',')} ${loaded.pending.value}`)
+      },
+    }))
+    await settle(() => expect(wrapper.text()).toBe('title false'))
+    expect(spy).toHaveBeenCalledTimes(1)
+
+    let answer: (value: never) => void = () => {}
+    spy.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+    const request = refresh()
+    await settle(() => expect(wrapper.text()).toBe('title true'))
+    answer(fields('summary'))
+    await request
+    await settle(() => expect(wrapper.text()).toBe('summary false'))
+    expect(spy).toHaveBeenCalledTimes(2)
+
+    // A refresh that fails tells its caller, and leaves the schema in place.
+    spy.mockRejectedValueOnce(new Error('offline'))
+    await expect(refresh()).rejects.toThrow('offline')
+    await settle(() => expect(wrapper.text()).toBe('summary false'))
+  })
+
   it('the store answers from itself once loaded', async () => {
     const spy = vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockResolvedValue(schema as never)
     const store = useDruxtSchemaStore()
