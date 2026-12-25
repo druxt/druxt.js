@@ -390,7 +390,7 @@ class DruxtRouter {
    * @returns The home path.
    */
   homePath (route: Partial<DruxtRouterRoute>): string {
-    return homePathFor(route, this.options.prefixes)
+    return homePathFor(route, this.options.prefixes || this.druxt.options.prefixes)
   }
 
   /**
