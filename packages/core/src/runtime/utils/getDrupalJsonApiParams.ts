@@ -20,13 +20,51 @@ class ListParams extends DrupalJsonApiParams {
   }
 }
 
+/** Whether a value is a plain object, which a flat key can be nested into. */
+const isPlain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+
+/** The key parts that are never nested, as they would reach an object's prototype. */
+const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
+
+/**
+ * Nests the flat keys of a query object, such as `fields[node--page]`, as a query string's are nested.
+ *
+ * The library keeps a flat key as it was given. The request is still right, but the query object then has no
+ * fieldset under `fields`, and whatever reads it takes a sparse answer for the whole resource.
+ *
+ * A flat key joins a nested one of the same name. A key with an empty part, such as `filter[tags][]`, and one that
+ * would reach an object's prototype stay as they are.
+ *
+ * @param query - The query object.
+ * @returns A new query object. The one given is not changed.
+ */
+const nestFlatKeys = (query: Record<string, unknown>): Record<string, unknown> => {
+  if (!Object.keys(query).some((key) => key.includes('['))) return query
+  const nested: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(query)) {
+    const parts = /^[^[\]]+(?:\[[^[\]]+\])+$/.test(key) ? key.replace(/\]/g, '').split('[') : [key]
+    if (parts.length === 1 || parts.some((part) => UNSAFE.has(part))) {
+      nested[key] = isPlain(nested[key]) && isPlain(value) ? { ...nested[key], ...value } : value
+      continue
+    }
+    let at = nested
+    for (const part of parts.slice(0, -1)) {
+      at[part] = isPlain(at[part]) ? { ...at[part] } : {}
+      at = at[part] as Record<string, unknown>
+    }
+    at[parts[parts.length - 1]!] = value
+  }
+  return nested
+}
+
 /**
  * A JSON:API query as `DrupalJsonApiParams`.
  *
  * The query can be a query string, a query object or another params object. An `include` or `sort` given as a list
  * reads as its comma list.
  *
- * It reads what the client reads. A query string may start with a `?`. An object that has `getQueryString()` and no
+ * It reads what the client reads. A query string may start with a `?`. A query object may have flat keys, such as
+ * `fields[node--page]`, which are nested as a query string's are. An object that has `getQueryString()` and no
  * `getQueryObject()` is read through its string: the library would take it for a query object, and read it as empty.
  *
  * @param query - The query, or nothing for an empty one.
@@ -39,6 +77,8 @@ export const getDrupalJsonApiParams = (query?: DruxtClientQuery | Record<string,
   const given = source && typeof source === 'object' && typeof source.getQueryString === 'function' && typeof source.getQueryObject !== 'function'
     ? String((source.getQueryString as () => string)())
     : query
-  const read = typeof given === 'string' ? given.replace(/^\?/, '') : given
+  const read = typeof given === 'string'
+    ? given.replace(/^\?/, '')
+    : isPlain(given) && typeof (given as { getQueryObject?: unknown }).getQueryObject !== 'function' ? nestFlatKeys(given) : given
   return new ListParams().initialize(read as Parameters<DrupalJsonApiParams['initialize']>[0])
 }
