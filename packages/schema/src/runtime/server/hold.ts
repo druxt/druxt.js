@@ -28,6 +28,14 @@ export interface SchemaHoldOptions {
    */
   create: (prefix: string) => Promise<SchemaGenerator>
 
+  /**
+   * Gets the Drupal the generators read, as its base URL.
+   *
+   * A schema is held with it, and a schema held from another Drupal is never served. A server can start with another
+   * base URL on the storage it had before, and the build and the epoch are then the same.
+   */
+  backend?: () => Promise<string>
+
   /** Called with each failed generation, whether or not a held schema covers the failure. */
   onError?: (id: string, error: unknown) => void
 
@@ -63,10 +71,11 @@ export interface SchemaHold {
   epoch(): Promise<number>
 }
 
-/** A held schema and the epoch it was generated at. */
+/** A held schema, the epoch it was generated at, and the Drupal it was read from when the hold was given one. */
 interface HeldSchema {
   epoch: number
   schema: SchemaData
+  backend?: string
 }
 
 /** A generation in flight, which the callers of its schema share. */
@@ -82,7 +91,8 @@ interface SharedGeneration {
  * Until the first clear for this build, `get()` answers undefined and the build's schemas stand.
  *
  * Each clear moves an epoch in storage, so every instance that shares the storage regenerates on its next request.
- * A schema held from an earlier epoch stays as the fallback if regeneration fails.
+ * A schema held from an earlier epoch stays as the fallback if regeneration fails. One read from another Drupal than
+ * `backend` gives is neither served nor a fallback.
  *
  * A failed generation stands for `failureMaxAge` seconds, so a failing Drupal is not read again on every request. A
  * clear ends it, any instance's.
@@ -94,7 +104,7 @@ interface SharedGeneration {
  * @param options - The storage, the build, the generator factory and the error report.
  * @returns The hold.
  */
-export const createSchemaHold = ({ storage, buildId, create, onError, failureMaxAge = 0 }: SchemaHoldOptions): SchemaHold => {
+export const createSchemaHold = ({ storage, buildId, create, backend, onError, failureMaxAge = 0 }: SchemaHoldOptions): SchemaHold => {
   const base = `schema:${buildId}`
   const epochKey = `${base}:epoch`
 
@@ -151,7 +161,11 @@ export const createSchemaHold = ({ storage, buildId, create, onError, failureMax
     if (!epoch) return undefined
 
     // An entry from an older build is never read. The keys carry the build id, and a clear sweeps older builds.
-    const held = await storage.getItem<HeldSchema>(key(id, prefix))
+    //
+    // An entry read from another Drupal counts as none. The server may have started with another base URL since.
+    const from = backend ? await backend() : ''
+    const stored = await storage.getItem<HeldSchema>(key(id, prefix))
+    const held = stored && (stored.backend || '') === from ? stored : undefined
     if (held && held.epoch === epoch) return held.schema
 
     // Another instance cleared, so the generators are dropped. A new generator reads fresh configuration.
@@ -172,7 +186,7 @@ export const createSchemaHold = ({ storage, buildId, create, onError, failureMax
       // Another instance may have cleared, and held a newer schema, while this one was generated.
       if (isCurrent() && (await readEpoch()) === epoch) {
         failures.delete(key(id, prefix))
-        if (schema) await storage.setItem<HeldSchema>(key(id, prefix), { epoch, schema })
+        if (schema) await storage.setItem<HeldSchema>(key(id, prefix), { epoch, schema, ...(from ? { backend: from } : {}) })
         else await storage.removeItem(key(id, prefix))
       }
       return schema || MISSING
