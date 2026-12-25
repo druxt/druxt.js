@@ -38,7 +38,7 @@ Add the module to `nuxt.config.ts`, with the Drupal base URL:
 export default defineNuxtConfig({
   modules: ['@druxt/router'],
   druxt: {
-    baseUrl: 'https://demo-api.druxtjs.org',
+    baseUrl: 'https://api.umami.demo.druxtjs.org',
   },
 })
 ```

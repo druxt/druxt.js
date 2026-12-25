@@ -135,6 +135,11 @@ export default defineComponent({
     const givenOnServer = useState<boolean | undefined>(`druxt:router:given:${id}`)
     if (import.meta.server && props.modelValue) givenOnServer.value = true
     const owned = ref(nuxtApp.isHydrating ? givenOnServer.value === true : !!props.modelValue)
+
+    // Whether a route in the model is the server's own. At hydration it is, unless the server recorded that a parent
+    // gave it. The payload restores the parent's model as a copy of the route the server resolved, and that copy is
+    // no object this instance has seen. Taken for a given route, it would stop the lookup of every later path.
+    const serverSet = (): boolean => !!nuxtApp.isHydrating && givenOnServer.value !== true
     watch(() => props.modelValue, (value) => {
       if (value && toRaw(value) !== toRaw(fetched)) {
         owned.value = true
@@ -155,7 +160,7 @@ export default defineComponent({
       async fetchConfig(ctx, run) {
         context = ctx
         const model = ctx.model.value as DruxtStoredRoute | undefined
-        if (model && toRaw(model) !== toRaw(fetched)) {
+        if (model && toRaw(model) !== toRaw(fetched) && !serverSet()) {
           route.value = model
           return
         }
@@ -232,9 +237,9 @@ export default defineComponent({
         context = ctx
         if (!route.value) return
 
-        // This is decided before `fetched` moves. The model is this module's own when it is empty, or when it is the
-        // route the module last set.
-        const own = !ctx.model.value || toRaw(ctx.model.value) === toRaw(fetched)
+        // This is decided before `fetched` moves. The model is this module's own when it is empty, when it is the
+        // route the module last set, or when the server set it.
+        const own = !ctx.model.value || toRaw(ctx.model.value) === toRaw(fetched) || serverSet()
         fetched = route.value
         if (own) ctx.model.value = route.value
       },
