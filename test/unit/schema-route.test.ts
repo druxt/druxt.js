@@ -1,11 +1,15 @@
 // cspell:ignore Bdrupal Bentity Bbundle (percent-encoded brackets in the route keys)
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { IncomingMessage, ServerResponse } from 'node:http'
+import { Socket } from 'node:net'
+import { createEvent } from 'h3'
+import type { H3Event } from 'h3'
 import { createStorage } from 'unstorage'
 import { DruxtClient } from '../../packages/client/src'
 import { schemaResponse } from '../../packages/schema/src/runtime/server/utils/response'
 import { BASE_URL, display, displays, drupal, index } from './fake-drupal'
 
-const runtime = vi.hoisted(() => ({ storage: undefined as unknown, client: undefined as unknown, filter: undefined as unknown, reads: 0 }))
+const runtime = vi.hoisted(() => ({ storage: undefined as unknown, client: undefined as unknown, filter: undefined as unknown, reads: 0, refresh: undefined as boolean | undefined }))
 
 vi.mock('nitropack/runtime', () => ({
   defineNitroPlugin: (plugin: unknown) => plugin,
@@ -15,7 +19,7 @@ vi.mock('#imports', () => ({
   useRuntimeConfig: () => ({ public: { druxt: { baseUrl: 'https://drupal.test' } }, app: { buildId: 'b1' } }),
 }))
 vi.mock('#druxt/schema-prefixes', () => ({ default: ['es'], buildBaseUrl: '' }))
-vi.mock('@druxt/core/server', () => ({ useDruxtServerClient: async () => runtime.client, useDruxtAnonymousClient: async () => runtime.client, druxtSettingsFrom: async () => { runtime.reads++; return { schema: { filter: runtime.filter } } } }))
+vi.mock('@druxt/core/server', () => ({ useDruxtServerClient: async () => runtime.client, useDruxtAnonymousClient: async () => runtime.client, druxtSettingsFrom: async () => { runtime.reads++; return { schema: { filter: runtime.filter } } }, useDruxtServerSettings: async () => ({ schema: { refresh: runtime.refresh } }) }))
 
 const ID = 'node--article--default--view'
 const DISPLAYS = 'GET /jsonapi/entity_view_display/entity_view_display?sort=drupal_internal__id'
@@ -96,5 +100,33 @@ describe('the schema route and its Nitro plugin', () => {
     await useSchemaHold().get(ID)
     await useSchemaHold().get('node--article--default--form')
     expect(runtime.reads).toBe(1)
+  })
+
+  // The build registers the route unless its own config turns refresh off. Drupal's settings can turn it off later.
+  it('holds nothing, and reads Drupal for no one, while the settings at runtime turn refresh off', async () => {
+    const { fetch, calls } = site(displays('view', [display('node', 'article', 'default')]))
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    const { clearSchemaHolds, default: route } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    await clearSchemaHolds()
+    const ask = async () => {
+      const req = new IncomingMessage(new Socket())
+      req.method = 'GET'
+      req.url = `/api/_druxt/schema/${ID}`
+      const event = createEvent(req, new ServerResponse(req))
+      event.context.params = { id: ID }
+      const body = await (route as unknown as (event: H3Event) => Promise<string>)(event)
+      return { status: event.node.res.statusCode, missing: event.node.res.getHeader('X-Druxt-Schema'), body }
+    }
+
+    runtime.refresh = false
+    try {
+      expect(await ask()).toEqual({ status: 404, missing: undefined, body: '' })
+      expect(calls).toEqual([])
+    } finally {
+      runtime.refresh = undefined
+    }
+    const answered = await ask()
+    expect(answered.status).toBe(200)
+    expect(JSON.parse(answered.body).id).toBe(ID)
   })
 })

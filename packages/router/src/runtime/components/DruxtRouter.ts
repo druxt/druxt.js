@@ -1,6 +1,6 @@
 import { computed, defineComponent, h, ref, toRaw, useId, watch } from 'vue'
 import { joinURL } from 'ufo'
-import { useHead, useNuxtApp, useRoute, useRuntimeConfig } from '#imports'
+import { useHead, useNuxtApp, useRoute, useRuntimeConfig, useState } from '#imports'
 import { druxtModuleEmits, druxtModuleProps, useDruxtModule } from '@druxt/core/runtime'
 import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
 import { useDruxtSettings } from '@druxt/core/settings'
@@ -127,8 +127,14 @@ export default defineComponent({
     // Whether the parent gave the route. Its data is then this instance's own, so the key carries the instance's id,
     // and two routers given different routes at one path never share an entry. The id is read in setup, so the server
     // and the browser agree on it.
-    const owned = ref(!!props.modelValue)
+    //
+    // At hydration the server's answer stands, and the payload carries a yes. The parent's model can hold the route
+    // that the server's own pipeline set there, as a `useState()` model does. That is not a given route. Read as one,
+    // it would change the key, and the browser would find none of the server's data.
     const id = useId()
+    const givenOnServer = useState<boolean | undefined>(`druxt:router:given:${id}`)
+    if (import.meta.server && props.modelValue) givenOnServer.value = true
+    const owned = ref(nuxtApp.isHydrating ? givenOnServer.value === true : !!props.modelValue)
     watch(() => props.modelValue, (value) => {
       if (value && toRaw(value) !== toRaw(fetched)) {
         owned.value = true
