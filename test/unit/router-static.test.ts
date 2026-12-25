@@ -50,13 +50,18 @@ describe('loadPrerenderManifest()', () => {
 
   // A host can answer the manifest's URL with JSON of its own, with a 200.
   it('resolves null for JSON that is not a manifest, and reads again on the next call', async () => {
-    for (const body of ['{}', 'null', '{"routes":"/"}', '{"routes":["/"]}', '{"routes":["/"],"redirects":[]}']) {
+    const bodies = [
+      '{}', 'null', '{"routes":"/"}', '{"routes":["/"]}', '{"routes":["/"],"redirects":[]}',
+      // A member of the wrong type. Read as text, a `null` target would be followed as the path `null`.
+      '{"routes":[],"redirects":{"/old":null}}', '{"routes":["/",1],"redirects":{}}',
+    ]
+    for (const body of bodies) {
       fetch.mockImplementationOnce(async () => new Response(body, { headers: { 'content-type': 'application/json' } }))
       expect(await loadPrerenderManifest('/')).toBeNull()
     }
     fetch.mockImplementation(async () => found())
     expect(await loadPrerenderManifest('/')).toEqual(manifest)
-    expect(fetch).toHaveBeenCalledTimes(6)
+    expect(fetch).toHaveBeenCalledTimes(8)
   })
 
   // The build lists a page as it was linked, and a link can end in a slash.
@@ -64,6 +69,13 @@ describe('loadPrerenderManifest()', () => {
     const built = { routes: ['/', '/en/', '/old/'], redirects: { '/node/': '/en', '/': '/en' } }
     fetch.mockImplementation(async () => new Response(JSON.stringify(built), { headers: { 'content-type': 'application/json' } }))
     expect(await loadPrerenderManifest('/')).toEqual({ routes: ['/', '/en', '/old'], redirects: { '/node': '/en', '/': '/en' } })
+  })
+
+  // A redirect from a path to the same path with a slash would become a redirect to itself.
+  it('leaves out a redirect that only adds or removes a trailing slash', async () => {
+    const built = { routes: ['/about'], redirects: { '/about/': '/about', '/team': '/team/', '/old': '/about/' } }
+    fetch.mockImplementation(async () => new Response(JSON.stringify(built), { headers: { 'content-type': 'application/json' } }))
+    expect(await loadPrerenderManifest('/')).toEqual({ routes: ['/about'], redirects: { '/old': '/about/' } })
   })
 
   it('fetches a manifest it found once, however often it is asked for', async () => {

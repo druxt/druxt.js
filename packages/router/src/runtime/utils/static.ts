@@ -19,7 +19,7 @@ const listed = (path: string): string => withoutTrailingSlash(path) || '/'
 /**
  * Gets the manifest from what the site answered.
  *
- * A host can answer the manifest's URL with JSON of its own, so the two collections are checked. The build lists a
+ * A host can answer the manifest's URL with JSON of its own, so the two collections and their members are checked. The build lists a
  * page as it was linked, which may be with a trailing slash, and the middleware looks a path up without one.
  *
  * @param body - The parsed answer.
@@ -28,9 +28,15 @@ const listed = (path: string): string => withoutTrailingSlash(path) || '/'
 const manifestFrom = (body: unknown): DruxtPrerenderManifest | null => {
   const { routes, redirects } = (body || {}) as Partial<DruxtPrerenderManifest>
   if (!Array.isArray(routes) || !redirects || typeof redirects !== 'object' || Array.isArray(redirects)) return null
+
+  // A member of another type is not read as text: a `null` target would be followed as the path `null`.
+  const targets = Object.entries(redirects)
+  if (!routes.every((route) => typeof route === 'string') || !targets.every(([, to]) => typeof to === 'string')) return null
+
   return {
-    routes: routes.map((route) => listed(String(route))),
-    redirects: Object.fromEntries(Object.entries(redirects).map(([from, to]) => [listed(from), String(to)])),
+    routes: routes.map(listed),
+    // A redirect that only adds or removes a trailing slash would be one from a path to itself here.
+    redirects: Object.fromEntries(targets.map(([from, to]) => [listed(from), to] as const).filter(([from, to]) => listed(to.split(/[?#]/)[0]!) !== from)),
   }
 }
 
