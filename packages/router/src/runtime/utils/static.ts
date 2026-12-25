@@ -35,9 +35,18 @@ export const loadPrerenderManifest = (baseURL: string): Promise<DruxtPrerenderMa
 /**
  * Gets a path as the manifest lists it.
  *
- * It has no trailing slash, which a static host may add. The root stays `/`.
+ * It has no trailing slash, which a static host may add. The root stays `/`. It is decoded, as the build lists its
+ * pages, where Vue Router gives a path percent-encoded.
  *
  * @param path - The route's path.
  * @returns The path.
  */
-export const manifestPath = (path: string): string => withoutTrailingSlash(path) || '/'
+export const manifestPath = (path: string): string => {
+  const listed = withoutTrailingSlash(path) || '/'
+  try {
+    return decodeURI(listed)
+  } catch {
+    // Not valid percent-encoding, so it is used as written.
+    return listed
+  }
+}
