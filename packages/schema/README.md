@@ -38,7 +38,7 @@ Add the module to `nuxt.config.ts`, with the Drupal base URL:
 export default defineNuxtConfig({
   modules: ['@druxt/schema'],
   druxt: {
-    baseUrl: 'https://demo-api.druxtjs.org',
+    baseUrl: 'https://api.umami.demo.druxtjs.org',
   },
 })
 ```
@@ -242,6 +242,8 @@ Before and after a clear:
 The schema route:
 
 - The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.
+- Until the first clear the route answers 404 for every id, as the pages use the schemas from the build.
+- The route serves what the next build would bundle. It reads through the build Consumer, and `druxt.schema.filter` applies to it. A display added in Drupal since the build is served after a clear, when the filter allows it.
 - A prefix the site has no language for gets a 404, with no read of Drupal.
 - The page payload tells the browser that this build has been cleared. The browser requests the route only from then on.
 - A browser tab opened before the first clear keeps using the built schemas until its next full load.
@@ -250,12 +252,14 @@ The schema route:
 Failures:
 
 - A regeneration that fails, such as while Drupal is unreachable, keeps the schema held before it. The server waits 60 seconds before it tries that schema again.
-- A server that starts with another `baseUrl` than its build, such as a container with `NUXT_PUBLIC_DRUXT_BASE_URL` set, regenerates at start, with a line in the log. While it can't read Drupal, it serves the schemas from the build, which describe the Drupal the build read.
+- A server that starts with another `baseUrl` than its build, such as a container with `NUXT_PUBLIC_DRUXT_BASE_URL` set, regenerates at start, with a line in the log. With refresh turned off in its settings, it clears nothing at start. While it can't read Drupal, it serves the schemas from the build, which describe the Drupal the build read.
+- A failure is kept for one schema at a time, 500 of them at most.
 - The server stores each schema with the `baseUrl` it was read from. A server that starts with another `baseUrl` on the same storage reads its own, and never serves one read from the other Drupal.
 
 Storage:
 
 - The server keeps the regenerated schemas in the Nitro storage mount `druxt`, which is memory per process by default. Mount shared storage there, and a clear sent to one instance applies to every instance.
+- Give instances that read different Drupals a storage mount each. On a shared mount, each replaces the schema the other stored, and neither has one to fall back on while it can't read its Drupal.
 - A clear removes the schemas held for other builds, so a persistent driver does not keep them. During a rolling deploy, an earlier build that was cleared before regenerates its schemas on its next request.
 - A static site (`nuxt generate`) has no server, and uses the schemas generated at build. Refreshing them needs a rebuild.
 
@@ -279,7 +283,7 @@ When Drupal restricts display configuration, the build signs in with the credent
 ```js
 import { DruxtSchema } from '@druxt/schema/generator'
 
-const generator = new DruxtSchema('https://example.com')
+const generator = new DruxtSchema('https://api.umami.demo.druxtjs.org')
 const schema = await generator.getSchemaById('node--article--default--view')
 ```
 

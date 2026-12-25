@@ -44,6 +44,14 @@ describe('DruxtAuthLogin', () => {
   // earlier test's call.
   afterEach(() => vi.restoreAllMocks())
 
+  // Until the page hydrates, the browser submits the form itself. With no method that is a GET, and the username
+  // and password go into the URL, the history and the server's log.
+  it('renders the form with the post method, so a submit before hydration keeps the password out of the URL', async () => {
+    const wrapper = await mountLogin({})
+    await settle()
+    expect(wrapper.find('form').attributes('method')).toBe('post')
+  })
+
   it('signs in with a username and password', async () => {
     vi.stubGlobal('fetch', drupal({
       'GET /jsonapi': index(),
