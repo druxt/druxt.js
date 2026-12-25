@@ -9,7 +9,7 @@ import { DruxtClient } from '../../packages/client/src'
 import { schemaResponse } from '../../packages/schema/src/runtime/server/utils/response'
 import { BASE_URL, display, displays, drupal, index } from './fake-drupal'
 
-const runtime = vi.hoisted(() => ({ storage: undefined as unknown, client: undefined as unknown, filter: undefined as unknown, reads: 0, refresh: undefined as boolean | undefined }))
+const runtime = vi.hoisted(() => ({ storage: undefined as unknown, client: undefined as unknown, filter: undefined as unknown, reads: 0, refresh: undefined as boolean | undefined, built: '' }))
 
 vi.mock('nitropack/runtime', () => ({
   defineNitroPlugin: (plugin: unknown) => plugin,
@@ -18,8 +18,8 @@ vi.mock('nitropack/runtime', () => ({
 vi.mock('#imports', () => ({
   useRuntimeConfig: () => ({ public: { druxt: { baseUrl: 'https://drupal.test' } }, app: { buildId: 'b1' } }),
 }))
-vi.mock('#druxt/schema-prefixes', () => ({ default: ['es'], buildBaseUrl: '' }))
-vi.mock('@druxt/core/server', () => ({ useDruxtServerClient: async () => runtime.client, useDruxtAnonymousClient: async () => runtime.client, druxtSettingsFrom: async () => { runtime.reads++; return { schema: { filter: runtime.filter } } }, useDruxtServerSettings: async () => ({ schema: { refresh: runtime.refresh } }) }))
+vi.mock('#druxt/schema-prefixes', () => ({ default: ['es'], get buildBaseUrl() { return runtime.built } }))
+vi.mock('@druxt/core/server', () => ({ useDruxtServerClient: async () => runtime.client, useDruxtAnonymousClient: async () => runtime.client, druxtSettingsFrom: async () => { runtime.reads++; return { schema: { filter: runtime.filter, refresh: runtime.refresh } } }, useDruxtServerSettings: async () => ({ schema: { refresh: runtime.refresh } }) }))
 
 const ID = 'node--article--default--view'
 const DISPLAYS = 'GET /jsonapi/entity_view_display/entity_view_display?sort=drupal_internal__id'
@@ -100,6 +100,34 @@ describe('the schema route and its Nitro plugin', () => {
     await useSchemaHold().get(ID)
     await useSchemaHold().get('node--article--default--form')
     expect(runtime.reads).toBe(1)
+  })
+
+  // A clear moves this build's epoch and removes the schemas other builds hold on the same storage.
+  it('clears at start with another base URL than the build\'s, and not while the settings turn refresh off', async () => {
+    const { fetch } = site(displays('view', [display('node', 'article', 'default')]))
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    runtime.built = 'https://built.test/'
+    const storage = runtime.storage as ReturnType<typeof createStorage>
+    const start = async () => {
+      vi.resetModules()
+      const { default: plugin } = await import('../../packages/schema/src/runtime/server/plugins/schema')
+      await (plugin as unknown as (app: object) => Promise<void>)({ hooks: { hook: () => {} } })
+    }
+    try {
+      runtime.refresh = false
+      await storage.setItem('schema:older:node--page--default--view', { epoch: 1, schema: { id: 'node--page--default--view' } })
+      await start()
+      expect(await storage.getItem('schema:b1:epoch')).toBeNull()
+      expect(await storage.getItem('schema:older:node--page--default--view')).not.toBeNull()
+
+      runtime.refresh = undefined
+      await start()
+      expect(await storage.getItem('schema:b1:epoch')).toBe(1)
+      expect(await storage.getItem('schema:older:node--page--default--view')).toBeNull()
+    } finally {
+      runtime.refresh = undefined
+      runtime.built = ''
+    }
   })
 
   // The build registers the route unless its own config turns refresh off. Drupal's settings can turn it off later.
