@@ -390,8 +390,8 @@ In a wrapper, `useDruxtSiteLink()` gives the same answer. It is auto-imported:
 
 ```ts
 const siteLink = useDruxtSiteLink()
-siteLink('/sites/default/files/guide.pdf') // { href: 'https://drupal.example.com/sites/default/files/guide.pdf' }
-siteLink('https://drupal.example.com/about?tab=1') // { to: '/about?tab=1' }
+siteLink('/sites/default/files/guide.pdf') // { href: 'https://api.umami.demo.druxtjs.org/sites/default/files/guide.pdf' }
+siteLink('https://api.umami.demo.druxtjs.org/about?tab=1') // { to: '/about?tab=1' }
 siteLink('/about') // undefined
 ```
 
@@ -501,7 +501,7 @@ In development, turn on `proxy.files` so the development server serves the same 
 ```js
 export default defineNuxtConfig({
   druxt: {
-    baseUrl: 'https://drupal.example.com',
+    baseUrl: 'https://api.umami.demo.druxtjs.org',
     static: { files: true },
   },
   hooks: {
