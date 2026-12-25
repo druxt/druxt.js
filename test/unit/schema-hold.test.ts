@@ -308,4 +308,24 @@ describe('createSchemaHold()', () => {
     expect(await next.get(ID)).toBeUndefined()
     expect(await next.epoch()).toBe(0)
   })
+
+  // A server can start with another base URL on the storage it had before, and later with the first one again.
+  it('never serves a schema that was read from another Drupal, as current or as the fallback', async () => {
+    const storage = createStorage()
+    const reading = (backend: string, getSchemaById: (id: string) => Promise<unknown>) => createSchemaHold({ storage, buildId: 'b1', create: generator(getSchemaById), backend: async () => backend })
+
+    const moved = reading('https://b.test', async (id) => ({ id, from: 'b' }))
+    await moved.clear()
+    expect(await moved.get(ID)).toEqual({ id: ID, from: 'b' })
+
+    // The same build starts on the Drupal it was built from. Nothing cleared, so the epoch is the same.
+    const back = reading('https://a.test', async (id) => ({ id, from: 'a' }))
+    expect(await back.get(ID)).toEqual({ id: ID, from: 'a' })
+    expect(await storage.getItem(`schema:b1:${ID}`)).toEqual({ epoch: 1, schema: { id: ID, from: 'a' }, backend: 'https://a.test' })
+
+    // On the other Drupal again, which cannot be read. The schema held from the first is not its fallback.
+    const down = reading('https://b.test', async () => { throw new Error('offline') })
+    await down.clear()
+    await expect(down.get(ID)).rejects.toThrow('offline')
+  })
 })
