@@ -45,6 +45,12 @@ export interface SchemaHoldOptions {
    * A failure does not stand when this is not set.
    */
   failureMaxAge?: number
+
+  /**
+   * The most failures kept at once, 500 unless set. A site's visitors choose the ids, and each new one fails while
+   * Drupal is out of reach. The oldest failure is dropped for a new one, and its schema is then read again.
+   */
+  failureLimit?: number
 }
 
 /** The schema hold: the schemas regenerated since the last clear. */
@@ -95,7 +101,7 @@ interface SharedGeneration {
  * `backend` gives is neither served nor a fallback.
  *
  * A failed generation stands for `failureMaxAge` seconds, so a failing Drupal is not read again on every request. A
- * clear ends it, any instance's.
+ * clear ends it, any instance's. No more than `failureLimit` failures are kept.
  *
  * This process keeps the generator for each language's URL prefix, and the generations in flight. So concurrent
  * requests for one id share a generation, but a request after a clear shares none from before it. A generation that
@@ -104,7 +110,7 @@ interface SharedGeneration {
  * @param options - The storage, the build, the generator factory and the error report.
  * @returns The hold.
  */
-export const createSchemaHold = ({ storage, buildId, create, backend, onError, failureMaxAge = 0 }: SchemaHoldOptions): SchemaHold => {
+export const createSchemaHold = ({ storage, buildId, create, backend, onError, failureMaxAge = 0, failureLimit = 500 }: SchemaHoldOptions): SchemaHold => {
   const base = `schema:${buildId}`
   const epochKey = `${base}:epoch`
 
@@ -124,6 +130,21 @@ export const createSchemaHold = ({ storage, buildId, create, backend, onError, f
   const failures = new Map<string, { error: unknown, until: number, epoch: number }>()
 
   const readEpoch = async (): Promise<number> => Number(await storage.getItem(epochKey)) || 0
+
+  // Keeps a failure as the newest. The failures that have stopped standing are dropped first, then the oldest, so
+  // the map never outgrows its limit however many ids are asked for.
+  const keepFailure = (at: string, failure: { error: unknown, until: number, epoch: number }): void => {
+    const now = Date.now()
+    for (const [held, { until }] of failures) {
+      if (until <= now) failures.delete(held)
+    }
+    failures.delete(at)
+    failures.set(at, failure)
+    for (const oldest of failures.keys()) {
+      if (failures.size <= failureLimit) break
+      failures.delete(oldest)
+    }
+  }
 
   const useGenerator = (prefix: string): Promise<SchemaGenerator> => {
     if (!generators.has(prefix)) {
@@ -192,7 +213,7 @@ export const createSchemaHold = ({ storage, buildId, create, backend, onError, f
       return schema || MISSING
     } catch (error) {
       onError?.(id, error)
-      if (failureMaxAge && isCurrent()) failures.set(key(id, prefix), { error, until: Date.now() + failureMaxAge * 1000, epoch })
+      if (failureMaxAge && isCurrent()) keepFailure(key(id, prefix), { error, until: Date.now() + failureMaxAge * 1000, epoch })
       if (held) return held.schema
       throw error
     }
