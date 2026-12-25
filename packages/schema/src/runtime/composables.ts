@@ -1,4 +1,4 @@
-import { computed, toValue } from 'vue'
+import { computed, ref, toValue } from 'vue'
 import type { MaybeRefOrGetter, Ref } from 'vue'
 import { useAsyncData, useRoute } from '#imports'
 import { useDruxtLanguages } from '@druxt/core/runtime'
@@ -14,7 +14,8 @@ import type { Schema, SchemaContext } from './types'
  *
  * @param context - The resource type, or the entity type and bundle, with the mode and the schema type. It can also
  *   have the language prefix, which defaults to the URL's.
- * @returns The `schema`, a `pending` flag, and a `refresh` function that loads the schema again.
+ * @returns The `schema`, a `pending` flag, and a `refresh` function that loads the schema again. The schema stays
+ *   until the new one arrives. When the load fails, `refresh` rejects and the schema stays.
  *
  * @example @lang vue
  * <script setup lang="ts">
@@ -45,9 +46,24 @@ export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { sche
   const key = () => `druxt:schema:${prefix.value ? `${prefix.value}:` : ''}${id.value}`
   const asyncData = useAsyncData(key, async () => (id.value ? (await store.get({ id: id.value, prefix: prefix.value })) ?? null : null), { watch: [id, prefix], default: () => undefined })
 
+  // The store loads the schema first, and the components that share the key then read it from there. A failed load
+  // therefore never empties their schema, as a failed `asyncData.refresh()` does.
+  const reloads = ref(0)
+  const refresh = async (): Promise<void> => {
+    if (id.value) {
+      reloads.value += 1
+      try {
+        await store.get({ id: id.value, prefix: prefix.value }, { reload: true })
+      } finally {
+        reloads.value -= 1
+      }
+    }
+    await asyncData.refresh()
+  }
+
   return {
     schema: computed(() => asyncData.data.value ?? undefined),
-    pending: asyncData.pending,
-    refresh: () => asyncData.refresh(),
+    pending: computed(() => asyncData.pending.value || reloads.value > 0),
+    refresh,
   }
 }
