@@ -77,8 +77,8 @@ export default defineNuxtModule({
     // The browser reaches the Decoupled Router endpoint through core's proxy, which reads the base URL at request time.
     if (options.proxy?.api) addDruxtProxy(nuxt, '/router/translate-path')
 
-    // The site's URL prefix for each langcode, for the front page's home path. It is read below, with the wildcard
-    // routes. Without the wildcard it stays undefined, and a langcode then stands for its prefix.
+    // The site's URL prefix for each langcode, for the front page's home path. It is read below, with the site's
+    // languages. In a `nuxt prepare` it stays undefined, and a langcode then stands for its prefix.
     let prefixes: Record<string, string> | undefined
     const prefixTemplate = addTemplate({
       filename: 'druxt/router-prefixes.mjs',
@@ -111,13 +111,8 @@ export default defineNuxtModule({
     addImports({ name: 'useDruxtRouterEntity', from: await resolvePath(resolve('./runtime/composables')) })
     addImports({ name: 'useDruxtRouterStore', from: await resolvePath(resolve('./runtime/store')) })
 
-    if (!options.router.wildcard) return
-
-    // Vue Router is on only when a site has pages, and the wildcard needs it.
-    nuxt.options.pages = true
-
     // Each language that Drupal serves under a prefix gets a route at its configured prefix, such as `/english` for
-    // `en`.
+    // `en`. A site without the wildcard route gets none, and still needs the prefixes for its proxy and home paths.
     //
     // Core reads the languages first, and stops a production build that Drupal refused. So a failure that reaches this
     // read is one that core let pass: a Drupal that is away, or any failure in development. It warns once and goes on
@@ -125,7 +120,7 @@ export default defineNuxtModule({
     const all = nuxt.options._prepare
       ? []
       : await getLanguages(options).catch((error: unknown) => {
-          logger.warn(`The site's languages could not be read from Drupal at ${options.baseUrl}, so no language-prefixed routes are built: a path under a language's prefix is resolved by the wildcard route, with no language of its own, until a restart reads them: ${(error as Error)?.message || error}`)
+          logger.warn(`The site's languages could not be read from Drupal at ${options.baseUrl}, so ${options.router.wildcard ? 'no language-prefixed routes are built: a path under a language\'s prefix is resolved by the wildcard route, with no language of its own,' : 'a path under a language\'s prefix is resolved with no language of its own'} until a restart reads them: ${(error as Error)?.message || error}`)
           return []
         })
 
@@ -136,6 +131,12 @@ export default defineNuxtModule({
     if (options.proxy?.api) {
       for (const language of languages) addDruxtProxy(nuxt, `/${language.prefix}/router/translate-path`)
     }
+
+    if (!options.router.wildcard) return
+
+    // Vue Router is on only when a site has pages, and the wildcard needs it.
+    nuxt.options.pages = true
+
     const file = await resolvePath(resolve('./runtime/pages/DruxtRouterPage'))
     const meta = { middleware: ['druxt-router'] }
 

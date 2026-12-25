@@ -73,14 +73,35 @@ export function linkTarget(uri: unknown, lang?: string, site?: (url: string) => 
   return isFilePath(path.split(/[?#]/)[0]!) ? { href: path } : { to: localPath(path, lang) }
 }
 
+/** Splits HTML into its tags and the text between them, in one pass. A `<` that no `>` follows is text. */
+function splitTags(html: string): Array<{ tag: boolean, text: string }> {
+  const parts: Array<{ tag: boolean, text: string }> = []
+  let at = 0
+  while (at < html.length) {
+    const open = html.indexOf('<', at)
+    const close = open < 0 ? -1 : html.indexOf('>', open)
+    if (close < 0) {
+      parts.push({ tag: false, text: html.slice(at) })
+      break
+    }
+    if (open > at) parts.push({ tag: false, text: html.slice(at, open) })
+    parts.push({ tag: true, text: html.slice(open, close + 1) })
+    at = close + 1
+  }
+  return parts
+}
+
 /**
  * Removes the HTML tags from text, for output as text, never as HTML.
+ *
+ * A tag that never closes is removed to the end of the text.
  *
  * @param html - The text.
  * @returns The text with every tag removed.
  */
 export function stripTags(html: string): string {
-  return html.replace(/<[^>]*>?/g, '')
+  const text = splitTags(html).filter((part) => !part.tag).map((part) => part.text).join('')
+  return text.split('<', 1)[0]!
 }
 
 // Elements with no closing tag.
@@ -106,9 +127,8 @@ export function trimHtml(html: string, length: number): string {
   const open: string[] = []
   let out = ''
   let left = length
-  for (const token of html.split(/(<[^>]*>)/)) {
-    if (!token) continue
-    if (token.startsWith('<')) {
+  for (const { tag: isTag, text: token } of splitTags(html)) {
+    if (isTag) {
       const tag = /^<(\/)?([a-z][a-z0-9-]*)/i.exec(token)
       if (tag) {
         const name = tag[2]!.toLowerCase()

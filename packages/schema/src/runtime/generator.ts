@@ -47,6 +47,9 @@ export const revive = (filter: string | RegExp): string | RegExp => {
  */
 export const WITHOUT_PAGES = ['consumer', 'content_moderation_state', 'crop', 'menu_link_content', 'oauth2_token', 'path_alias', 'redirect', 'shortcut']
 
+// The display types that Drupal omitted some of. Each is warned about once per process, not once per language.
+const warnedDisplays = new Set<string>()
+
 /** The parts of an enabled display. */
 interface DisplayParts {
   entityType: string
@@ -234,6 +237,8 @@ class DruxtSchema {
     // The id of every stored display, enabled or not. It shows which bundles have no stored default display.
     const stored = new Set<string>()
     const entityTypes = new Set<string>()
+    // The kinds of display that Drupal omitted some of.
+    const omitted = new Set<'view' | 'form'>()
     const read = (await Promise.all((['view', 'form'] as const).map(async (schemaType) => {
       const resourceType = `entity_${schemaType}_display--entity_${schemaType}_display`
       if (!index[resourceType]) return []
@@ -245,6 +250,13 @@ class DruxtSchema {
       } catch(err) {
         // `checkPermissions` throws an error in the client's shape.
         this.druxt.error(err as DruxtError)
+      }
+
+      // Drupal can omit a display and name no permission, as an access module's refusal does.
+      if (result.some((collection) => !!collection.meta?.omitted)) {
+        omitted.add(schemaType)
+        if (!warnedDisplays.has(resourceType)) this.druxt.log?.warn(`DRUXT_E02003: Drupal omitted some of the ${schemaType} displays (${resourceType}) for the build's reader, without naming a permission. A bundle whose default ${schemaType} display was omitted looks like a bundle that stores none, so Druxt doesn't build default ${schemaType} displays. Give the role of the build's credentials (DRUXT_BUILD_AUTH_CLIENT_ID and DRUXT_BUILD_AUTH_CLIENT_SECRET, or druxt.build.auth) access to every display, and rebuild.`)
+        warnedDisplays.add(resourceType)
       }
 
       for (const data of result.flatMap((collection) => collection.data)) {
@@ -274,11 +286,13 @@ class DruxtSchema {
     // A bundle's type differs from its entity type. A type with no bundles repeats its entity type's name, and a
     // configuration entity type repeats its name too. So such a type counts only when its entity type has stored
     // displays.
+    //
+    // None is synthesized of a kind that Drupal omitted displays of. The bundle may store a display the build can't see.
     const bundles = Object.keys(index)
       .map((type) => type.split('--'))
       .filter((parts): parts is [string, string] => parts.length === 2 && !withoutPages.has(parts[0]!) && (parts[0] !== parts[1] || entityTypes.has(parts[0]!)))
     const synthesized: DisplayParts[] = (['view', 'form'] as const)
-      .filter((schemaType) => !!index[`entity_${schemaType}_display--entity_${schemaType}_display`])
+      .filter((schemaType) => !omitted.has(schemaType) && !!index[`entity_${schemaType}_display--entity_${schemaType}_display`])
       .flatMap((schemaType) => bundles
         .filter(([entityType, bundle]) => !stored.has([schemaType, entityType, bundle, 'default'].join('.')))
         .map(([entityType, bundle]) => ({ entityType, bundle, mode: 'default', schemaType, synthesized: true })))

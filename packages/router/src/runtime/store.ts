@@ -32,7 +32,7 @@ export interface DruxtRouterState {
  * @example @lang js
  * druxtRoutePath('/about?page=2#top') // '/about'
  */
-export const druxtRoutePath = (path: string): string => trimEndSlashes(path.replace(/[?#].*$/, '')) || '/'
+export const druxtRoutePath = (path: string): string => trimEndSlashes(path.split(/[?#]/, 1)[0]!) || '/'
 
 // Each store's generation. A flush moves it on, so a route whose fetch started before the flush is not stored. It is
 // kept per store, and so per request.

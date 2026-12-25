@@ -300,6 +300,25 @@ describe('a bundle with no stored view display', () => {
     expect(Object.keys((await druxtSchema.get()).schemas).sort()).toEqual(['taxonomy_term--tags--default--form', 'taxonomy_term--tags--default--view', 'taxonomy_term--topics--default--form', 'taxonomy_term--topics--default--view'])
   })
 
+  // Drupal can omit a display without naming a permission, as an access module's refusal does.
+  it('synthesizes no display of a kind Drupal omitted some of, as the bundle may store one', async () => {
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['taxonomy_term--topics', 'entity_view_display--entity_view_display', 'entity_form_display--entity_form_display', 'field_config--field_config', 'field_storage_config--field_storage_config']),
+      ['GET /jsonapi/entity_view_display/entity_view_display?' + q({ sort: 'drupal_internal__id' })]: {
+        ...displays('view', []),
+        meta: { omitted: { detail: 'Some resources have been omitted because of insufficient authorization.', links: {
+          'item--a': { href: `${BASE_URL}/jsonapi/entity_view_display/entity_view_display/a1`, meta: { rel: 'item', detail: 'The current user is not allowed to GET the selected resource.' } },
+        } } },
+      },
+      ['GET /jsonapi/entity_form_display/entity_form_display?' + q({ sort: 'drupal_internal__id' })]: displays('form', []),
+    })
+    const druxtClient = new DruxtClient(BASE_URL, { fetch, cache: {} })
+    const warn = vi.fn()
+    druxtClient.log = { ...druxtClient.log, warn } as typeof druxtClient.log
+    expect([...(await new DruxtSchema(BASE_URL, { druxtClient }).getDisplayIds())]).toEqual(['taxonomy_term--topics--default--form'])
+    expect(warn.mock.calls.filter(([message]) => String(message).startsWith('DRUXT_E02003: Drupal omitted some of the view displays'))).toHaveLength(1)
+  })
+
   it('leaves a display it could not generate out of the schemas, so every id listed has a schema', async () => {
     const generate = Schema.prototype.generate
     const spy = vi.spyOn(Schema.prototype, 'generate').mockImplementation(function (this: Schema) {
@@ -368,6 +387,45 @@ describe('a Drupal that fails past the first page of the displays', () => {
   })
 })
 
+describe('a bundle with more than a page of configuration', () => {
+  const path = '/jsonapi/field_storage_config/field_storage_config'
+  const names = ['field_a', 'field_b', 'field_c']
+  // Two storages to a page. Any page asked for by its offset fails, as Drupal Canvas 1.12.0 answers one.
+  const site = () => {
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config', 'field_storage_config--field_storage_config']),
+      'GET /jsonapi/entity_view_display/entity_view_display': () => json({ data: [{ ...display('node', 'article', 'default', true), attributes: { ...display('node', 'article', 'default', true).attributes, content: Object.fromEntries(names.map((name, weight) => [name, { type: 'string', label: 'above', weight, settings: {} }])) } }] }),
+      'GET /jsonapi/field_config/field_config': () => json({ data: names.map((name) => ({ type: 'field_config--field_config', id: name, attributes: { drupal_internal__id: `node.article.${name}`, field_name: name, field_type: 'string', label: name, settings: {} } })) }),
+      [`GET ${path}`]: ({ url }) => {
+        const params = new URL(url).searchParams
+        if (params.has('page[offset]')) return json({ errors: [{ status: '500', title: 'Internal Server Error' }] }, 500)
+        const after = params.get('filter[after][condition][value]') ?? ''
+        const rest = names.map((name) => `node.${name}`).filter((id) => id > after)
+        return json({
+          data: rest.slice(0, 2).map((id) => ({ type: 'field_storage_config--field_storage_config', id, attributes: { drupal_internal__id: id, field_name: id.split('.')[1], cardinality: 3, settings: { max_length: 255 } } })),
+          links: rest.length > 2 ? { next: { href: `${BASE_URL}${path}?page%5Boffset%5D=2` } } : {},
+        })
+      },
+    })
+    return { calls, druxtSchema: new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) }) }
+  }
+
+  it('reads every page of it, each by the id it starts after, so no field loses its storage', async () => {
+    const { calls, druxtSchema } = site()
+    const schema = await druxtSchema.getSchema({ entityType: 'node', bundle: 'article' })
+    expect(schema!.schema!.fields.map((field) => [field.id, field.cardinality, field.settings.storage])).toEqual(names.map((name) => [name, 3, { max_length: 255 }]))
+    const pages = requested(calls).filter((request) => request.includes(path)).map((request) => new URLSearchParams(request.split('?')[1]))
+    expect(pages.map((params) => params.get('filter[after][condition][value]'))).toEqual([null, null, 'node.field_b'])
+    expect(pages.every((params) => params.get('filter[entity_type]') === 'node')).toBe(true)
+  })
+
+  it('asks once for configuration that fits a page', async () => {
+    const { calls, druxtSchema } = site()
+    await druxtSchema.getSchema({ entityType: 'node', bundle: 'article' })
+    expect(requested(calls).filter((request) => request.includes('/field_config/'))).toHaveLength(1)
+  })
+})
+
 describe('a form display with a moderation state', () => {
   const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
   const form = { ...display('node', 'article', 'default', true), type: 'entity_form_display--entity_form_display', attributes: { ...display('node', 'article', 'default', true).attributes, content: { moderation_state: { type: 'moderation_state_default', weight: 0, settings: {} } } } }
@@ -421,6 +479,29 @@ describe('an entity type with no stored display at all', () => {
     })
     return new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) })
   }
+
+  it('gives a synthesized base field the bundle\'s override of it, and its public name', async () => {
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['taxonomy_term--tags', 'field_config--field_config', 'field_storage_config--field_storage_config', 'base_field_override--base_field_override', 'entity_form_display--entity_form_display']),
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'taxonomy_term', 'filter[bundle]': 'tags' })]: { data: [] },
+      ['GET /jsonapi/field_storage_config/field_storage_config?' + q({ 'filter[entity_type]': 'taxonomy_term' })]: { data: [] },
+      ['GET /jsonapi/base_field_override/base_field_override?' + q({ 'filter[entity_type]': 'taxonomy_term', 'filter[bundle]': 'tags' })]: {
+        data: [{ type: 'base_field_override--base_field_override', id: 'o1', attributes: { field_name: 'name', label: 'Tag', description: 'One word.', required: true, translatable: false } }],
+      },
+    })
+    const generator = new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) })
+    const { schema } = (await generator.getSchema({
+      entityType: 'taxonomy_term',
+      bundle: 'tags',
+      schemaType: 'form',
+      synthesized: true,
+      resourceFields: { name: { publicName: 'title' }, description: { publicName: 'description' } } as never,
+    }))!
+    expect(schema!.fields.map((field) => [field.id, field.label.text, field.description, field.required, field.settings.translatable])).toEqual([
+      ['title', 'Tag', 'One word.', true, false],
+      ['description', 'Description', null, false, true],
+    ])
+  })
 
   it('synthesizes none for a type the site names in druxt.schema.withoutPages', async () => {
     const { fetch } = drupal({

@@ -1075,9 +1075,10 @@ export default defineNuxtModule<DruxtOptions>({
       addRouteMiddleware({ name: 'druxt-auth', path: resolve('./runtime/middleware/auth') })
       addComponent({ name: 'DruxtAuthLogin', filePath: await resolvePath(resolve('./runtime/components/DruxtAuthLogin')), global: true })
 
-      // The callback and login routes, unless the site has its own.
+      // The callback and login routes, unless the site has its own. They are added after every module extended the
+      // pages, since a module can drop a page of the site's, as `druxt.router.pages: false` does.
       nuxt.options.pages = true
-      nuxt.hook('pages:extend', async (pages) => {
+      nuxt.hook('modules:done', () => void nuxt.hook('pages:extend', async (pages) => {
         const routes: NuxtPage[] = [
           { name: 'druxt-auth-callback', path: auth.callback || '/callback', file: await resolvePath(resolve('./runtime/pages/DruxtAuthCallback')) },
         ]
@@ -1092,7 +1093,7 @@ export default defineNuxtModule<DruxtOptions>({
         for (const route of routes) {
           if (!has(trimEndSlashes(route.path).toLowerCase(), pages)) pages.unshift(route)
         }
-      })
+      }))
     }
 
     // DruxtWrapper is registered sync. It renders on nearly every page, so loading it lazily gains nothing, and wraps
