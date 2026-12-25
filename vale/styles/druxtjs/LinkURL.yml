@@ -38,6 +38,26 @@ script: |
     return text.re_match("^[ \t\r]*$", line)
   }
 
+  trim_ws := func(s) {
+    b := 0
+    for b < len(s) {
+      ch := s[b:b+1]
+      if ch != " " && ch != "\t" && ch != "\r" && ch != "\n" {
+        break
+      }
+      b = b + 1
+    }
+    e := len(s)
+    for e > b {
+      ch := s[e-1:e]
+      if ch != " " && ch != "\t" && ch != "\r" && ch != "\n" {
+        break
+      }
+      e = e - 1
+    }
+    return s[b:e]
+  }
+
   // Parse up to `limit` blockquote markers (all when limit is negative).
   // Returns [ok, depth, rest]; with a limit, ok is false if fewer markers
   // than requested precede the line.
@@ -82,7 +102,8 @@ script: |
     return [ok, depth, line[i:len(line)]]
   }
 
-  // Returns [end_byte, content_col, end_col] for a list marker, or undefined.
+  // Returns [end_byte, content_col, end_col, marker, has_content] for a list
+  // marker, or undefined.
   parse_marker := func(rest, lead_byte, lead_col) {
     tail := rest[lead_byte:len(rest)]
     m := text.re_find("^([-+*]|[0-9]{1,9}[.)])([ \t]+|$)", tail, 1)
@@ -110,7 +131,61 @@ script: |
     }
     content_col := marker_end_col + pad
     end_byte := lead_byte + m[0][0].end
-    return [end_byte, content_col, col]
+    has_content := len(trim_ws(tail[m[0][0].end:len(tail)])) > 0
+    return [end_byte, content_col, col, marker, has_content]
+  }
+
+  // Only a bullet with content, or an ordered marker numbered 1 with content,
+  // can interrupt a paragraph.
+  marker_interrupts := func(lm) {
+    if lm == undefined || !lm[4] {
+      return false
+    }
+    marker := lm[3]
+    last := marker[len(marker)-1:len(marker)]
+    if last == "." || last == ")" {
+      num := marker[0:len(marker)-1]
+      k := 0
+      for k < len(num)-1 && num[k:k+1] == "0" {
+        k = k + 1
+      }
+      return num[k:len(num)] == "1"
+    }
+    return true
+  }
+
+  // Strip alternating blockquote and list-marker prefixes. A list marker that
+  // cannot interrupt an open paragraph is left as paragraph text.
+  strip_block_prefixes := func(line, paragraph_open, prev_depth) {
+    rest := line
+    depth := 0
+    saw_marker := false
+    allow_any := !paragraph_open
+    step := 0
+    for step < 8 {
+      q := quotes_up_to(rest, -1)
+      depth = depth + q[1]
+      rest = q[2]
+      if depth != prev_depth {
+        allow_any = true
+      }
+      if is_blank(rest) || saw_marker {
+        break
+      }
+      lead := indent_info(rest)
+      lm := parse_marker(rest, lead[0], lead[1])
+      if lm == undefined {
+        break
+      }
+      if !allow_any && !marker_interrupts(lm) {
+        break
+      }
+      rest = rest[lm[0]:len(rest)]
+      saw_marker = true
+      allow_any = true
+      step = step + 1
+    }
+    return [rest, depth, saw_marker]
   }
 
   // Find the content indentation of the list item that encloses this line.
@@ -146,123 +221,6 @@ script: |
     return 0
   }
 
-  // Pair fences within their own blockquote/list container. Vale's own
-  // fence ranges can pair an opener inside a container with a closer outside
-  // it, so scan lines with the container indentation checked on each line.
-  row := 0
-  for row < len(lines) {
-    line := lines[row]
-    q := quotes_up_to(line, -1)
-    depth := q[1]
-    rest := q[2]
-    lead := indent_info(rest)
-    lm := parse_marker(rest, lead[0], lead[1])
-    base := 0
-    scan_from := lead[0]
-    fence_col := lead[1]
-    if lm != undefined {
-      ctx_base := enclosing_list_base(row, depth, lead[1])
-      valid_list := false
-      if lead[1] <= 3 {
-        valid_list = true
-      } else if ctx_base > 0 && lead[1] <= ctx_base + 3 {
-        valid_list = true
-      }
-      if valid_list {
-        base = lm[1]
-        scan_from = lm[0]
-        fence_col = lm[2]
-      } else {
-        lm = undefined
-      }
-    }
-    if lm == undefined {
-      base = enclosing_list_base(row, depth, lead[1])
-      scan_from = lead[0]
-      fence_col = lead[1]
-    }
-
-    opened := false
-    fence_char := ""
-    fence_len := 0
-    rel := fence_col - base
-    if rel >= 0 && rel <= 3 {
-      candidate := rest[scan_from:len(rest)]
-      fm := text.re_find("^(`{3,}|~{3,})(.*)$", candidate, 1)
-      if fm != undefined {
-        marker := fm[0][1].text
-        info := fm[0][2].text
-        fence_char = marker[0:1]
-        fence_len = len(marker)
-        if fence_char != "`" || text.re_find("`", info, 1) == undefined {
-          opened = true
-        }
-      }
-    }
-    if !opened {
-      row = row + 1
-      continue
-    }
-
-    closer := -1
-    stop_row := -1
-    r := row + 1
-    for r < len(lines) && closer < 0 && stop_row < 0 {
-      qd := quotes_up_to(lines[r], depth)
-      if !qd[0] {
-        stop_row = r
-      } else {
-        closer_text := qd[2]
-        if is_blank(closer_text) {
-          r = r + 1
-          continue
-        }
-        closer_lead := indent_info(closer_text)
-        closer_column := closer_lead[1]
-        if base > 0 && closer_column < base {
-          stop_row = r
-        } else {
-          closer_relative := closer_column - base
-          if closer_relative >= 0 && closer_relative <= 3 {
-            closer_candidate := closer_text[closer_lead[0]:len(closer_text)]
-            cm := text.re_find("^(`+|~+)([ \t\r]*)$", closer_candidate, 1)
-            if cm != undefined {
-              closer_marker := cm[0][1].text
-              if closer_marker[0:1] == fence_char && len(closer_marker) >= fence_len {
-                closer = r
-              }
-            }
-          }
-          if closer < 0 {
-            r = r + 1
-          }
-        }
-      }
-    }
-    if closer >= 0 {
-      fenced = append(fenced, [line_starts[row], line_starts[closer + 1]])
-      row = closer + 1
-    } else if stop_row >= 0 {
-      fenced = append(fenced, [line_starts[row], line_starts[stop_row]])
-      row = stop_row
-    } else {
-      fenced = append(fenced, [line_starts[row], len(scope)])
-      row = len(lines)
-    }
-  }
-  for span in fenced {
-    code = append(code, span)
-  }
-
-  in_fence := func(offset) {
-    for span in fenced {
-      if offset >= span[0] && offset < span[1] {
-        return true
-      }
-    }
-    return false
-  }
-
   is_heading := func(rest, lead) {
     if lead[1] > 3 {
       return false
@@ -293,9 +251,292 @@ script: |
     return text.re_match("^(?:=+|-+)[ \t]*$", tail)
   }
 
+  // Consume `needed` columns of leading whitespace. Returns the remaining
+  // string, or undefined when the line is not indented far enough.
+  strip_indent_cols := func(s, needed) {
+    col := 0
+    i := 0
+    for i < len(s) && col < needed {
+      ch := s[i:i+1]
+      if ch == " " {
+        col = col + 1
+        i = i + 1
+      } else if ch == "\t" {
+        col = col + 4 - (col % 4)
+        i = i + 1
+      } else {
+        return undefined
+      }
+    }
+    if col < needed {
+      return undefined
+    }
+    return s[i:len(s)]
+  }
+
+  // Match a line against the container chain (blockquote and list content
+  // indentation) of an open fence. Returns the content after the containers.
+  match_fence_chain := func(line, chain) {
+    rest := line
+    for entry in chain {
+      if entry[0] == "Q" {
+        q := quotes_up_to(rest, 1)
+        if !q[0] {
+          return undefined
+        }
+        rest = q[2]
+      } else {
+        rest = strip_indent_cols(rest, entry[1])
+        if rest == undefined {
+          return undefined
+        }
+      }
+    }
+    return rest
+  }
+
+  // Pair fences within their own blockquote/list containers. Vale's own
+  // fence ranges can pair an opener inside a container with a closer outside
+  // it, so parse the container chain (quotes and list indentation, in order)
+  // and require each candidate line to match it.
+  paragraph_open := false
+  paragraph_depth := 0
+  prev_list_marker := false
+  row := 0
+  for row < len(lines) {
+    line := lines[row]
+    allow_any := !paragraph_open || prev_list_marker
+    rest := line
+    chain := []
+    saw_list := false
+    quote_count := 0
+    step := 0
+    for step < 8 {
+      q := quotes_up_to(rest, -1)
+      if q[1] > 0 {
+        k := 0
+        for k < q[1] {
+          chain = append(chain, ["Q"])
+          k = k + 1
+        }
+        quote_count = quote_count + q[1]
+        rest = q[2]
+        if paragraph_open && quote_count != paragraph_depth {
+          allow_any = true
+        }
+      }
+      if is_blank(rest) {
+        break
+      }
+      lead := indent_info(rest)
+      lm := parse_marker(rest, lead[0], lead[1])
+      if lm == undefined {
+        break
+      }
+      if saw_list || (!allow_any && !marker_interrupts(lm)) {
+        break
+      }
+      chain = append(chain, ["L", lm[1]])
+      rest = rest[lm[0]:len(rest)]
+      saw_list = true
+      allow_any = true
+      step = step + 1
+    }
+    // A fence on a continuation line inherits the enclosing list's indent.
+    if !saw_list {
+      lead_now := indent_info(rest)
+      ctx_base := enclosing_list_base(row, quote_count, lead_now[1])
+      if ctx_base > 0 && lead_now[1] >= ctx_base {
+        after_indent := strip_indent_cols(rest, ctx_base)
+        if after_indent != undefined {
+          chain = append(chain, ["L", ctx_base])
+          rest = after_indent
+        }
+      }
+    }
+
+    opened := false
+    fence_char := ""
+    fence_len := 0
+    lead := indent_info(rest)
+    if lead[1] <= 3 {
+      candidate := rest[lead[0]:len(rest)]
+      fm := text.re_find("^(`{3,}|~{3,})(.*)$", candidate, 1)
+      if fm != undefined {
+        marker := fm[0][1].text
+        info := fm[0][2].text
+        fence_char = marker[0:1]
+        fence_len = len(marker)
+        if fence_char != "`" || text.re_find("`", info, 1) == undefined {
+          opened = true
+        }
+      }
+    }
+    if !opened {
+      sp := strip_block_prefixes(line, paragraph_open, paragraph_depth)
+      state_rest := sp[0]
+      state_depth := sp[1]
+      state_marker := sp[2]
+      if is_blank(state_rest) {
+        paragraph_open = false
+        paragraph_depth = state_depth
+        prev_list_marker = false
+      } else {
+        sll := indent_info(state_rest)
+        if is_heading(state_rest, sll) || is_rule(state_rest, sll) || is_underline(state_rest, sll) {
+          paragraph_open = false
+          paragraph_depth = state_depth
+          prev_list_marker = false
+        } else {
+          paragraph_open = true
+          paragraph_depth = state_depth
+          prev_list_marker = state_marker
+        }
+      }
+      row = row + 1
+      continue
+    }
+
+    has_quote := false
+    for entry in chain {
+      if entry[0] == "Q" {
+        has_quote = true
+      }
+    }
+    closer := -1
+    stop_row := -1
+    r := row + 1
+    for r < len(lines) && closer < 0 && stop_row < 0 {
+      if is_blank(lines[r]) {
+        if has_quote {
+          stop_row = r
+        } else {
+          r = r + 1
+        }
+        continue
+      }
+      matched := match_fence_chain(lines[r], chain)
+      if matched == undefined {
+        stop_row = r
+        continue
+      }
+      if is_blank(matched) {
+        r = r + 1
+        continue
+      }
+      closer_lead := indent_info(matched)
+      if closer_lead[1] <= 3 {
+        closer_candidate := matched[closer_lead[0]:len(matched)]
+        cm := text.re_find("^(`+|~+)([ \t\r]*)$", closer_candidate, 1)
+        if cm != undefined {
+          closer_marker := cm[0][1].text
+          if closer_marker[0:1] == fence_char && len(closer_marker) >= fence_len {
+            closer = r
+          }
+        }
+      }
+      if closer < 0 {
+        r = r + 1
+      }
+    }
+    paragraph_open = false
+    paragraph_depth = 0
+    prev_list_marker = false
+    if closer >= 0 {
+      fence_end := len(scope)
+      if closer + 1 < len(line_starts) {
+        fence_end = line_starts[closer + 1]
+      }
+      fenced = append(fenced, [line_starts[row], fence_end])
+      row = closer + 1
+    } else if stop_row >= 0 {
+      fenced = append(fenced, [line_starts[row], line_starts[stop_row]])
+      row = stop_row
+    } else {
+      fenced = append(fenced, [line_starts[row], len(scope)])
+      row = len(lines)
+    }
+  }
+  for span in fenced {
+    code = append(code, span)
+  }
+
+  in_fence := func(offset) {
+    for span in fenced {
+      if offset >= span[0] && offset < span[1] {
+        return true
+      }
+    }
+    return false
+  }
+
+  // Byte ranges of inline HTML tags. Backtick runs inside a tag cannot open a
+  // Markdown code span.
+  find_html_tag_spans := func(s) {
+    spans := []
+    i := 0
+    for i < len(s) {
+      if s[i:i+1] != "<" {
+        i = i + 1
+        continue
+      }
+      if i + 3 < len(s) && s[i:i+4] == "<!--" {
+        j := i + 4
+        found := -1
+        for j + 2 < len(s) && found < 0 {
+          if s[j:j+3] == "-->" {
+            found = j + 3
+          } else {
+            j = j + 1
+          }
+        }
+        if found >= 0 {
+          spans = append(spans, [i, found])
+          i = found
+          continue
+        }
+        i = i + 1
+        continue
+      }
+      j := i + 1
+      if j < len(s) && s[j:j+1] == "/" {
+        j = j + 1
+      }
+      if j >= len(s) || !text.re_match("^[A-Za-z]$", s[j:j+1]) {
+        i = i + 1
+        continue
+      }
+      quote := ""
+      k := j
+      found := -1
+      for k < len(s) && found < 0 {
+        ch := s[k:k+1]
+        if quote != "" {
+          if ch == quote {
+            quote = ""
+          }
+        } else if ch == "\"" || ch == "'" {
+          quote = ch
+        } else if ch == ">" {
+          found = k + 1
+        } else if ch == "<" {
+          break
+        }
+        k = k + 1
+      }
+      if found >= 0 {
+        spans = append(spans, [i, found])
+        i = found
+      } else {
+        i = i + 1
+      }
+    }
+    return spans
+  }
+
   // Code spans cannot cross a heading, list item, blockquote paragraph
   // break, blank line, or fence, but may continue across lines in one
-  // paragraph.
+  // paragraph, including lazy blockquote continuations.
   segments := []
   seg_start := -1
   seg_end := -1
@@ -312,9 +553,10 @@ script: |
       row = row + 1
       continue
     }
-    q := quotes_up_to(lines[row], -1)
-    depth := q[1]
-    rest := q[2]
+    parsed := strip_block_prefixes(lines[row], seg_start >= 0, seg_depth)
+    rest := parsed[0]
+    depth := parsed[1]
+    saw_marker := parsed[2]
     if is_blank(rest) {
       if seg_start >= 0 {
         segments = append(segments, [seg_start, seg_end])
@@ -341,12 +583,9 @@ script: |
       row = row + 1
       continue
     }
-    lm := parse_marker(rest, lead[0], lead[1])
-    if lm != undefined || (seg_start >= 0 && depth != seg_depth) {
-      if seg_start >= 0 {
-        segments = append(segments, [seg_start, seg_end])
-        seg_start = -1
-      }
+    if seg_start >= 0 && (saw_marker || depth > seg_depth) {
+      segments = append(segments, [seg_start, seg_end])
+      seg_start = -1
     }
     if seg_start < 0 {
       seg_start = line_start
@@ -370,6 +609,7 @@ script: |
     if runs == undefined {
       continue
     }
+    tag_spans := find_html_tag_spans(seg_text)
     i := 0
     for i < len(runs) {
       m := runs[i][0]
@@ -391,6 +631,16 @@ script: |
         n = n - 1
       }
       if n > 0 {
+        in_tag := false
+        for span in tag_spans {
+          if m.begin >= span[0] && m.begin < span[1] {
+            in_tag = true
+          }
+        }
+        if in_tag {
+          i = i + 1
+          continue
+        }
         j := i + 1
         found := -1
         for j < len(runs) && found < 0 {
