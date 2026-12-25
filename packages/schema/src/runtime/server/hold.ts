@@ -51,7 +51,12 @@ export interface SchemaHold {
    */
   get(id: string, prefix?: string): Promise<SchemaData | typeof MISSING | undefined>
 
-  /** Moves the epoch on, so every instance that shares the storage regenerates. It also sweeps other builds' schemas. */
+  /**
+   * Moves the epoch on, so every instance that shares the storage regenerates.
+   *
+   * It also removes other builds' schemas. A build that was cleared before moves on too, as it may still be running
+   * during a deploy.
+   */
   clear(): Promise<void>
 
   /** Reads this build's clear count from storage. It is 0 before the first clear, when nothing is held. */
@@ -129,10 +134,16 @@ export const createSchemaHold = ({ storage, buildId, create, onError, failureMax
     failures.clear()
     await storage.setItem(epochKey, (await readEpoch()) + 1)
 
-    // The other builds' keys are removed one by one, not with `storage.clear()`. A driver may ignore the base and
+    // The other builds' schemas are removed one by one, not with `storage.clear()`. A driver may ignore the base and
     // empty everything.
+    //
+    // Another build's epoch is moved on, not removed. That build may still serve pages during a deploy, and without
+    // its epoch it would go back to the schemas it was built with.
     const old = (await storage.getKeys('schema:')).filter((k) => k.split(':')[1] !== buildId)
-    await Promise.all(old.map((k) => storage.removeItem(k)))
+    await Promise.all(old.map(async (k) => {
+      if (/^schema:[^:]+:epoch$/.test(k)) await storage.setItem(k, (Number(await storage.getItem(k)) || 0) + 1)
+      else await storage.removeItem(k)
+    }))
   }
 
   const generate = async (id: string, prefix: string, started: Promise<number>, isCurrent: () => boolean): Promise<SchemaData | typeof MISSING | undefined> => {
@@ -158,7 +169,8 @@ export const createSchemaHold = ({ storage, buildId, create, onError, failureMax
 
     try {
       const schema = await (await useGenerator(prefix)).getSchemaById(id)
-      if (isCurrent()) {
+      // Another instance may have cleared, and held a newer schema, while this one was generated.
+      if (isCurrent() && (await readEpoch()) === epoch) {
         failures.delete(key(id, prefix))
         if (schema) await storage.setItem<HeldSchema>(key(id, prefix), { epoch, schema })
         else await storage.removeItem(key(id, prefix))
