@@ -15,6 +15,7 @@ script: |
   text := import("text")
   matches := []
   fenced := []
+  html_blocks := []
   code := []
 
   indent_info := func(line) {
@@ -262,58 +263,107 @@ script: |
     return true
   }
 
+  // Whether two list markers belong to the same list (same bullet or ordered
+  // delimiter).
+  marker_compatible := func(prev, current) {
+    pl := prev[len(prev)-1:len(prev)]
+    cl := current[len(current)-1:len(current)]
+    prev_ordered := pl == "." || pl == ")"
+    cur_ordered := cl == "." || cl == ")"
+    if prev_ordered || cur_ordered {
+      return prev_ordered && cur_ordered && pl == cl
+    }
+    return prev == current
+  }
+
   // Whether a list marker at `row` (same blockquote depth `depth`, marker
   // indentation `marker_col`) continues a list already open above it. Markers
   // such as `2.` that cannot interrupt a paragraph are sibling items when
   // their list is already open.
-  list_item_open := func(row, depth, marker_col) {
-    k := row - 1
-    for k >= 0 {
-      q := quotes_up_to(lines[k], -1)
-      if q[1] != depth {
-        return false
-      }
-      rest := q[2]
-      if is_blank(rest) {
-        k = k - 1
-        continue
-      }
-      lead := indent_info(rest)
-      lm := parse_marker(rest, lead[0], lead[1])
-      if lm != undefined {
-        if lead[1] == marker_col {
-          c := lm[1]
-          after_blank := false
-          j := k + 1
-          for j < row {
-            qj := quotes_up_to(lines[j], -1)
-            if qj[1] != depth {
-              return false
-            }
-            rest_j := qj[2]
-            if is_blank(rest_j) {
-              after_blank = true
-              j = j + 1
-              continue
-            }
-            lead_j := indent_info(rest_j)
-            if lead_j[1] >= c {
-              after_blank = false
-              j = j + 1
-              continue
-            }
-            if after_blank || is_heading(rest_j, lead_j) || is_rule(rest_j, lead_j) || is_underline(rest_j, lead_j) {
-              return false
-            }
-            j = j + 1
-          }
-          return true
-        }
-        if lead[1] < marker_col {
+  list_item_open := func(row, depth, marker_col, marker) {
+    current_row := row
+    current_marker := marker
+    found := true
+    guard := 0
+    for found && guard < 1000 {
+      guard = guard + 1
+      k := current_row - 1
+      found = false
+      for k >= 0 && !found {
+        q := quotes_up_to(lines[k], -1)
+        if q[1] != depth {
           return false
         }
+        rest := q[2]
+        if is_blank(rest) {
+          k = k - 1
+          continue
+        }
+        lead := indent_info(rest)
+        lm := parse_marker(rest, lead[0], lead[1])
+        if lm != undefined {
+          if lead[1] == marker_col {
+            if !marker_compatible(lm[3], current_marker) {
+              return false
+            }
+            c := lm[1]
+            after_blank := false
+            j := k + 1
+            for j < current_row {
+              qj := quotes_up_to(lines[j], -1)
+              if qj[1] != depth {
+                return false
+              }
+              rest_j := qj[2]
+              if is_blank(rest_j) {
+                after_blank = true
+                j = j + 1
+                continue
+              }
+              lead_j := indent_info(rest_j)
+              if lead_j[1] >= c {
+                after_blank = false
+                j = j + 1
+                continue
+              }
+              if after_blank || is_heading(rest_j, lead_j) || is_rule(rest_j, lead_j) || is_underline(rest_j, lead_j) {
+                return false
+              }
+              j = j + 1
+            }
+            genuine := marker_interrupts(lm)
+            if !genuine {
+              if k == 0 {
+                genuine = true
+              } else {
+                qp := quotes_up_to(lines[k - 1], -1)
+                if qp[1] != depth {
+                  genuine = true
+                } else {
+                  rest_p := qp[2]
+                  if is_blank(rest_p) {
+                    genuine = true
+                  } else {
+                    lead_p := indent_info(rest_p)
+                    if is_heading(rest_p, lead_p) || is_rule(rest_p, lead_p) || is_underline(rest_p, lead_p) {
+                      genuine = true
+                    }
+                  }
+                }
+              }
+            }
+            if genuine {
+              return true
+            }
+            current_row = k
+            current_marker = lm[3]
+            found = true
+          } else if lead[1] < marker_col {
+            return false
+          }
+        }
+        k = k - 1
       }
-      k = k - 1
     }
     return false
   }
@@ -345,7 +395,7 @@ script: |
       if lm == undefined {
         break
       }
-      if !allow_any && !marker_interrupts(lm) && !list_item_open(row, depth, lead[1]) {
+      if !allow_any && !marker_interrupts(lm) && !list_item_open(row, depth, lead[1], lm[3]) {
         break
       }
       rest = lm[0]
@@ -416,6 +466,233 @@ script: |
     return rest
   }
 
+  // Byte index just past a CommonMark HTML comment or open/close tag that
+  // starts at `start`, or -1 when the text is not a complete valid tag.
+  html_tag_end := func(s, start) {
+    if start + 3 < len(s) && s[start:start+4] == "<!--" {
+      j := start + 4
+      for j + 2 < len(s) {
+        if s[j:j+3] == "-->" {
+          return j + 3
+        }
+        j = j + 1
+      }
+      return -1
+    }
+    j := start + 1
+    closing := false
+    if j < len(s) && s[j:j+1] == "/" {
+      closing = true
+      j = j + 1
+    }
+    if j >= len(s) || !text.re_match("^[A-Za-z]$", s[j:j+1]) {
+      return -1
+    }
+    j = j + 1
+    for j < len(s) && text.re_match("^[A-Za-z0-9-]$", s[j:j+1]) {
+      j = j + 1
+    }
+    if closing {
+      for j < len(s) && is_ws_char(s[j:j+1]) {
+        j = j + 1
+      }
+      if j < len(s) && s[j:j+1] == ">" {
+        return j + 1
+      }
+      return -1
+    }
+    for j < len(s) {
+      ws_start := j
+      for j < len(s) && is_ws_char(s[j:j+1]) {
+        j = j + 1
+      }
+      if j >= len(s) {
+        return -1
+      }
+      ch := s[j:j+1]
+      if ch == ">" {
+        return j + 1
+      }
+      if ch == "/" {
+        if j + 1 < len(s) && s[j+1:j+2] == ">" {
+          return j + 2
+        }
+        return -1
+      }
+      if j == ws_start {
+        return -1
+      }
+      if !text.re_match("^[A-Za-z_:]$", ch) {
+        return -1
+      }
+      j = j + 1
+      for j < len(s) && text.re_match("^[A-Za-z0-9_.:-]$", s[j:j+1]) {
+        j = j + 1
+      }
+      name_end := j
+      for j < len(s) && is_ws_char(s[j:j+1]) {
+        j = j + 1
+      }
+      if j < len(s) && s[j:j+1] == "=" {
+        j = j + 1
+        for j < len(s) && is_ws_char(s[j:j+1]) {
+          j = j + 1
+        }
+        if j >= len(s) {
+          return -1
+        }
+        q := s[j:j+1]
+        if q == "\"" || q == "'" {
+          j = j + 1
+          found := false
+          for j < len(s) && !found {
+            if s[j:j+1] == q {
+              found = true
+            }
+            j = j + 1
+          }
+          if !found {
+            return -1
+          }
+        } else {
+          value_start := j
+          for j < len(s) {
+            c2 := s[j:j+1]
+            if is_ws_char(c2) || c2 == "\"" || c2 == "'" || c2 == "=" || c2 == "<" || c2 == ">" || c2 == "`" {
+              break
+            }
+            j = j + 1
+          }
+          if j == value_start {
+            return -1
+          }
+        }
+      } else {
+        j = name_end
+      }
+    }
+    return -1
+  }
+
+  // Byte index just past a complete CommonMark autolink starting at `start`,
+  // or -1 when the text there is not a valid autolink.
+  html_autolink_end := func(s, start) {
+    tail := s[start:len(s)]
+    m := text.re_find("^<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^ \t\r\n<>]*>", tail, 1)
+    if m != undefined {
+      return start + m[0][0].end
+    }
+    m = text.re_find("^<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*>", tail, 1)
+    if m != undefined {
+      return start + m[0][0].end
+    }
+    return -1
+  }
+
+  block_tag_re := "(?i)^</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[ \t]|/?>|$)"
+
+  // Identify the kind of CommonMark raw HTML block starting on this line.
+  html_block_kind := func(line, paragraph_open) {
+    q := quotes_up_to(line, -1)
+    rest := q[2]
+    if is_blank(rest) {
+      return ""
+    }
+    lead := indent_info(rest)
+    if lead[1] > 3 {
+      return ""
+    }
+    tail := rest[lead[0]:len(rest)]
+    if text.re_match("(?i)^<script(?:[ \t>]|$)", tail) {
+      return "script"
+    }
+    if text.re_match("(?i)^<pre(?:[ \t>]|$)", tail) {
+      return "pre"
+    }
+    if text.re_match("(?i)^<style(?:[ \t>]|$)", tail) {
+      return "style"
+    }
+    if text.re_match("(?i)^<textarea(?:[ \t>]|$)", tail) {
+      return "textarea"
+    }
+    if len(tail) >= 4 && tail[0:4] == "<!--" {
+      return "comment"
+    }
+    if len(tail) >= 2 && tail[0:2] == "<?" {
+      return "pi"
+    }
+    if len(tail) >= 9 && tail[0:9] == "<![CDATA[" {
+      return "cdata"
+    }
+    if len(tail) >= 3 && tail[0:2] == "<!" && text.re_match("^[A-Za-z]$", tail[2:3]) {
+      return "declaration"
+    }
+    if text.re_match(block_tag_re, tail) {
+      return "block"
+    }
+    if !paragraph_open && tail[0:1] == "<" {
+      tag_end := html_tag_end(tail, 0)
+      if tag_end > 0 && len(trim_ws(tail[tag_end:len(tail)])) == 0 {
+        return "block"
+      }
+    }
+    return ""
+  }
+
+  // Exclusive end row of a raw HTML block starting at `start_row`.
+  html_block_end := func(start_row, kind, depth) {
+    if kind == "script" || kind == "pre" || kind == "style" || kind == "textarea" || kind == "comment" || kind == "pi" || kind == "declaration" || kind == "cdata" {
+      r := start_row
+      for r < len(lines) {
+        if r > start_row {
+          q := quotes_up_to(lines[r], -1)
+          if q[1] != depth {
+            return r
+          }
+        }
+        line := lines[r]
+        if kind == "script" && text.re_find("(?i)</script>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "pre" && text.re_find("(?i)</pre>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "style" && text.re_find("(?i)</style>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "textarea" && text.re_find("(?i)</textarea>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "comment" && text.re_find("-->", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "pi" && text.re_find("\\?>", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "declaration" && text.re_find(">", line, 1) != undefined {
+          return r + 1
+        }
+        if kind == "cdata" && text.re_find("]]>", line, 1) != undefined {
+          return r + 1
+        }
+        r = r + 1
+      }
+      return len(lines)
+    }
+    r := start_row + 1
+    for r < len(lines) {
+      q := quotes_up_to(lines[r], -1)
+      if q[1] != depth {
+        return r
+      }
+      if is_blank(q[2]) {
+        return r
+      }
+      r = r + 1
+    }
+    return len(lines)
+  }
+
   // Pair fences within their own blockquote/list containers. Vale's own
   // fence ranges can pair an opener inside a container with a closer outside
   // it, so parse the container chain (quotes and list indentation, in order)
@@ -426,6 +703,17 @@ script: |
   row := 0
   for row < len(lines) {
     line := lines[row]
+    hq := quotes_up_to(line, -1)
+    html_kind := html_block_kind(line, paragraph_open)
+    if html_kind != "" {
+      html_end := html_block_end(row, html_kind, hq[1])
+      html_blocks = append(html_blocks, [row, html_end])
+      paragraph_open = false
+      paragraph_depth = 0
+      prev_list_marker = false
+      row = html_end
+      continue
+    }
     allow_any := !paragraph_open || prev_list_marker
     rest := line
     chain := []
@@ -457,7 +745,7 @@ script: |
       if lm == undefined {
         break
       }
-      if !allow_any && !marker_interrupts(lm) && !list_item_open(row, quote_count, lead[1]) {
+      if !allow_any && !marker_interrupts(lm) && !list_item_open(row, quote_count, lead[1], lm[3]) {
         break
       }
       chain = append(chain, ["L", lm[1]])
@@ -594,112 +882,13 @@ script: |
     return false
   }
 
-  // Byte index just past a CommonMark HTML comment or open/close tag that
-  // starts at `start`, or -1 when the text is not a complete valid tag.
-  html_tag_end := func(s, start) {
-    if start + 3 < len(s) && s[start:start+4] == "<!--" {
-      j := start + 4
-      for j + 2 < len(s) {
-        if s[j:j+3] == "-->" {
-          return j + 3
-        }
-        j = j + 1
-      }
-      return -1
-    }
-    j := start + 1
-    closing := false
-    if j < len(s) && s[j:j+1] == "/" {
-      closing = true
-      j = j + 1
-    }
-    if j >= len(s) || !text.re_match("^[A-Za-z]$", s[j:j+1]) {
-      return -1
-    }
-    j = j + 1
-    for j < len(s) && text.re_match("^[A-Za-z0-9-]$", s[j:j+1]) {
-      j = j + 1
-    }
-    if closing {
-      for j < len(s) && is_ws_char(s[j:j+1]) {
-        j = j + 1
-      }
-      if j < len(s) && s[j:j+1] == ">" {
-        return j + 1
-      }
-      return -1
-    }
-    for j < len(s) {
-      ws_start := j
-      for j < len(s) && is_ws_char(s[j:j+1]) {
-        j = j + 1
-      }
-      if j >= len(s) {
-        return -1
-      }
-      ch := s[j:j+1]
-      if ch == ">" {
-        return j + 1
-      }
-      if ch == "/" {
-        if j + 1 < len(s) && s[j+1:j+2] == ">" {
-          return j + 2
-        }
-        return -1
-      }
-      if j == ws_start {
-        return -1
-      }
-      if !text.re_match("^[A-Za-z_:]$", ch) {
-        return -1
-      }
-      j = j + 1
-      for j < len(s) && text.re_match("^[A-Za-z0-9_.:-]$", s[j:j+1]) {
-        j = j + 1
-      }
-      name_end := j
-      for j < len(s) && is_ws_char(s[j:j+1]) {
-        j = j + 1
-      }
-      if j < len(s) && s[j:j+1] == "=" {
-        j = j + 1
-        for j < len(s) && is_ws_char(s[j:j+1]) {
-          j = j + 1
-        }
-        if j >= len(s) {
-          return -1
-        }
-        q := s[j:j+1]
-        if q == "\"" || q == "'" {
-          j = j + 1
-          found := false
-          for j < len(s) && !found {
-            if s[j:j+1] == q {
-              found = true
-            }
-            j = j + 1
-          }
-          if !found {
-            return -1
-          }
-        } else {
-          value_start := j
-          for j < len(s) {
-            c2 := s[j:j+1]
-            if is_ws_char(c2) || c2 == "\"" || c2 == "'" || c2 == "=" || c2 == "<" || c2 == ">" || c2 == "`" {
-              break
-            }
-            j = j + 1
-          }
-          if j == value_start {
-            return -1
-          }
-        }
-      } else {
-        j = name_end
+  in_html_block := func(row_index) {
+    for block in html_blocks {
+      if row_index >= block[0] && row_index < block[1] {
+        return true
       }
     }
-    return -1
+    return false
   }
 
   // Code spans cannot cross a heading, list item, blockquote paragraph
@@ -713,7 +902,7 @@ script: |
   for row < len(lines) {
     line_start := line_starts[row]
     line_end := line_starts[row + 1]
-    if in_fence(line_start) {
+    if in_fence(line_start) || in_html_block(row) {
       if seg_start >= 0 {
         segments = append(segments, [seg_start, seg_end])
         seg_start = -1
@@ -780,6 +969,11 @@ script: |
       ch := seg_text[i:i+1]
       if ch == "<" {
         if count_backslashes(seg_text, i) % 2 == 0 {
+          auto_end := html_autolink_end(seg_text, i)
+          if auto_end >= 0 {
+            i = auto_end
+            continue
+          }
           tag_end := html_tag_end(seg_text, i)
           if tag_end >= 0 {
             i = tag_end
