@@ -424,6 +424,43 @@ describe('a bundle with more than a page of configuration', () => {
     await druxtSchema.getSchema({ entityType: 'node', bundle: 'article' })
     expect(requested(calls).filter((request) => request.includes('/field_config/'))).toHaveLength(1)
   })
+
+  // Drupal leaves out what the reader may not see, and still links the next page. Such a page has no id to go on from.
+  describe('with a page whose every storage Drupal omits for the reader', () => {
+    const all = ['field_a', 'field_b', 'field_c', 'field_d', 'field_e']
+    const shown = ['field_a', 'field_b', 'field_e']
+    const hidden = (offsets: 'answered' | 'refused') => {
+      const { fetch, calls } = drupal({
+        'GET /jsonapi': index('', ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config', 'field_storage_config--field_storage_config']),
+        'GET /jsonapi/entity_view_display/entity_view_display': () => json({ data: [{ ...display('node', 'article', 'default', true), attributes: { ...display('node', 'article', 'default', true).attributes, content: Object.fromEntries(shown.map((name, weight) => [name, { type: 'string', label: 'above', weight, settings: {} }])) } }] }),
+        'GET /jsonapi/field_config/field_config': () => json({ data: shown.map((name) => ({ type: 'field_config--field_config', id: name, attributes: { drupal_internal__id: `node.article.${name}`, field_name: name, field_type: 'string', label: name, settings: {} } })) }),
+        [`GET ${path}`]: ({ url }) => {
+          const params = new URL(url).searchParams
+          const offset = Number(params.get('page[offset]') || 0)
+          if (offset && offsets === 'refused') return json({ errors: [{ status: '500', title: 'Internal Server Error' }] }, 500)
+          const after = params.get('filter[after][condition][value]') ?? ''
+          const rest = all.map((name) => `node.${name}`).filter((id) => id > after).slice(offset)
+          return json({
+            data: rest.slice(0, 2).filter((id) => shown.includes(id.split('.')[1]!)).map((id) => ({ type: 'field_storage_config--field_storage_config', id, attributes: { drupal_internal__id: id, field_name: id.split('.')[1], cardinality: 3, settings: { max_length: 255 } } })),
+            links: rest.length > 2 ? { next: { href: `${BASE_URL}${path}?page%5Boffset%5D=${offset + 2}` } } : {},
+          })
+        },
+      })
+      return { calls, druxtSchema: new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) }) }
+    }
+
+    it('reads on by the offset of that page\'s next link, then by id again', async () => {
+      const { calls, druxtSchema } = hidden('answered')
+      const schema = await druxtSchema.getSchema({ entityType: 'node', bundle: 'article' })
+      expect(schema!.schema!.fields.map((field) => [field.id, field.cardinality])).toEqual(shown.map((name) => [name, 3]))
+      const pages = requested(calls).filter((request) => request.includes(path)).map((request) => new URLSearchParams(request.split('?')[1]))
+      expect(pages.map((params) => [params.get('filter[after][condition][value]'), params.get('page[offset]')])).toEqual([[null, null], [null, null], ['node.field_b', null], ['node.field_b', '2']])
+    })
+
+    it('fails when Drupal refuses a page by its offset, so no schema comes from part of the storages', async () => {
+      await expect(hidden('refused').druxtSchema.getSchema({ entityType: 'node', bundle: 'article' })).rejects.toThrow('500')
+    })
+  })
 })
 
 describe('a form display with a moderation state', () => {

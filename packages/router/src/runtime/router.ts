@@ -176,6 +176,20 @@ const decodePrefix = (text: string): string => {
   }
 }
 
+/**
+ * Gets a path as Drupal writes it in a URL: each segment decoded, then percent-encoded.
+ *
+ * A path reaches the router in more than one spelling. The browser's URL has an alias's `+` as `%2B`. Vue Router
+ * gives that same path with a `+`, as it does for a hard load. Both are one path, and this is its one spelling.
+ *
+ * A segment that is not valid percent-encoding is encoded as written. A slash that a segment encodes stays part of
+ * its segment.
+ *
+ * @param pathname - The path, with no query or hash.
+ * @returns The path.
+ */
+const urlPath = (pathname: string): string => pathname.split('/').map((segment) => encodeURIComponent(decodePrefix(segment))).join('/')
+
 /** The DruxtRouter options: the client's options, an optional client, the route types and the language prefixes. */
 export interface DruxtRouterOptions extends DruxtClientOptions {
   /** A DruxtClient to reuse. Without it, the router creates its own. */
@@ -372,8 +386,10 @@ class DruxtRouter {
       return undefined
     }
 
-    // Redirect when the path is not the clean path of a route that a type matched.
-    if (route.type && route.resolvedPath && pathname !== route.resolvedPath) {
+    // Redirect when the path is not the clean path of a route that a type matched. The two are compared in one
+    // spelling: Drupal gives the clean path as a URL has it, and Vue Router gives the page's path with an `&` or a
+    // `+` as text. Compared as written, such a page would redirect to itself.
+    if (route.type && route.resolvedPath && urlPath(pathname) !== urlPath(route.resolvedPath)) {
       return { to: `${route.resolvedPath}${rest}`, status: 301 }
     }
 
@@ -455,9 +471,17 @@ class DruxtRouter {
     //
     // Only the path goes to Drupal. A query or a hash is not part of what Drupal resolves, and would be read as the
     // endpoint's own.
+    //
+    // Decoupled Router reads the parameter's value as the path of a URL, and decodes it once more than the query,
+    // as Drupal does a request's path. So the path goes as Drupal writes it in a URL, where a `+` in an alias is
+    // `%2B`, and that is encoded again for the query. Sent as text, Drupal would read the `+` as a space, and an
+    // `&` would end the parameter.
+    //
+    // The second encoding leaves the slashes between segments as they are. A slash inside a segment is `%252F` by
+    // then.
     const pathname = String(path).split(/[?#]/)[0] || '/'
     const prefix = encodeURIComponent(decodePrefix(this.pathPrefix(pathname)))
-    const url = `${prefix ? `/${prefix}` : ''}/router/translate-path?path=${pathname}`
+    const url = `${prefix ? `/${prefix}` : ''}/router/translate-path?path=${encodeURIComponent(urlPath(pathname)).replace(/%2F/g, '/')}`
 
     const response = await this.druxt.get<DecoupledRouterResponse>(url, {
       // A 404 for an invalid route does not throw here. It is handled below.

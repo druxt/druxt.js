@@ -48,6 +48,24 @@ describe('loadPrerenderManifest()', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 
+  // A host can answer the manifest's URL with JSON of its own, with a 200.
+  it('resolves null for JSON that is not a manifest, and reads again on the next call', async () => {
+    for (const body of ['{}', 'null', '{"routes":"/"}', '{"routes":["/"]}', '{"routes":["/"],"redirects":[]}']) {
+      fetch.mockImplementationOnce(async () => new Response(body, { headers: { 'content-type': 'application/json' } }))
+      expect(await loadPrerenderManifest('/')).toBeNull()
+    }
+    fetch.mockImplementation(async () => found())
+    expect(await loadPrerenderManifest('/')).toEqual(manifest)
+    expect(fetch).toHaveBeenCalledTimes(6)
+  })
+
+  // The build lists a page as it was linked, and a link can end in a slash.
+  it('gives each page and each redirect without a trailing slash, as the middleware looks one up', async () => {
+    const built = { routes: ['/', '/en/', '/old/'], redirects: { '/node/': '/en', '/': '/en' } }
+    fetch.mockImplementation(async () => new Response(JSON.stringify(built), { headers: { 'content-type': 'application/json' } }))
+    expect(await loadPrerenderManifest('/')).toEqual({ routes: ['/', '/en', '/old'], redirects: { '/node': '/en', '/': '/en' } })
+  })
+
   it('fetches a manifest it found once, however often it is asked for', async () => {
     fetch.mockImplementation(async () => found())
     const [first, second] = await Promise.all([loadPrerenderManifest('/'), loadPrerenderManifest('/')])
