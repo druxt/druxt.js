@@ -14,7 +14,7 @@
 
 - **[DruxtClient](#druxtclient)**: the `@druxt/client` JSON:API client, configured from `druxt`. `useDruxtClient()` gives it to components.
 - **[DruxtStore](#druxtstore)**: the Pinia store that caches resources and collections for all modules, from `useDruxtStore()`.
-- **DruxtModule**: `useDruxtModule()`, the contract behind the theme-component suggestion system.
+- **[DruxtModule](#druxtmodule)**: `useDruxtModule()`, the contract behind the theme-component suggestion system.
 
 ## Installation
 
@@ -80,6 +80,8 @@ Translated routes need Decoupled Router 2.1.0 or later. See the [multilingual gu
 | `proxy.api`   | `boolean`         | `false`          | Proxy API requests via Nuxt ([guide](https://druxtjs.org/how-to/proxy)). See [Proxy](#proxy).                                                   |
 | `proxy.files` | `boolean\|string` | `false`          | Proxy Drupal files. A string sets the site, for a multi-site's directory.                                                                       |
 | `cache`       | `false\|object`   | On in production | The server cache. `false` turns it off. Development runs without it. See [Server cache](#server-cache).                                         |
+| `classes`     | `boolean\|object` | `true`           | Which of Druxt's classes the default output has. See [Classes](#classes).                                                                       |
+| `anchors`     | `boolean\|'dev'`  | `'dev'`          | Whether the default output has its anchors. Read at build. See [Anchors](#anchors).                                                             |
 
 Each other Druxt module reads its own key, such as `druxt.router`. See the [Nuxt module API](https://druxtjs.org/api/packages/core/module) for the full options list.
 
@@ -113,6 +115,71 @@ A server route reads the settings with `useDruxtServerSettings(event)`, which ad
 ### Build credentials
 
 `build.auth.clientSecret`, when written in `nuxt.config`, stays in the build-time options for the build client. Other modules can read it at build time, so prefer the environment variable.
+
+### Classes
+
+`druxt.classes` decides which of Druxt's classes the default output has:
+
+- An object lists the parts and modifiers to keep, such as `{ items: false, modifiers: ['field'] }`.
+
+A plugin rewrites the classes with `defineDruxtClasses((classes, ctx) => classes)`. The hook runs on the server and in the browser alike, so it must return the same list for the same input.
+
+The entity module's README lists every class and the policy's parts. The naming rules and `resolveDruxtClasses()` are in `@druxt/core/classes`.
+
+### Anchors
+
+The default output identifies the entities and fields it renders with data attributes. An inline editor, a diff view or the site's tests find the elements again by them. `@druxt/core/anchors` holds the contract:
+
+| Attribute             | Holds                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `data-druxt-entity`   | The entity's id, exactly as JSON:API returned it                                            |
+| `data-druxt-type`     | The resource type, such as `node--recipe`                                                   |
+| `data-druxt-langcode` | The entity's language, on an entity's root and a standalone field's, when Drupal returns it |
+| `data-druxt-field`    | The field's public name, on each item                                                       |
+| `data-druxt-delta`    | The item's index, on each item of a multi-value field                                       |
+
+`entityAnchors()` and `fieldAnchors()` write them. `findAnchor()` finds an element again. Where there is nothing to search, it gives `null`, never an error:
+
+```ts
+import { findAnchor } from '@druxt/core/anchors'
+
+const item = findAnchor(document, { entity: uuid, field: 'field_tags', delta: 1 })
+```
+
+- `'dev'`, the default: on in development, off in production.
+
+A module that needs the anchors, such as an inline editor, turns them on in production with `requireDruxtAnchors()` from `@druxt/core/kit`:
+
+```ts
+import { requireDruxtAnchors } from '@druxt/core/kit'
+
+const anchors = requireDruxtAnchors(nuxt, {
+  module: '@druxt-contrib/fae',
+  reason: 'it finds the fields an editor edits',
+})
+nuxt.hook('modules:done', () => {
+  if (!anchors.enabled) logger.warn('Front-end editing is off: this site turned Druxt anchors off.')
+})
+```
+
+- A site that sets `anchors: false` keeps them off, because explicit config wins over a module. The build then warns once for each requiring module, naming it and its reason.
+- The state settles once every module is installed, whatever order the modules run in. A module reads it in a `modules:done` hook, as above.
+- The `druxt:anchors` build hook receives the state too, as `{ enabled, requiredBy, disabledBy }`.
+- Drupal's settings cannot change it.
+
+In the app, `useDruxtAnchors()` gives the same state, so a module can tell its users:
+
+```vue
+<script setup lang="ts">
+const { enabled } = useDruxtAnchors()
+</script>
+
+<template>
+  <p v-if="!enabled">Front-end editing is off because this site disabled Druxt anchors.</p>
+</template>
+```
+
+The Settings section of the development tools shows the state and the modules that required it.
 
 ### Environment variables
 
@@ -164,6 +231,16 @@ Many Drupal sites serve JSON:API at `/api`. Set `endpoint: '/api'` with `proxy.a
 - A route of the site's, or of another module, answers only its own methods. A request to it with another method goes through the proxy to Drupal, such as a `GET` to a `POST`-only `server/api/login.post.ts`. Only Druxt's own paths answer 404 for one.
 - A JSON:API endpoint at or under `/api/_druxt`, with or without a language prefix, fails the build with `DRUXT_E01006`.
 
+### File URLs
+
+Drupal gives a file's URL as a path on its own origin, such as `/sites/default/files/logo.png`. The default output resolves it with `resolveFileUrl()`, from `@druxt/core/files`:
+
+- With `proxy.files` on, a path in the proxied files directory stays on the site.
+- A Drupal served under a path, such as `/drupal`, writes that path into a file's URL. The file's URL on the site is the one without it.
+- With it off, or for a path outside that directory, the path is made absolute on `druxt.filesUrl`. That is the origin Drupal's files are served from, such as a CDN's. Without it, the path is made absolute on `druxt.baseUrl`. `NUXT_PUBLIC_DRUXT_FILES_URL` sets `filesUrl` at runtime.
+
+`resolveFileUrlsInHtml(html, resolve)` resolves each `src` and `href` under `/sites/<site>/files/` or `/system/files/` inside markup, such as an editor's inline image. It leaves the rest byte for byte.
+
 ### Languages
 
 The JSON:API is proxied under each language's URL prefix as Drupal is configured, such as `/english/jsonapi` for `en`. The build reads the prefixes from Drupal:
@@ -179,6 +256,16 @@ The JSON:API is proxied under each language's URL prefix as Drupal is configured
 With no languages read, the proxy serves only the unprefixed endpoint. A request under a language prefix misses it until a build reads them.
 
 The prefixes are read at build, so rebuild after changing them in Drupal. The client gets the same map. It sends a request in a module's language to Drupal under the prefix that language is served at.
+
+In the app, `useDruxtLanguages()`, which is auto-imported, gives the same languages with their prefixes. It also gives `defaultLangcode`, the language served with no prefix. That is `undefined` when every language has a prefix.
+
+```ts
+const { languages, defaultLangcode } = useDruxtLanguages()
+```
+
+### Static builds
+
+- `true` turns it on, and `false` turns it off.
 
 ### Settings from Drupal
 
@@ -350,6 +437,211 @@ A module that has resources from a request of its own seeds the store with `addR
 - [The DruxtStore concept page](https://druxtjs.org/explanation/druxt-store): how it works and why it exists.
 - [DruxtStore API](https://druxtjs.org/api/packages/core/runtime/store): its state and actions.
 - [Deprecations](https://druxtjs.org/modules/druxt/deprecations): retired signatures.
+
+## DruxtModule
+
+A Druxt module turns a contract (wrapper candidates, data, props and slots) into themeable rendering, through `useDruxtModule(props, contract)`.
+
+- [DruxtModule API](https://druxtjs.org/api/packages/core/runtime/useDruxtModule).
+
+### Writing a module
+
+A module's name is what its wrapper candidates are built from. In `defineComponent()`, set `name` and return the render function from `setup()`:
+
+```ts
+export default defineComponent({
+  name: 'DruxtRecipes',
+  props: { ...druxtModuleProps, limit: Number },
+  emits: druxtModuleEmits,
+  setup(props) {
+    const recipes = ref([])
+    return useDruxtModule(props, {
+      componentOptions: () => [['default']],
+      async fetchData(ctx) {
+        const query = { 'page[limit]': String(props.limit || 3) }
+        recipes.value = (await ctx.client.getCollection('node--recipe', query, ctx.lang.value)).data
+      },
+      propsData: () => ({ recipes: recipes.value }),
+      state: { recipes },
+      watch: () => [props.limit],
+    })
+  },
+})
+```
+
+In `<script setup>`, the name comes from the file name. Set `defineOptions({ name: 'DruxtRecipes' })` unless the file name is the full module name. Nuxt names `components/druxt/Recipes.vue` `DruxtRecipes`, but the file gives `Recipes`, and development warns about the difference. Render the render function as a component:
+
+```vue
+<script setup lang="ts">
+const props = defineProps(druxtModuleProps)
+defineEmits(druxtModuleEmits)
+const Module = useDruxtModule(props, { componentOptions: () => [['default']] })
+</script>
+
+<template>
+  <Module />
+</template>
+```
+
+A `<script setup>` module passes only `class`, `style` and listeners through to its wrapper. A `defineComponent()` module passes its other attributes too, such as `id` and `data-*`.
+
+### Wrappers
+
+A wrapper is the component a module resolves and hands its data. It is an ordinary component, and `<script setup>` suits it.
+
+- Druxt's bundled block wrappers have no root element of their own. Such a wrapper declares `druxtRootless: true`. The module then renders its element around the wrapper. It puts its classes and anchors, and a class the site sets, on that one element.
+- A contract hook reads the wrapper the module resolved from `ctx.wrapper`.
+- With the `wrapper` prop, the module has an element of its own, and the attributes set on the module are on that element alone. `ctx.ownElement` is then true.
+- A module renders its default output in place, as `DruxtWrapper` rendered it, when the site gives it neither a wrapper nor attributes and it has no root attributes of its own. The markup is the same either way.
+
+- The components that render on nearly every page register globally and sync: `Druxt`, `DruxtWrapper`, `DruxtRouter`, `DruxtEntity` and `DruxtField`.
+- The rest, such as `DruxtDebug`, `DruxtEntityForm` and `DruxtAuthLogin`, register globally and lazily, as a site's own `Druxt*` components do. Each then loads with the page that uses it.
+
+### The contract's hooks
+
+- The hooks run outside the Nuxt context once they await, so a composable such as `useDruxtClient()` throws there. Use `ctx.client`, `ctx.store` and `ctx.lang`, or read anything else in `setup()` first.
+- Every instance with the same inputs shares one request and one payload entry, and each renders all of it. A hook sets its data on the refs in `state`. An instance that did not fetch gets them restored, and then `restore()` is called.
+- A module's `state` holds references into the stores, such as a menu's store key. It never holds values that depend on the page's route. Under shared prerender data another page reads the same entry, which a server's read again on a miss leaves as it was.
+- A module with nothing to render says so through its contract's `empty()` hook, from its data, such as a menu with no links. While the hook answers `true`, the module renders no wrapper and no element, even for a class the site set on it. A default slot the site passes still renders, with the module's props. An empty state then shows what the slot renders.
+
+### The page title
+
+The page renders one `h1`. A component that renders the page's title calls `useDruxtPageTitle()` in `setup()`, and renders the `h1` only while `claim(owner)` answers `true`.
+
+- The first claim on a page takes the title, so the page title block and the route's full-mode `DruxtEntity` never both render one.
+- When the route identifies an entity, only that entity claims it.
+- On a route with none, the first full `DruxtEntity` does, unless its `page-title` is `false`.
+- A claimant claims for its own page's route. It lets the claim go when it unmounts or is deactivated, so a functional component cannot be one.
+
+### A model from the parent
+
+Core runs `fetchData` whether or not the parent gives a model through `v-model`. Skipping the fetch when the parent gives one is the module's choice. Keep what the module set itself, so its own model is not read back as the parent's:
+
+```ts
+let fetched: unknown
+const given = ref(0)
+watch(
+  () => props.modelValue,
+  (value) => {
+    if (value && toRaw(value) !== toRaw(fetched)) given.value++
+  },
+)
+
+return useDruxtModule(props, {
+  async fetchData(ctx) {
+    const value = ctx.model.value
+    if (value && toRaw(value) !== toRaw(fetched)) {
+      item.value = value // Given by the parent: no request.
+      return
+    }
+    item.value = fetched = await load(ctx)
+    ctx.model.value = item.value
+  },
+  restore(ctx) {
+    const own = !ctx.model.value || toRaw(ctx.model.value) === toRaw(fetched)
+    fetched = item.value
+    if (own) ctx.model.value = item.value
+  },
+  state: { item },
+  watch: () => [props.id, given.value],
+})
+```
+
+During a server render, a parent bound to an empty ref sees the model only after its next render, which never comes on the server. Render the module's data through its wrapper or `ctx`, not the parent's own markup.
+
+## Development tools
+
+Add the tools as a dev dependency:
+
+```sh
+npm install --save-dev @druxt/devtools
+```
+
+- Druxt adds a Druxt tab to Nuxt DevTools. Its sections are Missing wrappers, Quiet errors, Modules, Requests and Settings.
+- A module that rendered Druxt's default output is listed with the wrapper names it looked for. The tab offers to create one, on localhost only.
+- Vue DevTools gets a Druxt inspector of the page's modules, and a Druxt requests timeline layer.
+- The console prints a summary when the page settles.
+- The tools don't add anything to the page, and a production build has none of it.
+
+Without it, development prints one line saying so. That is the only change.
+
+| Package              | Needed for                                                |
+| -------------------- | --------------------------------------------------------- |
+| `@druxt/devtools`    | The tools: the tab, the inspector and the console summary |
+| `@nuxt/devtools-kit` | The Nuxt DevTools tab                                     |
+| `@vue/devtools-api`  | Vue DevTools                                              |
+
+All three are optional peer dependencies of `@druxt/core`. Nuxt and Vue Router install the last two, and development says which is missing when Nuxt DevTools is on. With pnpm's strict layout, core finds one only when the site lists it. Add each to the site's own dev dependencies, and do not rely on another package to bring it.
+
+The Druxt tab is one of Nuxt DevTools' app tabs. When the window is too short for every tab, it moves to the overflow menu at the bottom of the sidebar. Pin it under Nuxt DevTools' Settings > Tabs to keep it at the top, or make the sidebar scrollable under Settings > Appearance.
+
+Set `develMessages: 'inline'` for 1.x's inline messages in the page instead.
+
+The tab is a `<druxt-devtools>` custom element, fed by a model with no Vue or Nuxt dependency. Both are in `@druxt/devtools`.
+
+### Extending the tools from a module
+
+A Druxt module adds its own section, timeline events and actions to the tools with `useDruxtDevtools()`. It calls it from a client plugin that it registers with `addDruxtDevtoolsPlugin()` from `@druxt/core/kit`.
+
+Because the plugin is registered in development only, and every call does nothing without the tools, a module never imports `@druxt/devtools` and never checks for it.
+
+A section's provider returns data, never markup: `pairs` (keys and values), `table` (columns and rows) and `tree` (any JSON value). It is read again on each page and as modules report, or on `refresh()`.
+
+The router's Route section is built this way:
+
+```ts
+// In the module's setup.
+addDruxtDevtoolsPlugin(nuxt, await resolvePath(resolve('./runtime/plugins/devtools')))
+```
+
+```ts
+// runtime/plugins/devtools.ts
+export default defineNuxtPlugin(() => {
+  const route = useRoute()
+  const store = useDruxtRouterStore()
+  const section = useDruxtDevtools().section({ id: 'route', label: 'Route' }, () => [
+    {
+      type: 'pairs',
+      items: {
+        path: route.path,
+        'entity type': store.route.props?.type ?? '',
+        'entity uuid': store.route.entity?.uuid ?? '',
+        // The URL's language prefix: empty for the unprefixed default language.
+        'language prefix': route.meta.langcode ?? '',
+      },
+    },
+  ])
+  watch(
+    () => [route.path, route.meta.langcode, store.route],
+    () => section.refresh(),
+    { deep: true },
+  )
+})
+```
+
+## Error codes
+
+A development error Druxt reports names its code, `DRUXT_E` and five digits, so it can be found here. Each package has a code space of its own, its first two digits. A deprecation's code, `DRUXT_D` and five digits, uses the same code spaces:
+
+| Package             | Codes |
+| ------------------- | ----- |
+| `@druxt/core`       | 01xxx |
+| `@druxt/schema`     | 02xxx |
+| `@druxt/router`     | 03xxx |
+| `@druxt/entity`     | 04xxx |
+| `@druxt/views`      | 05xxx |
+| Druxt auth          | 06xxx |
+| `@druxt/devtools`   | 07xxx |
+| `@druxt/blocks`     | 08xxx |
+| `@druxt/menu`       | 09xxx |
+| `@druxt/breadcrumb` | 10xxx |
+
+| Code           | Meaning and what to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DRUXT_E01001` | Drupal omitted resources of a type from a response, quoting its reason, such as missing permissions, so what renders from it is incomplete. Read it as a user who may see them, such as through the server client with the build credentials. In development, the Druxt DevTools tab marks the request as partial.                                                                                                                                                                                   |
+| `DRUXT_E01004` | Browser sign-in is on, with `druxt.auth`, and `druxt.auth.scope` is empty. On Simple OAuth 6 a token has only the roles its scopes name. A signed-in editor then reads less than an anonymous visitor. Set `druxt.auth.scope` to the scopes of the roles your editors need. In development, the Druxt DevTools tab names a read the scope refused.                                                                                                                                                   |
+| `DRUXT_E01006` | The build stopped, as `druxt.endpoint`, with or without a language prefix, is at or under `/api/_druxt`, where Druxt's own server routes are, or `druxt.proxy.files` overlaps it. Set `druxt.endpoint` to the path Drupal serves JSON:API at, such as `/jsonapi` or `/api`, outside `/api/_druxt`.                                                                                                                                                                                                   |
+| `DRUXT_E01007` | The token route refused a sign-in, or ended a session on a refresh, because of the size of Drupal's access or refresh token. The token would make its cookie larger than the 4096 bytes a browser keeps of one cookie, and the browser would drop that cookie. It answers 502, and the browser is signed out. The server's log identifies the token and gives its size, never its value. Give the Simple OAuth token fewer scopes or shorter-lived claims, or sign it with a smaller key, in Drupal. |
 
 ## Where to go next
 
