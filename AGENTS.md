@@ -222,7 +222,7 @@ own, such as `runtime/devel/` or `@druxt/menu/tree`, is a folder with its
 own `utils/`.
 
 A type a barrel re-exports belongs in the package's types
-file, such as `packages/client/src/types.ts`. Druxt registers
+file, such as `packages/entity/src/runtime/types.ts`. Druxt registers
 each auto-import by name, so `server/utils/` is not auto-imported as it
 is in a Nuxt app. `test/unit/layout.test.ts` checks every package.
 

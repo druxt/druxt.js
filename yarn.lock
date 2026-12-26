@@ -1393,7 +1393,26 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@druxt/router@workspace:packages/router":
+"@druxt/entity@workspace:packages/entity":
+  version: 0.0.0-use.local
+  resolution: "@druxt/entity@workspace:packages/entity"
+  dependencies:
+    "@druxt/client": "workspace:^"
+    "@druxt/core": "workspace:^"
+    "@druxt/router": "workspace:^"
+    "@druxt/schema": "workspace:^"
+    "@nuxt/kit": "npm:^4.4.4"
+    consola: "npm:^3.4.2"
+    defu: "npm:^6.1.4"
+    drupal-jsonapi-params: "npm:^2.3.2"
+    h3: "npm:^1.15.11"
+    pinia: "npm:^4.0.3"
+  peerDependencies:
+    nuxt: ^4.4.4
+  languageName: unknown
+  linkType: soft
+
+"@druxt/router@workspace:^, @druxt/router@workspace:packages/router":
   version: 0.0.0-use.local
   resolution: "@druxt/router@workspace:packages/router"
   dependencies:
@@ -1407,7 +1426,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@druxt/schema@workspace:packages/schema":
+"@druxt/schema@workspace:^, @druxt/schema@workspace:packages/schema":
   version: 0.0.0-use.local
   resolution: "@druxt/schema@workspace:packages/schema"
   dependencies:
