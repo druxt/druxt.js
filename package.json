@@ -67,6 +67,7 @@
     "@nuxt/test-utils": "^4.3.3",
     "@types/node": "^24.19.1",
     "@vue/test-utils": "^2.4.6",
+    "consola": "^3.4.2",
     "cspell": "^7.3.9",
     "drupal-jsonapi-params": "^2.3.2",
     "eslint": "^10.12.0",

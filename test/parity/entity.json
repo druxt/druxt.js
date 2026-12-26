@@ -1,0 +1,609 @@
+{
+  "$comment": "Test parity: each case of the 1.x package mapped to the 2.x test that covers it, or the reason it has none. test/unit/test-parity.test.ts checks the file.",
+  "baseline": {
+    "package": "druxt-entity",
+    "version": "0.29.0",
+    "release": "2026-10-23",
+    "cases": 52
+  },
+  "cases": [
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "component defaults",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "loads the schema and the entity, resolves the wrapper, and hands it the entity, fields and schema"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "names its wrappers from the resource type, the entity type and the mode"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "an attribute crosses the module chain without the data leaking into the markup",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "carries an attribute down to DruxtField, without the module data reaching the markup"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "wrapper component - filtered",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "filters by the wrapper\\'s druxt query, with the schema\\'s fields"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "wrapper component - includes",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "includes by the wrapper\\'s druxt query"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "component - query settings",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "sends the settings prop\\'s query"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "lets the settings prop replace the wrapper\\'s arrays"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "adds the settings\\' own fields to the display\\'s in auto, never filtering them"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "v-model - entity",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders a v-model entity without a request, and emits the entity when a field changes"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders a new v-model entity from the parent without a request"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "v-model - fields",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "writes a loaded entity\\'s field edit to its model"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "watch - props $fetch",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "runs the pipeline again when a watched prop changes"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "missing schema",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders a resource type with no schema through its wrapper, with schema undefined and nothing inline"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "create",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "creates the entity with a POST of the fields, emits submit, stores it, and then updates it with a PATCH"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "error",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "shows each error at the field it names, marks the control invalid, and emits error with Drupal\\'s response"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "network error",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "shows \"Request failed\" when no response came back, emits error with undefined, and stops submitting"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "edit",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "edits an entity with a PATCH by its uuid, sending only the fields the user changed"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityFormButtons.test.js",
+      "name": "node--page",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "gives a wrapper the submit, reset and default slots, and its props"
+        },
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "saves through a wrapper calling useDruxtEntityForm().submit(), outside any form element"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "defaults",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "defaults: hands the wrapper its props, and gives a slot per item and the default"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "body - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "body - view: names its wrappers from the formatter and field, and renders the processed HTML"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "schema change swaps the field to its form widget without a refetch",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "swaps to the form widget when the schema changes, without a request"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "boolean - form",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "boolean - form: a checkbox writing the model"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "datetime - form",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "datetime - form: a datetime-local input keeping the offset"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "file - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "file - view: a link to the file, through a nested DruxtEntity"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "image - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "image - view: the original file with its alt text, through a nested DruxtEntity"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "link - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: renders a javascript: URI as text, never as a link"
+        },
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: %s under %s links to %s"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "text - form",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "text - form: a text input writing the model"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "relationship - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "relationship - view: a nested DruxtEntity in the display\\'s view mode, and the wrapper names"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "fallback - form",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "fallback - form: an object as JSON in a textarea, read on blur, keeping the value for text that is not JSON"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/Deprecations.test.js",
+      "name": "DruxtFieldComponents - Deprecations (one case per formatter component)",
+      "removed": "The deprecation warnings of the 16 formatter components, which 2.0.0 removes as 0.16.0 announced. Nothing deprecated remains to warn about."
+    },
+    {
+      "file": "test/components/fields/DruxtFieldEntityReferenceEntityView.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "relationship - view: a nested DruxtEntity in the display\\'s view mode, and the wrapper names"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldEntityReferenceLabel.test.js",
+      "name": "link",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "links a reference label to the entity\\'s alias under the URL\\'s language when the store holds it"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "entity_reference_label: link on links to the entity, off writes its label"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldEntityReferenceLabel.test.js",
+      "name": "no link",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a reference label without a link when the formatter sets none"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldFileDefault.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "file - view: a link to the file, through a nested DruxtEntity"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "file_default: use_description_as_link_text, and file_url_plain"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldLink.test.js",
+      "name": "absolute",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: %s under %s links to %s"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "link: trim_length, rel and target, with noopener for a new window"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldLink.test.js",
+      "name": "relative",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: %s under %s links to %s"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldLink.test.js",
+      "name": "internal:",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: %s under %s links to %s"
+        },
+        {
+          "file": "test/unit/entity-field.test.ts",
+          "test": "points %s under %s to %j"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldNumberInteger.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a number with the prefix and suffix the field sets"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "number_integer and number_decimal: the thousand and decimal separators and the scale, with the prefix and suffix"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldNumberInteger.test.js",
+      "name": "prefix",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a number with the prefix and suffix the field sets"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "number_integer and number_decimal: the thousand and decimal separators and the scale, with the prefix and suffix"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldNumberInteger.test.js",
+      "name": "suffix",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a number with the prefix and suffix the field sets"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "number_integer and number_decimal: the thousand and decimal separators and the scale, with the prefix and suffix"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldNumberInteger.test.js",
+      "name": "prefix_suffix",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a number with the prefix and suffix the field sets"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "number_integer and number_decimal: the thousand and decimal separators and the scale, with the prefix and suffix"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldResponsiveImage.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a responsive image as the original file"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldTextDefault.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders only processed text as HTML, and a raw value as escaped text"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldTextSummaryOrTrimmed.test.js",
+      "name": "summary",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders the summary as text for text_summary_or_trimmed, else the trimmed text"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldTextSummaryOrTrimmed.test.js",
+      "name": "trimmed",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders the summary as text for text_summary_or_trimmed, else the trimmed text"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldTextTrimmed.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "trims text to the formatter\\'s trim length, closing its elements"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/componentSuggestion.test.js",
+      "name": "defaults",
+      "removed": "The component suggestion mixin was deprecated in 0.5.0 with its removal announced for 2.0.0. Wrapper names come from the module's component options, tested with the entity's own.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "names its wrappers from the resource type, the entity type and the mode"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/componentSuggestion.test.js",
+      "name": "suggestion rules",
+      "removed": "The component suggestion mixin was deprecated in 0.5.0 with its removal announced for 2.0.0. Wrapper names come from the module's component options, tested with the entity's own.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "names its wrappers from the resource type, the entity type and the mode"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/componentSuggestion.test.js",
+      "name": "suggest",
+      "removed": "The component suggestion mixin was deprecated in 0.5.0 with its removal announced for 2.0.0. Wrapper names come from the module's component options, tested with the entity's own.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "names its wrappers from the resource type, the entity type and the mode"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/entity.test.js",
+      "name": "classes",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "puts druxt-entity, the mode and the resource type on a div without a wrapper, with the site\\'s class once"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "reads the wrapper\\'s props, and gives the classes from the schema"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/field.test.js",
+      "name": "items - field",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "gives a wrapper the items of a scalar and of a relationship"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/field.test.js",
+      "name": "items - relationship",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "gives a wrapper the items of a scalar and of a relationship"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/field.test.js",
+      "name": "v-model",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "writes the model through update:modelValue from a wrapper"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxtModule.test.js",
+      "name": "Nuxt module",
+      "to": [
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "installs core, schema and the router"
+        },
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "registers five components globally, DruxtRouterEntity among them, however the router module comes in"
+        },
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "adds the prop objects and composables as imports"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxtModule.test.js",
+      "name": "Components register synchronously",
+      "to": [
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "registers five components globally, DruxtRouterEntity among them, however the router module comes in"
+        }
+      ],
+      "changed": "Core resolves wrapper components lazily, async ones included, so registration order no longer matters. The module's registration is tested instead."
+    },
+    {
+      "file": "test/nuxtStorybook.test.js",
+      "name": "Nuxt Storybook",
+      "removed": "Storybook integration is not part of 2.0.0. The Druxt tab in Nuxt DevTools lists the entities, fields and wrapper candidates in development."
+    }
+  ]
+}

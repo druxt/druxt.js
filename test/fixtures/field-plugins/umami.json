@@ -1,0 +1,799 @@
+{
+  "drupal": "11.4.8",
+  "site": "umami.demo.druxtjs.org (demo_umami + druxt_umami), local provision",
+  "generated": "2026-10-21T00:40:47+00:00",
+  "formatters": {
+    "author": {
+      "provider": "user",
+      "label": "Author",
+      "field_types": ["entity_reference"],
+      "umami_uses": [
+        "node.article.card.uid",
+        "node.article.card_common.uid",
+        "node.article.card_common_alt.uid",
+        "node.article.default.uid",
+        "node.article.full.uid",
+        "node.article.rss.uid",
+        "node.article.teaser.uid",
+        "node.page.default.uid",
+        "node.page.full.uid",
+        "node.page.teaser.uid",
+        "node.recipe.card.uid",
+        "node.recipe.card_common.uid",
+        "node.recipe.card_common_alt.uid",
+        "node.recipe.default.uid",
+        "node.recipe.full.uid",
+        "node.recipe.teaser.uid"
+      ]
+    },
+    "basic_string": {
+      "provider": "core",
+      "label": "Plain text",
+      "field_types": ["string_long", "email"],
+      "umami_uses": [
+        "block_content.banner_block.default.field_summary",
+        "block_content.footer_promo_block.default.field_summary"
+      ]
+    },
+    "boolean": {
+      "provider": "core",
+      "label": "Boolean",
+      "field_types": ["boolean"],
+      "umami_uses": []
+    },
+    "content_moderation_state": {
+      "provider": "content_moderation",
+      "label": "Content moderation state",
+      "field_types": ["string"],
+      "umami_uses": []
+    },
+    "cp_entity_reference_label": {
+      "provider": "config_pages",
+      "label": "Config Page entity",
+      "field_types": ["entity_reference"],
+      "umami_uses": []
+    },
+    "datetime_custom": {
+      "provider": "datetime",
+      "label": "Custom",
+      "field_types": ["datetime"],
+      "umami_uses": []
+    },
+    "datetime_default": {
+      "provider": "datetime",
+      "label": "Default",
+      "field_types": ["datetime"],
+      "umami_uses": []
+    },
+    "datetime_plain": {
+      "provider": "datetime",
+      "label": "Plain",
+      "field_types": ["datetime"],
+      "umami_uses": []
+    },
+    "datetime_time_ago": {
+      "provider": "datetime",
+      "label": "Time ago",
+      "field_types": ["datetime"],
+      "umami_uses": []
+    },
+    "email_mailto": {
+      "provider": "core",
+      "label": "Email",
+      "field_types": ["email"],
+      "umami_uses": []
+    },
+    "entity_reference_entity_id": {
+      "provider": "core",
+      "label": "Entity ID",
+      "field_types": ["entity_reference"],
+      "umami_uses": []
+    },
+    "entity_reference_entity_view": {
+      "provider": "core",
+      "label": "Rendered entity",
+      "field_types": ["entity_reference"],
+      "umami_uses": [
+        "block_content.banner_block.default.field_media_image",
+        "block_content.footer_promo_block.default.field_media_image",
+        "node.article.card.field_media_image",
+        "node.article.card_common.field_media_image",
+        "node.article.card_common_alt.field_media_image",
+        "node.article.default.field_media_image",
+        "node.article.full.field_media_image",
+        "node.article.teaser.field_media_image",
+        "node.recipe.card.field_media_image",
+        "node.recipe.card_common.field_media_image",
+        "node.recipe.card_common_alt.field_media_image",
+        "node.recipe.default.field_media_image",
+        "node.recipe.teaser.field_media_image"
+      ]
+    },
+    "entity_reference_label": {
+      "provider": "core",
+      "label": "Label",
+      "field_types": ["entity_reference"],
+      "umami_uses": [
+        "node.article.card.field_tags",
+        "node.article.default.field_tags",
+        "node.article.full.field_tags",
+        "node.article.teaser.field_tags",
+        "node.recipe.card.field_recipe_category",
+        "node.recipe.default.field_recipe_category",
+        "node.recipe.default.field_tags",
+        "node.recipe.full.field_recipe_category",
+        "node.recipe.full.field_tags"
+      ]
+    },
+    "entity_reference_rss_category": {
+      "provider": "taxonomy",
+      "label": "RSS category",
+      "field_types": ["entity_reference"],
+      "umami_uses": []
+    },
+    "file_audio": {
+      "provider": "file",
+      "label": "Audio",
+      "field_types": ["file"],
+      "umami_uses": ["media.audio.default.field_media_audio_file"]
+    },
+    "file_default": {
+      "provider": "file",
+      "label": "Generic file",
+      "field_types": ["file"],
+      "umami_uses": ["media.document.default.field_media_document"]
+    },
+    "file_extension": {
+      "provider": "file",
+      "label": "File extension",
+      "field_types": ["string"],
+      "umami_uses": []
+    },
+    "file_filemime": {
+      "provider": "file",
+      "label": "File MIME",
+      "field_types": ["string"],
+      "umami_uses": []
+    },
+    "file_link": {
+      "provider": "file",
+      "label": "File link",
+      "field_types": ["string"],
+      "umami_uses": []
+    },
+    "file_rss_enclosure": {
+      "provider": "file",
+      "label": "RSS enclosure",
+      "field_types": ["file"],
+      "umami_uses": []
+    },
+    "file_size": {
+      "provider": "file",
+      "label": "Bytes (KB, MB, ...)",
+      "field_types": ["integer"],
+      "umami_uses": []
+    },
+    "file_table": {
+      "provider": "file",
+      "label": "Table of files",
+      "field_types": ["file"],
+      "umami_uses": []
+    },
+    "file_uri": {
+      "provider": "file",
+      "label": "File URI",
+      "field_types": ["uri", "file_uri"],
+      "umami_uses": []
+    },
+    "file_url_plain": {
+      "provider": "file",
+      "label": "URL to file",
+      "field_types": ["file"],
+      "umami_uses": []
+    },
+    "file_video": {
+      "provider": "file",
+      "label": "Video",
+      "field_types": ["file"],
+      "umami_uses": ["media.video.default.field_media_video_file"]
+    },
+    "image": {
+      "provider": "image",
+      "label": "Image",
+      "field_types": ["image"],
+      "umami_uses": [
+        "media.audio.media_library.thumbnail",
+        "media.document.media_library.thumbnail",
+        "media.image.media_library.thumbnail",
+        "media.image.medium_8_7.field_media_image",
+        "media.remote_video.media_library.thumbnail",
+        "media.video.media_library.thumbnail",
+        "user.user.compact.user_picture",
+        "user.user.default.user_picture"
+      ]
+    },
+    "image_url": {
+      "provider": "image",
+      "label": "URL to image",
+      "field_types": ["image"],
+      "umami_uses": []
+    },
+    "language": {
+      "provider": "core",
+      "label": "Language",
+      "field_types": ["language"],
+      "umami_uses": []
+    },
+    "link": {
+      "provider": "link",
+      "label": "Link",
+      "field_types": ["link"],
+      "umami_uses": [
+        "block_content.banner_block.default.field_content_link",
+        "block_content.footer_promo_block.default.field_content_link"
+      ]
+    },
+    "link_separate": {
+      "provider": "link",
+      "label": "Separate link text and URL",
+      "field_types": ["link"],
+      "umami_uses": []
+    },
+    "list_default": {
+      "provider": "options",
+      "label": "Default",
+      "field_types": ["list_integer", "list_float", "list_string"],
+      "umami_uses": [
+        "node.recipe.card.field_difficulty",
+        "node.recipe.default.field_difficulty",
+        "node.recipe.full.field_difficulty"
+      ]
+    },
+    "list_key": {
+      "provider": "options",
+      "label": "Key",
+      "field_types": ["list_integer", "list_float", "list_string"],
+      "umami_uses": []
+    },
+    "media_thumbnail": {
+      "provider": "media",
+      "label": "Thumbnail",
+      "field_types": ["entity_reference"],
+      "umami_uses": []
+    },
+    "number_decimal": {
+      "provider": "core",
+      "label": "Default",
+      "field_types": ["decimal", "float"],
+      "umami_uses": []
+    },
+    "number_integer": {
+      "provider": "core",
+      "label": "Default",
+      "field_types": ["integer"],
+      "umami_uses": [
+        "node.recipe.card.field_cooking_time",
+        "node.recipe.default.field_cooking_time",
+        "node.recipe.default.field_number_of_servings",
+        "node.recipe.default.field_preparation_time",
+        "node.recipe.full.field_cooking_time",
+        "node.recipe.full.field_number_of_servings",
+        "node.recipe.full.field_preparation_time"
+      ]
+    },
+    "number_unformatted": {
+      "provider": "core",
+      "label": "Unformatted",
+      "field_types": ["integer", "decimal", "float"],
+      "umami_uses": []
+    },
+    "oauth2_scope_reference_label": {
+      "provider": "simple_oauth",
+      "label": "Label",
+      "field_types": ["oauth2_scope_reference"],
+      "umami_uses": []
+    },
+    "oembed": {
+      "provider": "media",
+      "label": "oEmbed content",
+      "field_types": ["link", "string", "string_long"],
+      "umami_uses": ["media.remote_video.default.field_media_oembed_video"]
+    },
+    "responsive_image": {
+      "provider": "responsive_image",
+      "label": "Responsive image",
+      "field_types": ["image"],
+      "umami_uses": [
+        "media.image.default.field_media_image",
+        "media.image.responsive_3x2.field_media_image",
+        "media.image.scale_crop_7_3_large.field_media_image",
+        "media.image.square.field_media_image"
+      ]
+    },
+    "string": {
+      "provider": "core",
+      "label": "Plain text",
+      "field_types": ["string", "uri"],
+      "umami_uses": [
+        "block_content.banner_block.default.field_title",
+        "block_content.footer_promo_block.default.field_title",
+        "contact_message.feedback.default.message",
+        "node.article.card.title",
+        "node.article.card_common.title",
+        "node.article.card_common_alt.title",
+        "node.article.default.title",
+        "node.article.full.title",
+        "node.article.rss.title",
+        "node.article.teaser.title",
+        "node.page.default.title",
+        "node.page.full.title",
+        "node.page.teaser.title",
+        "node.recipe.card.title",
+        "node.recipe.card_common.title",
+        "node.recipe.card_common_alt.title",
+        "node.recipe.default.field_ingredients",
+        "node.recipe.default.title",
+        "node.recipe.full.field_ingredients",
+        "node.recipe.full.title",
+        "node.recipe.teaser.title"
+      ]
+    },
+    "text_default": {
+      "provider": "text",
+      "label": "Default",
+      "field_types": ["text", "text_long", "text_with_summary"],
+      "umami_uses": [
+        "block_content.basic.default.field_body",
+        "block_content.disclaimer_block.default.field_copyright",
+        "block_content.disclaimer_block.default.field_disclaimer",
+        "node.article.default.field_body",
+        "node.article.full.field_body",
+        "node.page.default.field_body",
+        "node.page.full.field_body",
+        "node.recipe.default.field_recipe_instruction",
+        "node.recipe.default.field_summary",
+        "node.recipe.full.field_recipe_instruction",
+        "node.recipe.full.field_summary"
+      ]
+    },
+    "text_summary_or_trimmed": {
+      "provider": "text",
+      "label": "Summary or trimmed",
+      "field_types": ["text_with_summary"],
+      "umami_uses": ["node.article.card.field_body"]
+    },
+    "text_trimmed": {
+      "provider": "text",
+      "label": "Trimmed",
+      "field_types": ["text", "text_long", "text_with_summary"],
+      "umami_uses": [
+        "node.article.teaser.field_body",
+        "node.page.teaser.field_body"
+      ]
+    },
+    "timestamp": {
+      "provider": "core",
+      "label": "Default",
+      "field_types": ["timestamp", "created", "changed"],
+      "umami_uses": [
+        "node.article.card.created",
+        "node.article.card_common.created",
+        "node.article.card_common_alt.created",
+        "node.article.default.created",
+        "node.article.full.created",
+        "node.article.rss.created",
+        "node.article.teaser.created",
+        "node.page.default.created",
+        "node.page.full.created",
+        "node.page.teaser.created",
+        "node.recipe.card.created",
+        "node.recipe.card_common.created",
+        "node.recipe.card_common_alt.created",
+        "node.recipe.default.created",
+        "node.recipe.full.created",
+        "node.recipe.teaser.created"
+      ]
+    },
+    "timestamp_ago": {
+      "provider": "core",
+      "label": "Time ago",
+      "field_types": ["timestamp", "created", "changed"],
+      "umami_uses": []
+    },
+    "uri_link": {
+      "provider": "core",
+      "label": "Link to URI",
+      "field_types": ["uri"],
+      "umami_uses": []
+    },
+    "user_name": {
+      "provider": "user",
+      "label": "User name",
+      "field_types": ["string"],
+      "umami_uses": []
+    }
+  },
+  "widgets": {
+    "boolean_checkbox": {
+      "provider": "core",
+      "label": "Single on/off checkbox",
+      "field_types": ["boolean"],
+      "umami_uses": [
+        "contact_message.feedback.default.copy",
+        "media.audio.default.status",
+        "media.document.default.status",
+        "media.image.default.status",
+        "media.remote_video.default.status",
+        "media.video.default.status",
+        "node.article.default.promote",
+        "node.article.default.status",
+        "node.article.default.sticky",
+        "node.page.default.status",
+        "node.recipe.default.promote",
+        "node.recipe.default.status",
+        "node.recipe.default.sticky"
+      ]
+    },
+    "datetime_datelist": {
+      "provider": "datetime",
+      "label": "Select list",
+      "field_types": ["datetime"],
+      "umami_uses": []
+    },
+    "datetime_default": {
+      "provider": "datetime",
+      "label": "Date and time",
+      "field_types": ["datetime"],
+      "umami_uses": []
+    },
+    "datetime_timestamp": {
+      "provider": "core",
+      "label": "Datetime Timestamp",
+      "field_types": ["timestamp", "created"],
+      "umami_uses": [
+        "media.audio.default.created",
+        "media.document.default.created",
+        "media.image.default.created",
+        "media.remote_video.default.created",
+        "media.video.default.created",
+        "node.article.default.created",
+        "node.page.default.created",
+        "node.recipe.default.created"
+      ]
+    },
+    "email_default": {
+      "provider": "core",
+      "label": "Email",
+      "field_types": ["email"],
+      "umami_uses": ["contact_message.feedback.default.mail"]
+    },
+    "entity_reference_autocomplete": {
+      "provider": "core",
+      "label": "Autocomplete",
+      "field_types": ["entity_reference"],
+      "umami_uses": [
+        "media.audio.default.uid",
+        "media.document.default.uid",
+        "media.image.default.uid",
+        "media.remote_video.default.uid",
+        "media.video.default.uid",
+        "node.article.default.uid",
+        "node.page.default.uid",
+        "node.recipe.default.uid"
+      ]
+    },
+    "entity_reference_autocomplete_tags": {
+      "provider": "core",
+      "label": "Autocomplete (Tags style)",
+      "field_types": ["entity_reference"],
+      "umami_uses": [
+        "node.article.default.field_tags",
+        "node.recipe.default.field_tags"
+      ]
+    },
+    "file_generic": {
+      "provider": "file",
+      "label": "File",
+      "field_types": ["file"],
+      "umami_uses": [
+        "media.audio.default.field_media_audio_file",
+        "media.document.default.field_media_document",
+        "media.video.default.field_media_video_file"
+      ]
+    },
+    "image_image": {
+      "provider": "image",
+      "label": "Image",
+      "field_types": ["image"],
+      "umami_uses": [
+        "media.image.default.field_media_image",
+        "media.image.media_library.field_media_image",
+        "user.user.default.user_picture"
+      ]
+    },
+    "language_select": {
+      "provider": "core",
+      "label": "Language select",
+      "field_types": ["language"],
+      "umami_uses": [
+        "block_content.banner_block.default.langcode",
+        "block_content.basic.default.langcode",
+        "block_content.disclaimer_block.default.langcode",
+        "block_content.footer_promo_block.default.langcode",
+        "contact_message.feedback.default.langcode",
+        "media.audio.default.langcode",
+        "media.document.default.langcode",
+        "media.image.default.langcode",
+        "media.remote_video.default.langcode",
+        "media.video.default.langcode",
+        "node.article.default.langcode",
+        "node.page.default.langcode",
+        "node.recipe.default.langcode"
+      ]
+    },
+    "layout_builder_widget": {
+      "provider": "layout_builder",
+      "label": "Layout Builder Widget",
+      "field_types": ["layout_section"],
+      "umami_uses": []
+    },
+    "link_default": {
+      "provider": "link",
+      "label": "Link",
+      "field_types": ["link"],
+      "umami_uses": [
+        "block_content.banner_block.default.field_content_link",
+        "block_content.footer_promo_block.default.field_content_link",
+        "config_pages.druxt_demo.default.field_devpod",
+        "config_pages.druxt_demo.default.field_discord",
+        "config_pages.druxt_demo.default.field_druxt_docs",
+        "config_pages.druxt_demo.default.field_druxt_module",
+        "config_pages.druxt_demo.default.field_druxt_source",
+        "config_pages.druxt_demo.default.field_site_source"
+      ]
+    },
+    "media_library_widget": {
+      "provider": "media_library",
+      "label": "Media library",
+      "field_types": ["entity_reference"],
+      "umami_uses": [
+        "block_content.banner_block.default.field_media_image",
+        "block_content.footer_promo_block.default.field_media_image",
+        "node.article.default.field_media_image",
+        "node.recipe.default.field_media_image"
+      ]
+    },
+    "moderation_state_default": {
+      "provider": "content_moderation",
+      "label": "Moderation state",
+      "field_types": ["string"],
+      "umami_uses": [
+        "node.article.default.moderation_state",
+        "node.page.default.moderation_state",
+        "node.recipe.default.moderation_state"
+      ]
+    },
+    "number": {
+      "provider": "core",
+      "label": "Number field",
+      "field_types": ["integer", "decimal", "float"],
+      "umami_uses": [
+        "node.recipe.default.field_cooking_time",
+        "node.recipe.default.field_number_of_servings",
+        "node.recipe.default.field_preparation_time"
+      ]
+    },
+    "oauth2_scope_reference": {
+      "provider": "simple_oauth",
+      "label": "OAuth2 scope reference widget",
+      "field_types": ["oauth2_scope_reference"],
+      "umami_uses": []
+    },
+    "oembed_textfield": {
+      "provider": "media",
+      "label": "oEmbed URL",
+      "field_types": ["string"],
+      "umami_uses": ["media.remote_video.default.field_media_oembed_video"]
+    },
+    "options_buttons": {
+      "provider": "core",
+      "label": "Check boxes/radio buttons",
+      "field_types": [
+        "boolean",
+        "entity_reference",
+        "list_integer",
+        "list_float",
+        "list_string"
+      ],
+      "umami_uses": ["node.recipe.default.field_recipe_category"]
+    },
+    "options_select": {
+      "provider": "core",
+      "label": "Select list",
+      "field_types": [
+        "entity_reference",
+        "list_integer",
+        "list_float",
+        "list_string"
+      ],
+      "umami_uses": ["node.recipe.default.field_difficulty"]
+    },
+    "path": {
+      "provider": "path",
+      "label": "URL alias",
+      "field_types": ["path"],
+      "umami_uses": [
+        "media.audio.default.path",
+        "media.document.default.path",
+        "media.image.default.path",
+        "media.remote_video.default.path",
+        "media.video.default.path",
+        "node.article.default.path",
+        "node.page.default.path",
+        "node.recipe.default.path"
+      ]
+    },
+    "string_textarea": {
+      "provider": "core",
+      "label": "Text area (multiple rows)",
+      "field_types": ["string_long"],
+      "umami_uses": [
+        "block_content.banner_block.default.field_summary",
+        "block_content.banner_block.default.revision_log",
+        "block_content.basic.default.revision_log",
+        "block_content.disclaimer_block.default.revision_log",
+        "block_content.footer_promo_block.default.field_summary",
+        "block_content.footer_promo_block.default.revision_log",
+        "contact_message.feedback.default.message",
+        "media.audio.default.revision_log_message",
+        "media.audio.media_library.revision_log_message",
+        "media.document.default.revision_log_message",
+        "media.document.media_library.revision_log_message",
+        "media.image.default.revision_log_message",
+        "media.image.media_library.revision_log_message",
+        "media.remote_video.default.revision_log_message",
+        "media.remote_video.media_library.revision_log_message",
+        "media.video.default.revision_log_message",
+        "media.video.media_library.revision_log_message",
+        "node.article.default.revision_log",
+        "node.page.default.revision_log",
+        "node.recipe.default.revision_log"
+      ]
+    },
+    "string_textfield": {
+      "provider": "core",
+      "label": "Textfield",
+      "field_types": ["string"],
+      "umami_uses": [
+        "block_content.banner_block.default.field_title",
+        "block_content.banner_block.default.info",
+        "block_content.basic.default.info",
+        "block_content.disclaimer_block.default.info",
+        "block_content.footer_promo_block.default.field_title",
+        "block_content.footer_promo_block.default.info",
+        "config_pages.druxt_demo.default.field_quickstart",
+        "config_pages.druxt_demo.default.field_twitter",
+        "contact_message.feedback.default.name",
+        "contact_message.feedback.default.subject",
+        "media.image.default.name",
+        "node.article.default.title",
+        "node.page.default.title",
+        "node.recipe.default.field_ingredients",
+        "node.recipe.default.title"
+      ]
+    },
+    "text_textarea": {
+      "provider": "text",
+      "label": "Text area (multiple rows)",
+      "field_types": ["text_long"],
+      "umami_uses": [
+        "block_content.basic.default.field_body",
+        "block_content.disclaimer_block.default.field_copyright",
+        "block_content.disclaimer_block.default.field_disclaimer",
+        "node.article.default.field_body",
+        "node.page.default.field_body",
+        "node.recipe.default.field_recipe_instruction",
+        "node.recipe.default.field_summary"
+      ]
+    },
+    "text_textarea_with_summary": {
+      "provider": "text",
+      "label": "Text area with a summary",
+      "field_types": ["text_with_summary"],
+      "umami_uses": []
+    },
+    "text_textfield": {
+      "provider": "text",
+      "label": "Text field",
+      "field_types": ["text"],
+      "umami_uses": []
+    },
+    "uri": {
+      "provider": "core",
+      "label": "URI field",
+      "field_types": ["uri", "file_uri"],
+      "umami_uses": []
+    }
+  },
+  "modules": {
+    "announcements_feed": "11.4.8",
+    "anonymous_redirect": "8.x-2.5",
+    "automated_cron": "11.4.8",
+    "big_pipe": "11.4.8",
+    "block": "11.4.8",
+    "block_content": "11.4.8",
+    "breakpoint": "11.4.8",
+    "ckeditor5": "11.4.8",
+    "config": "11.4.8",
+    "config_pages": "4.0.1",
+    "config_translation": "11.4.8",
+    "consumers": "8.x-1.24",
+    "contact": "11.4.8",
+    "content_moderation": "11.4.8",
+    "content_translation": "11.4.8",
+    "contextual": "11.4.8",
+    "datetime": "11.4.8",
+    "dblog": "11.4.8",
+    "decoupled_router": null,
+    "demo_umami": "11.4.8",
+    "demo_umami_content": "11.4.8",
+    "druxt": "1.3.1",
+    "druxt_node_preview": null,
+    "druxt_umami": null,
+    "dynamic_page_cache": "11.4.8",
+    "editor": "11.4.8",
+    "field": "11.4.8",
+    "field_ui": "11.4.8",
+    "file": "11.4.8",
+    "filter": "11.4.8",
+    "gin_login": "2.1.4",
+    "help": "11.4.8",
+    "image": "11.4.8",
+    "jquery_ui": "8.x-1.8",
+    "jquery_ui_autocomplete": "2.1.0",
+    "jquery_ui_menu": "2.1.0",
+    "jsonapi": "11.4.8",
+    "jsonapi_hypermedia": "8.x-1.10",
+    "jsonapi_menu_items": "1.2.8",
+    "jsonapi_node_preview": "1.0.0-beta5",
+    "jsonapi_node_preview_tab": "1.0.2",
+    "jsonapi_resources": "8.x-1.8",
+    "jsonapi_views": "8.x-1.2",
+    "language": "11.4.8",
+    "layout_builder": "11.4.8",
+    "layout_discovery": "11.4.8",
+    "link": "11.4.8",
+    "locale": "11.4.8",
+    "media": "11.4.8",
+    "media_library": "11.4.8",
+    "menu_link_content": "11.4.8",
+    "menu_ui": "11.4.8",
+    "navigation": "11.4.8",
+    "node": "11.4.8",
+    "options": "11.4.8",
+    "page_cache": "11.4.8",
+    "path": "11.4.8",
+    "path_alias": "11.4.8",
+    "purge": "8.x-3.7",
+    "purge_drush": "8.x-3.7",
+    "purge_processor_lateruntime": "8.x-3.7",
+    "purge_purger_http": "8.x-1.3",
+    "purge_queuer_coretags": "8.x-3.7",
+    "purge_tokens": "8.x-3.7",
+    "responsive_image": "11.4.8",
+    "search_api": "8.x-1.41",
+    "search_api_lunr": "3.1.0",
+    "serialization": "11.4.8",
+    "simple_oauth": "6.1.1",
+    "simple_oauth_password_grant": "2.1.0",
+    "sqlite": "11.4.8",
+    "system": "11.4.8",
+    "taxonomy": "11.4.8",
+    "text": "11.4.8",
+    "update": "11.4.8",
+    "user": "11.4.8",
+    "views": "11.4.8",
+    "views_ui": "11.4.8",
+    "workflows": "11.4.8"
+  }
+}
