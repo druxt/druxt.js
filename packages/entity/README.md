@@ -26,7 +26,7 @@ The module installs `@druxt/core`, `@druxt/schema` and `@druxt/router` itself.
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+Every change merged to a release line is published under the `dev` tag:
 
 ```sh
 npm i @druxt/entity@dev
@@ -298,6 +298,8 @@ const { classes } = useDruxtEntity(props)
 </template>
 ```
 
+`title` is a slot only when the display shows the title field. In the `full` view mode, the label the module renders when the display doesn't show it is part of `default`. A wrapper that leaves `default` out renders the title from `entity`, as [Base fields are the wrapper's](#base-fields-are-the-wrappers) shows.
+
 The module delivers only the props a wrapper declares. A wrapper that needs only the entity can declare `entity` alone.
 
 A wrapper that declares a `mode` prop receives the mode the entity was asked for, such as `full` for a router page. Its schema's `config.mode` is the mode of the display found, which is `default` after a fallback.
@@ -373,7 +375,9 @@ The query settings include related resources and choose the fields a request ret
 `fields` is an array of strings, or an array of arrays, formatted for the Drupal JSON:API Params `addFields` method.
 
 - A flat list of the entity's own fields adds them to the display's fieldset. It doesn't filter it.
+- With `schema: false`, the request has no display's fieldset. A flat list is then the whole fieldset, with the fields the module renders, such as the label. To request every field, leave the entity's own fields out of `fields`.
 - A `[type, fields]` pair sets an included type's fields. It is sent only with a request that can return that type.
+- A pair for the entity's own type is read as a flat list.
 
 ### `include`
 
@@ -382,6 +386,7 @@ The query settings include related resources and choose the fields a request ret
 - A wrapper's include applies to every bundle the wrapper matches.
 - An include the bundle can't answer is left out before the request. That is a field JSON:API Extras disables, a field it doesn't list, or a `field_*` that none of the bundle's displays shows.
 - If Drupal still answers 400, the entity is read again without its includes, and the server logs `DRUXT_E04004`.
+- A field JSON:API Extras disables is left out of the entity's own `fields` too. Drupal drops such a field from its answer, and each later read of the entity would then send another request for it.
 
 ### `schema`
 
@@ -389,7 +394,7 @@ The query settings include related resources and choose the fields a request ret
 
 - `auto`, the default, requests the display's fields and every field the site's own wrapper components read.
 - `true` requests the display's fields alone.
-- `false` requests every field.
+- `false` requests every field, unless `fields` lists the entity's own.
 - A form requests every field unless this is `true`.
 
 With `auto`, the build reads each `Druxt*` component in the site. A wrapper names fields only when every mention of its entity is a direct read:
@@ -402,6 +407,15 @@ With `auto`, the build reads each `Druxt*` component in the site. A wrapper name
 - `related()` with a quoted name.
 
 Any other mention makes its entity request every field. Examples are `:entity` handed to a child, `entity?.attributes` with no field after it, a cast, a computed or function holding the entity, or `{{ entity }}`. A registered wrapper the build didn't read, such as a layer's, does the same.
+
+A use of `useDruxtEntity()` that the build doesn't follow requests every field too:
+
+- A call not bound straight to plain keys or to one name, as in `reactive(useDruxtEntity(props))`.
+- A renamed or `...rest` key, or the bound result handed on whole.
+- `related()` or `loadRelated()` with a name that isn't one quoted string.
+- `related` or `loadRelated` used in any way but a call, as in `const targets = related`.
+
+A comment, a string, the template's own text and the value of an attribute with no directive are not a use. Where a script has JSX, or a slash that could open a regular expression, the build reads what follows as code.
 
 In development, a wrapper that reads a field its request didn't fetch warns with `DRUXT_E04003`, and the Druxt DevTools tab notes the read.
 
@@ -533,6 +547,7 @@ Any other entity, such as a teaser in a list, doesn't add ids unless its `headin
 
 - It is then the root of a subtree of its own. Each id in it starts with the first part of the root's uuid, `e1e1e1e1-method`. Because of that prefix, two subtrees on one page never share an added id.
 - An entity inside a subtree that loads on its own, such as a reference below `query.depth`, takes the subtree's prefix but not its counter.
+- An entity rendered inside another that doesn't add ids reads its own `headingIds` prop when it loads. A later change to the prop takes effect when the entity next loads.
 
 `useDruxtEntity()` returns `headings`: every heading in the subtree the entity roots, in document order.
 
@@ -858,12 +873,15 @@ The form sets `novalidate` and checks required fields itself when it's submitted
 The save goes through the draft's destination, with the form's own client, and fires the `druxt:edit:save` app hook. The destination is Drupal's JSON:API unless the site or the draft names another.
 
 - A save that succeeds puts the saved entity in the store, so a `DruxtEntity` of it on the page renders the saved values. It sets the entity on the `v-model` and emits `submit` with it.
+- An edit made while the save ran stays in the draft. The form shows it over the saved entity, and the next save sends it.
 - A destination that stages the change elsewhere answers no entity. The edits stay in place, the status reads `Staged`, and the form emits `submit` with `undefined`.
 - A save that fails emits `error` with Drupal's response, or with `undefined` when no response came back.
 - Its JSON:API errors are the form's `v-model:errors`, a new array for each save. Each reaches the field it names.
 - A failure that doesn't specify a field shows as the form error. That is the response's status text, such as `Forbidden`, or `Request failed`, and never Drupal's own detail.
+- Once another entity or translation loads, the errors, the form error and the status are cleared.
 
 Reset restores the entity as it was loaded or last saved. It discards the draft's edits and fires `druxt:edit:cancel`.
+A save by another editor of the entity's draft counts as its last save.
 
 ### Drafts
 

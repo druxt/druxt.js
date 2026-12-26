@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 interface Manifest {
@@ -45,7 +45,9 @@ describe('the Nuxt floor a changeset names', () => {
   it('is core\'s floor, named only for the packages the changeset releases, each of which declares it as a nuxt peer', () => {
     const floor = core.dependencies!['@nuxt/kit']!
     const claimed = changesets.filter((changeset) => changeset.claims.length)
-    expect(claimed.map((changeset) => changeset.file)).toContain('core-on-nuxt-4.md')
+    // In pre-release mode, `changeset version` keeps every changeset, so core's is still here. The stable release
+    // that leaves the mode removes them all, `pre.json` with them, and then no floor is pending.
+    if (existsSync(new URL('pre.json', dir))) expect(claimed.map((changeset) => changeset.file)).toContain('core-on-nuxt-4.md')
     for (const { file, releases, claims } of claimed) {
       for (const claim of claims) {
         expect(claim.match(/Nuxt (\d+\.\d+\.\d+) or later/)![1], file).toBe(floor.slice(1))

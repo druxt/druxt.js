@@ -8,12 +8,16 @@
 <script setup lang="ts">
 const props = defineProps(druxtEntityProps)
 
-// The title and the path are base fields. The build reads these names and adds them to the entity's request.
+// The title, the path and the node ID are base fields. The build reads these names and adds them to the node's
+// request.
 const title = computed(() => props.entity?.attributes?.title as string | undefined)
 const alias = computed(() => props.entity?.attributes?.path?.alias as string | undefined)
+const nid = computed(() => props.entity?.attributes?.drupal_internal__nid as number | undefined)
 
-// Drupal's alias has no language prefix. The wrapper's `langcode` is the prefix of the URL being read.
-const to = computed(() => (alias.value ? `${props.langcode ? `/${props.langcode}` : ''}${alias.value}` : undefined))
+// A node with no alias, as on a site without path aliases, links to its system path. Neither path has a language
+// prefix. The wrapper's `langcode` is the prefix of the URL being read.
+const path = computed(() => alias.value || (nid.value ? `/node/${nid.value}` : undefined))
+const to = computed(() => (path.value ? `${props.langcode ? `/${props.langcode}` : ''}${path.value}` : undefined))
 </script>
 
 <template>

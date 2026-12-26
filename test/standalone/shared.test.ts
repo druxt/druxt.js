@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch, setup } from '@nuxt/test-utils/e2e'
 import { withoutComments } from '../html'
+import { page } from './payload'
 
 /** The keys of the payload's `data`, the entries useAsyncData sent. Devalue stores each value in a flat array, and an object holds indexes. */
 const payloadKeys = (html: string): string[] => {
@@ -158,8 +159,9 @@ describe('useDruxtModule(), instances sharing data in a server render', async ()
   })
 
   it('runs a module whose fetchData reads Drupal through ctx.client after an await', async () => {
-    const html = await $fetch<string>('/after-await')
-    expect(html).toMatch(/<ol class="after-await"[^>]*>.*Borscht with pork ribs/s)
+    // Read from the list itself. The payload holds the titles too, in the module's state.
+    const titles = [...page(await $fetch<string>('/after-await')).querySelectorAll('ol.after-await li')].map((item) => item.textContent?.trim())
+    expect(titles).toContain('Borscht with pork ribs')
   })
 
   it('renders nothing in production for an unknown module name', async () => {

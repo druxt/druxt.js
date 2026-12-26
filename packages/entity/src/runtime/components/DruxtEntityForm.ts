@@ -5,6 +5,7 @@ import { entityAnchors } from '@druxt/core/anchors'
 import { draftResource } from '@druxt/core/edit'
 import { useDruxtEditStore } from '@druxt/core/edit-store'
 import type { DruxtEditingSettings } from '@druxt/core/edit-store'
+import { isMapKey, ownValue } from '@druxt/core/routes'
 import { useDruxtSettings } from '@druxt/core/settings'
 import { druxtModuleEmits, druxtModuleProps, useDruxtAnchors, useDruxtClasses, useDruxtDevtools, useDruxtModule } from '@druxt/core/runtime'
 import type { DruxtModuleContext } from '@druxt/core/runtime'
@@ -62,6 +63,8 @@ const asJson = (value: unknown): string => JSON.stringify(value ?? null)
  *
  * - A save that succeeds puts the saved entity in the Druxt store, so a DruxtEntity of the same entity on the page
  *   renders it. It sets the entity on the v-model and emits `submit` with it.
+ * - An edit made while the save ran stays in the draft. The form shows it over the saved entity, and the next save
+ *   sends it.
  * - A destination that stages the change elsewhere answers no entity. The edits stay in place, the form's status
  *   reads `Staged`, and it emits `submit` with `undefined`.
  * - A save that fails keeps Drupal's response and emits `error` with it, or with `undefined` when no response came
@@ -69,7 +72,8 @@ const asJson = (value: unknown): string => JSON.stringify(value ?? null)
  * - A failure that doesn't name a field shows as the form error. That is the status text of the response, such as
  *   `Forbidden`, or `Request failed`.
  *
- * Reset restores the entity as it was loaded or last saved, and clears the errors.
+ * Reset restores the entity as it was loaded or last saved, and clears the errors. A save by another editor of the
+ * entity's draft counts as its last save.
  *
  * Without a wrapper, the form renders `<form class="druxt-entity-form">`, with `aria-busy="true"` while it saves. It
  * holds, in order:
@@ -148,7 +152,8 @@ export default defineComponent({
     /**
      * The JSON:API errors of the last save: `v-model:errors`.
      *
-     * It is a new array after each save. It is empty after a successful save or a reset.
+     * It is a new array after each save. It is empty after a successful save or a reset, and once another entity or
+     * translation loads.
      */
     errors: { type: Array as PropType<JsonApiError[]>, default: undefined },
   },
@@ -252,14 +257,17 @@ export default defineComponent({
       const attributes = { ...model.value.attributes }
       const relationships = { ...model.value.relationships } as Record<string, unknown>
       let changed = false
+      // A field's id is Drupal's own name. The entity can hold nothing under one such as `__proto__`, so an edit of
+      // it is not set. Any other is read as the entity's own: every object inherits a member for `constructor`.
       for (const [id, value] of Object.entries(resource.attributes || {})) {
-        if (asJson(value) === asJson(attributes[id])) continue
+        if (!isMapKey(id) || asJson(value) === asJson(ownValue(attributes, id))) continue
         attributes[id] = value
         changed = true
       }
       for (const [id, value] of Object.entries(resource.relationships || {})) {
+        if (!isMapKey(id)) continue
         const data = (value as { data?: unknown }).data
-        const held = relationships[id] as { data?: unknown } | undefined
+        const held = ownValue(relationships, id) as { data?: unknown } | undefined
         if (asJson(data) === asJson(held?.data)) continue
         relationships[id] = { ...held, data }
         changed = true
@@ -324,10 +332,11 @@ export default defineComponent({
      * inside a closed `<details>`, never stops the save without a message.
      */
     const requiredErrors = (): JsonApiError[] => (schema.value?.fields || [])
-      .filter((field) => field.type !== null && field.required)
+      // A field the form cannot hold, such as one named `__proto__`, is not shown, so it is not asked for.
+      .filter((field) => field.type !== null && field.required && isMapKey(field.id))
       .flatMap((field) => {
-        const relationship = !!field.settings?.storage?.target_type || !!model.value.relationships?.[field.id]
-        const value = relationship ? model.value.relationships?.[field.id] : model.value.attributes?.[field.id]
+        const relationship = !!field.settings?.storage?.target_type || !!ownValue(model.value.relationships, field.id)
+        const value = relationship ? ownValue(model.value.relationships, field.id) : ownValue(model.value.attributes, field.id)
         if (!isEmpty(value) && !emptied(value)) return []
         const label = labelFor(field, 'form', { entityType: schema.value?.config.entityType }).text || field.id
         return [{ status: '422', title: 'Unprocessable Content', detail: `${label} field is required.`, source: { pointer: `/data/${relationship ? 'relationships' : 'attributes'}/${field.id}` } }]
@@ -360,9 +369,14 @@ export default defineComponent({
       status.value = 'idle'
       // Cleared first, so a repeated failure appears again, and is announced and focused again.
       failure.value = undefined
+      // The entity and the language the save is for, as the form was submitted.
+      const savedFor = identity()
       try {
         // The fields' own steps, such as creating a picker's new terms. An error stops the save.
         const stepErrors = (await Promise.all([...steps].map((step) => step()))).flat()
+        // The form moved to another entity or translation while the steps ran. Its model and draft may still be the
+        // submitted entity's, and the language the next one's, so nothing is saved.
+        if (identity() !== savedFor || loading()) return false
         if (stepErrors.length) {
           errors.value = stepErrors
           status.value = 'error'
@@ -373,8 +387,6 @@ export default defineComponent({
         // The save goes through the draft's destination, with the form's client, so the write carries its
         // credentials. A saved entity sends the display's fields that changed since it was loaded or last saved. A
         // new entity sends every field of the display.
-        // The entity and the language the save is for.
-        const savedFor = identity()
         const outcome = await edits.save(key.value!, { client: ctx.client, prefix: ctx.lang.value, fields: fieldIds(), origin })
         if (outcome.skipped === 'saving') return false
         // The form moved to another entity, or to another translation, while the save was out. Its answer is in the
@@ -387,6 +399,9 @@ export default defineComponent({
           const entity: DruxtEntityModel = { ...copy(data), ...(model.value.included ? { included: model.value.included } : {}) } as DruxtEntityModel
           setModel(entity)
           saved.value = copy(entity)
+          // Drupal's answer is the entity as saved. An edit made while the write ran is still the draft's, and shows
+          // over it, so the next save sends it.
+          applyDraft()
           response.value = outcome.response
           // A new array, so the fields built from the errors are built again.
           errors.value = []
@@ -425,6 +440,8 @@ export default defineComponent({
       if (loading()) return
       if (key.value) edits.discard(key.value, origin)
       setModel(copy(saved.value || { attributes: {}, relationships: {}, type: props.type }))
+      // The discarded draft is the entity as last saved by any of its editors, which can be newer than the form's copy.
+      applyDraft()
       response.value = undefined
       errors.value = []
       failure.value = undefined
@@ -440,8 +457,10 @@ export default defineComponent({
       response,
       model: computed({
         get: () => model.value,
+        // A component's change to the entity is an edit, as the parent's v-model and the fields' are. It goes to the
+        // draft. Only a save, a reset or a draft's change sets the model through setModel().
         set: (entity) => {
-          if (entity) setModel(entity)
+          if (entity && context) contract.commit(context, entity)
         },
       }),
       status,
@@ -507,12 +526,21 @@ export default defineComponent({
       async fetchData(ctx, settings, run) {
         keep(ctx)
         const before = model.value
+        const previous = loadedFor
         const asked = identity()
         await contract.fetchData!(ctx, settings, run)
         if (identity() === asked) loadedFor = asked
         if (model.value !== before || !saved.value) {
           saved.value = copy(model.value)
           openDraft(ctx)
+          // The last save's errors, form error and status were another entity's, or another translation's. The same
+          // entity loaded again keeps them.
+          if (previous !== undefined && previous !== loadedFor) {
+            if (errors.value?.length) errors.value = []
+            failure.value = undefined
+            response.value = undefined
+            status.value = 'idle'
+          }
         }
       },
 

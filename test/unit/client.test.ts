@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DruxtClient, normalEndpoint, clearHttpCache, omittedResources, trimEndSlashes, trimStartSlashes } from '../../packages/client/src'
 import type { DruxtFetch } from '../../packages/client/src'
 import { BASE_URL, drupal, index, json, requested } from './fake-drupal'
+import { INHERITED_KEYS } from '../inherited'
 
 const article = { type: 'node--article', id: 'a1', attributes: { title: 'Hello' } }
 
@@ -353,6 +354,31 @@ describe('getIndex', () => {
     })
     const client = new DruxtClient(BASE_URL, { fetch })
     expect(await client.getIndex('node--article')).toEqual({ href: '/jsonapi/node/article', resourceType: 'node--article', entityType: 'node', bundle: 'article', resourceFields })
+  })
+
+  // A resource type can be any text a site passes on, one named after a member every object inherits too.
+  it.each(INHERITED_KEYS)('has no entry for a resource type named %s that the index does not list', async (type) => {
+    const { fetch, calls } = drupal({ 'GET /jsonapi': index(), [`GET /jsonapi/${type}`]: { data: [] } })
+    const client = new DruxtClient(BASE_URL, { fetch })
+    expect(await client.getIndex(type)).toBeUndefined()
+    // The type is then read at its conventional URL, as any type the index lacks is.
+    await client.getCollection(type)
+    expect(requested(calls)).toEqual(['GET /jsonapi', `GET /jsonapi/${type}`])
+  })
+
+  it.each(INHERITED_KEYS)('gives the entry the index lists for a resource type named %s', async (type) => {
+    // `JSON.parse()` makes each key of the answer the object's own, `__proto__` too.
+    const { fetch } = drupal({ 'GET /jsonapi': () => new Response(`{"links":{${JSON.stringify(type)}:{"href":"${BASE_URL}/jsonapi/custom"}}}`, { status: 200, headers: { 'content-type': 'application/vnd.api+json' } }) })
+    expect(await new DruxtClient(BASE_URL, { fetch }).getIndex(type)).toEqual({ href: '/jsonapi/custom' })
+  })
+
+  it.each(INHERITED_KEYS)('reads no resource config when the option names %s, which the index does not list', async (name) => {
+    const { fetch, calls } = drupal({ 'GET /jsonapi': index() })
+    const client = new DruxtClient(BASE_URL, { fetch, jsonapiResourceConfig: name })
+    const warn = vi.spyOn(client.log, 'warn').mockImplementation(() => {})
+    expect(await client.getIndex('node--article')).toEqual({ href: '/jsonapi/node/article' })
+    expect(requested(calls)).toEqual(['GET /jsonapi'])
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it('fetches the index again after clearCache()', async () => {

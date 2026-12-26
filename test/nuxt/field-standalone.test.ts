@@ -16,6 +16,7 @@ import { druxtFieldProps } from '../../packages/entity/src/runtime/props'
 import { BASE_URL, drupal, FILE_UUID, fileResource, index, individual, json, PAGE_UUID, pageNode, requested, USER_UUID, userResource } from '../unit/fake-drupal'
 import type { Call, FakeResource } from '../unit/fake-drupal'
 import { nest, settle } from './helpers'
+import { INHERITED_KEYS } from '../inherited'
 
 enableAutoUnmount(afterEach)
 
@@ -242,6 +243,22 @@ describe('DruxtField, standalone', () => {
     expect(resourceCalls()).toEqual([])
   })
 
+  // A field and an entity type are a site's own names. Either can be one every object inherits a member for, such as
+  // `constructor`.
+  it.each(INHERITED_KEYS)('renders nothing for a field named %s that the entity lacks, and names it in development', async (name) => {
+    const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: PAGE_UUID, field: name, display: { type: 'string' } } })
+    await settle(() => expect([...develNotes.values()].map((n) => n.summary)).toContain(`Drupal did not return ${name} of node--page.`))
+    expect(wrapper.text()).toBe('')
+  })
+
+  it.each(INHERITED_KEYS)('asks for no internal id of an entity type named %s when a field links to its entity', async (name) => {
+    const type = `${name}--thing`
+    site({ [`GET /jsonapi/${name}/thing/${PAGE_UUID}`]: individual({ type, id: PAGE_UUID, attributes: { title: 'Linked', path: { alias: '/linked' } } }) })
+    const wrapper = await mountSuspended(Field(), { props: { type, uuid: PAGE_UUID, field: 'title', display: { type: 'string', settings: { link_to_entity: true }, label: false } } })
+    await settle(() => expect(wrapper.text()).toBe('Linked'))
+    expect(param(resourceCalls()[0]!, `fields[${type}]`)).toBe('title,path,langcode')
+  })
+
   it('renders nothing for a field Drupal does not return, and names it in development', async () => {
     const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: PAGE_UUID, field: 'field_secret' } })
     await settle(() => expect([...develNotes.values()].map((n) => n.summary)).toContain('Drupal did not return field_secret of node--page.'))
@@ -282,6 +299,17 @@ describe('DruxtField, standalone', () => {
       await settle()
       expect(field.find('main').element.innerHTML).not.toContain(label)
       expect(field.find('main').text()).toBe('')
+    })
+
+    // Drupal counts a string item of '' as empty, and so does an entity's view, which leaves the field out.
+    it('renders nothing standalone, label included, for a value of an empty string', async () => {
+      const BLANK = 'b0b0b0b0-0000-4000-8000-0000000000ef'
+      site({ [`GET /jsonapi/node/page/${BLANK}`]: individual({ ...page, id: BLANK, attributes: { ...page.attributes, field_secret: '' } }) })
+      const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: BLANK, field: 'field_secret' } })
+      await settle(() => expect(resourceCalls()).toHaveLength(1))
+      await settle()
+      expect(wrapper.text()).not.toContain('Secret')
+      expect(wrapper.find('div').exists()).toBe(false)
     })
   })
 
@@ -538,6 +566,29 @@ describe('DruxtField, standalone', () => {
     await settle(() => expect(model.value).toEqual(pageNode.attributes!.body))
     field.value = 'field_hidden'
     await settle(() => expect(model.value).toBeUndefined())
+    expect(wrapper.find('.druxt-field__item').exists()).toBe(false)
+  })
+
+  it('keeps the v-model empty when a read for its previous field answers after the field changed', async () => {
+    // The page's read waits until the test lets it go.
+    let release: (() => void) | undefined
+    site({
+      [`GET /jsonapi/node/page/${PAGE_UUID}`]: (call) => new Promise<Response>((resolve) => {
+        release = () => resolve((individual(page, [userResource, fileResource]) as (call: Call) => Response)(call))
+      }),
+    })
+    const field = ref('body')
+    const model = ref<unknown>()
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(DruxtFieldComponent as Component, { type: 'node--page', uuid: PAGE_UUID, field: field.value, modelValue: model.value, 'onUpdate:modelValue': (value: unknown) => { model.value = value } }),
+    }))
+    await settle(() => expect(release).toBeDefined())
+    // The field changes to one the display hides, which reads nothing, and then the body's read answers.
+    field.value = 'field_hidden'
+    await settle(() => expect([...develNotes.values()].map((n) => n.summary)).toContain('field_hidden is not in the node--page default view display.'))
+    release!()
+    await settle()
+    expect(model.value).toBeUndefined()
     expect(wrapper.find('.druxt-field__item').exists()).toBe(false)
   })
 

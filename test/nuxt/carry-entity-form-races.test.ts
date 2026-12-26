@@ -6,6 +6,7 @@ import { defineComponent, h, ref } from 'vue'
 import type { Component, Ref } from 'vue'
 import { useNuxtApp } from '#imports'
 import { useDruxtStore } from '@druxt/core/store'
+import { useDruxtEditStore } from '@druxt/core/edit-store'
 import type { Schema } from '@druxt/schema/types'
 import DruxtEntityComponent from '../../packages/entity/src/runtime/components/DruxtEntity'
 import DruxtEntityFormComponent from '../../packages/entity/src/runtime/components/DruxtEntityForm'
@@ -15,6 +16,7 @@ import { druxtEntityProps } from '../../packages/entity/src/runtime/props'
 import { drupal, index, individual, json, PAGE_UUID, pageNode } from '../unit/fake-drupal'
 import type { Call, FakeResource } from '../unit/fake-drupal'
 import { settle } from './helpers'
+import { INHERITED_KEYS, UNKEPT_KEYS } from '../inherited'
 import pageView from '../__fixtures__/schemas/node--page--default--view.json'
 
 // The rules the 1.x line fixed late in 0.26.0, for issues 1149, 1157 and 1159, checked against the 2.x components.
@@ -259,6 +261,41 @@ describe('entity and form races carried from 1.x', () => {
       await settle(() => expect(wrapper.find('article').text()).toContain('First page, saved'))
       expect(wrapper.find('article').text()).toContain('First page body.')
     })
+  })
+
+  // A field is Drupal's own name. A copy has one only when Drupal sent it, even one every object inherits a member
+  // for, such as `constructor`. The store keeps no field under `__proto__` or `hasOwnProperty`, so no entity has one.
+  it.each(INHERITED_KEYS.filter((name) => !UNKEPT_KEYS.includes(name)))('keeps a rendered entity with a field named %s when the store gets a copy without that field', async (name) => {
+    // `Object.fromEntries()` makes the field the entity's own, `__proto__` too, as `JSON.parse()` does.
+    const held = { ...first, attributes: { ...first.attributes, ...Object.fromEntries([[name, 'Held']]) } }
+    site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: individual(held) })
+    const { wrapper } = await mountView(PAGE_UUID)
+    const shown = () => JSON.parse(wrapper.find('article').text()) as Record<string, unknown>
+    await settle(() => expect(shown().title).toBe('First page'))
+    expect(Object.hasOwn(shown(), name)).toBe(true)
+
+    // The store's copy is replaced by one with every other field and another title, as a later read with a sparse
+    // fieldset leaves it.
+    const store = useDruxtStore()
+    store.resources['node--page']![PAGE_UUID]!.undefined = { data: { ...first, attributes: { ...first.attributes, title: 'Changed' } } as never, _druxt_partial: 1 }
+    await settle()
+    expect(shown().title).toBe('First page')
+    expect(Object.hasOwn(shown(), name)).toBe(true)
+  })
+
+  // Another editor of the entity can edit any field of its draft, one a form's entity can hold nothing under too.
+  it.each(INHERITED_KEYS)('takes another editor\'s edit of a field named %s into its entity only as a field of its own', async (name) => {
+    const { wrapper, model } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { bind: true })
+    await settle(() => expect(title(wrapper)).toBe('First page'))
+    const edits = useDruxtEditStore()
+    const key = Object.keys(edits.drafts)[0]!
+    edits.edit(key, name, { value: 'From another editor' }, { origin: 'another editor' })
+    edits.edit(key, 'title', 'Edited elsewhere', { origin: 'another editor' })
+    await settle(() => expect(title(wrapper)).toBe('Edited elsewhere'))
+    const attributes = (model.value as { attributes: Record<string, unknown> }).attributes
+    expect(Object.getPrototypeOf(attributes)).toBe(Object.prototype)
+    expect(Object.hasOwn(attributes, name)).toBe(!UNKEPT_KEYS.includes(name))
+    expect(attributes.value).toBeUndefined()
   })
 
   describe('#1157', () => {

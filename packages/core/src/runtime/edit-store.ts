@@ -29,6 +29,7 @@ import type {
   DruxtEditTarget,
 } from '@druxt/core/edit'
 import type { DruxtAnchorDescriptor } from '@druxt/core/anchors'
+import { ownValue } from '@druxt/client'
 import type { DruxtSettings } from '@druxt/client'
 import { useDruxtSettings } from './settings'
 import { flushGeneration, useDruxtStore } from './store'
@@ -188,6 +189,9 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
   // The drafts are deliberately not part of the store's returned state, so Pinia never serializes one into the
   // payload.
   const drafts = shallowReactive<Record<string, DruxtDraft>>({})
+  // A draft by its key, as the store's own. A key is `open()`'s, but a caller can hand any text, one named after a
+  // member every object inherits too, such as `constructor`. That names no draft.
+  const draftOf = (key: string): DruxtDraft | undefined => ownValue(drafts, key)
   const destinations = new Map<string, DruxtEditDestination>([[jsonApiDestination.name, jsonApiDestination]])
   // The editors holding each draft, by key. With it, a batch save never sends a new entity that no editor shows any
   // more.
@@ -248,7 +252,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    */
   const open = (target: DruxtEditTarget, pristine: DruxtEditResource, options: DruxtEditOpenOptions = {}): string => {
     const key = draftKey({ ...target, id: target.id || pristine.id })
-    const existing = drafts[key]
+    const existing = draftOf(key)
     if (!existing || options.reset) {
       const fresh = createDraft(target, pristine, options)
       // The write in flight keeps the draft, and the draft stays the same opening, so the write's result settles it.
@@ -283,7 +287,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param options - Whether the field is a relationship, and who made the change.
    */
   const edit = (key: string, field: string, value: unknown, options: { relationship?: boolean, origin?: string } = {}): void => {
-    const draft = drafts[key]
+    const draft = draftOf(key)
     if (!draft) return
     const next = editDraft(draft, field, value, options)
     if (next !== draft) put(next, draft)
@@ -297,7 +301,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param origin - Who made the change.
    */
   const update = (key: string, resource: Pick<DruxtEditResource, 'attributes' | 'relationships'>, origin?: string): void => {
-    const draft = drafts[key]
+    const draft = draftOf(key)
     if (!draft) return
     const next = updateDraft(draft, resource, origin)
     if (next !== draft) put(next, draft)
@@ -312,7 +316,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param errors - The errors.
    */
   const setErrors = (key: string, errors: DruxtEditError[] | undefined): void => {
-    const draft = drafts[key]
+    const draft = draftOf(key)
     if (draft) drafts[key] = setDraftErrors(draft, errors, errors?.length ? draft.status : (draft.status === 'failed' ? 'idle' : draft.status))
   }
 
@@ -323,7 +327,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param field - The field the edit starts on.
    */
   const start = (key: string, field?: string): void => {
-    const draft = drafts[key]
+    const draft = draftOf(key)
     if (draft) void call('druxt:edit:start', event(draft, field ? [field] : []))
   }
 
@@ -334,7 +338,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @param origin - Who discarded it.
    */
   const discard = (key: string, origin?: string): void => {
-    const draft = drafts[key]
+    const draft = draftOf(key)
     if (!draft) return
     drafts[key] = discardDraft(draft, origin)
     void call('druxt:edit:cancel', event(draft))
@@ -407,7 +411,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * @returns How it went.
    */
   const save = async (key: string, options: DruxtEditSaveOptions = {}): Promise<DruxtEditSaveOutcome> => {
-    const draft = drafts[key]
+    const draft = draftOf(key)
     if (!draft) return { ok: false, key, errors: [], skipped: 'missing' }
     if (draft.status === 'saving') return { ok: false, key, errors: [], skipped: 'saving' }
     const name = destinationOf(draft)
@@ -423,7 +427,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     // The draft this save began on, while it is still open. It is undefined once an editor closed it, and when the
     // key holds a draft opened since.
     const opening = openings.get(key)
-    const own = (): DruxtDraft | undefined => (openings.get(key) === opening ? drafts[key] : undefined)
+    const own = (): DruxtDraft | undefined => (openings.get(key) === opening ? draftOf(key) : undefined)
     const since = flushGeneration(store)
     // The draft is `saving` before `canSave()` answers, which may take a while. A second save meanwhile is then
     // skipped as already running.
@@ -501,7 +505,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     const sendable = (draft: DruxtDraft) => draft.dirty.length > 0 && draft.status !== 'staged' && (!!draft.pristine.id || !!holders.get(draft.key)?.size)
     for (const key of keys ?? Object.values(drafts).filter(sendable).map((draft) => draft.key)) {
       // The draft is read when its turn comes. Its last editor may have left while an earlier draft was written.
-      const draft = drafts[key]
+      const draft = draftOf(key)
       if (draft && !draft.pristine.id && !holders.get(key)?.size) outcomes.push({ ok: false, key, errors: [], skipped: 'unheld' })
       // Another save took it while an earlier draft was written: it is clean, staged or gone. No one named it.
       else if (!keys && !(draft && sendable(draft))) continue
@@ -520,7 +524,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
      *
      * @param key - The draft's key.
      */
-    get: (key: string): DruxtDraft | undefined => drafts[key],
+    get: (key: string): DruxtDraft | undefined => draftOf(key),
     /**
      * The draft an anchor names, with its field and item. An inline editor reads it for the element it opened on.
      *
@@ -538,7 +542,10 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
      *
      * @param key - The draft's key.
      */
-    errors: (key: string): DruxtEditError[] => (drafts[key] ? draftErrors(drafts[key]) : []),
+    errors: (key: string): DruxtEditError[] => {
+      const draft = draftOf(key)
+      return draft ? draftErrors(draft) : []
+    },
     open,
     edit,
     update,
