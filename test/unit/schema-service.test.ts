@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { MISSING } from '../../packages/schema/src/runtime/missing'
 import { createSchemaService } from '../../packages/schema/src/runtime/service'
 import type { Schema } from '../../packages/schema/src/runtime/types'
+import { INHERITED_KEYS } from '../inherited'
 
 // A stand-in schema, told apart by `v`.
 const schema = (v: string) => ({ v }) as unknown as Schema
@@ -85,5 +86,33 @@ describe('createSchemaService()', () => {
 
   it('names the requested id when it and the default are both absent', async () => {
     await expect(createSchemaService({ chunks, refreshed: async () => undefined }).import('node--none--teaser--view')).rejects.toThrow('No Druxt schema: node--none--teaser--view')
+  })
+
+  // An id or a prefix can be any text a site passes on, one named after a member every object inherits too.
+  describe.each(INHERITED_KEYS)('with the name %s', (name) => {
+    const localized = { es: { 'node--page--default--view': chunk('built default, es') } }
+
+    it('has no schema of that id, in any language', async () => {
+      const service = createSchemaService({ chunks, localized, refreshed: async () => undefined })
+      await expect(service.import(name)).rejects.toMatchObject({ absent: true, message: `No Druxt schema: ${name}` })
+      await expect(service.import(name, 'es')).rejects.toMatchObject({ absent: true, message: `No Druxt schema: ${name}` })
+    })
+
+    it('has no language of that prefix, and serves the build\'s own chunk for it', async () => {
+      const service = createSchemaService({ chunks, localized, refreshed: async () => undefined })
+      expect(await service.import('node--page--default--view', name)).toEqual({ v: 'built default' })
+      // An id that names a member of what the prefix would reach, such as `Object.keys`, is no schema either.
+      for (const id of ['keys', 'name', 'toString', 'call']) {
+        await expect(service.import(id, name)).rejects.toMatchObject({ absent: true, message: `No Druxt schema: ${id}` })
+      }
+    })
+
+    it('serves the chunk the build has under that id, and under that prefix', async () => {
+      // `Object.fromEntries()` makes each key the object's own, `__proto__` too, as `JSON.parse()` does.
+      const own = <T>(value: T) => Object.fromEntries([[name, value]]) as Record<string, T>
+      const service = createSchemaService({ chunks: { ...chunks, ...own(chunk('built, by id')) }, localized: own({ 'node--page--default--view': chunk('built, by prefix') }), refreshed: async () => undefined })
+      expect(await service.import(name)).toEqual({ v: 'built, by id' })
+      expect(await service.import('node--page--default--view', name)).toEqual({ v: 'built, by prefix' })
+    })
   })
 })

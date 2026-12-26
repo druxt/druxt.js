@@ -139,7 +139,7 @@
       "to": [
         {
           "file": "test/nuxt/entity-form.test.ts",
-          "test": "shows a failure that names no field as an alert with the status text, focused, without Drupal\\'s detail"
+          "test": "shows \"Request failed\" when no response came back, emits error with undefined, and stops submitting"
         }
       ]
     },

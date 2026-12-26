@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, markRaw } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useDruxtStore } from '../../packages/core/src/runtime/store'
-import { DATE_FORMAT_TYPE, loadDateFormats } from '../../packages/entity/src/runtime/utils/date-formats'
+import { DATE_FORMAT_TYPE, heldDateFormats, loadDateFormats } from '../../packages/entity/src/runtime/utils/date-formats'
 
 const format = (id: string, pattern: string) => ({ type: DATE_FORMAT_TYPE, id, attributes: { drupal_internal__id: id, pattern } })
 
@@ -32,5 +32,18 @@ describe('loadDateFormats()', () => {
 
     expect(spanish).toHaveBeenCalledTimes(1)
     expect(store.peekResource({ type: DATE_FORMAT_TYPE, id: 'medium', prefix: 'es' })?.attributes?.pattern).toBe('D, j \\d\\e M \\d\\e Y')
+  })
+})
+
+describe('heldDateFormats()', () => {
+  // A failed read leaves the language's Intl styles, whichever language was read before it.
+  it('gives no other language\'s patterns for a language whose read failed', async () => {
+    const store = useDruxtStore()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await loadDateFormats(store, 'en', async () => [format('medium', 'D, j M Y')])
+    await loadDateFormats(store, 'es', async () => { throw new Error('503') })
+    expect(heldDateFormats(store, 'en')).toEqual({ medium: 'D, j M Y' })
+    expect(heldDateFormats(store, 'es')).toEqual({})
+    warn.mockRestore()
   })
 })

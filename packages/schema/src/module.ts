@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { addImports, addPlugin, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, useLogger } from '@nuxt/kit'
 import { buildAuth, buildCredentialsHint, createBuildClient, getLanguages } from '@druxt/core'
 import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE } from '@druxt/core/kit'
+import { isMapKey } from '@druxt/core/routes'
 import type { DruxtLanguage, DruxtOptions } from '@druxt/core'
 import { DruxtSchema } from './runtime/generator'
 import { noSchemasMessage } from './utils/no-schemas'
@@ -142,8 +143,11 @@ export default defineNuxtModule({
 
           // Each other language's schemas are read under its prefix, so they carry Drupal's translation of the config.
           // A schema that Drupal translates nothing in is the default language's, and is written once.
+          //
+          // The schemas are kept by prefix, and a map can keep nothing under a prefix such as `__proto__`. A language
+          // with one is built as the default language is.
           const localized: Record<string, string[]> = {}
-          for (const { prefix } of (await readLanguages()).filter((language) => language.prefix && !language.default)) {
+          for (const { prefix } of (await readLanguages()).filter((language) => language.prefix && !language.default && isMapKey(language.prefix))) {
             const own = await new DruxtSchema(options.baseUrl, { ...options, druxtClient, prefix }).get().catch((error: Error) => {
               logger.warn(`Druxt schemas for the language prefix ${prefix} could not be generated, so it uses the default language's: ${error.message}`)
               return undefined
