@@ -16,6 +16,9 @@ import { useDruxtEntityForm } from '../form'
  * - Inside a `<form>`, they submit and reset it as any button does, so the browser checks the required fields first.
  * - Outside one, as in a wrapper's own layout, they call `submit()` and `reset()` from `useDruxtEntityForm()`.
  *
+ * Each button has its action as its `id`: `submit` or `reset`. A press emits `submit` or `reset` with the
+ * component's own v-model value, which a site's own form layout listens for.
+ *
  * @slot default { schema, submitting, langcode, modelValue } - Both buttons, Submit then Reset.
  * @slot submit - The Submit button.
  * @slot reset - The Reset button.
@@ -44,17 +47,23 @@ export default defineComponent({
   },
 
   // Spread into a new array, because Vue types `emits` as a mutable array.
-  emits: [...druxtModuleEmits],
+  emits: [...druxtModuleEmits, 'submit', 'reset'],
 
-  setup(props) {
+  setup(props, { emit }) {
     const form = useDruxtEntityForm()
 
-    /** Makes a button that submits or resets its form. Outside a `<form>`, it acts through the form's context. */
+    /**
+     * Makes a button that submits or resets its form. Outside a `<form>`, it acts through the form's context.
+     *
+     * Its id is its action, and a press emits the action with the buttons' own model, as 1.x's buttons did.
+     */
     const button = (action: 'submit' | 'reset', text: string) => (attrs?: Record<string, unknown>): VNode => h('button', {
       ...attrs,
+      id: action,
       type: action,
       disabled: props.submitting || form.submitting.value || undefined,
       onClick: (event: Event) => {
+        emit(action, props.modelValue)
         if ((event.currentTarget as HTMLButtonElement | null)?.form) return
         event.preventDefault()
         form[action]()

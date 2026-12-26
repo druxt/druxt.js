@@ -3,21 +3,24 @@ import { dirname, join } from 'node:path'
 import { addComponent, addDevServerHandler, addImports, addPlugin, addRouteMiddleware, addServerHandler, addServerImports, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, runWithNuxtContext, tryUseNuxt, useLogger } from '@nuxt/kit'
 import { defineEventHandler, setResponseHeader } from 'h3'
 import type { NuxtPage } from '@nuxt/schema'
-import { clientOptions } from '@druxt/client'
+import { clientOptions, encodePrefix } from '@druxt/client'
 import type { DruxtClient, DruxtConfig, DruxtConnectionConfig } from '@druxt/client'
 import { defu } from 'defu'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
-import { hidesBaseUrl, splitDruxtConfig } from './utils/config'
-import { addDruxtDefaults, addDruxtProxy, addPrebundle, addServerExternals, corePrebundle, DRUXT_DEFAULTS_IMPORT, druxtAnchors, druxtDefaults, druxtProxyRoutes } from './kit'
+import { hidesBaseUrl, rootOptionsFirst, splitDruxtConfig } from './utils/config'
+import { addDruxtDefaults, addDruxtProxy, addPrebundle, addServerExternals, corePrebundle, DRUXT_DEFAULTS_IMPORT, druxtAnchors, druxtDefaults, druxtProxyMethod, druxtProxyRoutes } from './kit'
 import type { DruxtAnchorsSetting, DruxtAnchorsState } from './anchors'
 import type { DruxtClassPolicy } from './classes'
 import { serverAuthOptions, signedInClient } from './runtime/server/signIn'
 import { DRUXT_API_BASE, normalEndpoint, trimEndSlashes } from './routes'
-import { druxtApiConflict } from './utils/routes'
+import { authOptionShapes, authProxyPaths, hasPage, legacyAuthOptions } from './utils/auth'
+import { druxtApiConflict, proxyMounts } from './utils/routes'
 import { templateRoute } from './utils/template-route'
 import { DRUXT_PRERENDER_MANIFEST, copyFiles, fileCollector, prerenderCollector, prerenderPaths, readPrerenderPages, resolveStatic } from './utils/static'
 import type { DruxtStaticFile, DruxtStaticState } from './utils/static'
-import type { DruxtStaticOptions } from './runtime/types'
+import type { DruxtAuthAddressOptions, DruxtAuthSessionOptions, DruxtStaticOptions } from './runtime/types'
+import { opensDrupalSession } from './runtime/utils/session'
+import { forwardHeaderNames } from './runtime/utils/forward-headers'
 import { DRUXT_SETTINGS_ASSET_NAMES, DRUXT_SETTINGS_ASSETS_PATH, druxtSettingsFromDecoupled } from './runtime/utils/decoupled-settings'
 import { readDecoupledSettings, settingsConsumerId } from './runtime/server/utils/decoupledSettings'
 import type { DecoupledSettingsRead } from './runtime/server/utils/decoupledSettings'
@@ -77,17 +80,18 @@ export interface DruxtBuildAuthOptions {
 }
 
 /** The `druxt.auth` options in nuxt.config. The option names are those of druxt-auth 0.x. */
-export interface DruxtAuthModuleOptions {
+export interface DruxtAuthModuleOptions extends DruxtAuthSessionOptions, DruxtAuthAddressOptions {
   clientId: string
   passwordClientId?: string
   /**
    * The Consumer's secret. Prefer NUXT_DRUXT_AUTH_CLIENT_SECRET at runtime, because a secret set here is in the config.
    */
   clientSecret?: string
+  /** The scopes to ask for, separated by spaces. A list, as druxt-auth 0.x took one, is joined with a space. */
   scope?: string
   authorizeUrl?: string
   /**
-   * The path of the login page Druxt adds, `/user/login` by default.
+   * The path of the login page Druxt adds, `/user/login` by default. `true` is that path too, as in druxt-auth 0.x.
    *
    * The `druxt-auth` middleware sends a signed-out visitor to it. With `false`, Druxt adds no page, and the middleware
    * sends the visitor to `/login`, as druxt-auth 0.x did. The site provides that page itself.
@@ -189,6 +193,19 @@ export interface DruxtOptions {
    * storage holds it until the next build.
    */
   cache?: false | { content?: boolean, maxSize?: number, ttl?: number, sessionCookie?: string, vary?: string[], secret?: string }
+  /**
+   * The headers of a visitor's request that a server render sends on with its requests to Drupal.
+   *
+   * It forwards nothing by default. `['accept-language']` lets Drupal answer in the language the visitor's browser asks
+   * for. `false` or an empty list forwards nothing.
+   *
+   * - A header the visitor did not send is not sent. A value is sent trimmed. A value longer than 256 characters is
+   *   not sent.
+   * - The server cache keeps an answer for each value. The rendered page names each header in its `Vary`.
+   * - The build, a prerendered page and a read that serves every visitor forward none.
+   * - The build stops with `DRUXT_E01010` when the list names a header that is never forwarded, such as `Cookie`.
+   */
+  forwardHeaders?: string[] | false
   /** Sign-in through Drupal's Simple OAuth. See `DruxtAuthModuleOptions`. */
   auth?: DruxtAuthModuleOptions
   /**
@@ -240,6 +257,21 @@ export interface DruxtOptions {
    * reads them.
    */
   build?: { auth?: DruxtBuildAuthOptions }
+  /**
+   * The URL prefix of a language, by langcode, such as `{ es: 'spanish' }`, for a prefix the build cannot read.
+   *
+   * Each entry goes over the prefix the build reads for that langcode, and Drupal is not asked for it. An entry for a
+   * langcode Drupal does not list adds the language. The entries are used alone when Drupal cannot be read. Only a
+   * string value counts.
+   */
+  prefixes?: Record<string, string>
+  /**
+   * The langcode a request without one asks for.
+   *
+   * Unset, it is the langcode `prefixes` gives an empty prefix, or else the language Drupal answers an unprefixed
+   * request in.
+   */
+  defaultLangcode?: string
   /**
    * Reserved for a later release: other Drupal sites by name.
    *
@@ -359,6 +391,10 @@ const languageClients = new Map<string, Promise<DruxtClient>>()
  */
 const languageClientOptions = (options: DruxtOptions): Record<string, unknown> => {
   const given = clientOptions(options as unknown as DruxtConfig) as Record<string, unknown>
+  // The read asks Drupal where each language is served. It goes through no map of the site's own, which is partial
+  // until the read is done: a default language the map lacks would send the read under its langcode.
+  delete given.prefixes
+  delete given.defaultLangcode
   const send = (given.fetch as typeof globalThis.fetch | undefined) || ((input, init) => globalThis.fetch(input, init))
   const fetch: typeof globalThis.fetch = async (input, init) => {
     if (init?.signal) return send(input, init)
@@ -449,6 +485,48 @@ export interface DruxtLanguage {
   label?: string
 }
 
+/**
+ * Gets the site's default language: the language a request without a langcode asks for.
+ *
+ * It is the first of:
+ *
+ * - The `defaultLangcode` option.
+ * - The langcode the `prefixes` option gives an empty prefix. Drupal lets only its default language have none.
+ * - The language the build's read marks `default`, which Drupal answers an unprefixed request in.
+ *
+ * @param options - The druxt options, for `prefixes` and `defaultLangcode`.
+ * @param languages - The site's languages, from `getLanguages()`.
+ * @returns The langcode, or undefined when nothing names one.
+ *
+ * @example @lang ts
+ * defaultLangcodeOf(options, await getLanguages(options)) // 'en'
+ */
+export const defaultLangcodeOf = (options: Pick<DruxtOptions, 'prefixes' | 'defaultLangcode'>, languages: DruxtLanguage[]): string | undefined => {
+  if (typeof options.defaultLangcode === 'string' && options.defaultLangcode) return options.defaultLangcode
+  const unprefixed = Object.entries((options.prefixes as Record<string, unknown> | undefined) || {}).find(([, prefix]) => prefix === '')
+  return unprefixed ? unprefixed[0] : languages.find((language) => language.default)?.langcode
+}
+
+/**
+ * Lists the languages the `prefixes` option names, alone.
+ *
+ * A build that cannot read Drupal goes on with them, as 1.x did. The default language is the one
+ * `defaultLangcodeOf()` gives for the options.
+ *
+ * @param options - The druxt options, for `prefixes` and `defaultLangcode`.
+ * @returns The languages, in the option's order. A value that is not a string is left out.
+ *
+ * @example @lang ts
+ * optionLanguages({ prefixes: { en: '', es: 'spanish' } })
+ * // [{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'spanish' }]
+ */
+export const optionLanguages = (options: Pick<DruxtOptions, 'prefixes' | 'defaultLangcode'>): DruxtLanguage[] => {
+  const named = defaultLangcodeOf(options, [])
+  return Object.entries((options.prefixes as Record<string, unknown> | undefined) || {})
+    .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+    .map(([langcode, prefix]) => ({ langcode, prefix, ...(langcode === named ? { default: true as const } : {}) }))
+}
+
 // The language reads, one for each backend and endpoint. In a build, core, the router and the entity module share one
 // read. Outside a build, such as in a test, the process shares one.
 const buildLanguageReads = new WeakMap<object, Map<string, Promise<DruxtLanguage[]>>>()
@@ -470,17 +548,23 @@ const warnOnce = (message: string): void => {
  * own answers. The questions are asked without signing in. No negotiator by user or session then takes part, unless
  * `druxt.headers` holds credentials:
  *
- * - An unprefixed request is answered in the default language, which Drupal names in its `Content-Language` header. The
- *   index's `self` link carries that language's prefix, which is empty when it has none.
  * - When Drupal publishes `language.negotiation` to a visitor, through decoupled settings, a language's configured
  *   prefix is read from it. Only this reads a prefix that is neither the langcode nor the default language's.
- * - Each other language is asked for under its langcode. When the langcode is its prefix, Drupal answers in that
- *   language, with its index at that prefix.
+ * - An unprefixed request is answered in the default language, which Drupal names in its `Content-Language` header. The
+ *   index's `self` link names that language's prefix. It is used when Drupal answers at that prefix in the default
+ *   language, and the language has no prefix otherwise.
+ * - Each other language is asked for under its langcode. When the langcode is its prefix, Drupal answers there in
+ *   that language. The index's own link decides only when Drupal sends no `Content-Language`.
+ *
+ * Drupal's Dynamic Page Cache can answer one language's index with the links of another's. So the language Drupal
+ * answers in is trusted before an index's links.
  *
  * A language whose prefix cannot be read keeps its langcode as its prefix, with a build warning. That happens when an
  * answer does not match, and when a request fails. 1.x assumed the langcode for every language.
  *
  * One build reads once, for every module. A read that fails is forgotten, so the next call reads again.
+ *
+ * A language that only `druxt.prefixes` names is added after the ones Drupal lists.
  *
  * @param options - The druxt options.
  * @returns The languages, without `und` and `zxx`.
@@ -498,9 +582,9 @@ export const getLanguages = (options: DruxtOptions): Promise<DruxtLanguage[]> =>
   }
   // The `prefixes` option decides the answer, so it is part of the key, as on 1.x. A caller that gives other
   // prefixes reads for itself.
-  const given = Object.entries((options.prefixes as Record<string, unknown> | undefined) || {})
-    .filter(([, prefix]) => typeof prefix === 'string')
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  const named = Object.entries((options.prefixes as Record<string, unknown> | undefined) || {})
+    .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+  const given = [...named].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
   const key = `${trimEndSlashes(options.baseUrl)} ${normalEndpoint(options.endpoint)} ${JSON.stringify(given)}`
   let read = reads.get(key)
   if (!read) {
@@ -508,7 +592,12 @@ export const getLanguages = (options: DruxtOptions): Promise<DruxtLanguage[]> =>
     reads.set(key, read)
     read.catch(() => reads.delete(key))
   }
-  return read
+  // A language only the option names is added after the ones Drupal lists, in the option's order, as on 1.x. The
+  // client's map has it, so the routes and the proxy need it too.
+  return read.then((languages) => {
+    const added = named.filter(([langcode]) => !languages.some((language) => language.langcode === langcode))
+    return added.length ? [...languages, ...added.map(([langcode, prefix]) => ({ langcode, prefix }))] : languages
+  })
 }
 
 /** Reads the languages from Drupal. `getLanguages()` shares one call of this between its callers. */
@@ -593,16 +682,26 @@ const readLanguages = async (options: DruxtOptions): Promise<DruxtLanguage[]> =>
     }
   })()
 
+  // Whether Drupal answers at the prefix in the language. Drupal names the language of each answer, and that decides
+  // alone. An index's own links cannot: with a default language that has no prefix, Drupal's Dynamic Page Cache
+  // answers one language's index with the links of another's. Only without the header does the index's link to
+  // itself decide.
+  const answersIn = async (prefix: string, langcode: string): Promise<boolean> => {
+    const answered = await answer(`/${prefix}${endpoint}`)
+    return answered.langcode ? answered.langcode === langcode : prefixOf(answered.self) === prefix
+  }
+
   // The other languages are probed at the same time.
   const prefixes = await Promise.all(langcodes.map(async (langcode): Promise<string> => {
     // The site's `prefixes` option gives a prefix the build cannot read, and goes over one it can, as on 1.x. The
     // routes, the proxy and the client then all use it.
     const given = (options.prefixes as Record<string, string> | undefined)?.[langcode]
     if (typeof given === 'string') return given
-    if (langcode === unprefixed.langcode && defaultPrefix !== undefined) return defaultPrefix
+    // Drupal's own text for a prefix comes before any index's link, for the default language too.
     if (configured && typeof configured[langcode] === 'string') return configured[langcode]
-    const prefixed = await answer(`/${langcode}${endpoint}`)
-    if (prefixed.langcode === langcode && prefixOf(prefixed.self) === langcode) return langcode
+    // The default language has the prefix its index names only when Drupal answers there in it, and none otherwise.
+    if (langcode === unprefixed.langcode && defaultPrefix !== undefined) return defaultPrefix && !(await answersIn(defaultPrefix, langcode)) ? '' : defaultPrefix
+    if (await answersIn(langcode, langcode)) return langcode
     warnOnce(`The URL prefix of the language '${langcode}' on Drupal at ${options.baseUrl} could not be read, so '/${langcode}' is assumed. Requests under its real prefix are neither proxied nor routed.`)
     return langcode
   }))
@@ -665,6 +764,10 @@ export default defineNuxtModule<DruxtOptions>({
     siteUrl: '',
     // The key is present so NUXT_PUBLIC_DRUXT_FILES_URL can set it.
     filesUrl: '',
+    // The key is present so NUXT_PUBLIC_DRUXT_PREFIXES can set it, as a JSON object.
+    prefixes: {},
+    // The key is present so NUXT_PUBLIC_DRUXT_DEFAULT_LANGCODE can set it.
+    defaultLangcode: '',
     endpoint: '/jsonapi',
     proxy: { api: false },
   },
@@ -672,6 +775,13 @@ export default defineNuxtModule<DruxtOptions>({
   async setup(options, nuxt) {
     const { resolve } = createResolver(import.meta.url)
     const logger = useLogger('@druxt/core')
+
+    // Options given with the module's entry in `modules` go under the root `druxt` block, as in 1.x.
+    rootOptionsFirst(options, (nuxt.options as unknown as { druxt?: DruxtOptions }).druxt)
+    // The other Druxt modules read the root block, so it gets the merged options, as 1.x's core module wrote them. A
+    // copy is written: what core changes in its own options later stays out of it.
+    const rootBlock = ((nuxt.options as unknown as { druxt?: DruxtOptions }).druxt ||= {} as DruxtOptions)
+    Object.assign(rootBlock, defu({}, options))
 
     if (!options.baseUrl) {
       throw new Error('[druxt] The `druxt.baseUrl` option is required.')
@@ -714,10 +824,16 @@ export default defineNuxtModule<DruxtOptions>({
     // Auth, which druxt-auth 0.x built on @nuxtjs/auth-next.
     if (options.auth) {
       if (!options.auth.clientId) throw new Error('[druxt] `druxt.auth` requires a clientId.')
+      // What a 1.x site wrote for nuxt/auth, under the top-level `auth` key. A `druxt.auth` option wins over it.
+      const legacy = legacyAuthOptions((nuxt.options as unknown as { auth?: unknown }).auth)
+      for (const warning of legacy.warnings) logger.warn(warning)
       options.auth = {
         login: '/user/login',
         callback: '/callback',
+        ...legacy.options,
         ...options.auth,
+        // `login: true` and a `scope` list, as druxt-auth 0.x typed the two.
+        ...authOptionShapes({ ...legacy.options, ...options.auth }),
         // Whether the password grant is offered. An explicit `true` or `false` wins. `true` is for a secret that
         // arrives only at runtime, or for a public Consumer with no secret. Unset, the grant is offered when the build
         // has a secret, or the grant has a Consumer of its own.
@@ -740,6 +856,11 @@ export default defineNuxtModule<DruxtOptions>({
     if (credentialHeaders.length) {
       logger.warn(`DRUXT_E01009: ${credentialHeaders.map((name) => `druxt.headers.${name}`).join(' and ')} ${credentialHeaders.length > 1 ? 'are' : 'is'} sent by the browser as well as the server, so every page contains ${credentialHeaders.length > 1 ? 'them' : 'it'}. Set a header there only when every visitor may hold it, such as the password of a staging site. For the build's own reads, use druxt.build.auth.`)
     }
+
+    // The visitor's request headers a server render forwards. Only the server reads them, so they stay out of the
+    // public config.
+    const forwardHeaders = forwardHeaderNames(options.forwardHeaders)
+    delete options.forwardHeaders
 
     // The options are split once. The secrets go into the private runtime config, on the server only. Everything else
     // goes into the public one, which reaches the browser.
@@ -779,7 +900,8 @@ export default defineNuxtModule<DruxtOptions>({
     for (const name of split.ignored) {
       logger.warn(`\`druxt.connections.${name}\` is ignored: named connections are reserved for a later release, and the flat \`druxt\` keys are the default connection.`)
     }
-    nuxt.options.runtimeConfig.druxt = defu(nuxt.options.runtimeConfig.druxt as object | undefined, split.private)
+    // The site's list is used whole. `defu` would join it to a list already there.
+    nuxt.options.runtimeConfig.druxt = { ...defu(nuxt.options.runtimeConfig.druxt as object | undefined, split.private), forwardHeaders }
 
     // The public config is written through a plain record, because Nuxt types it from whichever app was prepared.
     const publicConfig = nuxt.options.runtimeConfig.public as Record<string, unknown>
@@ -815,31 +937,35 @@ export default defineNuxtModule<DruxtOptions>({
     //
     // - A read that Drupal refuses, as with the wrong build credentials, stops a production build. Otherwise the site
     //   would be built with one language and only a warning to say so, from a mistake a rebuild does not mend.
-    // - A read with no answer, as when the build cannot reach Drupal, warns once and reads as no languages.
+    // - A read with no answer, as when the build cannot reach Drupal, warns once. The build goes on with the languages
+    //   `druxt.prefixes` names, alone, as on 1.x, or with none.
     // - Any failure in development does the same.
     //
-    // With no languages read, no default language is known, and the proxy serves only the unprefixed endpoint.
+    // With no languages, no default language is known, and the proxy serves only the unprefixed endpoint.
     let siteLanguages: Promise<DruxtLanguage[]> | undefined
     const readSiteLanguages = () => siteLanguages ||= getLanguages(options).catch((error: unknown) => {
       const proxied = options.proxy?.api ? `, and the proxy serves only the unprefixed ${options.endpoint}, not its language-prefixed paths, until a build reads them` : ''
       const reason = (error as Error)?.message || error
       if (!nuxt.options.dev && refusedByDrupal(error)) throw new Error(`[druxt] DRUXT_E01008: Drupal at ${options.baseUrl} refused the read of the site's languages, so the build stops: it would route and proxy no language prefix. Check the build's credentials and what their role may read: ${reason}`, { cause: error })
-      useLogger('@druxt/core').warn(`The site's languages could not be read, so no default language is known${proxied}: ${reason}`)
-      return []
+      const given = optionLanguages(options)
+      useLogger('@druxt/core').warn(given.length
+        ? `The site's languages could not be read, so the build goes on with those druxt.prefixes sets, ${given.map((language) => language.langcode).join(', ')}, until a build reads them: ${reason}`
+        : `The site's languages could not be read, so no default language is known${proxied}: ${reason}`)
+      return given
     })
 
     // A production build reads now. A refusal then stops the build here, with its own message, and not as a template
     // that could not be written.
     if (!nuxt.options._prepare && !nuxt.options.dev) await readSiteLanguages()
 
-    // The site's languages and their prefixes, as read at build, for the app and the server. The language served
-    // unprefixed is the default: the language of every unprefixed page.
+    // The site's languages and their prefixes, as read at build, for the app and the server. The default language is
+    // marked: it is the language of every unprefixed page, and it has a prefix when every language has one.
     const languages = addTemplate({
       filename: 'druxt/languages.mjs',
       write: true,
       getContents: async () => {
         const read = nuxt.options._prepare ? [] : await readSiteLanguages()
-        return `export const languages = ${JSON.stringify(read.map(({ langcode, prefix, label }) => ({ langcode, prefix, ...(label ? { label } : {}) })))}\n`
+        return `export const languages = ${JSON.stringify(read.map(({ langcode, prefix, label, default: marked }) => ({ langcode, prefix, ...(marked ? { default: true } : {}), ...(label ? { label } : {}) })))}\n`
       },
     })
     nuxt.options.alias['#druxt/languages'] = languages.dst
@@ -850,7 +976,7 @@ export default defineNuxtModule<DruxtOptions>({
       filename: 'types/druxt-languages.d.ts',
       getContents: () => [
         `declare module '#druxt/languages' {`,
-        '  export const languages: Array<{ langcode: string, prefix: string, label?: string }>',
+        '  export const languages: Array<{ langcode: string, prefix: string, default?: true, label?: string }>',
         '}',
         '',
       ].join('\n'),
@@ -889,7 +1015,9 @@ export default defineNuxtModule<DruxtOptions>({
     // Druxt's own routes, under DRUXT_API_BASE, answer before the proxy. So a JSON:API at `/api` leaves them in place.
     if (options.proxy?.api) {
       const read = nuxt.options._prepare ? [] : await readSiteLanguages()
-      const prefixes = ['', ...read.filter((language) => language.prefix).map((language) => `/${language.prefix}`)]
+      // Each prefix as the site writes it, and as a request writes it: a browser percent-encodes a prefix such as
+      // `français`, and so does the client. A prefix already written percent-encoded is not encoded twice.
+      const prefixes = ['', ...new Set(read.filter((language) => language.prefix).flatMap((language) => [`/${language.prefix}`, `/${encodePrefix(language.prefix)}`]))]
       const prefixed = druxtApiConflict({ endpoints: prefixes.map((prefix) => `${prefix}${options.endpoint}`) })
       if (prefixed) throw new Error(`[druxt] ${prefixed}`)
       for (const prefix of prefixes) addDruxtProxy(nuxt, `${prefix}${options.endpoint}/**`)
@@ -1015,7 +1143,11 @@ export default defineNuxtModule<DruxtOptions>({
       // A route ending in `/**` matches the paths below it. So the path itself, such as the JSON:API index, is added as
       // a route too.
       const routes = druxtProxyRoutes(nuxt).flatMap((route) => route.endsWith('/**') ? [route.slice(0, -3), route] : [route])
-      for (const route of new Set(routes)) addServerHandler({ route, handler: proxyHandler })
+      // h3 looks a route up by the request's decoded path, so each path is mounted in that spelling. Below a path its
+      // router cannot hold, the proxy is a middleware, which passes on what it does not take.
+      const mounts = proxyMounts(routes)
+      for (const route of mounts.routes) addServerHandler({ route, handler: proxyHandler, ...druxtProxyMethod(nuxt, route) })
+      for (const route of mounts.below) addServerHandler({ route, middleware: true, handler: resolve('./runtime/server/routes/proxyBelow') })
     })
 
     await addPrebundle(nuxt, corePrebundle())
@@ -1058,7 +1190,7 @@ export default defineNuxtModule<DruxtOptions>({
     if (auth) {
       // The browser's token and userinfo requests, proxied on this origin.
       if (options.proxy?.api) {
-        for (const path of ['/oauth/token', '/oauth/userinfo']) addDruxtProxy(nuxt, path)
+        for (const [path, method] of authProxyPaths(auth)) addDruxtProxy(nuxt, path, method)
       }
 
       // The token route is registered when the password grant is offered, or when the server holds the session. A
@@ -1067,7 +1199,9 @@ export default defineNuxtModule<DruxtOptions>({
       if (auth.password || session) {
         addServerHandler({ route: `${DRUXT_API_BASE}/auth/token`, method: 'post', handler: resolve('./runtime/server/routes/token') })
       }
-      if (session) addServerHandler({ route: `${DRUXT_API_BASE}/auth/logout`, method: 'post', handler: resolve('./runtime/server/routes/logout') })
+      if (session || opensDrupalSession(auth)) addServerHandler({ route: `${DRUXT_API_BASE}/auth/logout`, method: 'post', handler: resolve('./runtime/server/routes/logout') })
+      if (auth.passwordReset) addServerHandler({ route: `${DRUXT_API_BASE}/auth/password`, method: 'post', handler: resolve('./runtime/server/routes/password') })
+      if (auth.credentials) addServerHandler({ route: `${DRUXT_API_BASE}/auth/session`, method: 'post', handler: resolve('./runtime/server/routes/session') })
 
       // `DRUXT_AUTH_SIGNED_IN` is the name of the error a sign-in rejects with while signed in. A site tells that
       // refusal apart by it.
@@ -1083,15 +1217,11 @@ export default defineNuxtModule<DruxtOptions>({
           { name: 'druxt-auth-callback', path: auth.callback || '/callback', file: await resolvePath(resolve('./runtime/pages/DruxtAuthCallback')) },
         ]
         if (auth.login) routes.push({ name: 'druxt-auth-login', path: auth.login, file: await resolvePath(resolve('./runtime/pages/DruxtAuthLoginPage')) })
-        // A site's page may be a child, such as pages/user/login.vue beside pages/user.vue. A child's path is under
-        // its parent's, unless it starts with a slash.
-        const has = (path: string, among: NuxtPage[], parent = ''): boolean => among.some((page) => {
-          const full = page.path.startsWith('/') ? page.path : `${parent}/${page.path}`
-          const whole = trimEndSlashes(full).toLowerCase()
-          return whole === path || has(path, page.children || [], whole)
-        })
+        // A site's page may be a child, such as pages/user/login.vue beside pages/user.vue, and its login page may be
+        // under a language prefix. A router that reads a path's case is asked about the path as written.
+        const sensitive = nuxt.options.router?.options?.sensitive === true
         for (const route of routes) {
-          if (!has(trimEndSlashes(route.path).toLowerCase(), pages)) pages.unshift(route)
+          if (!hasPage(pages, route.path, { sensitive, prefixed: route.name === 'druxt-auth-login' })) pages.unshift(route)
         }
       }))
     }

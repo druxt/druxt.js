@@ -49,11 +49,14 @@
     "consola": "^3.4.2",
     "drupal-jsonapi-params": "^2.3.2",
     "h3": "^1.15.11",
-    "pinia": "^4.0.3",
     "unstorage": "^1.17.5"
   },
   "peerDependencies": {
-    "nuxt": "^4.4.4"
+    "nuxt": "^4.4.4",
+    "pinia": "^4.0.3"
+  },
+  "devDependencies": {
+    "pinia": "^4.0.3"
   },
   "repository": {
     "type": "git",

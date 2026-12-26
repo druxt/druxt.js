@@ -35,6 +35,21 @@ export { normalEndpoint, trimEndSlashes, trimStartSlashes } from './paths'
 // Maps keyed by a site's data: an own read, and the keys a map can keep a value under.
 export { isMapKey, ownValue } from './keys'
 
+// Languages: the conversions between a langcode, its URL prefix and a path.
+export {
+  decodePrefix,
+  encodePrefix,
+  langcodeOf,
+  pathPrefix,
+  prefixOf,
+  prefixPath,
+  prefixSpellings,
+  samePrefix,
+  underPrefix,
+  withoutPrefix,
+} from './languages'
+export type { DruxtLanguageOptions } from './languages'
+
 // The JSON:API index cache.
 export { JsonApiIndexCache } from './jsonApiIndex'
 export type { FetchedIndex } from './jsonApiIndex'

@@ -1,7 +1,11 @@
+// cspell:ignore Bdrupal Bentity Bbundle (percent-encoded brackets in the route keys)
 import { describe, expect, it, vi } from 'vitest'
 import { createStorage } from 'unstorage'
 import type { Storage } from 'unstorage'
+import { DruxtClient } from '../../packages/client/src'
+import { DruxtSchema } from '../../packages/schema/src/runtime/generator'
 import { MISSING, createSchemaHold } from '../../packages/schema/src/runtime/server/hold'
+import { BASE_URL, display, displays, drupal, index } from './fake-drupal'
 
 // A generator that has only getSchemaById(), the one method the hold calls.
 const generator = (getSchemaById: (id: string) => Promise<unknown>) => vi.fn(async () => ({ getSchemaById }) as never)
@@ -366,3 +370,35 @@ describe('createSchemaHold()', () => {
     await expect(down.get(ID)).rejects.toThrow('offline')
   })
 })
+
+// 1.x's `createSchemaRefresh()` gave a server that Nuxt does not run its own regenerated schemas. On 2.x such a server
+// makes the hold, and gives it the generator class to generate with.
+describe('createSchemaHold() with the DruxtSchema generator', () => {
+  it('stores what the generator regenerates after each clear, and knows a display Drupal lacks', async () => {
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+      'GET /jsonapi/entity_view_display/entity_view_display?sort=drupal_internal__id': displays('view', [display('node', 'article', 'default')]),
+      'GET /jsonapi/entity_view_display/entity_view_display?filter%5Bdrupal_internal__id%5D=node.article.default': displays('view', [display('node', 'article', 'default')]),
+      'GET /jsonapi/field_config/field_config?filter%5Bentity_type%5D=node&filter%5Bbundle%5D=article': { data: [] },
+    })
+    const druxtClient = new DruxtClient(BASE_URL, { fetch, cache: false })
+    const hold = createSchemaHold({ storage: createStorage(), buildId: 'own-server', create: async (prefix) => new DruxtSchema(BASE_URL, { druxtClient, prefix }) })
+    const id = 'node--article--default--view'
+    const generations = () => calls.filter((call) => call.url.includes('filter%5Bdrupal_internal__id%5D')).length
+
+    // Until the first clear nothing is generated, where 1.x generated on first use.
+    expect(await hold.get(id)).toBeUndefined()
+    expect(calls).toEqual([])
+
+    await hold.clear()
+    expect(await hold.get(id)).toMatchObject({ id, resourceType: 'node--article' })
+    await hold.get(id)
+    expect(generations()).toBe(1)
+
+    await hold.clear()
+    expect(await hold.get(id)).toMatchObject({ id })
+    expect(generations()).toBe(2)
+    expect(await hold.get('node--article--teaser--view')).toBe(MISSING)
+  })
+})
+

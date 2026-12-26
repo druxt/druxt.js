@@ -279,9 +279,24 @@ describe('yarn dev:example, running', () => {
   /** Settles with the promise's value, or with 'pending' when it is still pending after a second. */
   const within = <T>(promise: Promise<T>) => Promise.race([promise, new Promise<'pending'>((done) => setTimeout(() => done('pending'), 1_000))])
 
+  /** A request that stays pending until its signal aborts, whatever children run. */
+  const pending = () => vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_done, fail) => {
+    init?.signal?.addEventListener('abort', () => fail(init.signal!.reason))
+  }))
+
   it('gives up on a readiness request that stalls past the deadline', async () => {
-    vi.stubGlobal('fetch', stalled())
+    vi.stubGlobal('fetch', pending())
     expect(await within(ready('http://127.0.0.1:8889', () => false, 50))).toBe(false)
+  })
+
+  // Ctrl-C while the script asks whether the mock's port is free.
+  it('starts no mock when Ctrl-C arrives during the check of the port', async () => {
+    vi.stubGlobal('fetch', pending())
+    const interrupted = run(plan([], {}))
+    await new Promise((done) => setTimeout(done, 20))
+    process.listeners('SIGINT').at(-1)!('SIGINT')
+    expect(await within(interrupted)).toBe(0)
+    expect(fake.children).toEqual([])
   })
 
   it('ends a stalled readiness request when the mock exits, or on Ctrl-C', async () => {

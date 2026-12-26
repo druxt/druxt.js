@@ -492,7 +492,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
           choices.value = plain(transitions.choices)
           if (import.meta.dev && !transitions.choices) {
             const title = `${form.id} is a text input: neither the form's credentials nor the build could read the workflow that moderates it.`
-            const detail = 'Give the role of the build\'s credentials (DRUXT_BUILD_AUTH_CLIENT_ID and DRUXT_BUILD_AUTH_CLIENT_SECRET, or druxt.build.auth) the "administer workflows" permission, and rebuild, so the form schema carries the workflow.'
+            const detail = 'Give the role of the build\'s credentials (DRUXT_BUILD_CLIENT_ID and DRUXT_BUILD_CLIENT_SECRET, or druxt.build.auth) the "administer workflows" permission, and rebuild, so the form schema carries the workflow.'
             devtools.note(ctx, { kind: `moderation-workflow-unreadable:${form.id}`, title, detail })
             if (!warnedWidgets.has(`workflow:${form.id}`)) {
               warnedWidgets.add(`workflow:${form.id}`)
@@ -598,6 +598,10 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
     slots: (ctx) => {
       const slots: DruxtSlots = {}
       const field = schema.value
+      // The attributes the site set on the field are on its root, which DruxtWrapper renders for them, and the
+      // default output does not repeat them. A listener is on no element, so each item keeps it.
+      const notOnRoot = (attrs?: Record<string, unknown>) => attrs && Object.fromEntries(Object.entries(attrs)
+        .filter(([name, value]) => /^on[A-Z]/.test(name) || ctx.attrs[name] !== value))
       // A standalone field the display does not show, or Drupal did not return, renders nothing, and no label.
       if (!field?.type || (standalone && missing.value)) {
         slots.default = () => []
@@ -626,7 +630,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       if (label.text && (form || label.position !== 'hidden' || label.visuallyHidden)) {
         const tag = form ? 'label' : 'span'
         slots.label = (attrs) => h(tag, {
-          ...attrs,
+          ...notOnRoot(attrs),
           // The site's class joins the label's own.
           ...classAttr([attrs?.class as string, ...classesFor(field)({ element: 'label', position: label.position })].filter(Boolean)),
           // A visually hidden label hides itself, because production loads no Druxt CSS. The site's style follows.
@@ -656,11 +660,12 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
         schema: field,
         schemaType: schemaType.value,
         lang: ctx.lang.value,
+        prefix: ctx.lang.value ? ctx.client.urlPrefix(ctx.lang.value) : undefined,
         fileUrl: fileUrl(ctx),
         siteLink,
         relationship: relationship(),
         multiple,
-        attrs,
+        attrs: notOnRoot(attrs),
         delta,
         classNames: classesFor(field),
         // The field on each item, and its delta on each item of a field that allows several values. A form's widget
@@ -702,7 +707,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
           required: !!field.required,
           describedBy,
           invalid: errors.length > 0,
-          attrs,
+          attrs: notOnRoot(attrs),
           selected: selectedOf(field, current(ctx)),
           choices: own ? own.map(({ value, label }) => ({ value, label })) : choices.value,
           readOnly: denied.value,
@@ -769,9 +774,10 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
                   return
                 }
               }
-              // Linkage is `null`, an object or an array. Any other JSON leaves the value as it was: a number, or a
-              // string such as `""`.
+              // Linkage is `null`, an object or an array of objects. Any other JSON leaves the value as it was: a
+              // number, a string such as `""`, or a list with a member that is not an object, such as `[null]`.
               if (data !== null && typeof data !== 'object') return
+              if (Array.isArray(data) && data.some((member) => typeof member !== 'object' || member === null || Array.isArray(member))) return
               ctx.model.value = { ...((ctx.model.value as object | undefined) || {}), data }
             },
           })

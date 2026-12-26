@@ -55,9 +55,10 @@ export const linksToEntity = (settings?: Record<string, unknown>): boolean => !!
  * The schema is undefined when the resource type has none for the display. When the schema filter excluded the
  * display, the display's id is given as `excluded`.
  */
-const read = async (schemaStore: ReturnType<typeof useDruxtSchemaStore>, resourceType: string | undefined, mode: string, schemaType: string, prefix?: string): Promise<{ schema?: Schema, excluded?: string }> => {
+const read = async (schemaStore: ReturnType<typeof useDruxtSchemaStore>, resourceType: string | undefined, mode: string, schemaType: string, langcode?: string): Promise<{ schema?: Schema, excluded?: string }> => {
   try {
-    return { schema: await schemaStore.get({ resourceType, mode, schemaType, prefix }) }
+    // The store turns the langcode into the prefix the site serves the language at, which keys its schemas.
+    return { schema: await schemaStore.get({ resourceType, mode, schemaType, langcode }) }
   } catch (err) {
     const failure = err as { absent?: boolean, excluded?: boolean, id?: string }
     if (!failure.absent && !failure.excluded) throw err
@@ -77,7 +78,7 @@ const read = async (schemaStore: ReturnType<typeof useDruxtSchemaStore>, resourc
  *
  * @param schemaStore - The schema store, read in setup.
  * @param field - The entity, the field and the display.
- * @param lang - The URL's language prefix, for the language's own labels and settings.
+ * @param lang - The URL's language, for the language's own labels and settings.
  */
 export async function loadFieldSchema(schemaStore: ReturnType<typeof useDruxtSchemaStore>, { type, field, mode = 'default', schemaType = 'view', display }: DruxtStandaloneField, lang?: string): Promise<DruxtStandaloneFieldData> {
   const { schema: view, excluded } = await read(schemaStore, type, mode, schemaType, lang)

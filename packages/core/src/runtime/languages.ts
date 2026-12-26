@@ -1,6 +1,8 @@
 import { computed } from 'vue'
 import type { ComputedRef } from 'vue'
-import { useState } from '#imports'
+import { ownValue } from '@druxt/client'
+import type { DruxtClient } from '@druxt/client'
+import { useNuxtApp, useState } from '#imports'
 import { languages as built } from '#druxt/languages'
 
 /** The Nuxt state that holds the site's languages, as the build read them. */
@@ -10,6 +12,8 @@ export const DRUXT_LANGUAGES_STATE = 'druxt:languages'
 export interface DruxtSiteLanguage {
   langcode: string
   prefix: string
+  /** Set on the default language, the one a request without a langcode asks for. */
+  default?: true
   /**
    * The language's label, as Drupal names it in its own language, such as `Spanish`.
    *
@@ -23,9 +27,10 @@ export interface UseDruxtLanguages {
   /** The site's languages, each with its URL prefix. */
   languages: ComputedRef<DruxtSiteLanguage[]>
   /**
-   * The langcode of the language served with no prefix, which is Drupal's default language.
+   * The langcode of the site's default language: the one a request without a langcode asks for.
    *
-   * Undefined when every language is prefixed.
+   * It is the language the build marked as the default, which is the language served with no prefix unless every
+   * language has one. Undefined when the site has no languages.
    */
   defaultLangcode: ComputedRef<string | undefined>
 }
@@ -33,8 +38,9 @@ export interface UseDruxtLanguages {
 /**
  * Gets the site's languages and their URL prefixes, as the build read them from Drupal, and the default language.
  *
- * The default language is the one served with no prefix. A page at an unprefixed path is in that language, whatever
- * the langcode of the entity it shows.
+ * The default language is the one Drupal answers an unprefixed request in. It is the language served with no prefix,
+ * unless every language has one. A page at an unprefixed path is in that language, whatever the langcode of the
+ * entity it shows.
  *
  * @example @lang ts
  * const { defaultLangcode } = useDruxtLanguages()
@@ -42,8 +48,21 @@ export interface UseDruxtLanguages {
  */
 export const useDruxtLanguages = (): UseDruxtLanguages => {
   const state = useState<DruxtSiteLanguage[]>(DRUXT_LANGUAGES_STATE, () => built)
+  // The client has the site's `prefixes` and `defaultLangcode` options over the build's list. Either can be set when
+  // the site starts, and the client's are the ones every request and link follows. So the list follows them too.
+  const site = (useNuxtApp().$druxt as DruxtClient | undefined)?.options
+  const languages = computed(() => {
+    const prefixes = site?.prefixes
+    const listed = state.value.map((language) => {
+      const prefix = ownValue(prefixes, language.langcode)
+      return typeof prefix !== 'string' || prefix === language.prefix ? language : { ...language, prefix }
+    })
+    // A language only the option names has a prefix and no entry yet.
+    const added = Object.entries(prefixes || {}).filter(([langcode, prefix]) => typeof prefix === 'string' && !state.value.some((language) => language.langcode === langcode))
+    return added.length ? [...listed, ...added.map(([langcode, prefix]) => ({ langcode, prefix }))] : listed
+  })
   return {
-    languages: computed(() => state.value),
-    defaultLangcode: computed(() => state.value.find((language) => language.prefix === '')?.langcode),
+    languages,
+    defaultLangcode: computed(() => site?.defaultLangcode || (state.value.find((language) => language.default) || languages.value.find((language) => language.prefix === ''))?.langcode),
   }
 }

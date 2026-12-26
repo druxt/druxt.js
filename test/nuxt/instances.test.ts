@@ -129,7 +129,7 @@ describe('a module without a site wrapper', () => {
 
     const classed = await mountSuspended(field({ class: 'site', id: 'body', 'data-site': 'yes' }))
     await settle(() => expect(classed.find('.druxt-field__item').exists()).toBe(true))
-    expect(classed.find('main').element.innerHTML).toBe('<div id="body" class="site"><div data-site="yes" class="druxt-field__item druxt-field__item--text druxt-field__item--text-default druxt-field__item--field-body" data-druxt-field="field_body"><p>Druxt renders Drupal.</p></div></div>')
+    expect(classed.find('main').element.innerHTML).toBe('<div id="body" class="site" data-site="yes"><div class="druxt-field__item druxt-field__item--text druxt-field__item--text-default druxt-field__item--field-body" data-druxt-field="field_body"><p>Druxt renders Drupal.</p></div></div>')
   })
 
   it('renders no DruxtWrapper instance when there is nothing to wrap, and one for what the site sets', async () => {

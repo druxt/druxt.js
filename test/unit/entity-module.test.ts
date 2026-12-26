@@ -1,10 +1,10 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadNuxt } from 'nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { druxtDefaults } from '../../packages/core/src/kit'
+import { loadNuxt } from './offline-nuxt'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -30,17 +30,23 @@ let alone: Loaded
 let withRouter: Loaded
 let reversed: Loaded
 let late: Loaded
+let inline: Loaded
+let inlineAndRoot: Loaded
 beforeAll(async () => {
   alone = await load('entity-module')
   withRouter = await load('entity-router')
   reversed = await load('entity-router-reversed')
   late = await load('entity-router-late')
+  inline = await load('entity-inline')
+  inlineAndRoot = await load('entity-inline-root')
 }, 120_000)
 afterAll(async () => {
   await alone?.nuxt.close()
   await withRouter?.nuxt.close()
   await reversed?.nuxt.close()
   await late?.nuxt.close()
+  await inline?.nuxt.close()
+  await inlineAndRoot?.nuxt.close()
 })
 
 describe('the entity module', () => {
@@ -56,6 +62,20 @@ describe('the entity module', () => {
   it('copies only the site\'s own druxt.entity into the public runtime config', () => {
     expect((alone.nuxt.options.runtimeConfig.public.druxt as Record<string, unknown>).entity).toEqual({ query: { include: ['uid'] } })
     expect((withRouter.nuxt.options.runtimeConfig.public.druxt as Record<string, unknown>)).not.toHaveProperty('entity')
+  })
+
+  // 1.x took its options with the module entry too, as `['druxt-entity', { query }]`.
+  it('reads the options given with the module entry as druxt.entity, and a baseUrl given there when the site sets none', () => {
+    const druxt = inline.nuxt.options.runtimeConfig.public.druxt as Record<string, unknown>
+    expect(druxt.entity).toEqual({ query: { include: ['field_tags'] } })
+    expect(druxt.baseUrl).toBe('https://inline.test')
+  })
+
+  it('lets an option given with the module entry win over the same key under druxt.entity, but not its baseUrl', () => {
+    const druxt = inlineAndRoot.nuxt.options.runtimeConfig.public.druxt as Record<string, unknown>
+    // The inline `query` replaces the site's whole, as 1.x's spread did, and the site's other keys stay.
+    expect(druxt.entity).toEqual({ query: { include: ['field_tags'] }, label: false })
+    expect(druxt.baseUrl).toBe('https://drupal.test')
   })
 
   it('registers its defaults, the query and the formatters empty and the label on, below Drupal and the site', () => {
@@ -148,4 +168,42 @@ describe('the entity module', () => {
     await alone.nuxt.callHook('builder:watch', 'change', server)
     expect(await read()).toBe('*')
   })
+
+  // A site or a module can register one wrapper file under two names, and Nuxt lists both.
+  it('writes what a file reads under every name it is registered as, and scans an edit again for each', async () => {
+    const wrappers = join(root, 'test/unit/fixtures/entity-module/.shared')
+    mkdirSync(wrappers, { recursive: true })
+    const shared = join(wrappers, 'DruxtEntityNodeTeaser.vue')
+    writeFileSync(shared, '<template><p>{{ entity.attributes.field_kicker }}</p></template>')
+    onTestFinished(() => rmSync(wrappers, { recursive: true, force: true }))
+    await alone.nuxt.callHook('components:extend', [
+      { pascalName: 'DruxtEntityNodeTeaser', filePath: shared },
+      { pascalName: 'DruxtEntityNodeCard', filePath: shared },
+    ] as never)
+    const template = alone.nuxt.options.build.templates.find((entry) => entry.filename === 'druxt/wrapper-fields.mjs')!
+    const read = async () => JSON.parse(String(await template.getContents!({ nuxt: alone.nuxt, app: {} as never, options: {} })).replace('export default ', ''))
+    expect(await read()).toEqual({ DruxtEntityNodeTeaser: ['field_kicker'], DruxtEntityNodeCard: ['field_kicker'] })
+    writeFileSync(shared, '<template><p>{{ entity.attributes[key] }}</p></template>')
+    await alone.nuxt.callHook('builder:watch', 'change', shared)
+    expect(await read()).toEqual({ DruxtEntityNodeTeaser: '*', DruxtEntityNodeCard: '*' })
+  })
+
+  // druxt 0.26.0 built with the languages `druxt.prefixes` names when Drupal could not be read, as the client does.
+  it('answers the date format route under each prefix druxt.prefixes sets when Drupal cannot be reached', async () => {
+    const given = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/entity-module'), ready: true, overrides: { _prepare: true, druxt: { prefixes: { en: '', es: 'spanish' } } } as Record<string, unknown> })
+    onTestFinished(() => given.close())
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new TypeError('fetch failed')
+    }))
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    const template = given.options.build.templates.find((entry) => entry.filename === 'druxt/date-format-prefixes.mjs')!
+    given.options._prepare = false
+    try {
+      expect(await template.getContents!({ nuxt: given, app: {} as never, options: {} })).toBe('export default ["spanish"]\nexport const langcodes = {"en":"","es":"spanish"}\n')
+    } finally {
+      given.options._prepare = true
+    }
+  }, 120_000)
 })

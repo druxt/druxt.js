@@ -97,7 +97,9 @@ Renders a Drupal content entity by JSON:API resource type, UUID, display mode an
 - An entity Drupal denies or does not have renders the module's error.
 - A resource type with no schema, such as `file--file`, doesn't render anything of its own. Its wrapper or template renders it.
 - A loaded entity follows the core store in the browser. A save by `DruxtEntityForm` or another editor puts the saved resource in the store. A `DruxtEntity` of it on the page then renders it, with the fields it already had.
-- An entity given through `v-model` is the parent's, and stays as given.
+- Unsaved edits stay on the entity until its `uuid` changes. A newer stored copy, a cache clear and a change of `schemaType` leave them in place.
+- `dirty`, read through a template ref, says whether the entity has unsaved edits. It is `false` for an entity given through `v-model`, whose edits are the parent's.
+- An entity given through `v-model` is the parent's, and stays as given. When the parent stops giving one, the entity is loaded by its `uuid` and follows the store.
 - The author and the date are not rendered. Drupal adds them outside the display, so the schema does not include them. A wrapper renders them from `entity`.
 
 For more details, see the [DruxtEntity component API documentation](https://druxtjs.org/api/packages/entity/runtime/components/DruxtEntity).
@@ -151,7 +153,7 @@ Renders a Drupal entity's form display, and saves the entity to Drupal as the si
 | `type`       | `string` | Required  | The JSON:API resource type. The form saves to this type's endpoint.                     |
 | `uuid`       | `string` | None      | The entity's UUID. Without one, or a `v-model` value, the form starts a new entity.     |
 | `mode`       | `string` | `default` | The Drupal form mode. A mode with no form display uses `default`.                       |
-| `schemaType` | `string` | `form`    | The display schema type.                                                                |
+| `schemaType` | `string` | `form`    | The display schema type. `view` previews the unsaved edits in the view display.         |
 | `settings`   | `object` | None      | Settings merged over `druxt.entity` and the wrapper's `druxt` settings.                 |
 | `errors`     | `array`  | None      | The JSON:API errors of the last save, as `v-model:errors`. A new array after each save. |
 
@@ -167,7 +169,15 @@ Renders a Drupal entity's form display, and saves the entity to Drupal as the si
 | `[field]` | One slot for each field in the display, named by its id. It renders the field's widget.  |
 | `buttons` | The buttons, `DruxtEntityFormButtons`.                                                   |
 
-`submit` has `undefined` when the destination staged the change elsewhere. `error` has `undefined` when no response came back.
+`submit` has `undefined` when the destination staged the change elsewhere. `error` has `undefined` when no response came back. For an empty required field, which stops the save before anything is sent, it has a document of those fields' errors.
+
+`dirty`, read through a template ref, says whether the form has unsaved edits, such as for a page's own notice:
+
+```vue
+<DruxtEntityForm ref="form" type="node--article" :uuid="uuid" />
+```
+
+It is for a form that loads its entity by `uuid`. It stays `false` for a form bound with `v-model`, whose parent has the data, and for a new entity before its first save. `useDruxtEditStore().dirty` lists the drafts with changes for any form.
 
 See [Forms](#forms) for what the form renders and how it saves.
 
@@ -186,6 +196,7 @@ Its slots are `submit`, `reset`, and `default`, which renders both.
 
 - Inside a `<form>`, the buttons submit and reset it as any button does.
 - Outside one, as in a wrapper's own layout, they call `submit()` and `reset()` from `useDruxtEntityForm()`.
+- Each button has its action as its `id`, `submit` or `reset`. A press emits `submit` or `reset` with the component's own `v-model` value, for a site's own form layout to listen for.
 
 ### DruxtRouterEntity
 
@@ -215,10 +226,13 @@ Notes on the composables:
 - `useDruxtField()`'s `items` is the value as an array. A relationship's items are `{ type, uuid, mode }`.
 - `useDruxtField({ type, uuid, field, mode, display })` loads one field of an entity, by type and UUID, in any component. See [One field, outside its entity](#one-field-outside-its-entity).
 - Outside a form, `useDruxtEntityForm()`'s actions do nothing and its refs are empty.
+- `linkTarget(uri, prefix)`, imported from `@druxt/entity/runtime`, gives where a link field's item points, as the default output links it: `{ to }` for a page of the site, `{ href }` for anything else, or `undefined` for none. A wrapper passes it the item's `resolvable_uri`, else its `uri`, and the URL prefix of the page's language, `useDruxtClient().urlPrefix(langcode)`, such as `spanish` for `es`.
 
 ## Options
 
 Set these under `druxt.entity` in `nuxt.config.ts`. `druxt.baseUrl`, the Drupal base URL, is required. Core's README has the options all Druxt modules share.
+
+Options given with the module entry, as `['@druxt/entity', { query }]`, are the same options. As in 1.x, one given there replaces the same key under `druxt.entity`. A `baseUrl` given there is used only when `druxt.baseUrl` isn't set.
 
 | Option                     | Type                     | Default                           | Description                                                                                        |
 | -------------------------- | ------------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -406,7 +420,7 @@ With `auto`, the build reads each `Druxt*` component in the site. A wrapper name
 - `fields.<name>`.
 - `related()` with a quoted name.
 
-Any other mention makes its entity request every field. Examples are `:entity` handed to a child, `entity?.attributes` with no field after it, a cast, a computed or function holding the entity, or `{{ entity }}`. A registered wrapper the build didn't read, such as a layer's, does the same.
+Any other mention makes its entity request every field. Examples are `:entity` handed to a child, `entity?.attributes` with no field after it, a cast, a computed or function holding the entity, or `{{ entity }}`. A registered wrapper the build didn't read, such as a layer's, does the same. Either one requests every field even when `fields` lists the entity's own. A map in `fields` for an included type still applies.
 
 A use of `useDruxtEntity()` that the build doesn't follow requests every field too:
 
@@ -545,7 +559,7 @@ The route's entity, the one a router page renders, gives each `h2` to `h6` in it
 
 Any other entity, such as a teaser in a list, doesn't add ids unless its `headingIds` prop is set.
 
-- It is then the root of a subtree of its own. Each id in it starts with the first part of the root's uuid, `e1e1e1e1-method`. Because of that prefix, two subtrees on one page never share an added id.
+- It is then the root of a subtree of its own. Each id in it starts with the first part of the root's uuid, `e1e1e1e1-method`. That prefix keeps the subtrees of most entities on one page apart. The same entity rendered again with `headingIds`, or an entity whose uuid starts with the same part as another's, shares their added ids. A link to one of those ids can then jump to the other.
 - An entity inside a subtree that loads on its own, such as a reference below `query.depth`, takes the subtree's prefix but not its counter.
 - An entity rendered inside another that doesn't add ids reads its own `headingIds` prop when it loads. A later change to the prop takes effect when the entity next loads.
 
@@ -619,6 +633,13 @@ export default defineNuxtConfig({
 - Drupal's own settings take precedence, because Drupal stores every setting of a display it has configured. An empty value such as `thousand_separator: ''` is a value, meaning none.
 - Defaults are for the settings a display lacks. A wrapper gets a contrib formatter's settings through `DruxtField`, and a standalone field's `display` may give only some settings.
 
+### Links on the site
+
+A link field's target is the path Drupal resolved for it, its `resolvable_uri`. A menu link reads the same value.
+
+- A path with no language prefix goes under the prefix the site serves the URL's language at, such as `/spanish` for `es`.
+- A path already under that prefix is left as Drupal wrote it. The prefix is compared decoded, so `/fran%C3%A7ais/` is under `français`.
+
 ### Files and images
 
 An image's `src` and a file's link are Drupal's file URL, resolved for the site.
@@ -629,6 +650,32 @@ An image's `src` and a file's link are Drupal's file URL, resolved for the site.
 
 Core's README has the rules.
 
+A file's link opens in the same tab, as Drupal's own file formatters render it. A wrapper for the field's formatter can render the link itself, such as `DruxtFieldFileDefault.vue` for a new tab:
+
+```vue
+<script setup lang="ts">
+const props = defineProps(druxtFieldProps)
+const { items } = useDruxtField(props)
+const fileUrl = useDruxtFileUrl()
+</script>
+
+<template>
+  <div>
+    <DruxtEntity
+      v-for="item in items"
+      :key="item.uuid"
+      :type="item.type"
+      :uuid="item.uuid"
+      v-slot="{ entity }"
+    >
+      <a :href="fileUrl(entity.attributes.uri.url).url" target="_blank" rel="noopener">{{
+        entity.attributes.filename
+      }}</a>
+    </DruxtEntity>
+  </div>
+</template>
+```
+
 ### Dates
 
 A date's time zone is the formatter's, else UTC, so the server and the browser render the same text. Drupal's empty time zone setting, which in Drupal means the site's or the user's, renders in UTC.
@@ -637,6 +684,7 @@ A date format given by name, such as `medium`, is written with Drupal's pattern 
 
 - The server reads them with the build credentials (`DRUXT_BUILD_*`) when they are set. It holds them for the process until a Druxt cache clear.
 - The browser reads that hold through the site's `/api/_druxt/date-formats/<prefix>` route, and never reads Drupal. That way, a page reached by client navigation renders the same patterns.
+- The route is public. It gives each format's machine name and pattern alone, and no other attribute the build's account may read.
 - The route answers for the site's languages, read at build, and `-` for no prefix.
 - When the build's sign-in fails, the server reads as a visitor and tries to sign in again after a minute. A failed read is retried after a minute too.
 - Without the patterns, `short`, `medium` and `long` use `Intl` styles in the URL's language: a short, medium or full date with a short time. Development logs a note.
@@ -670,6 +718,7 @@ A field's output is block level, a `<div>` or a `<ul>`, so a wrapper must not pu
 ### Empty and denied values
 
 - An empty field doesn't render in a view, and neither does its label. That holds standalone or inside an entity, and for a reference or not. Drupal answers an empty reference with `data: null`, so the emptiness is known before the field renders.
+- A value of `false` or `0` is not empty, as in Drupal. An unchecked boolean renders its off label, and a zero renders `0`.
 - A field with no formatter or widget, such as `links`, doesn't render anything.
 - An item that doesn't render anything isn't given an `<li>`. A reference, image or file whose entity Drupal denies or doesn't have is one such item. When no item renders, the field renders no `<ul>`.
 - Inside a `DruxtEntity`, the entity's request includes the references its display renders. Drupal then lists the denied ones in `meta.omitted`, and gives a deleted one the id `missing`. The field leaves those out before it renders: no element for a denied item, and no label when every item is denied or missing.
@@ -855,6 +904,12 @@ What doesn't render, and what fails:
 
 `DruxtEntityForm` renders a form display and saves the entity. The form keeps its edits in the entity's draft in the edit store, `useDruxtEditStore()`. That way, an inline editor's change to a field shows in the form, and the form's change shows in the editor. See [Editing](#editing).
 
+A loaded form follows the core store in the browser, as `DruxtEntity` does:
+
+- A newer copy the store gets, such as from another reader, shows while the form has no unsaved edits. An unsaved edit stays over it.
+- After a cache clear, such as a sign-in's, the form reads the entity again as the visitor now is. It keeps its draft's edits, and renders the error when Drupal refuses the read.
+- A form the parent gives a `v-model` value is left alone.
+
 ### The request a save sends
 
 Without a `uuid` or a `v-model` value, the form starts a new entity. Submitting saves it through the Druxt client.
@@ -866,7 +921,7 @@ Without a `uuid` or a `v-model` value, the form starts a new entity. Submitting 
 - It saves to its `type`'s endpoint. A `v-model` of another type is never saved, and development logs `DRUXT_E04001` naming both types.
 - Without a form display, it renders no buttons and saves nothing.
 
-The form sets `novalidate` and checks required fields itself when it's submitted. That way, a required control the browser can't show, such as one in a closed `<details>`, never stops the save without a message. An empty required field gets Drupal's message, such as `Title field is required.`, at its widget, and nothing is sent.
+The form sets `novalidate` and checks required fields itself when it's submitted. That way, a required control the browser can't show, such as one in a closed `<details>`, never stops the save without a message. An empty required field gets Drupal's message, such as `Title field is required.`, at its widget, and nothing is sent. The form emits `error` with those errors in a document, `{ errors }`, as a refused save does.
 
 ### After a save
 
@@ -1136,7 +1191,7 @@ The tables are checked against core's plugin list and Umami's, so a plugin missi
 
 The server sends each resource once, in the core store's state.
 
-- A `DruxtEntity`'s own state holds its entity by type, id and language prefix, and its schema by id. The browser reads both from the stores when it hydrates.
+- A `DruxtEntity`'s own state holds its entity by type, id and language prefix, and its schema by id. The schema is the language's own, kept under the URL prefix the site serves the language at, such as `spanish` for `es`. The browser reads both from the stores when it hydrates.
 - An entity from `v-model` goes as a copy, because the store doesn't hold it. So does a form's entity, with its edits.
 - A prerendered page sends the copies too, because the payload a static site loads on client navigation has no store in it.
 
@@ -1182,6 +1237,16 @@ For more details, see the [Druxt Router module](https://druxtjs.org/modules/rout
 - A `query.bypassCache` function is called with the Nuxt app, not the Nuxt context.
 - The display's schema comes from the schema store, which the build fills. It never comes from a fetch of the module's own.
 - An entity Drupal denies renders the error. In 1.x a quiet empty component hid the cause.
+- A link field's external URL and a file's link open in the same tab, unless Drupal's formatter sets a target. 1.x always opened them in a new tab. To keep that for a link field, tick "Open link in new window" on its formatter in Drupal's Manage display. For a file, render the link in a field wrapper, as [Files and images](#files-and-images) shows.
+- A field whose value is `false` or `0` renders in a view, as in Drupal. 1.x left it out as empty. To hide one, set the field to hidden in Drupal's Manage display, or leave it out in a wrapper.
+- `DruxtField`'s `options` prop, deprecated in 0.5.0 with no effect, is gone. A site that still passes one gets it as an attribute on the field's element, so drop it.
+- A template ref to a `DruxtEntityForm` has `dirty` alone. `onSubmit()` and `onReset()` are `submit()` and `reset()` from `useDruxtEntityForm()` in a component inside the form, and `storedEntity` is the store's copy, `useDruxtStore().peekResource()`.
+- A routed entity whose bundle has no `full` display renders the `default` display, and names its wrappers from `default`, such as `DruxtEntityNodePageDefault`. 1.x named them from the mode asked for, and its 0.23.0 release told sites to name the wrapper `DruxtEntityNodePageFull`. Rename such a wrapper, and declare a `mode` prop in it to tell a router page from a listed one.
+- On a static build, an entity is not read again in the browser when the page mounts, with `query.bypassCache` or without. 1.x read each one again, so a generated page beside a live Drupal could show Drupal's current copy. A static build renders what the build read. For content newer than the build, serve the site with Nuxt's server.
+- A resource type with no schema doesn't render anything of its own, in development too. 1.x showed the resource in a development panel. Its wrapper or template renders it.
+- A plain string, a number and a raw `value` render as text, where 1.x wrote them into the page as HTML. A text field's processed HTML still renders as HTML.
+- A view's label is `<span>Label</span>`, where 1.x wrote `<strong>Label:</strong>`. A field wrapper can render the label another way.
+- Reset on a form given a value puts the value back as it was given. 1.x left the parent's edits in it.
 
 ## Links
 

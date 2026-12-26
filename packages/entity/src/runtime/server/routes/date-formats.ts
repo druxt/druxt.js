@@ -17,8 +17,9 @@ import { dateFormatPrefix } from '../utils/prefixes'
  *   formats.
  * - A name the site has no language for is not found, and nothing is read.
  *
- * The formats come from the process's hold. Each format is its type, id and attributes only, so no backend URL
- * reaches the browser.
+ * The formats come from the process's hold, which reads them with the build's credentials. Each format is its type, id,
+ * machine name and pattern only, what the formatters read. So no backend URL reaches the browser, and no other
+ * attribute the build may read and a visitor may not.
  *
  * The response is revalidated by its ETag each time, so a cache clear shows at once.
  */
@@ -28,7 +29,11 @@ export default defineEventHandler(async (event) => {
   if (prefix === undefined) throw createError({ statusCode: 404, statusMessage: 'Not Found' })
   let formats
   try {
-    formats = (await useDateFormatHold().get(prefix)).map(({ type, id, attributes }) => ({ type, id, attributes }))
+    // Only what the formatters read goes: the format's machine name and its pattern.
+    formats = (await useDateFormatHold().get(prefix)).map(({ type, id, attributes }) => {
+      const { drupal_internal__id: name, pattern } = (attributes || {}) as { drupal_internal__id?: unknown, pattern?: unknown }
+      return { type, id, attributes: { ...(name !== undefined ? { drupal_internal__id: name } : {}), ...(pattern !== undefined ? { pattern } : {}) } }
+    })
   } catch {
     throw createError({ statusCode: 502, statusMessage: 'Bad Gateway' })
   }

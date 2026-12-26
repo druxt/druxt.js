@@ -57,14 +57,18 @@ The module installs the wildcard route, so every path that has no page of its ow
 
 ## Options
 
-Set these under `druxt.router` in `nuxt.config.ts`.
+Set these under `druxt.router` in `nuxt.config.ts`, such as `druxt: { router: { canonical: false } }`.
 
-| Option              | Type      | Default                   | Description                                                                                                                           |
-| ------------------- | --------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `router.canonical`  | `boolean` | `true`                    | Whether to emit the page's canonical link. See [Canonical link](#canonical-link).                                                     |
-| `router.middleware` | `boolean` | `true`                    | Whether to run the `druxt-router` route middleware, which handles route errors and redirects.                                         |
-| `router.pages`      | `boolean` | `true` if `pages/` exists | Whether to keep the pages of the Nuxt `pages/` directory. A page a module registers, such as core's sign-in page, is kept either way. |
-| `router.wildcard`   | `boolean` | `true`                    | Whether to install the wildcard route.                                                                                                |
+The `modules` entry takes the same options, as 1.x's did: `['@druxt/router', { wildcard: false }]`. Where both set an option, the entry's is used. A `baseUrl` in the entry is Drupal's base URL, and is used only when `druxt.baseUrl` is not set.
+
+| Option       | Type      | Default                   | Description                                                                                                                           |
+| ------------ | --------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `canonical`  | `boolean` | `true`                    | Whether to emit the page's canonical link. See [Canonical link](#canonical-link).                                                     |
+| `middleware` | `boolean` | `true`                    | Whether to run the `druxt-router` route middleware, which handles route errors and redirects.                                         |
+| `pages`      | `boolean` | `true` if `pages/` exists | Whether to keep the pages of the Nuxt `pages/` directory. A page a module registers, such as core's sign-in page, is kept either way. |
+| `wildcard`   | `boolean` | `true`                    | Whether to install the wildcard route.                                                                                                |
+
+`middleware` is off for any value that is set and falsy, as on 1.x: `false`, or the `0` that an environment variable gives.
 
 The module installs [`@druxt/core`](https://druxtjs.org/modules/core), and uses its options:
 
@@ -95,6 +99,7 @@ Reading settings at runtime:
 
 - A route to a content entity renders `DruxtEntity`, from `@druxt/entity`.
 - A Drupal Views page route renders `DruxtView`, from `@druxt/views`.
+- The router installs neither of those modules. Each adds the wrapper the route renders through, `DruxtRouterEntity` or `DruxtRouterView`, and `@druxt/site` installs both. Install one of them, or give the site a wrapper of its own: otherwise the wildcard route's page is empty for that route in production. A `DruxtRouter` given its own default slot renders that slot instead.
 - For a route error, the wrapper's default slot holds the error's status and message.
 - The page title is the route's label.
 - The title and the canonical link are the page's. A `DruxtRouter` given a `path` that is not the page's own sets neither, and renders that route as a part of the page.
@@ -206,12 +211,13 @@ const { entity } = useDruxtRouterEntity(props)
 | `setRedirect(redirect)`     | Sets the active redirect.                                               | Nothing                                      |
 | `flushRoutes({ path? })`    | Removes one route from the cache, or every route.                       | Nothing                                      |
 
-A `DruxtRouter` on the page resolves its route again when the store's copy of it is flushed, as a sign-out does through the Druxt store's `clearCache()`. It keeps its page until Drupal answers. A router given its route by `v-model` asks nothing.
+A `DruxtRouter` on the page resolves its route again when the store's copy of it is flushed, as a sign-out does through the Druxt store's `clearCache()`. It keeps its page until Drupal answers. A flush while the router's own lookup is out is followed too: the router asks again once that lookup answers. A router given its route by `v-model` asks nothing.
 
 - The cache keys a route by its pathname. `/about?page=2`, `/about/` and `/about` are one route and one request.
 - A stored route holds pathnames only. Decoupled Router's JSON:API links and the entity's canonical URL on the backend are not kept.
 - `get()` returns `{ error, route }` for a route error with a status code, such as a 403 or a 404, and doesn't set an active route.
 - A failed lookup is cached only when Drupal answered with a 4xx. Any other failure is tried again on the next read.
+- A Drupal without Decoupled Router answers every lookup with a 404 page of its own. The route error is then a plain `Not Found`, and the router logs a warning to check that the module is installed.
 
 ## The wildcard route and your pages
 
@@ -236,21 +242,46 @@ On a static build, in `druxt.static` mode, the middleware also reads the prerend
 - A redirect page in the manifest, such as the front page's alias, is followed with no request to Drupal.
 - A page the build didn't generate answers 404, also with no request to Drupal.
 - With `druxt.static.hybrid`, the middleware asks Drupal about such a page instead. This is for a static site beside a live Drupal. It answers 404 when Drupal can't be reached.
+- The middleware asks Drupal, even without `hybrid`, when it can't read the manifest, and for a generated page whose payload has no route. When Drupal can't be reached, such a navigation shows the error of that request, where a page missing from the manifest answers 404.
 
-With `hybrid`, the browser asks Drupal at `druxt.baseUrl`. A static build has no server of its own for `druxt.proxy.api` to run on. Leave that option off, or have the static host pass `/jsonapi` and `/router/translate-path` on to Drupal.
+With `hybrid`, the browser asks Drupal at `druxt.baseUrl`. A static build has no server of its own for `druxt.proxy.api` to run on. Leave that option off, or have the static host pass the JSON:API endpoint and `/router/translate-path` on to Drupal. The endpoint is `druxt.endpoint`, `/jsonapi` by default. Pass both under each language's prefix too, such as `/es/jsonapi` and `/es/router/translate-path`, as the router asks under a path's prefix.
 
 ## The front page and languages
 
 The front page has one URL. It is its language's prefixed root, `/en` on a site that serves English under `/en`, and `/` where the language has no prefix. Its alias, such as `/node`, redirects there with a 301. A static build writes the alias as a redirect page.
 
+A language Drupal gained since the build is reached under its langcode: the site's prefixes lack it, so its front page is `/<langcode>`. Its pages have no route or proxied path of their own until the next build. The router reads the prefixes the client has, which are the build's with `druxt.prefixes` over them.
+
 The router module reads the language prefixes from Drupal at build, and adds a route for each language that has a prefix:
 
 - When Drupal refuses a production build's read, such as with the wrong build credentials, the build stops with core's `DRUXT_E01008`.
-- When Drupal can't be reached, the build warns once and builds the wildcard route alone.
+- When Drupal can't be reached, the build warns once and builds the routes for the languages `druxt.prefixes` sets, or the wildcard route alone.
 - Any failure in development does the same.
 - With `druxt.router.wildcard` off, the module doesn't add routes. It still reads the prefixes, for the proxy and the front page's home path.
+- A language's route, `druxt-router__<langcode>`, takes its front page as well. 1.x added a second route for the front page, `druxt-router__<langcode>__home`. Link to `druxt-router__<langcode>` in its place.
 
 A path under a language's prefix is resolved under that prefix: `/es/recipes` asks Drupal at `/es/router/translate-path`. Decoupled Router resolves an unprefixed request in the default language. Asked under the prefix, Drupal answers in the path's own language, which covers its redirects and its labels. `router.pathPrefix(path)` gives the prefix a path starts with.
+
+### With an i18n module
+
+On a Druxt page, Drupal decides the language. An i18n module, such as [`@nuxtjs/i18n`](https://i18n.nuxtjs.org), is for your own pages and interface strings.
+
+1.x added its routes once every module was set up, so a module that rewrites the routes never saw them. Druxt 2 adds them in Nuxt's `pages:extend` hook. Nuxt runs that hook's handlers in the order the modules are set up, which is the order of `modules`, and runs `pages:resolved` after them all:
+
+- A module listed before the Druxt modules receives the pages without Druxt's routes in `pages:extend`.
+- A module listed after them receives Druxt's routes too. One that adds a language prefix to every page it receives moves the wildcard route under each prefix.
+- A module that changes the pages in `pages:resolved` receives Druxt's routes in any order.
+
+List the i18n module before the Druxt modules, then check the routes the site ends with. `useRouter().getRoutes()` lists them. A right result has `druxt-router` once, at `/:pathMatch(.*)*`, and one `druxt-router__<langcode>` for each language under a prefix, at Drupal's prefix. Druxt's own tests run no i18n module, so make this check again when you upgrade either. If the routes are under the i18n module's prefixes, use that module's own setting for a page it is to leave alone.
+
+Set the i18n module to agree with Drupal:
+
+- Druxt's routes are at the prefixes Drupal serves, such as `/spanish` for `es`. An i18n module that builds a language's URL from its locale code puts your own pages at `/es`. For one prefix, make Drupal's prefix the langcode.
+- Leave the default language without a prefix when Drupal serves it without one.
+- A language's route is `druxt-router__<langcode>`, with `__` before the langcode. An i18n module that puts a separator in its own route names needs a different one.
+- `DruxtRouter` sets the page's canonical link. An i18n module does not know Drupal's translated paths, so leave its own canonical and alternate links off on a Druxt page.
+
+On a Druxt page, read the language from the route. `useRoute().meta.langcode` is the langcode on a language's route, and the wildcard route has none.
 
 ## Canonical link
 
@@ -261,6 +292,13 @@ A path under a language's prefix is resolved under that prefix: `/es/recipes` as
 - `druxt.siteUrl` is the production setting. A production server logs a warning while it is unset.
 - The request's origin is the fallback for development. It follows the `X-Forwarded-Host` and `X-Forwarded-Proto` headers only with `druxt.proxy.trustForwarded`, which is for a front proxy that sets them. Any client can send those headers.
 - `siteUrl` is also the answer for a host that builds the production branch under another origin, such as a branch-deploy URL. Without it, that origin would be published as the canonical.
+
+## Coming from 1.x
+
+- The Storybook integration is gone. 1.x added `DruxtRouter` stories to Nuxt Storybook. In development, the Route section of the Druxt tools shows the path, the entity Drupal resolved it to and the language prefix.
+- The wildcard route's `params.pathMatch` is an array of the path's segments, as Vue Router gives a parameter that repeats. 1.x gave one string. Read `useRoute().path` for the whole path.
+- A module listed after the Druxt modules receives Druxt's routes. See [With an i18n module](#with-an-i18n-module).
+- A route has one clean path, its `resolvedPath`, which the redirect and the canonical link both read. A route type of your own with no `canonical` has the path Decoupled Router resolved there. Its route redirects to that path, as a route of the default types does. On 1.x such a route did not redirect.
 
 ## Deprecations
 

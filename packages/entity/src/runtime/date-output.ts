@@ -118,11 +118,12 @@ const offsetText = (minutes: number, colon: boolean): string =>
   `${minutes < 0 ? '-' : '+'}${pad(Math.trunc(Math.abs(minutes) / 60))}${colon ? ':' : ''}${pad(Math.abs(minutes) % 60)}`
 
 // Month and day names by language and style, as Intl gives them. Each name is read from a fixed UTC date, so no zone
-// changes it.
+// changes it. The calendar is the Gregorian one, as PHP's are and as the day and the year are, whatever the language's
+// own calendar is, such as Persian for `fa`.
 const names = (lang: string, kind: 'month' | 'weekday', style: 'long' | 'short', index: number): string => {
   // 2001-01-01 was a Monday. Weekday index 0 is Sunday, as in PHP's `w`.
   const date = kind === 'month' ? Date.UTC(2001, index, 1) : Date.UTC(2001, 0, index === 0 ? 7 : index)
-  return new Intl.DateTimeFormat(lang, { [kind]: style, timeZone: 'UTC' }).format(date)
+  return new Intl.DateTimeFormat(lang, { [kind]: style, timeZone: 'UTC', calendar: 'gregory' }).format(date)
 }
 
 const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0

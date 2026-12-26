@@ -50,7 +50,10 @@ export default defineComponent({
      * <Druxt module="entity" :props-data="{ type: 'node--article', uuid, mode: 'teaser' }" />
      */
     propsData: { type: Object as PropType<Record<string, unknown>>, default: () => ({}) },
-    /** The module's own `wrapper` option. The module's default applies when this is not set. */
+    /**
+     * The module's own `wrapper` option. The module's default applies when this is not set. A `wrapper` in `propsData`
+     * is used in its place, as in 1.x.
+     */
     inner: { type: [Object, Boolean] as PropType<WrapperOption | boolean>, default: undefined },
     /** An element around the module, as `{ component, propsData }`. None by default. */
     wrapper: { type: [Object, Boolean] as PropType<{ component?: string, propsData?: Record<string, unknown> } | boolean>, default: false },
@@ -79,9 +82,9 @@ export default defineComponent({
 
     const model = this.modelValue
     const module = h(component as Component, {
+      ...(this.inner === undefined ? {} : { wrapper: this.inner }),
       ...this.propsData,
       ...this.$attrs,
-      ...(this.inner === undefined ? {} : { wrapper: this.inner }),
       ...(model === undefined ? {} : { modelValue: model }),
       'onUpdate:modelValue': (value: unknown) => this.$emit('update:modelValue', value),
     }, this.$slots)

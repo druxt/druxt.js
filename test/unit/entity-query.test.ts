@@ -59,11 +59,11 @@ describe('getQuery()', () => {
 })
 
 describe('isEmpty()', () => {
-  it.each([undefined, null, '', [], { data: [] }, { data: null }])('is true for %j', (value) => {
+  it.each([undefined, null, '', [], { data: [] }, { data: null }, { value: '', processed: '', summary: '' }, { value: null }, [{ value: '', processed: '' }, { value: '' }]])('is true for %j', (value) => {
     expect(isEmpty(value)).toBe(true)
   })
 
-  it.each([0, false, 'a', ['a'], { data: [{ id: 'a' }] }, { data: { id: 'a' } }, { value: 'a' }])('is false for %j', (value) => {
+  it.each([0, false, 'a', ['a'], { data: [{ id: 'a' }] }, { data: { id: 'a' } }, { value: 'a' }, { value: 0 }, { value: '', processed: '<p>Rendered</p>' }, { value: '', summary: 'A summary' }, [{ value: '' }, { value: 'a' }]])('is false for %j', (value) => {
     expect(isEmpty(value)).toBe(false)
   })
 })

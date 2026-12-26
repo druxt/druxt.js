@@ -599,8 +599,9 @@ export interface DruxtAnchoredElement {
 /**
  * Reads the anchors of an element and the elements around it.
  *
- * It reads the nearest entity's id, type and language, and the nearest field and item. So a click anywhere inside a
- * rendered field names its draft.
+ * It reads the nearest entity's id, type and language, and the nearest field and item of that entity. So a click
+ * anywhere inside a rendered field names its draft. A field or an item of another entity around it, such as the
+ * parent's item that a referenced entity is rendered in, is not read.
  *
  * @param element - The element, such as an event's target.
  * @returns The anchors, for `findDraft()` or `findAnchor()`.
@@ -611,9 +612,14 @@ export interface DruxtAnchoredElement {
 export function anchorOf(element: DruxtAnchoredElement | null | undefined): DruxtAnchorDescriptor {
   if (!element || typeof element.closest !== 'function') return {}
   const entity = element.closest(`[${ENTITY}]`)
-  const field = element.closest(`[${FIELD}]`)
-  const item = element.closest(`[${DELTA}]`)
-  const delta = item?.getAttribute(DELTA)
+  // A field or an item counts only inside the entity found, and not around it, as a parent's item is around an
+  // entity it references. An entity's root that is itself a parent's item names no item of its own.
+  const own = (found: DruxtAnchoredElement | null): DruxtAnchoredElement | null =>
+    found && found.closest(`[${ENTITY}]`) === entity && !(found === entity && found.getAttribute(DELTA) !== null) ? found : null
+  const field = own(element.closest(`[${FIELD}]`))
+  const item = field ? own(element.closest(`[${DELTA}]`)) : null
+  // An item names its field too, and counts only for the field found.
+  const delta = item && item.getAttribute(FIELD) === field!.getAttribute(FIELD) ? item.getAttribute(DELTA) : null
   return {
     ...(entity ? { entity: entity.getAttribute(ENTITY) || undefined, type: entity.getAttribute(TYPE) || undefined, langcode: entity.getAttribute(LANGCODE) || undefined } : {}),
     ...(field ? { field: field.getAttribute(FIELD) || undefined } : {}),

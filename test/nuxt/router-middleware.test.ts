@@ -42,6 +42,20 @@ describe('the route middleware', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  // A link or a static host can add a trailing slash. Nuxt loads the one payload for both spellings of the path, and
+  // the route in it is under the path without the slash.
+  it('resolves a route from the payload at the page\'s path with a trailing slash, asking Drupal nothing', async () => {
+    const route = { component: 'druxt-entity', isHomePath: false, label: 'Prerendered', resolvedPath: '/static/slash', props: {} }
+    loadPayload.mockResolvedValueOnce({ data: { 'druxt:route:/static/slash': route } })
+    const fetch = vi.fn(async () => { throw new Error('The backend is blocked.') })
+    vi.stubGlobal('fetch', fetch)
+    const page = { fullPath: '/static/slash/?page=2', path: '/static/slash/' } as Parameters<typeof middleware>[0]
+    expect(await middleware(page, page)).toBeUndefined()
+    expect(loadPayload).toHaveBeenCalledWith('/static/slash/')
+    expect(fetch).not.toHaveBeenCalled()
+    expect(useDruxtRouterStore(useNuxtApp().$pinia).route).toEqual(route)
+  })
+
   // The store keys a route by its pathname alone, so a query string or a trailing slash names the route it holds.
   it('answers a path with a query string and a trailing slash from the store, reading no payload', async () => {
     const store = useDruxtRouterStore(useNuxtApp().$pinia)
@@ -67,6 +81,15 @@ describe('the route middleware', () => {
 
   it('does nothing when druxt.router.middleware is false', async () => {
     useState<Record<string, unknown>>(DRUXT_SETTINGS_DRUPAL_KEY('default')).value = { router: { middleware: false } }
+    const get = vi.spyOn(useDruxtRouterStore(useNuxtApp().$pinia), 'get').mockResolvedValue({} as never)
+    expect(await middleware(to, to)).toBeUndefined()
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  // 1.x turned the middleware off for any value that is set and falsy. An environment variable gives `0`, and so can
+  // a setting Drupal publishes.
+  it.each([0, '', null])('does nothing when druxt.router.middleware is %j, as when it is false', async (value) => {
+    useState<Record<string, unknown>>(DRUXT_SETTINGS_DRUPAL_KEY('default')).value = { router: { middleware: value } }
     const get = vi.spyOn(useDruxtRouterStore(useNuxtApp().$pinia), 'get').mockResolvedValue({} as never)
     expect(await middleware(to, to)).toBeUndefined()
     expect(get).not.toHaveBeenCalled()

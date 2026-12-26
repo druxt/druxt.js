@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildRead, createBuildClient, getLanguagePrefixes, getLanguages } from '../../packages/core/src/module'
+import { buildRead, createBuildClient, defaultLangcodeOf, getLanguagePrefixes, getLanguages, optionLanguages } from '../../packages/core/src/module'
 import type { DruxtOptions } from '../../packages/core/src/module'
 
 // The build's warnings, as core logs them.
@@ -29,16 +29,22 @@ interface StubOptions {
   decoupled?: Record<string, string>
   /** The path Drupal serves JSON:API at, `/jsonapi` unless the site moved it. */
   endpoint?: string
+  /**
+   * Indexes that Drupal's Dynamic Page Cache answers with another prefix's links, by the prefix asked:
+   * `{ es: '' }` gives `/es/jsonapi` the links of `/jsonapi`, still in Spanish.
+   */
+  cachedAs?: Record<string, string>
 }
 
 /**
  * A Drupal whose default language is `defaultLangcode`, under `defaultPrefix`, and whose other languages answer under
  * their langcode only when listed in `prefixed`. It issues a token to any client credentials.
  */
-const stubDrupal = (base: string, { defaultLangcode = 'en', defaultPrefix = '', langcodes = ['en', 'es', 'und', 'zxx'], prefixed = ['es'], contentLanguage = true, unreachable = [], listed = true, labels = {}, decoupled, endpoint = '/jsonapi' }: StubOptions = {}) => {
+const stubDrupal = (base: string, { defaultLangcode = 'en', defaultPrefix = '', langcodes = ['en', 'es', 'und', 'zxx'], prefixed = ['es'], contentLanguage = true, unreachable = [], listed = true, labels = {}, decoupled, endpoint = '/jsonapi', cachedAs = {} }: StubOptions = {}) => {
   const fetchMock = vi.fn(async (input: string, _init?: RequestInit) => {
     const url = new URL(input)
-    const path = url.pathname.slice(new URL(base).pathname.replace(/\/$/, '').length)
+    // A request writes a prefix such as `français` percent-encoded. The stub reads it as Drupal does, decoded.
+    const path = decodeURI(url.pathname).slice(new URL(base).pathname.replace(/\/$/, '').length)
     const reply = (body: unknown, langcode?: string) => new Response(JSON.stringify(body), {
       status: 200,
       headers: { 'content-type': 'application/vnd.api+json', ...(langcode && contentLanguage ? { 'content-language': langcode } : {}) },
@@ -49,16 +55,22 @@ const stubDrupal = (base: string, { defaultLangcode = 'en', defaultPrefix = '', 
       return reply({ data: { type: 'decoupled-settings', id: 'decoupled-settings', attributes: { consumer: null, settings: { 'language.negotiation': { url: { source: 'path_prefix', prefixes: decoupled } } } } } })
     }
     const at = defaultPrefix ? `/${defaultPrefix}` : ''
-    if (path === endpoint) {
-      const links = { self: { href: `${base}${at}${endpoint}` }, ...(listed ? { [type]: { href: `${base}${at}${endpoint}/configurable_language/configurable_language` } } : {}) }
-      return reply({ links }, defaultLangcode)
+    // The index asked at a prefix, with its own links or with those of the prefix the cache answers it with.
+    const indexAt = (asked: string) => {
+      const named = Object.hasOwn(cachedAs, asked) ? cachedAs[asked]! : asked
+      const under = `${base}${named ? `/${named}` : ''}${endpoint}`
+      return { links: { self: { href: under }, ...(listed ? { [type]: { href: `${under}/configurable_language/configurable_language` } } : {}) } }
     }
-    if (path === `${at}${endpoint}/configurable_language/configurable_language`) {
+    // Drupal answers an unprefixed request in the default language, and its index names that language's prefix.
+    if (path === endpoint) return reply(Object.hasOwn(cachedAs, '') ? indexAt('') : indexAt(defaultPrefix), defaultLangcode)
+    // The default language answers at its own prefix too, in that language.
+    if (defaultPrefix && path === `${at}${endpoint}`) return reply(indexAt(defaultPrefix), defaultLangcode)
+    if ([defaultPrefix, ...prefixed].some((prefix) => path === `${prefix ? `/${prefix}` : ''}${endpoint}/configurable_language/configurable_language`)) {
       return reply({ data: langcodes.map((langcode) => ({ type, id: langcode, attributes: { drupal_internal__id: langcode, ...(labels[langcode] ? { label: labels[langcode] } : {}) } })), links: {} })
     }
     const match = path.endsWith(endpoint) ? /^\/([^/]+)$/.exec(path.slice(0, -endpoint.length)) : null
     if (match && unreachable.includes(match[1]!)) throw new TypeError('fetch failed')
-    if (match && prefixed.includes(match[1]!)) return reply({ links: { self: { href: `${base}${path}` } } }, match[1])
+    if (match && prefixed.includes(match[1]!)) return reply({ links: { self: { href: indexAt(match[1]!).links.self.href } } }, match[1])
     return new Response('{}', { status: 404 })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -105,6 +117,54 @@ describe('getLanguages()', () => {
   it('takes the option over a prefix Drupal publishes too', async () => {
     stubDrupal('https://over.test', { prefixed: [], decoupled: { en: '', es: 'spanish' } })
     expect(await getLanguages({ ...options('https://over.test'), prefixes: { es: 'hispanic' } })).toEqual([{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'hispanic' }])
+  })
+
+  // Drupal's Dynamic Page Cache can answer one language's index with the links of another's, when the default
+  // language has no prefix. 0.26.0 read each prefix from the language Drupal answers in, and not from those links.
+  it('reads each prefix from an index cached with another prefix\'s links, and warns nothing', async () => {
+    warn.mockClear()
+    // The unprefixed index with the links of /es/jsonapi, and /es/jsonapi with those of the unprefixed one.
+    stubDrupal('https://cached.test', { cachedAs: { '': 'es', es: '' } })
+    expect(await getLanguages(options('https://cached.test'))).toEqual([{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'es' }])
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('reads the default language\'s published prefix over the link of a cached index', async () => {
+    // Decoupled settings publish the prefixes, and only the unprefixed index has another prefix's links.
+    stubDrupal('https://cached-published.test', { cachedAs: { '': 'es' }, decoupled: { en: '', es: 'es' } })
+    expect(await getLanguages(options('https://cached-published.test'))).toEqual([{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'es' }])
+  })
+
+  it('takes the default language\'s prefix as Drupal publishes it, not as the index\'s link encodes it', async () => {
+    stubDrupal('https://published-default.test', { defaultLangcode: 'fr', defaultPrefix: 'français', langcodes: ['fr', 'en'], prefixed: ['en'], decoupled: { fr: 'français', en: 'en' } })
+    expect(await getLanguages(options('https://published-default.test'))).toEqual([{ langcode: 'fr', prefix: 'français', default: true }, { langcode: 'en', prefix: 'en' }])
+  })
+
+  it('trusts a language\'s own index link only when Drupal names no language in its answer', async () => {
+    warn.mockClear()
+    // No `Content-Language`: Spanish answers at /es/jsonapi with its own link. English, the default, is not known.
+    stubDrupal('https://headerless.test', { contentLanguage: false })
+    expect(await getLanguages(options('https://headerless.test'))).toEqual([{ langcode: 'en', prefix: 'en' }, { langcode: 'es', prefix: 'es' }])
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]![0]).toContain('\'en\'')
+  })
+
+  // The read asks Drupal where each language is served. It never goes through the site's own map, which is partial
+  // until the read is done.
+  it('reads the languages under no prefix of the site\'s own, with a partial prefixes option and a default language', async () => {
+    const fetchMock = stubDrupal('https://partial.test', { prefixed: [], decoupled: { en: '', es: 'spanish' } })
+    const given = { ...options('https://partial.test'), prefixes: { en: '' }, defaultLangcode: 'es' }
+    expect(await getLanguages(given)).toEqual([{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'spanish' }])
+    expect(fetchMock.mock.calls.map(([input]) => new URL(input).pathname).filter((path) => path.startsWith('/es/'))).toEqual([])
+  })
+
+  // 0.26.0 kept a language only the option names. The client's map has it too, so its requests go under that
+  // prefix, and the prefix needs a route and a proxied path.
+  it('adds a language only the prefixes option names, after the ones Drupal lists', async () => {
+    stubDrupal('https://added.test')
+    const given = { ...options('https://added.test'), prefixes: { fr: 'francais' } }
+    expect(await getLanguages(given)).toEqual([{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'es' }, { langcode: 'fr', prefix: 'francais' }])
+    expect(await getLanguagePrefixes(given)).toEqual(['/es', '/francais'])
   })
 
   it('reads each language\'s label, for a language switcher', async () => {
@@ -300,5 +360,49 @@ describe('getLanguages()', () => {
     })
     expect(await getLanguages(options('https://concurrent.test'))).toHaveLength(4)
     expect(most).toBe(3)
+  })
+})
+
+// 0.26.0 used the `prefixes` option alone when Drupal could not be read, and took the default language from it.
+describe('optionLanguages()', () => {
+  it('lists the languages the prefixes option names, the one with no prefix as the default', () => {
+    expect(optionLanguages({ prefixes: { en: '', es: 'spanish' } })).toEqual([{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'spanish' }])
+  })
+
+  it('marks the language the defaultLangcode option names, over the one with no prefix', () => {
+    expect(optionLanguages({ prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' })).toEqual([{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'es', default: true }])
+    expect(optionLanguages({ prefixes: { en: 'en', es: 'es' } })).toEqual([{ langcode: 'en', prefix: 'en' }, { langcode: 'es', prefix: 'es' }])
+  })
+
+  it('lists none without the option, and leaves out a value that is not a string', () => {
+    expect(optionLanguages({})).toEqual([])
+    expect(optionLanguages({ prefixes: { en: '', es: 1, fr: null } as unknown as Record<string, string> })).toEqual([{ langcode: 'en', prefix: '', default: true }])
+  })
+})
+
+describe('defaultLangcodeOf()', () => {
+  const prefixed = [{ langcode: 'en', prefix: 'en', default: true as const }, { langcode: 'es', prefix: 'es' }]
+
+  it('takes the language Drupal answers an unprefixed request in, beside a partial prefixes option', () => {
+    expect(defaultLangcodeOf({ prefixes: { es: 'espanol' } }, [{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'espanol' }, { langcode: 'fr', prefix: 'fr' }])).toBe('en')
+  })
+
+  it('takes the language the prefixes option gives an empty prefix, when Drupal was not read', () => {
+    expect(defaultLangcodeOf({ prefixes: { en: '', es: 'espanol' } }, [])).toBe('en')
+  })
+
+  it('takes the language Drupal marks as its default when every language has a prefix', () => {
+    expect(defaultLangcodeOf({}, prefixed)).toBe('en')
+    expect(defaultLangcodeOf({ prefixes: { en: 'english', es: 'es' } }, prefixed)).toBe('en')
+  })
+
+  it('takes the defaultLangcode option as it is, over both', () => {
+    expect(defaultLangcodeOf({ prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'es' }, prefixed)).toBe('es')
+    expect(defaultLangcodeOf({ prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' }, prefixed)).toBe('es')
+  })
+
+  it('gives none when nothing names a default language', () => {
+    expect(defaultLangcodeOf({}, [])).toBeUndefined()
+    expect(defaultLangcodeOf({ defaultLangcode: '' }, [{ langcode: 'en', prefix: 'en' }])).toBeUndefined()
   })
 })

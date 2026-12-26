@@ -23,6 +23,15 @@ describe('buildFields()', () => {
     expect(fields.field_body!.schema).toMatchObject({ id: 'field_body', type: 'text_default', config: { mode: 'default' } })
   })
 
+  // 0.x left `false` and `0` out of a view. Drupal renders both, an unchecked boolean as its off label.
+  it('keeps a boolean false and an integer 0 in a view, and drops an empty string', () => {
+    const ids = ['field_flag', 'field_count', 'field_text']
+    const schema = { ...view, fields: ids.map((id) => ({ ...view.fields[0]!, id })) }
+    const fields = buildFields({ model: model({ field_flag: false, field_count: 0, field_text: '' }), schema, schemaType: 'view' })!
+    expect(Object.keys(fields)).toEqual(['field_flag', 'field_count'])
+    expect([fields.field_flag!.value, fields.field_count!.value]).toEqual([false, 0])
+  })
+
   it('drops a field of type null in a view, even with a value', () => {
     const fields = buildFields({ model: model({ field_body: 'a', links: ['a'] }), schema: view, schemaType: 'view' })!
     expect(fields).not.toHaveProperty('links')
