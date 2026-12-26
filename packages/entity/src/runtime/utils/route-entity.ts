@@ -1,5 +1,5 @@
 import { useRoute } from '#imports'
-import { useDruxtRouterStore } from '@druxt/router/runtime'
+import { druxtRoutePath, useDruxtRouterStore } from '@druxt/router/runtime'
 
 /**
  * Makes a test of whether an entity is the page's route entity.
@@ -21,7 +21,8 @@ export function useRouteEntityTest(): (type?: string, uuid?: string) => boolean 
   const vueRoute = useRoute()
   return (type, uuid) => {
     if (!type || !uuid) return false
-    const routes = [store.route, store.routes[vueRoute.fullPath], store.routes[vueRoute.path]]
+    // Under the key the router store writes: the path without its query, hash or trailing slash.
+    const routes = [store.route, store.routes[druxtRoutePath(vueRoute.fullPath)]]
     return routes.some((route) => {
       const props = route?.props as { type?: unknown, uuid?: unknown } | undefined
       return props?.uuid === uuid && props?.type === type

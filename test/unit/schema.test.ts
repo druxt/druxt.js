@@ -4,6 +4,7 @@ import { DruxtClient } from '../../packages/client/src'
 import { DruxtSchema, revive } from '../../packages/schema/src/runtime/generator'
 import { Schema } from '../../packages/schema/src/runtime/utils/schema'
 import { BASE_URL, display, displays, drupal, index, json, requested } from './fake-drupal'
+import { INHERITED_KEYS, UNKEPT_KEYS } from '../inherited'
 
 const schemaFor = (types?: string[]) => {
   const { fetch, calls } = drupal({ 'GET /jsonapi': index('', types) })
@@ -561,5 +562,95 @@ describe('an entity type with no stored display at all', () => {
       ['description', 'text_textarea', 'Description', false],
       ['field_colour', 'options_select', 'Colour', true],
     ])
+  })
+})
+
+// A field, a field type and an entity type are Drupal's own names. Any of them can be named after a member every
+// object inherits, such as `constructor`.
+describe.each(INHERITED_KEYS)('a schema with the name %s', (name) => {
+  const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
+  const generatorFor = (routes: Parameters<typeof drupal>[0]) => {
+    const { fetch, calls } = drupal(routes)
+    return { calls, druxtSchema: new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) }) }
+  }
+  // A map cannot keep a field under two of the names, so such a field is in no schema.
+  const kept = !UNKEPT_KEYS.includes(name)
+  // A display's content with a field of that name before the title. `Object.fromEntries()` makes each key the
+  // object's own, `__proto__` too, and Drupal's JSON answer is read the same way.
+  const content = Object.fromEntries([[name, { type: 'string', label: 'above', weight: 0, settings: {} }], ['title', { type: 'string', label: 'hidden', weight: 1, settings: {} }]])
+  const types = ['node--article', 'entity_view_display--entity_view_display', 'entity_form_display--entity_form_display', 'field_config--field_config', 'field_storage_config--field_storage_config']
+
+  it.each(['view', 'form'] as const)('lists a field of that name in a %s schema under its own name, when the resource config has no other', async (schemaType) => {
+    const shown = { ...display('node', 'article', 'default', true), attributes: { ...display('node', 'article', 'default', true).attributes, content } }
+    const { druxtSchema } = generatorFor({
+      'GET /jsonapi': index('', types),
+      [`GET /jsonapi/entity_${schemaType}_display/entity_${schemaType}_display?${q({ 'filter[drupal_internal__id]': 'node.article.default' })}`]: displays(schemaType, [shown]),
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'article' })]: { data: [] },
+      ['GET /jsonapi/field_storage_config/field_storage_config?' + q({ 'filter[entity_type]': 'node' })]: { data: [] },
+    })
+    // JSON:API Extras lists the title alone, under another public name.
+    const schema = await druxtSchema.getSchema({ entityType: 'node', bundle: 'article', schemaType, resourceType: 'node--article', resourceFields: { title: { publicName: 'heading' } } as never })
+    expect(schema!.schema!.fields.map((field) => field.id)).toEqual(kept ? [name, 'heading'] : ['heading'])
+    expect(Object.getPrototypeOf(schema!.fields)).toBe(Object.prototype)
+  })
+
+  it('finds no workflow for an entity type of that name which no workflow moderates', async () => {
+    const form = { ...display(name, 'article', 'default', true), type: 'entity_form_display--entity_form_display', attributes: { ...display(name, 'article', 'default', true).attributes, content: { moderation_state: { type: 'moderation_state_default', weight: 0, settings: {} } } } }
+    const workflow = { type: 'workflow--workflow', id: 'w1', attributes: { drupal_internal__id: 'editorial', type: 'content_moderation', type_settings: { states: {}, transitions: {}, entity_types: { node: ['article'] } } } }
+    const { druxtSchema } = generatorFor({
+      'GET /jsonapi': index('', [...types, 'workflow--workflow']),
+      ['GET /jsonapi/entity_form_display/entity_form_display?' + q({ 'filter[drupal_internal__id]': `${name}.article.default` })]: { data: [form] },
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': name, 'filter[bundle]': 'article' })]: { data: [] },
+      ['GET /jsonapi/field_storage_config/field_storage_config?' + q({ 'filter[entity_type]': name })]: { data: [] },
+      'GET /jsonapi/workflow/workflow': { data: [workflow] },
+    })
+    druxtSchema.druxt.log = { ...druxtSchema.druxt.log, warn: () => {} } as typeof druxtSchema.druxt.log
+    const schema = await druxtSchema.getSchema({ entityType: name, bundle: 'article', schemaType: 'form', resourceType: `${name}--article` })
+    expect(schema!.schema!.fields.map((field) => [field.id, field.settings.workflow])).toEqual([['moderation_state', undefined]])
+  })
+
+  it('synthesizes a display for an entity type of that name from its own fields, and leaves out a field type of that name', async () => {
+    const { druxtSchema } = generatorFor({
+      'GET /jsonapi': index('', types),
+      ['GET /jsonapi/field_config/field_config?' + q({ 'filter[entity_type]': name, 'filter[bundle]': 'tags' })]: {
+        data: [
+          { type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_icon', field_type: 'image', label: 'Icon', required: false, settings: {} } },
+          { type: 'field_config--field_config', id: 'f2', attributes: { field_name: 'field_custom', field_type: name, label: 'Custom', required: false, settings: {} } },
+        ],
+      },
+      ['GET /jsonapi/field_storage_config/field_storage_config?' + q({ 'filter[entity_type]': name })]: { data: [] },
+    })
+    for (const schemaType of ['view', 'form'] as const) {
+      const schema = await druxtSchema.getSchema({ entityType: name, bundle: 'tags', schemaType, synthesized: true })
+      expect(schema!.schema!.fields.map((field) => [field.id, field.type])).toEqual([['field_icon', schemaType === 'view' ? 'image' : 'image_image']])
+    }
+  })
+
+  it('reads the displays of an entity type of that name by its type, when Drupal fails past the first page', async () => {
+    const path = '/jsonapi/entity_view_display/entity_view_display'
+    const paged = (data: ReturnType<typeof display>[], next: boolean) => ({
+      ...displays('view', data),
+      links: { self: { href: `${BASE_URL}${path}` }, ...(next ? { next: { href: `${BASE_URL}${path}?${q({ sort: 'drupal_internal__id', 'page[offset]': '50' })}` } } : {}) },
+    })
+    const { druxtSchema } = generatorFor({
+      'GET /jsonapi': index('', [`${name}--page`, 'node--article', 'entity_view_display--entity_view_display']),
+      [`GET ${path}`]: ({ url }) => {
+        const params = new URL(url).searchParams
+        if (params.has('page[offset]')) return json({ errors: [{ status: '500', title: 'Internal Server Error' }] }, 500)
+        const type = params.get('filter[targetEntityType]')
+        return json(type === null ? paged([display('node', 'article', 'default')], true) : paged(type === name ? [display(name, 'page', 'default')] : type === 'node' ? [display('node', 'article', 'default')] : [], false))
+      },
+    })
+    expect([...(await druxtSchema.getDisplayIds())].sort()).toEqual([`${name}--page--default--view`, 'node--article--default--view'].sort())
+  })
+
+  it('reads a preloaded resource of that type as its own, and none it was not given', async () => {
+    const { druxtSchema, calls } = generatorFor({ 'GET /jsonapi': index() })
+    const preloaded = { type: name, id: 'x', attributes: {} }
+    const given = new Schema({ entityType: 'node', bundle: 'article' }, { druxtSchema, data: preloaded })
+    expect(Object.getPrototypeOf(given.data)).toBe(Object.prototype)
+    expect(await given.getResources(name, {})).toBe(kept ? preloaded : undefined)
+    expect(await new Schema({ entityType: 'node', bundle: 'article' }, { druxtSchema }).getResources(name, {})).toBeUndefined()
+    expect(calls.map((call) => call.url)).toEqual([`${BASE_URL}/jsonapi`])
   })
 })

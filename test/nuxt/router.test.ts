@@ -138,6 +138,37 @@ describe('DruxtRouter', () => {
     expect(useDruxtRouterStore().route.label).toBe('Home')
   })
 
+  // The lookup for a path is one run, whatever the query. An address that gains a query while Drupal answers is
+  // still the page the lookup was for.
+  it('makes the route active when the address gains a query while its lookup is out', async () => {
+    useDruxtRouterStore().flushRoutes()
+    const { fetch } = drupal({
+      'GET /jsonapi': index(),
+      'GET /router/translate-path?path=/': translatePath(homeRoute),
+      'GET /router/translate-path?path=/node/1': translatePath(recipeRoute),
+    })
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => { answer = resolve })
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      if (decodeURIComponent(String(args[0])).endsWith('path=/node/1')) await held
+      return fetch(...args)
+    })
+    // The app has no page for a Drupal path, so one that matches any path stands in for it.
+    matchAnyPath()
+    const router = useRouter()
+    await router.push('/')
+    const Router = defineComponent({ ...DruxtRouterComponent, components: { DruxtRouterEntity: defineComponent({ props: druxtRouterProps, setup: (p) => () => h('i', `${p.path}|${p.route?.label}`) }), DruxtRouterView: defineComponent({ render: () => h('b') }) } }) as Component
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(Router) }))
+    await settle(() => expect(useDruxtRouterStore().route.label).toBe('Home'))
+    await router.push('/node/1')
+    await settle()
+    await router.replace('/node/1?utm_source=newsletter')
+    await settle()
+    answer()
+    await settle(() => expect(wrapper.find('i').text()).toBe('/node/1?utm_source=newsletter|Borscht'))
+    expect(useDruxtRouterStore().route.label).toBe('Borscht')
+  })
+
   it('gives two routers at one path, each given its own route, their own data', async () => {
     vi.stubGlobal('fetch', drupal({ 'GET /jsonapi': index() }).fetch)
     const Label = defineComponent({ props: { route: { type: Object, default: undefined } }, setup: (p) => () => h('h1', (p.route as { label?: string } | undefined)?.label ?? 'none') })
@@ -266,6 +297,25 @@ describe('DruxtRouter', () => {
     await settle()
     // The first router reads again. The one given its route reads nothing.
     expect(lookups()).toBe(given + 1)
+  })
+
+  // A `path` with no leading slash can be any text, one named after a member every object inherits too. The store
+  // holds such a route only once it is resolved.
+  it.each(['constructor', 'toString', 'valueOf'])('resolves the path %s, and resolves it again when the routes are flushed', async (path) => {
+    site()
+    const routes = drupal({ 'GET /jsonapi': index(), [`GET /router/translate-path?path=${path}`]: translatePath(recipeRoute) }).fetch
+    const fetch = vi.fn(routes as typeof globalThis.fetch)
+    vi.stubGlobal('fetch', fetch)
+    const lookups = () => fetch.mock.calls.filter(([input]) => String(input).includes('translate-path')).length
+
+    await mountSuspended(DruxtRouter, { props: { path } })
+    await settle(() => expect(Object.hasOwn(useDruxtRouterStore().routes, path)).toBe(true))
+    expect(useDruxtRouterStore().routes[path]).toMatchObject({ label: 'Borscht' })
+    const first = lookups()
+    expect(first).toBe(1)
+
+    useDruxtRouterStore().flushRoutes()
+    await settle(() => expect(lookups()).toBe(first + 1))
   })
 
   it('sets the page title and a canonical link on this site, not on Drupal', async () => {
@@ -444,16 +494,21 @@ describe('DruxtRouter', () => {
     const Router = nest(defineComponent({ ...DruxtRouterComponent, components: { DruxtRouterEntity: ModelWrapper } }) as Component)
     const stored = { type: 'entity', component: 'druxt-entity', isHomePath: false, label: 'Borscht', resolvedPath: '/node/1', props: { type: 'node--recipe', uuid: recipeRoute.entity.uuid } }
 
-    /** Mounts the router on /node/1 as hydration does, from the payload the server left. */
-    const hydrate = async () => {
+    /**
+     * Mounts the router as hydration does, from the payload the server left for /node/1.
+     *
+     * @param path - The address the browser has, which can carry a query or a fragment the server never rendered.
+     */
+    const hydrate = async (path = '/node/1') => {
       firsts.length = 0
       const nuxtApp = useNuxtApp()
+      for (const key of payloadKeys().filter((key) => key.includes('DruxtRouter:/node/1'))) delete nuxtApp.payload.data[key]
       nuxtApp.payload.data['druxt:DruxtRouter:/node/1:wrapper'] = {
         is: 'DruxtRouterEntity', options: ['DruxtRouterEntity'], settings: {}, wrapperProps: ['route', 'modelValue'], listens: true, state: { route: stored },
       }
       nuxtApp.isHydrating = true
       try {
-        const wrapper = await mountSuspended(Router, { props: { path: '/node/1' } })
+        const wrapper = await mountSuspended(Router, { props: { path } })
         await settle()
         return wrapper
       } finally {
@@ -466,6 +521,23 @@ describe('DruxtRouter', () => {
       const { fetch, calls } = drupal({ 'GET /jsonapi': index() })
       vi.stubGlobal('fetch', fetch)
       const wrapper = await hydrate()
+      expect(firsts[0]).toMatchObject({ label: 'Borscht' })
+      expect(wrapper.find('h1').text()).toBe('Borscht')
+      expect(calls).toHaveLength(0)
+    })
+
+    // The browser never sends a fragment to the server, and a cached or generated page answers for every query. So
+    // the server's data is under the path alone, and the browser must look for it there.
+    it.each([
+      ['a fragment', '/node/1#edit'],
+      ['a query', '/node/1?utm_source=newsletter'],
+      ['a query and a fragment', '/node/1?page=2#comments'],
+      ['a trailing slash', '/node/1/'],
+    ])('restores the server\'s route for an address with %s, without a request', async (_label, path) => {
+      useDruxtRouterStore().flushRoutes()
+      const { fetch, calls } = drupal({ 'GET /jsonapi': index() })
+      vi.stubGlobal('fetch', fetch)
+      const wrapper = await hydrate(path)
       expect(firsts[0]).toMatchObject({ label: 'Borscht' })
       expect(wrapper.find('h1').text()).toBe('Borscht')
       expect(calls).toHaveLength(0)

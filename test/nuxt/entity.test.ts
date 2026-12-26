@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h, ref, useModel } from 'vue'
+import { defineComponent, h, reactive, ref, useModel } from 'vue'
 import type { Component, ComponentObjectPropsOptions, PropType } from 'vue'
 import { useNuxtApp, useRuntimeConfig, useState } from '#imports'
 import { DRUXT_PAGE_TITLE_STATE, useDruxtModuleContext, useDruxtPageTitle } from '@druxt/core/runtime'
@@ -19,6 +19,7 @@ import { useDruxtEntity } from '../../packages/entity/src/runtime/composables'
 import { drupal, FILE_UUID, fileResource, index, individual, PAGE_UUID, requested, umamiPageNode, userResource } from '../unit/fake-drupal'
 import type { Call } from '../unit/fake-drupal'
 import { matchAnyPath, nest, payloadKeys, settle } from './helpers'
+import { INHERITED_KEYS, watchBuiltIns } from '../inherited'
 import pageForm from '../__fixtures__/schemas/node--page--default--form.json'
 import pageView from '../__fixtures__/schemas/node--page--default--view.json'
 
@@ -289,6 +290,15 @@ describe('DruxtEntity', () => {
     const wrapper = await mountSuspended(entity(), { props: { type: 'node--page', modelValue: { type: 'node--page', attributes: { field_body: 'First' }, relationships: {} } } })
     await settle(() => expect(received.field_body?.props.modelValue).toBe('First'))
     await wrapper.setProps({ modelValue: { type: 'node--page', attributes: { field_body: 'Second' }, relationships: {} } })
+    await settle(() => expect(received.field_body?.props.modelValue).toBe('Second'))
+    expect(resourceCalls(calls)).toEqual([])
+  })
+
+  it('renders a field of a reactive v-model entity the parent changes in place', async () => {
+    const model = reactive({ type: 'node--page', attributes: { field_body: 'First' } as Record<string, unknown>, relationships: {} })
+    await mountSuspended(entity(), { props: { type: 'node--page', modelValue: model } })
+    await settle(() => expect(received.field_body?.props.modelValue).toBe('First'))
+    model.attributes.field_body = 'Second'
     await settle(() => expect(received.field_body?.props.modelValue).toBe('Second'))
     expect(resourceCalls(calls)).toEqual([])
   })
@@ -902,6 +912,58 @@ describe('DruxtEntity, the label of a full page', () => {
     await settle(() => expect(resourceCalls(calls)).toEqual([`GET /jsonapi/user/user/${userResource.id}`]))
     await settle()
     expect(user.find('h2').exists()).toBe(false)
+  })
+
+  // A resource type and a language prefix are a site's own names. Either can be one every object inherits a member
+  // for, such as `constructor`.
+  describe.each(INHERITED_KEYS)('with the name %s', (name) => {
+    let changed: () => string[]
+    beforeEach(() => { changed = watchBuiltIns() })
+    // What a failed test changed on a built-in is put back, so the next test starts clean.
+    afterEach(() => { changed() })
+
+    it('reads an entity of that type from Drupal, with every field', async () => {
+      site({ [`GET /jsonapi/${name}/${PAGE_UUID}`]: individual({ type: name, id: PAGE_UUID, attributes: { title: 'Held' } }) })
+      await mountSuspended(entity(), { props: { type: name, uuid: PAGE_UUID } })
+      await settle(() => expect(requested(calls).filter((r) => !r.endsWith('/jsonapi'))).toEqual([`GET /jsonapi/${name}/${PAGE_UUID}`]))
+      expect(changed()).toEqual([])
+    })
+
+    it('renders no teaser title for an entity type of that name, as for any type Drupal prints none for', async () => {
+      const type = `${name}--thing`
+      vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockImplementation(async () => ({ ...pageView, id: `${type}--compact--view`, resourceType: type, config: { ...pageView.config, entityType: name, bundle: 'thing' } }) as unknown as Schema)
+      site({ [`GET /jsonapi/${name}/thing/${PAGE_UUID}`]: individual({ type, id: PAGE_UUID, attributes: { label: 'Titled', title: 'Titled', path: { alias: '/titled' }, field_body: { value: 'Body' } } }) })
+      const wrapper = await mountSuspended(entity(), { props: { type, uuid: PAGE_UUID, mode: 'compact' } })
+      await settle(() => expect(wrapper.find('.field-stub').exists()).toBe(true))
+      expect(wrapper.find('h2').exists()).toBe(false)
+      // The fields asked for are the display's and the scanned wrappers', with no label and no path to link it to.
+      expect(new URL(calls.find((c) => c.url.includes(`/${name}/thing/`))!.url).searchParams.get(`fields[${type}]`)).toBe('field_body,body,langcode')
+    })
+
+    it('restores no schema for that prefix from a member every object inherits', async () => {
+      const model = { type: 'node--page', id: PAGE_UUID, attributes: { field_body: { value: 'Hydrated' } }, relationships: {} }
+      // What a plain read of the schema store's state reaches under that prefix: `Object` for `constructor`, the
+      // prototype of every object for `__proto__`. It is given a schema under the display's id, hidden from loops.
+      const reached = (useDruxtSchemaStore().schemas as unknown as Record<string, unknown>)[name]
+      if (typeof reached === 'function' || (typeof reached === 'object' && reached !== null)) {
+        Object.defineProperty(reached, 'node--page--default--view', { value: SCHEMAS['node--page--default--view'], configurable: true })
+      }
+      const nuxtApp = useNuxtApp()
+      nuxtApp.payload.data[`druxt:DruxtEntity:${JSON.stringify(['node--page', PAGE_UUID, 'default', undefined, undefined, 0])}:wrapper`] = {
+        is: 'DruxtWrapper', options: [], settings: { query: {} }, wrapperProps: [], listens: false,
+        state: { entity: { copy: model }, display: { id: 'node--page--default--view', prefix: name }, notice: null },
+      }
+      nuxtApp.isHydrating = true
+      try {
+        await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID } })
+        await settle()
+      } finally {
+        nuxtApp.isHydrating = false
+        changed()
+      }
+      // The store holds no schema under the prefix, so the entity renders no field of a display.
+      expect(received).toEqual({})
+    })
   })
 })
 

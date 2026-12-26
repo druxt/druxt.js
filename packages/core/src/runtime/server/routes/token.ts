@@ -2,6 +2,7 @@ import { createError, defineEventHandler, readBody, setResponseStatus } from 'h3
 import { consola } from 'consola'
 import { digest } from 'ohash'
 import { AUTH_STORAGE_KEYS } from '@druxt/client'
+import { trimEndSlashes } from '@druxt/core/routes'
 import { useRuntimeConfig } from '#imports'
 import type { DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
 import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
@@ -126,7 +127,9 @@ export default defineEventHandler(async (event) => {
   if (!fields) throw createError({ statusCode: 400, statusMessage: 'Unsupported grant type' })
 
   const config = useRuntimeConfig(event)
-  const { baseUrl, auth } = config.public.druxt as unknown as DruxtPublicConfig
+  const { baseUrl: backend, auth } = config.public.druxt as unknown as DruxtPublicConfig
+  // A base URL set at runtime keeps the slashes at its end, which the module trims from one set at build.
+  const baseUrl = trimEndSlashes(backend)
   if (!auth) throw createError({ statusCode: 500, statusMessage: 'The password grant is not configured.' })
   // `auth.password: false` turns the password grant off. The route stays, for the session's code grant and refresh.
   // The grant is refused here, before any secret is attached.

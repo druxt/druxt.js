@@ -85,36 +85,41 @@ export default defineNuxtModule({
     }
     const ownedByDruxt = (file: string): boolean => !!packageOf(dirname(file))?.startsWith('@druxt/')
     let wrapperFields: Record<string, DruxtWrapperFields> = {}
-    // The scanned files, by path, so a change in development scans the one file again.
-    let scanned: Record<string, string> = {}
-    const scan = (name: string, file: string): void => {
+    // The scanned files, by path, with the wrapper each is a file of and what it reads. A change in development scans
+    // the one file again.
+    let scanned: Record<string, { name: string, read: DruxtWrapperFields }> = {}
+    const scan = (file: string): DruxtWrapperFields => {
       try {
-        wrapperFields[name] = scanWrapperFields(readFileSync(file, 'utf8'))
+        return scanWrapperFields(readFileSync(file, 'utf8'))
       } catch {
         // A file that cannot be read reads every field.
-        wrapperFields[name] = '*'
+        return '*'
       }
     }
-    // Whether the app's templates have been written once. Before that, the scan below is read when they are.
-    let written = false
-    nuxt.hook('app:templatesGenerated', () => {
-      written = true
-    })
-    nuxt.hook('components:extend', async (components) => {
+    // A wrapper reads what each of its files reads, such as its `.client` and `.server` variants, which Nuxt lists as
+    // two components under one name.
+    // A name with a file the scan does not read reads every field.
+    let unread = new Set<string>()
+    const merge = (name: string): void => {
+      const reads = Object.values(scanned).filter((entry) => entry.name === name).map((entry) => entry.read)
+      wrapperFields[name] = unread.has(name) || reads.includes('*') ? '*' : [...new Set(reads.flat())].sort()
+    }
+    // Nuxt calls components:extend from its app:templates hook, inside an app generation that writes the templates
+    // after it. So a wrapper added or removed while the app runs is written with that generation, and the hook asks
+    // for none of its own. One would scan the components again, and call this hook again, without end.
+    nuxt.hook('components:extend', (components) => {
       wrapperFields = {}
       scanned = {}
+      unread = new Set()
+      const names = new Set<string>()
       for (const component of components) {
         const file = component.filePath
         if (!component.pascalName.startsWith('Druxt') || !file || ownedByDruxt(file)) continue
-        if (file.includes('node_modules') || relative(nuxt.options.rootDir, file).startsWith('..')) {
-          wrapperFields[component.pascalName] = '*'
-          continue
-        }
-        scanned[file] = component.pascalName
-        scan(component.pascalName, file)
+        names.add(component.pascalName)
+        if (file.includes('node_modules') || relative(nuxt.options.rootDir, file).startsWith('..')) unread.add(component.pascalName)
+        else scanned[file] = { name: component.pascalName, read: scan(file) }
       }
-      // A wrapper added or removed while the app runs changes the list, so the map on disk is written again.
-      if (written) await updateTemplates({ filter: (template) => template.filename === 'druxt/wrapper-fields.mjs' })
+      for (const name of names) merge(name)
     })
     const wrapperTemplate = addTemplate({
       filename: 'druxt/wrapper-fields.mjs',
@@ -124,8 +129,10 @@ export default defineNuxtModule({
     // A wrapper edited in development is scanned again, and the map rewritten.
     nuxt.hook('builder:watch', async (event, path) => {
       const file = isAbsolute(path) ? path : join(nuxt.options.srcDir, path)
-      if (event !== 'change' || !scanned[file]) return
-      scan(scanned[file]!, file)
+      const entry = scanned[file]
+      if (event !== 'change' || !entry) return
+      entry.read = scan(file)
+      merge(entry.name)
       await updateTemplates({ filter: (template) => template.filename === 'druxt/wrapper-fields.mjs' })
     })
     addTypeTemplate({

@@ -3,7 +3,7 @@ import { buildRouteError } from './utils/errors'
 import type { RouteRequestError } from './utils/errors'
 import { storedRoute } from './router'
 import type { DruxtRouter, DruxtRouterRedirectTarget, DruxtRouterRoute, DruxtRouterRouteError } from './router'
-import { trimEndSlashes } from '@druxt/core/routes'
+import { isMapKey, ownValue, trimEndSlashes } from '@druxt/core/routes'
 
 /** A stored route. It is a resolved route, or only the error that a failed lookup left. */
 export type DruxtStoredRoute = Partial<DruxtRouterRoute>
@@ -83,6 +83,9 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
      * The cache holds pathnames only. Decoupled Router's JSON:API links, and a canonical URL on the backend, are
      * dropped.
      *
+     * A path with no leading slash can be any text. The state can keep no route under `__proto__` or
+     * `hasOwnProperty`, so a route with either as its path is not stored.
+     *
      * @param payload - The route path and the route object.
      * @param payload.path - The route path.
      * @param payload.route - The route object.
@@ -92,7 +95,9 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
      */
     addRoute({ path, route }: { path?: string, route?: DruxtStoredRoute }): void {
       if (typeof path !== 'string' || typeof route === 'undefined') return
-      this.routes[druxtRoutePath(path)] = storedRoute(route)
+      // The state can keep no route under some keys, such as `__proto__`. Such a route is not stored.
+      const key = druxtRoutePath(path)
+      if (isMapKey(key)) this.routes[key] = storedRoute(route)
     },
 
     /**
@@ -128,7 +133,7 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
     setRoute(payload?: string | { path?: string, route?: DruxtStoredRoute }): void {
       // A path on its own names a route the cache must already hold.
       const { path, route } = typeof payload === 'string'
-        ? { path: payload, route: this.routes[druxtRoutePath(payload)] }
+        ? { path: payload, route: ownValue(this.routes, druxtRoutePath(payload)) }
         : (payload || {})
       if (typeof path !== 'string' || typeof route === 'undefined') return
       this.route = route
@@ -181,7 +186,10 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
      */
     getRoute(path: string): Promise<DruxtStoredRoute> {
       const key = druxtRoutePath(path)
-      if (typeof this.routes[key] !== 'undefined') return Promise.resolve(this.routes[key])
+      // A path with no leading slash can be named after a member every object inherits, such as `constructor`. The
+      // cache answers for a route it holds as its own, and Drupal is asked for any other.
+      const held = ownValue(this.routes, key)
+      if (typeof held !== 'undefined') return Promise.resolve(held)
 
       const requests = lookups(this)
       const shared = requests.get(key)
