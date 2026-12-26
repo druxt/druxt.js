@@ -8,6 +8,7 @@ import { DruxtPermissionsError, isSuperseded } from './errors'
 import type { ErrorLike, RequestError } from './errors'
 import { indexPath, resourceTypeOf, setHeader } from './utils/href'
 import { ownValue } from './keys'
+import { prefixOf, prefixPath } from './languages'
 import { normalEndpoint, trimEndSlashes, trimStartSlashes } from './paths'
 import { listenerUrl, prefixed } from './utils/listener'
 import { omittedResources, warnedOmitted } from './omitted'
@@ -52,6 +53,13 @@ const plainHeaders = (headers: Record<string, string> | Headers): HttpCacheHeade
 
 /** The read methods. Only a read is repeated as the anonymous visitor after the session ends. */
 const READS = new Set(['GET', 'HEAD'])
+
+// The options a request reads. 1.x handed a request's options to Axios, which read many more, such as `timeout`.
+const REQUEST_OPTIONS = ['method', 'headers', 'body', 'params', 'validateStatus', 'redirect', 'auth', 'bypassCache', 'cacheArea']
+
+// The request options a warning has said are ignored. Each is warned about once for the process, as each server
+// render builds a client of its own.
+const warnedOptions = new Set<string>()
 
 /**
  * Whether two URLs share an origin.
@@ -109,6 +117,9 @@ export class DruxtClient {
   /** Headers sent with every request. Its credential headers go only to Drupal's origin. */
   headers: Record<string, string>
 
+  /** The names of the headers `forwardHeaders()` set, in lower case. */
+  private forwarded: Set<string>
+
   /** The request listeners, from the `onRequest` option and `onRequest()`. */
   private requestListeners: Set<DruxtRequestListener>
 
@@ -156,6 +167,7 @@ export class DruxtClient {
     // Called through a wrapper: a browser's fetch throws when it is called as a method of another object.
     this.fetch = options.fetch || ((input, init) => globalThis.fetch(input, init))
     this.headers = {}
+    this.forwarded = new Set()
     this.requestListeners = new Set(options.onRequest ? [options.onRequest] : [])
     this.requestCount = 0
     this.addHeaders({ ...options.headers })
@@ -232,8 +244,19 @@ export class DruxtClient {
     // Each header the client itself sends parts its answers, `X-Consumer-ID` included. Such a header may pick a
     // variant that Drupal names in no `Vary`, as `Accept-Language` does. Clients whose headers differ never share an
     // answer.
-    const own = Object.keys(this.headers).map((name) => name.toLowerCase())
-    return { area: area || 'content', maxSize, ttl, sessionCookie, vary: [...new Set([...vary.map((name) => name.toLowerCase()), ...own])] }
+    return { area: area || 'content', maxSize, ttl, sessionCookie, vary: [...new Set([...vary.map((name) => name.toLowerCase()), ...this.partingHeaders()])], fold: [...this.forwarded] }
+  }
+
+  /**
+   * Gets the names of the client's own headers that part its answers in the server cache, in lower case.
+   *
+   * `Cookie` is not one of them, as on 1.x. A request the cache answers has no session, and its other cookies do not
+   * change Drupal's answer. A site whose cookies do names `Cookie` in `cache.vary`.
+   *
+   * @returns The header names.
+   */
+  private partingHeaders(): string[] {
+    return Object.keys(this.headers).map((name) => name.toLowerCase()).filter((name) => name !== 'cookie')
   }
 
   /**
@@ -276,6 +299,27 @@ export class DruxtClient {
   addHeaders(headers?: Record<string, string>): void {
     if (typeof headers === 'undefined') return
     for (const [name, value] of Object.entries(headers)) setHeader(this.headers, name, value)
+  }
+
+  /**
+   * Sends headers of a visitor's request on with every request, as a server render does for the visitor it renders
+   * for. `Accept-Language` is one.
+   *
+   * - Each is sent as given, and only to the origin Drupal's requests go to.
+   * - The server cache tells answers apart by each one. It compares a value in lower case, with each run of white
+   *   space as one space. So a client is never answered with a response read for other values, and clients with the
+   *   same values share one read.
+   *
+   * @param headers - The HTTP headers.
+   *
+   * @example @lang js
+   * client.forwardHeaders({ 'Accept-Language': request.headers['accept-language'] })
+   */
+  forwardHeaders(headers: Record<string, string>): void {
+    for (const [name, value] of Object.entries(headers)) {
+      setHeader(this.headers, name, value)
+      this.forwarded.add(name.toLowerCase())
+    }
   }
 
   /**
@@ -328,13 +372,19 @@ export class DruxtClient {
    *
    * A stream body is sent once. A 401 to it still refreshes the session, but the request is not sent again.
    *
+   * A `params` option is written into the URL as a query, as `buildQueryUrl()` writes one. An option the client does
+   * not read, such as Axios's `timeout`, is ignored, with one warning for each.
+   *
    * A request belongs to the session it was made for:
    *
    * - When another session signs in while the request waits on a refresh, the request is not sent. It rejects with an
-   *   error that `isSuperseded()` identifies.
+   *   error that `isSuperseded()` identifies. A write rejects the same way when another client on the same storage,
+   *   such as another tab, stored a session meanwhile, and a read is sent with what the storage holds.
    * - When the session ended while the request waited, the request is sent without a token. A sign-out ends it, and
    *   so does a sign-in that has not stored its tokens yet.
    * - A 401 that arrives after another session signed in is not refreshed or retried.
+   * - A 401 that arrives after another client on the same storage wrote it is not refreshed. A read is sent again
+   *   once, with what the storage holds, and a write keeps its 401. That covers a refresh made in another tab too.
    *
    * @param url - A path or an absolute URL.
    * @param options - The request options.
@@ -349,22 +399,42 @@ export class DruxtClient {
    * })
    */
   async request<T = unknown>(url: string, options: DruxtRequestOptions = {}): Promise<DruxtResponse<T>> {
+    this.warnIgnored(options)
+
+    // `params` is written into the URL, as 1.x's Axios wrote it. The server cache then keeps an answer for each.
+    if (options.params !== undefined) {
+      const { params, ...rest } = options
+      url = this.buildQueryUrl(url, params instanceof URLSearchParams ? params.toString() : params)
+      options = rest
+    }
+
     const auth = options.auth === false ? undefined : this.auth
 
     // In session mode the site's proxy adds the session's credentials to every request. This header tells it not to,
-    // so a request without auth is anonymous.
+    // so a request without auth is anonymous. So is every request of a client with no marker: signed out, its cookies
+    // may still hold a session that a site's own token route did not clear.
     const anonymous = (given: DruxtRequestOptions): DruxtRequestOptions => (
       this.auth?.session ? { ...given, headers: { ...given.headers, 'X-Druxt-Auth': 'none' } } : given
     )
-    if (options.auth === false) options = anonymous(options)
+    if (options.auth === false || (this.auth?.session && !this.auth.loggedIn)) options = anonymous(options)
+
+    // A read repeated as the anonymous visitor has no `Authorization` header at all, whatever set one: the client's
+    // own headers, or this request's. A header a site set can sign a request in by itself, as Drupal's basic_auth
+    // module reads one, and the repeat would then not be anonymous. druxt-auth 0.x took the header off the same way.
+    const repeat = () => {
+      const given = Object.fromEntries(Object.entries(options.headers || {}).filter(([name]) => name.toLowerCase() !== 'authorization'))
+      return this.send<T>(url, anonymous({ ...options, headers: { ...given, Authorization: undefined } }))
+    }
 
     // The token goes only to the origin Drupal's requests go to. Another host gets no token. Its 401 says nothing
     // about Drupal's session, so it causes no refresh, retry or anonymous repeat.
     const own = sameOrigin(this.url(url), this.url('/'))
     const token = () => (own ? auth?.accessToken : undefined)
 
-    // The session this request is made for. A sign-in or a sign-out changes the epoch. A refresh does not.
+    // The session this request is made for. A sign-in or a sign-out changes the epoch. A refresh does not. Another
+    // client on the same storage moves no epoch, so what the storage holds is kept too.
     const epoch = auth?.epoch
+    const start = auth?.held()
 
     // An expired token is refreshed first. Only a refusal is kept, as it ends the session. Any other failure keeps
     // the session, and the request is sent with the token it has, so its 401 decides.
@@ -382,10 +452,14 @@ export class DruxtClient {
 
     const read = READS.has((options.method || 'GET').toUpperCase())
 
+    // Another client wrote the storage while the request waited, so the session may be another account's. A write is
+    // not sent as it. A read is sent with what the storage holds.
+    if (auth && start !== undefined && !read && auth.loggedIn && !auth.heldSince(start)) throw supersededError()
+
     // The refresh token was refused. A read goes on as the anonymous visitor. A write is not sent.
     if (refused) {
       if (!read) throw refused
-      return this.checked(await this.send<T>(url, anonymous(options)), options)
+      return this.checked(await repeat(), options)
     }
 
     // What the storage holds as the request is sent, and whether the request carries a session. A session is a
@@ -398,7 +472,12 @@ export class DruxtClient {
 
     let response = await this.send<T>(url, options, token())
 
-    if (response.status === 401 && own && auth?.canRefresh) {
+    if (response.status === 401 && own && auth?.canRefresh && auth.epoch === epoch && sent !== undefined && !auth.heldSince(sent)) {
+      // Another client wrote the storage after the request was sent, by a sign-in, a sign-out or a refresh of its
+      // own. Nothing is refreshed, as the refresh token may be another account's. A read is sent again once, with
+      // what the storage holds. A write keeps its 401.
+      if (read && !once) response = auth.loggedIn ? await this.send<T>(url, options, token()) : await repeat()
+    } else if (response.status === 401 && own && auth?.canRefresh) {
       // When another session signed in after the request was sent, the 401 is returned with no refresh or retry.
       if (auth.epoch === epoch) {
         try {
@@ -407,7 +486,7 @@ export class DruxtClient {
           await auth.refresh()
           if (!once) response = await this.send<T>(url, options, token())
         } catch (error) {
-          if (refreshRefused(error) && read && !once) response = await this.send<T>(url, anonymous(options))
+          if (refreshRefused(error) && read && !once) response = await repeat()
         }
       }
     } else if (response.status === 401 && auth && carried && sent !== undefined && read) {
@@ -416,7 +495,7 @@ export class DruxtClient {
       // since. The read is repeated as the anonymous visitor only when the client is signed out by then. A session
       // stored since can hold the same token, as a site's own token route may hand over. The epoch tells it apart.
       if (auth.epoch === epoch) auth.drop(sent)
-      if (!auth.loggedIn && !once) response = await this.send<T>(url, anonymous(options))
+      if (!auth.loggedIn && !once) response = await repeat()
     }
 
     return this.checked(response, options)
@@ -439,6 +518,26 @@ export class DruxtClient {
       throw error
     }
     return response
+  }
+
+  /**
+   * Warns about each request option the client does not read.
+   *
+   * 1.x handed a request's options to Axios. A site that still passes one of Axios's, such as `timeout`, is told that
+   * the option is ignored, and what to use. An `auth` option is read only as `false`, so Axios's Basic credentials
+   * are warned about too.
+   *
+   * @param options - The request options.
+   */
+  private warnIgnored(options: DruxtRequestOptions): void {
+    for (const [name, value] of Object.entries(options)) {
+      const read = REQUEST_OPTIONS.includes(name) && (name !== 'auth' || value === false)
+      if (read || value === undefined || warnedOptions.has(name)) continue
+      warnedOptions.add(name)
+      if (name === 'auth') this.log.warn('The request option `auth` is ignored unless it is `false`, so the credentials in it were not sent. Send them as an `Authorization` header in the request\'s `headers`.')
+      else if (name === 'data') this.log.warn('The request option `data` is ignored. Send the request\'s body as `body`.')
+      else this.log.warn(`The request option \`${name}\` is ignored. 1.x passed it on to Axios, and the client reads ${REQUEST_OPTIONS.map((option) => `\`${option}\``).join(', ').replace(/, ([^,]+)$/, ' and $1')}. For anything else Fetch does, give the client a \`fetch\` option.`)
+    }
   }
 
   /**
@@ -497,15 +596,15 @@ export class DruxtClient {
     const headers: Record<string, string> = { Accept: 'application/vnd.api+json, application/json;q=0.9, */*;q=0.8' }
 
     // The client's credential headers go only to Drupal's origin, as its token does. Fetch follows the same rule
-    // when it drops an `Authorization` header on a redirect to another origin. Headers given for this one request
-    // are sent as given.
+    // when it drops an `Authorization` header on a redirect to another origin. A header forwarded from a visitor's
+    // request goes only there too. Headers given for this one request are sent as given.
     const own = sameOrigin(this.url(url), this.url('/'))
     for (const [name, value] of Object.entries(this.headers)) {
-      if (own || !CREDENTIAL_HEADERS.has(name.toLowerCase())) setHeader(headers, name, value)
+      if (own || !(CREDENTIAL_HEADERS.has(name.toLowerCase()) || this.forwarded.has(name.toLowerCase()))) setHeader(headers, name, value)
     }
     // The client's own headers as this request is sent, which part its answer in the server cache. The read may have
     // waited on a refresh since its cache options were made, and the client may have gained a header meanwhile.
-    const sentOwn = Object.keys(this.headers).map((name) => name.toLowerCase())
+    const sentOwn = this.partingHeaders()
     if (token) setHeader(headers, 'Authorization', `Bearer ${token}`)
 
     let body = options.body as BodyInit | undefined
@@ -588,7 +687,7 @@ export class DruxtClient {
       return sent!
     }
 
-    const answer = await cachedRequest({ ...cache.options, vary: [...new Set([...(cache.options.vary || []), ...sentOwn])] }, { method, url: href, headers: plainHeaders(headers) }, dispatch, { bypass: cache.bypass })
+    const answer = await cachedRequest({ ...cache.options, vary: [...new Set([...(cache.options.vary || []), ...sentOwn])], fold: [...this.forwarded] }, { method, url: href, headers: plainHeaders(headers) }, dispatch, { bypass: cache.bypass })
     if (sent) {
       if (answer.entry && sent.data && typeof sent.data === 'object') cacheEntries.set(sent.data, answer.entry)
       return sent
@@ -730,6 +829,9 @@ export class DruxtClient {
    * The message holds the status and its text, the URL, and the detail of Drupal's first JSON:API error when there
    * is one. The error carries the response as `response` and the context as `druxt`.
    *
+   * Without a URL in the context, the URL is the response's own, or the one an Axios error keeps in
+   * `response.config.url`, as 1.x read it.
+   *
    * @param err - The error.
    * @param context - The error context: the requested URL.
    * @throws The formatted error, always. A superseded error is thrown as it is.
@@ -747,8 +849,10 @@ export class DruxtClient {
     if (isSuperseded(err)) throw err
 
     let { url } = context
-    if (!url && err.response && 'url' in err.response && err.response.url) {
-      url = err.response.url
+    // A response of the client's own has its URL. Axios keeps the request's URL in the response's `config`, which a
+    // site's own Axios instance still rejects with.
+    if (!url && err.response) {
+      url = err.response.url || err.response.config?.url
     }
 
     const title = [
@@ -785,6 +889,9 @@ export class DruxtClient {
    *
    * It records the response's cache lifetime, which `cacheLifetime()` reads. With the `cache.content` option, it also
    * reads from the server cache and writes to it.
+   *
+   * A `params` option is written into the URL, as 1.x's Axios wrote it, and the server cache keeps an answer for each
+   * such URL.
    *
    * @param url - The URL to GET.
    * @param options - The request options.
@@ -933,7 +1040,10 @@ export class DruxtClient {
    * A langcode in the `prefixes` option gives its configured prefix, such as `spanish` for `es`. Any other value is
    * returned as it is: a prefix given as such, or a langcode the option lacks.
    *
-   * @param prefix - A langcode or a URL prefix, empty for none.
+   * Without an argument, it is the prefix of the `defaultLangcode` option's language. An empty string and null are
+   * no argument.
+   *
+   * @param prefix - A langcode or a URL prefix. Empty for the default language.
    * @returns The URL prefix, with no slash.
    *
    * @example @lang js
@@ -941,10 +1051,13 @@ export class DruxtClient {
    * druxt.urlPrefix('es') // 'spanish'
    * druxt.urlPrefix('en') // ''
    * druxt.urlPrefix('fr') // 'fr'
+   *
+   * @example @lang js
+   * // With prefixes { en: 'en', es: 'es' } and defaultLangcode 'en':
+   * druxt.urlPrefix() // 'en'
    */
-  urlPrefix(prefix = ''): string {
-    const prefixes = this.options.prefixes
-    return prefixes && Object.prototype.hasOwnProperty.call(prefixes, prefix) ? prefixes[prefix]! : prefix
+  urlPrefix(prefix?: string | null): string {
+    return prefixOf(prefix, this.options)
   }
 
   /**
@@ -958,11 +1071,12 @@ export class DruxtClient {
    * @throws A formatted error when the endpoint does not answer with a JSON:API index.
    */
   async fetchIndex(prefix = ''): Promise<FetchedIndex> {
-    const url = [prefix, this.options.endpoint].join('')
+    const url = `${prefixPath(prefix)}${this.options.endpoint}`
     // The index has a cache area of its own, which is kept without `cache.content`.
-    const { data } = await this.get<{ links?: JsonApiIndex }>(url, { cacheArea: 'index' })
+    const { data } = await this.get<{ links?: JsonApiIndex } | null | undefined>(url, { cacheArea: 'index' })
 
-    if (typeof data.links !== 'object') {
+    // An empty body is no document at all, and is refused as any other answer that is no index.
+    if (!data || typeof data.links !== 'object') {
       this.error({ response: { statusText: 'Invalid JSON:API endpoint' } }, { url })
     }
     const links = data.links!
@@ -995,7 +1109,7 @@ export class DruxtClient {
       // Cut by the segment as written, which is longer than its decoded text.
       const rest = at ? path.slice(at.length + 1) : path
       if (decoded(at) === decoded(under) || !isEndpoint(rest) || (at && !known.has(decoded(at)))) return path
-      return `${under ? `/${under}` : ''}${rest}`
+      return `${prefixPath(under)}${rest}`
     }
     const hrefOf = (entry: JsonApiIndexEntry): string => prefixed(indexPath(entry.href, baseUrl))
 
@@ -1163,6 +1277,6 @@ export class DruxtClient {
    */
   private async resourceHref(type: string, prefix: string): Promise<string> {
     const entry = await this.getIndex(type, prefix)
-    return (entry && entry.href) || `${this.urlPrefix(prefix)}${this.options.endpoint}/${type.replace('--', '/')}`
+    return (entry && entry.href) || `${prefixPath(this.urlPrefix(prefix))}${this.options.endpoint}/${type.replace('--', '/')}`
   }
 }

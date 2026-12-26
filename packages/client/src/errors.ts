@@ -70,8 +70,11 @@ export interface DruxtSupersededError extends Error {
 export const isSuperseded = (error: unknown): error is DruxtSupersededError =>
   error instanceof Error && (error as Partial<DruxtSupersededError>).superseded === true
 
-/** What `DruxtClient.error()` formats: an error, or anything with a message or a response. */
+/**
+ * What `DruxtClient.error()` formats: an error, or anything with a message or a response. The response is the
+ * client's own, or one in Axios's shape, with the request's URL in its `config`.
+ */
 export interface ErrorLike {
   message?: string
-  response?: DruxtError['response'] & { url?: string }
+  response?: DruxtError['response'] & { url?: string, config?: { url?: string } }
 }

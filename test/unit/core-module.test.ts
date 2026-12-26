@@ -1,8 +1,8 @@
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadNuxt } from 'nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 import { afterAll, describe, expect, it, vi } from 'vitest'
+import { loadNuxt } from './offline-nuxt'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const loaded: Nuxt[] = []
@@ -95,6 +95,20 @@ describe('the core module\'s cache options', () => {
     loaded.push(nuxt)
     expect((nuxt.options.runtimeConfig.public.druxt as { cache?: unknown }).cache).toEqual({ content: true, maxSize: 1024, ttl: 60 })
     expect((nuxt.options.runtimeConfig.druxt as { cache?: { secret?: string } }).cache?.secret).toBe('shared')
+  }, 120_000)
+
+  it('turns the server cache on in production when the site sets none, and leaves it off when the site sets false', async () => {
+    const cacheOf = async (druxt: Record<string, unknown>) => {
+      const nuxt = await loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: true,
+        overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', ...druxt } } as Record<string, unknown>,
+      })
+      loaded.push(nuxt)
+      return (nuxt.options.runtimeConfig.public.druxt as { cache?: unknown }).cache
+    }
+    expect(await cacheOf({})).toEqual({})
+    expect(await cacheOf({ cache: false })).toBe(false)
   }, 120_000)
 
   it('gives the proxy the session cookie pattern in development, where the cache is off', async () => {

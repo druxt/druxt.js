@@ -62,12 +62,12 @@
     "defu": "^6.1.4",
     "drupal-jsonapi-params": "^2.3.2",
     "h3": "^1.15.11",
-    "ohash": "^2.0.11",
-    "pinia": "^4.0.3"
+    "ohash": "^2.0.11"
   },
   "peerDependencies": {
     "@druxt/devtools": "workspace:^",
-    "nuxt": "^4.4.4"
+    "nuxt": "^4.4.4",
+    "pinia": "^4.0.3"
   },
   "peerDependenciesMeta": {
     "@druxt/devtools": {
@@ -82,6 +82,7 @@
   "license": "MIT",
   "devDependencies": {
     "@druxt/devtools": "workspace:^",
-    "@nuxt/schema": "^4.4.4"
+    "@nuxt/schema": "^4.4.4",
+    "pinia": "^4.0.3"
   }
 }

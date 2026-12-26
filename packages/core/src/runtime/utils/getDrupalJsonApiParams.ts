@@ -1,5 +1,5 @@
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
-import { isMapKey } from '@druxt/client'
+import { isMapKey, mergeDeep } from '@druxt/client'
 import type { DruxtClientQuery } from '@druxt/client'
 
 /** A list as the comma list JSON:API takes, such as `uid,field_tags`. Any other value is returned as it came. */
@@ -47,7 +47,8 @@ const nestFlatKeys = (query: Record<string, unknown>): Record<string, unknown> =
     if (!isMapKey(key)) continue
     const parts = /^[^[\]]+(?:\[[^[\]]+\])+$/.test(key) ? key.replace(/\]/g, '').split('[') : [key]
     if (parts.length === 1 || parts.some((part) => UNSAFE.has(part))) {
-      nested[key] = isPlain(nested[key]) && isPlain(value) ? { ...nested[key], ...value } : value
+      // Merged level by level, so a flat key nested before it keeps its value whatever the order.
+      nested[key] = isPlain(nested[key]) && isPlain(value) ? mergeDeep(nested[key], value) : value
       continue
     }
     let at = nested
