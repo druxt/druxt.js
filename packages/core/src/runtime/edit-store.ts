@@ -274,6 +274,9 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     }
     // The destination took the change under the settings it was sent with. Under others, it is still to be sent.
     if (saveSettings(next) !== saveSettings(rebased)) drafts[key] = { ...next, status: next.status === 'staged' ? 'idle' : next.status }
+    // A destination named that is the default now still belongs to the draft, so a later change of the default does
+    // not move it. It changes nothing to send, so the status stays.
+    else if (next.destination !== rebased.destination) drafts[key] = { ...rebased, destination: next.destination }
     else if (rebased !== existing) drafts[key] = rebased
     return key
   }
@@ -378,10 +381,13 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    *
    * @param key - The draft's key.
    * @param holder - The editor's name.
+   * @returns Whether another editor still shows it. An editor that closes the draft when it is done waits for the
+   *   last one.
    */
-  const release = (key: string, holder: string): void => {
+  const release = (key: string, holder: string): boolean => {
     holders.get(key)?.delete(holder)
     if (!holders.get(key)?.size) holders.delete(key)
+    return holders.has(key)
   }
 
   /**
@@ -495,6 +501,9 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * Each draft is read again when its turn comes. With no `keys`, one that another save has sent by then is left out,
    * so two batches that overlap send it once. A draft named in `keys` is not left out for that.
    *
+   * A draft closed and opened again since the batch began is another draft, which the batch does not send. With no
+   * `keys` it is left out, and a key named in `keys` answers `skipped: 'missing'`.
+   *
    * @param keys - The drafts' keys. Every changed draft when not given.
    * @param options - What `save()` takes, for each.
    * @returns How each went, in order.
@@ -503,9 +512,16 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     const outcomes: DruxtEditSaveOutcome[] = []
     // A staged draft waits on its destination, so a batch never stages it twice.
     const sendable = (draft: DruxtDraft) => draft.dirty.length > 0 && draft.status !== 'staged' && (!!draft.pristine.id || !!holders.get(draft.key)?.size)
-    for (const key of keys ?? Object.values(drafts).filter(sendable).map((draft) => draft.key)) {
+    // Each key with the opening of its draft as the batch begins.
+    const chosen = (keys ?? Object.values(drafts).filter(sendable).map((draft) => draft.key)).map((key) => [key, openings.get(key)] as const)
+    for (const [key, opening] of chosen) {
       // The draft is read when its turn comes. Its last editor may have left while an earlier draft was written.
       const draft = draftOf(key)
+      // The draft the batch chose was closed, and the one opened since is another.
+      if (draft && opening !== undefined && openings.get(key) !== opening) {
+        if (keys) outcomes.push({ ok: false, key, errors: [], skipped: 'missing' })
+        continue
+      }
       if (draft && !draft.pristine.id && !holders.get(key)?.size) outcomes.push({ ok: false, key, errors: [], skipped: 'unheld' })
       // Another save took it while an earlier draft was written: it is clean, staged or gone. No one named it.
       else if (!keys && !(draft && sendable(draft))) continue

@@ -1375,6 +1375,7 @@ __metadata:
     "@nuxt/devtools-kit": ^3.4.3
     "@vue/devtools-api": ^8.2.1
     nuxt: ^4.4.4
+    pinia: ^4.0.3
   peerDependenciesMeta:
     "@druxt/devtools":
       optional: true
@@ -1404,6 +1405,7 @@ __metadata:
     ufo: "npm:^1.6.4"
   peerDependencies:
     nuxt: ^4.4.4
+    pinia: ^4.0.3
   languageName: unknown
   linkType: soft
 
@@ -1421,6 +1423,7 @@ __metadata:
     unstorage: "npm:^1.17.5"
   peerDependencies:
     nuxt: ^4.4.4
+    pinia: ^4.0.3
   languageName: unknown
   linkType: soft
 
@@ -6490,6 +6493,7 @@ __metadata:
     "@nuxt/test-utils": "npm:^4.3.3"
     "@types/node": "npm:^24.19.1"
     "@vue/test-utils": "npm:^2.4.6"
+    consola: "npm:^3.4.2"
     cspell: "npm:^7.3.9"
     drupal-jsonapi-params: "npm:^2.3.2"
     eslint: "npm:^10.12.0"

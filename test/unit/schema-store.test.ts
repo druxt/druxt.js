@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, markRaw } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Pinia } from 'pinia'
+import { DruxtClient } from '../../packages/client/src'
 import { useDruxtSchemaStore } from '../../packages/schema/src/runtime/store'
 import { INHERITED_KEYS, UNKEPT_KEYS, watchBuiltIns } from '../inherited'
 
@@ -9,11 +10,13 @@ let pinia: Pinia
 let importSchema: ReturnType<typeof vi.fn<(id: string, prefix?: string) => Promise<unknown>>>
 let changed: () => string[]
 
-// A new Pinia, as each request to a server has its own.
-const newRequest = (): void => {
+// A new Pinia, as each request to a server has its own. `prefixes` gives the store a client with the site's languages.
+const newRequest = (prefixes?: Record<string, string>): void => {
   pinia = createPinia()
   // The service core's Pinia plugin gives every store, as `this.$druxtSchema`.
   pinia.use(() => ({ $druxtSchema: markRaw({ import: (id: string, prefix?: string) => importSchema(id, prefix) as never }) }))
+  // The client, as `this.$druxt`, which knows the URL prefix of each langcode.
+  if (prefixes) pinia.use(() => ({ $druxt: markRaw(new DruxtClient('https://drupal.test', { prefixes })) }))
   // Plugins wait for an app before they apply.
   createApp({}).use(pinia)
   setActivePinia(pinia)
@@ -56,6 +59,51 @@ describe('useDruxtSchemaStore()', () => {
     await store.get({ resourceType: 'node--recipe', prefix: 'es' })
     expect(importSchema.mock.calls).toEqual([['node--recipe--default--view', undefined], ['node--recipe--default--view', 'es']])
     expect(Object.keys(store.schemas)).toEqual(['', 'es'])
+  })
+
+  // 0.26.0's store took a `langcode` and gave the schema with that language's labels. A wrapper speaks langcode, and
+  // a site can serve Spanish under `/spanish`. The schemas are kept by URL prefix, so the store turns one into the other.
+  it('gives a langcode\'s schema, from the service under the prefix the site serves the language at', async () => {
+    newRequest({ en: '', es: 'spanish' })
+    importSchema.mockImplementation(async (id: string, prefix?: string) => ({ id, label: prefix === 'spanish' ? 'Tiempo de preparación' : 'Preparation time' }))
+    const store = useDruxtSchemaStore()
+    expect(await store.get({ resourceType: 'node--recipe', langcode: 'es' })).toEqual({ id: 'node--recipe--default--view', label: 'Tiempo de preparación' })
+    expect(importSchema.mock.calls).toEqual([['node--recipe--default--view', 'spanish']])
+    expect(store.schemas.spanish!['node--recipe--default--view']).toEqual({ id: 'node--recipe--default--view', label: 'Tiempo de preparación' })
+    // The built schema, in the default language, is left as it was, and is the answer without a langcode.
+    expect(await store.get({ resourceType: 'node--recipe' })).toEqual({ id: 'node--recipe--default--view', label: 'Preparation time' })
+    expect(importSchema.mock.calls[1]).toEqual(['node--recipe--default--view', undefined])
+    // The default language's langcode is the same schema, and makes no second load.
+    expect(await store.get({ resourceType: 'node--recipe', langcode: 'en' })).toEqual({ id: 'node--recipe--default--view', label: 'Preparation time' })
+    expect(importSchema).toHaveBeenCalledTimes(2)
+    expect(Object.keys(store.schemas).sort()).toEqual(['', 'spanish'])
+  })
+
+  // 1.x's `$druxtSchema.labels(langcode)` gave a language's field labels. Each schema carries them on Druxt 2.
+  it('gives a language\'s field labels by the call DRUXT_D12113 names, and nothing for a language alone', async () => {
+    newRequest({ en: '', es: 'es' })
+    importSchema.mockImplementation(async (id: string, prefix?: string) => ({ id, fields: { field_tags: { label: { text: prefix === 'es' ? 'Etiquetas' : 'Tags' } } } }))
+    const schema = await useDruxtSchemaStore().get({ resourceType: 'node--recipe', langcode: 'es' }) as unknown as { fields: Record<string, { label: { text: string } }> }
+    expect(schema.fields.field_tags!.label.text).toBe('Etiquetas')
+    expect(await useDruxtSchemaStore().get({ langcode: 'es' })).toBeUndefined()
+  })
+
+  it('takes a prefix over a langcode, and a langcode for its own prefix in a store with no client', async () => {
+    newRequest({ en: '', es: 'spanish' })
+    const store = useDruxtSchemaStore()
+    await store.get({ resourceType: 'node--recipe', langcode: 'es', prefix: 'german' })
+    expect(importSchema.mock.calls).toEqual([['node--recipe--default--view', 'german']])
+    newRequest()
+    await useDruxtSchemaStore().get({ resourceType: 'node--recipe', langcode: 'es' })
+    expect(importSchema.mock.calls[1]).toEqual(['node--recipe--default--view', 'es'])
+  })
+
+  it.each(INHERITED_KEYS)('loads the schema of a langcode named %s, which every object has a member named after', async (langcode) => {
+    newRequest({ en: '' })
+    const store = useDruxtSchemaStore()
+    expect(await store.get({ resourceType: 'node--recipe', langcode })).toEqual({ id: 'node--recipe--default--view' })
+    expect(importSchema.mock.calls).toEqual([['node--recipe--default--view', langcode]])
+    expect(changed()).toEqual([])
   })
 
   it('flushSchemas() empties the store', async () => {

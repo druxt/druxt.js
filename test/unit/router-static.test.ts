@@ -1,4 +1,4 @@
-// cspell:ignore brûlée (an accented path)
+// cspell:ignore crème brûlée (an accented path)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { manifestPath } from '../../packages/router/src/runtime/utils/static'
 import type { DruxtPrerenderManifest } from '../../packages/router/src/runtime/utils/static'
@@ -76,6 +76,13 @@ describe('loadPrerenderManifest()', () => {
     const built = { routes: ['/about'], redirects: { '/about/': '/about', '/team': '/team/', '/old': '/about/' } }
     fetch.mockImplementation(async () => new Response(JSON.stringify(built), { headers: { 'content-type': 'application/json' } }))
     expect(await loadPrerenderManifest('/')).toEqual({ routes: ['/about'], redirects: { '/old': '/about/' } })
+  })
+
+  // The build lists a source decoded and keeps a target as its URL spells it. The middleware looks both up decoded.
+  it('leaves out a redirect to the same page spelled percent-encoded, with a slash or a query', async () => {
+    const built = { routes: ['/crème-brûlée'], redirects: { '/crème-brûlée': '/cr%C3%A8me-br%C3%BBl%C3%A9e/?from=old', '/old': '/cr%C3%A8me-br%C3%BBl%C3%A9e' } }
+    fetch.mockImplementation(async () => new Response(JSON.stringify(built), { headers: { 'content-type': 'application/json' } }))
+    expect(await loadPrerenderManifest('/')).toEqual({ routes: ['/crème-brûlée'], redirects: { '/old': '/cr%C3%A8me-br%C3%BBl%C3%A9e' } })
   })
 
   it('fetches a manifest it found once, however often it is asked for', async () => {

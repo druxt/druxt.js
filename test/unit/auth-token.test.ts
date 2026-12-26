@@ -678,6 +678,38 @@ describe('POST /api/_druxt/auth/token, with a token too large for a cookie', () 
   })
 })
 
+// The route attaches the confidential Consumer's secret, so what a caller can put beside it is what the grant takes.
+describe('POST /api/_druxt/auth/token, with a secret, for what a caller sends', () => {
+  beforeEach(() => {
+    state.config = { public: publicConfig, druxt: { auth: { clientSecret: 'runtime-secret' } } }
+  })
+
+  it('sends Drupal the site\'s Consumer and secret, whatever Consumer and secret the caller names', async () => {
+    state.body = { ...credentials, client_id: 'another-consumer', client_secret: 'another-secret' }
+    const { sent } = await request()
+    expect(sent).toEqual({ ...credentials, client_id: 'site-password', client_secret: 'runtime-secret' })
+  })
+
+  it.each(['toString', 'constructor', '__proto__', 'hasOwnProperty'])('refuses the grant %s, a name every object has, as any grant it does not make, and asks Drupal nothing', async (grant) => {
+    state.body = { grant_type: grant, username: 'editor', password: 'pw' }
+    await expect(request()).rejects.toMatchObject({ statusCode: 400, statusMessage: 'Unsupported grant type' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('drops the fields the named grant does not take', async () => {
+    state.body = { ...credentials, code: 'another-code', code_verifier: 'another-verifier', redirect_uri: 'https://elsewhere.test/callback', refresh_token: 'another-refresh', audience: 'elsewhere' }
+    const { sent } = await request()
+    expect(sent).toEqual({ ...credentials, client_id: 'site-password', client_secret: 'runtime-secret' })
+  })
+
+  // 0.x logged the failed request whole, with its form: the password and the secret.
+  it('logs nothing of a sign-in Drupal refuses', async () => {
+    const { result } = await request({ status: 400, body: { error: 'invalid_grant', error_description: 'The user credentials were incorrect.' } })
+    expect(result).toEqual({ error: 'invalid_grant', message: 'The user credentials were incorrect.' })
+    expect(state.logged).toEqual([])
+  })
+})
+
 describe('POST /api/_druxt/auth/logout', () => {
   it('clears every session cookie', async () => {
     state.config = { app: { baseURL: '/app/' }, public: { druxt: { ...publicConfig.druxt, auth: { ...publicConfig.druxt.auth, session: true } } } }

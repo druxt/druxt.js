@@ -428,8 +428,9 @@ export const useDruxtStore = defineStore('druxt', {
     /**
      * Adds a JSON:API collection to the store.
      *
-     * The state cannot keep a value under `__proto__` or `hasOwnProperty`. A collection with either as its type, its
-     * hash or its prefix is not stored, and neither are its resources.
+     * The state cannot keep a value under `__proto__`, `hasOwnProperty` or a key Vue keeps for itself, such as
+     * `__v_raw`. A collection with such a key as its type, its hash or its prefix is not stored, and neither are its
+     * resources.
      *
      * @param payload - The action payload.
      * @param payload.collection - A collection of JSON:API resources.
@@ -487,8 +488,9 @@ export const useDruxtStore = defineStore('druxt', {
     /**
      * Adds a JSON:API resource to the store.
      *
-     * The state cannot keep a value under `__proto__` or `hasOwnProperty`. A resource with either as its type, its id
-     * or its prefix is not stored, and neither are the resources it includes.
+     * The state cannot keep a value under `__proto__`, `hasOwnProperty` or a key Vue keeps for itself, such as
+     * `__v_raw`. A resource with such a key as its type, its id or its prefix is not stored, and neither are the
+     * resources it includes.
      *
      * @param payload - The action payload.
      * @param payload.prefix - The JSON:API endpoint prefix or langcode.
@@ -875,8 +877,8 @@ export const useDruxtStore = defineStore('druxt', {
         for (const result of resources) {
           if (result.data) included = [...included, result.data, ...result.included || []]
         }
-        // Drupal leaves `included` out of a document that includes nothing, and so does a read from the store.
-        if (included.length) storedResource.included = included
+        // A read that asks for an include answers `included`, an empty list when it brings nothing, as 1.x did.
+        storedResource.included = included
         // A flush during that wait emptied the store. The copy then shows fields the store no longer holds, so the
         // read goes on as one of a resource that is not stored, and asks for every field.
         if (!heldAt(this.resources, type, id, prefix)) storedResource = null
@@ -949,6 +951,10 @@ export const useDruxtStore = defineStore('druxt', {
         result.included = Array.from(new Set(included.filter((o) => o?.id).map((o) => `${o.type}:${o.id}`)))
           .map((key) => named.get(key)!)
           .map((o) => (overtaken ? undefined : heldAt(this.resources, o.type, o.id, prefix)?.data as JsonApiResource | undefined) ?? withoutLinks(o))
+      } else if (include && result.data) {
+        // Drupal leaves `included` out of a document that includes nothing. The read answers an empty list, fresh or
+        // stored alike.
+        result.included = []
       }
 
       if (error) result.error = error

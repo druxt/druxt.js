@@ -31,11 +31,14 @@
     "@druxt/client": "workspace:^",
     "@druxt/core": "workspace:^",
     "@nuxt/kit": "^4.4.4",
-    "pinia": "^4.0.3",
     "ufo": "^1.6.4"
   },
   "peerDependencies": {
-    "nuxt": "^4.4.4"
+    "nuxt": "^4.4.4",
+    "pinia": "^4.0.3"
+  },
+  "devDependencies": {
+    "pinia": "^4.0.3"
   },
   "repository": {
     "type": "git",

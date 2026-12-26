@@ -61,7 +61,7 @@ The build writes the schemas into the build directory, and the runtime imports e
 
 ## Options
 
-Set these under `druxt.schema` in `nuxt.config.ts`.
+Set these under `druxt.schema` in `nuxt.config.ts`. Options given inline in the `modules` list, as in `['@druxt/schema', { filter: ['node--page'] }]`, go over those under `druxt.schema`, as they did in 1.x.
 
 | Option                | Type                      | Default | Description                                                                                                                              |
 | --------------------- | ------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -91,6 +91,12 @@ Read the module's settings at runtime with `useDruxtSettings().schema`. `$druxt.
 
 Both `refresh()` and `get(context, { reload: true })` load a schema again. The stored schema stays until the new one arrives. When the load fails, they reject and it stays.
 
+`$druxtSchema.import()` rejects when it has no schema to give:
+
+- When neither Drupal nor the build has the display, the error has `code: 'DRUXT_SCHEMA_MISSING'`, as in 1.x, and `absent: true`. The store's `get()` answers `undefined` for it.
+- When `druxt.schema.filter` left the display out, the error has `excluded: true` and the `id`.
+- Any other error is a load that failed.
+
 A context identifies one schema:
 
 | Key            | Default   | Description                                                                   |
@@ -102,6 +108,7 @@ A context identifies one schema:
 | `mode`         | `default` | The display mode.                                                             |
 | `schemaType`   | `view`    | The schema type, `view` or `form`.                                            |
 | `prefix`       | See below | The URL prefix of a language, such as `es`.                                   |
+| `langcode`     | None      | A langcode, such as `es`, in place of `prefix`.                               |
 
 A schema id is `<entity type>--<bundle>--<mode>--<view|form>`.
 
@@ -196,10 +203,15 @@ The schema is marked `synthesized: true`, and the Entity module notes it in the 
 
 Drupal translates display and field config, such as a field's label or a number's suffix. The build reads each language's config under its URL prefix. A Spanish page then renders "Etiquetas" and " minutos" where an English one renders "Tags" and " minutes".
 
-- The default language is read once, unprefixed.
+- The default language is read under its own prefix, such as `/en`, so its labels are that language's whatever Drupal answers an unprefixed request in. A default language with no prefix, as on a site with one language, is read unprefixed. The refresh route reads it the same way.
+- `druxt.defaultLangcode` can choose a language under a prefix while another language has none. The default language's schemas are then read under its prefix, and the language with no prefix uses them, because the store keeps the default language's schemas under the empty prefix. 1.x read that language's labels unprefixed.
 - Another language's schema is kept only where Drupal translates something in it. The default language's schema serves it otherwise.
+- A language's own schema that fails to load gives the default language's, as the labels did on 1.x.
+- When the build can't read the languages from Drupal, it builds the schemas of the languages `druxt.prefixes` sets.
+- The refresh route compares a prefix decoded, so `/api/_druxt/schema/fran%C3%A7ais/<id>` answers for the prefix `français`.
+- 1.x overlaid a schema's labels by langcode. Its `DruxtSchema.getLabels()`, `getAllLabels()`, `getPrefixes()`, `$druxtSchema.labels()` and the labels route are gone. Call `getSchemaById(id, { langcode })`, or the store's `get({ resourceType, langcode })`, for a display's schema with that language's labels.
 - The store keys schemas by the URL prefix of their language, then by id.
-- `get()` and `useDruxtSchema()` take a `prefix`. `useDruxtSchema()` defaults to the URL's, and the Entity module passes the URL's.
+- `get()` and `useDruxtSchema()` take a `langcode`, or a `prefix`. A langcode is turned into the prefix the site serves that language under, such as `spanish` for `es`. `useDruxtSchema()` defaults to the URL's language, and the Entity module passes the URL's.
 
 ## Filter schemas
 
@@ -223,31 +235,38 @@ export default defineNuxtConfig({
 ```
 
 - The filter takes strings and RegExps at build.
+- One pattern alone, which is how an environment variable gives a filter, is read as a list of that pattern.
 - The server route uses the same list. There, a string shaped `/.../flags` is read as a RegExp.
 - The build records the ids of the displays the filter excluded.
 - An excluded display never falls back to the `default` display, as a mode that Drupal has no display for does. For such a display, the Entity module doesn't render anything, and warns in development.
+- That record is the build's. A server can be given another filter at runtime, by Drupal's settings or by the environment. After a cache clear, a display that filter leaves out is treated as one Drupal doesn't have, and its mode falls back to `default`. Rebuild after a change to the filter, so the pages and the server agree.
 - Keep every display a page renders in the filter, the referenced entities' displays included.
+- A filter that matches no display leaves the build with no schema. The build then stops, and its error lists the filter among the causes.
 
 ## Refresh schemas without a rebuild
 
 The schemas generated at build are the default and the starting point. With `druxt.schema.refresh`, which is on by default, the Nuxt server regenerates them after a Druxt cache clear. A change to a display in Drupal then reaches the site with no build. Set `druxt.schema.refresh: false` to turn it off.
 
-With `false` in the site's own config, the build leaves the schema route out. A settings source at runtime, such as [Drupal's settings](https://druxtjs.org/modules/core), can turn it off for a build that has the route. The route then answers 404 and reads nothing from Drupal.
+With `false` in the site's own config, the build leaves the schema route out. A settings source at runtime, such as [Drupal's settings](https://druxtjs.org/modules/core), can turn it off for a build that has the route. The route then answers 404 and reads nothing from Drupal. A value of `0` turns it off as `false` does, which is what `NUXT_PUBLIC_DRUXT_SCHEMA_REFRESH=0` gives.
 
 Before and after a clear:
 
 - Until the first `POST /api/_druxt/cache/clear` for a build, every page uses the schemas generated at build, and nothing is regenerated.
 - After a clear, the Nuxt server regenerates a schema through the build Consumer the first time a page needs it. The server stores the schema until the next clear.
 - Have Drupal call the clear when configuration changes, as for content.
+- `nuxt dev` follows the same rule, where 1.x regenerated on every request. A display changed in Drupal shows after a cache clear, or after a restart, which builds the schemas again.
+- A clear made in the site's own server code counts too, as it did in 1.x: `$druxt.clearCache()`, or the Druxt store's `clearCache()`, which 1.x dispatched as `druxt/clearCache`. The next render regenerates the schemas it needs. In the browser, the same calls empty the browser's own caches alone.
 
 The schema route:
 
 - The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.
 - Until the first clear the route answers 404 for every id, as the pages use the schemas from the build.
 - The route serves what the next build would bundle. It reads through the build Consumer, and `druxt.schema.filter` applies to it. A display added in Drupal since the build is served after a clear, when the filter allows it.
+- A display the build's filter left out stays out until a rebuild, even when the server's filter allows it. The pages refuse it before they ask the route, so widen the filter and rebuild.
 - A prefix the site has no language for gets a 404, with no read of Drupal.
 - The page payload tells the browser that this build has been cleared. The browser requests the route only from then on.
 - A browser tab opened before the first clear keeps using the built schemas until its next full load.
+- The browser takes a 200 from the route only when its body is a schema. When a host serves a page of its own at that path, the built schema stays in use.
 - A route rendered with `ssr: false` has no server payload to say the build was cleared. It uses the built schemas until its next server render.
 
 Failures:
@@ -260,6 +279,8 @@ Failures:
 Storage:
 
 - The server keeps the regenerated schemas in the Nitro storage mount `druxt`, which is memory per process by default. Mount shared storage there, and a clear sent to one instance applies to every instance of that build.
+- Memory storage is empty after a restart, and on a new instance. Such a server has seen no clear, so it serves the schemas from its build until the next one, though it regenerated them before the restart. 1.x regenerated on first use. Mount persistent storage to keep the clear count and the regenerated schemas across restarts.
+- Every `nuxt dev` run has the build id `dev`. With persistent storage, a restarted `nuxt dev` serves the schemas stored before the restart over the ones it built, so clear the cache after the restart.
 - Give instances that read different Drupals a storage mount each. On a shared mount, each replaces the schema the other stored, and neither has one to fall back on while it can't read its Drupal.
 - A clear removes the schemas held for other builds, so a persistent driver does not keep them. During a rolling deploy, an earlier build that was cleared before regenerates its schemas on its next request.
 - A clear sent to one build does not move on another build that was never cleared. That build keeps the schemas it was built with until a clear arrives at one of its own instances. Send the clear again once a deploy has finished.
@@ -277,7 +298,7 @@ Credentials:
 When Drupal restricts display configuration, the build signs in with the credentials in `druxt.build.auth` or the `DRUXT_BUILD_*` variables.
 
 - Give a client id and its secret, or a client id, a username and a password.
-- Set `DRUXT_BUILD_SCOPE` too. A Simple OAuth token has no roles unless a scope is requested. With no scope, Drupal omits the displays and the build fails.
+- Set `DRUXT_BUILD_SCOPE` too. A Simple OAuth token has no roles unless a scope is requested. With no scope, Drupal omits the displays. The build fails when Drupal names the permission it needs. When Drupal names none, the build goes on with the displays it can read, and logs `DRUXT_E02003`.
 - The build's error keeps the permissions Drupal names, and says whether the credentials or the scope is missing.
 
 ## Schemas from a Node script
@@ -291,7 +312,22 @@ const generator = new DruxtSchema('https://api.umami.demo.druxtjs.org')
 const schema = await generator.getSchemaById('node--article--default--view')
 ```
 
+`getSchemaById(id, { langcode })` reads the schema in that language, under the prefix the client's `prefixes` give it, such as `spanish` for `es`. Its labels are Drupal's translation. Without a `langcode`, the default language's schema is read.
+
 `getSchemaById()` returns `undefined` when the id is not a schema id, when its resource type is not in the JSON:API index, or when Drupal has no enabled display for it.
+
+## Coming from 1.x
+
+- `useDruxtSchema()` takes the place of `DruxtSchemaMixin`, and `useDruxtSchemaStore()` of the `druxtSchema` Vuex module. [`@druxt/compat`](https://druxtjs.org/modules/compat) keeps the mixin and `$store.dispatch('druxtSchema/get', …)` working.
+- `DruxtSchemaStore({ store })` is gone, as the module registers its Pinia store itself. The `druxtSchema/addSchema` mutation is gone too: `get()` fills the store.
+- The store's state is `schemas[prefix][id]`, with an empty prefix for the default language. 1.x had `schemas[id]`.
+- The store's `get()`, and the generator's `getSchema()` and `getSchemaById()`, answer `undefined` where 1.x answered `false`.
+- `DruxtSchema`, the generator class, is imported from `@druxt/schema/generator`.
+- A display that `druxt.schema.filter` left out never falls back to the `default` display. In 1.x it fell back, as a mode with no display does.
+- The schema route is `/api/_druxt/schema/<id>`. In 1.x it was `/_druxt/schema/<id>`.
+- Refresh is on by default. 1.x regenerated schemas only with `druxt.schema.refresh: true`.
+- The server regenerates nothing until the first cache clear for a build. 1.x regenerated a schema on its first use, and on every request under `nuxt dev`. See [Refresh schemas without a rebuild](#refresh-schemas-without-a-rebuild) for what that means after a restart.
+- `createSchemaRefresh()` is gone. 1.x gave it to a static site's own Node server, to serve the schema route there. On 2.x the browser requests that route only once a Nuxt server render reports a cache clear. A static site has no such render: it uses the schemas from its build, and a rebuild refreshes them. For a server of your own, `@druxt/schema/server` exports `createSchemaHold()`. It stores what a `DruxtSchema` generator, from `@druxt/schema/generator`, regenerates after each clear.
 
 ## API
 

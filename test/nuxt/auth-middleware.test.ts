@@ -34,6 +34,11 @@ describe('the druxt-auth route middleware', () => {
     expect(await guard()).toEqual({ path: '/user/login', query: { redirect: '/account?tab=edits' } })
   })
 
+  it('sends a signed-out visitor to the login page a site moved with auth.login', async () => {
+    (useNuxtApp().$druxt.options.auth as DruxtPublicAuthOptions).login = '/sign-in'
+    expect(await guard()).toEqual({ path: '/sign-in', query: { redirect: '/account?tab=edits' } })
+  })
+
   it('lets a signed-in visitor through', async () => {
     useNuxtApp().$druxt.auth!.setTokens({ access_token: 'abc', refresh_token: 'def', expires_in: 300 }, 'druxt')
     expect(await guard()).toBeUndefined()

@@ -1,3 +1,4 @@
+import { samePrefix } from '@druxt/client'
 import { parseSchemaId } from '../../utils/schemaId'
 import { MISSING } from '../../missing'
 import type { Schema as SchemaData } from '../../types'
@@ -8,6 +9,18 @@ export interface SchemaRouteResponse {
   headers: Record<string, string>
   body?: string
 }
+
+/**
+ * Finds the site's own spelling of a prefix a URL named.
+ *
+ * A URL writes a prefix such as `français` as `fran%C3%A7ais`, so the two are compared decoded.
+ *
+ * @param prefix - The prefix as the URL carried it.
+ * @param prefixes - The site's prefixes, read at build.
+ * @returns The prefix as the site writes it, or undefined when the site has no such prefix.
+ */
+export const sitePrefix = (prefix: string, prefixes: readonly string[]): string | undefined =>
+  prefix ? prefixes.find((own) => samePrefix(own, prefix)) : undefined
 
 /**
  * Builds the schema route's answer for an id.
@@ -30,7 +43,7 @@ export const schemaResponse = async (rawId: string, getSchema: (id: string) => P
   if (method !== 'GET') return { status: 405, headers: { Allow: 'GET', ...headers } }
 
   // A prefix the site has no language for is never read.
-  if (language && !language.prefixes.includes(language.prefix)) return { status: 404, headers }
+  if (language && sitePrefix(language.prefix, language.prefixes) === undefined) return { status: 404, headers }
 
   let id: string
   try {

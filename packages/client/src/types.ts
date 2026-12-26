@@ -183,6 +183,11 @@ export interface DruxtAuthOptions {
    * - Refreshes through `tokenUrl`, or the confidential Consumer's `passwordTokenUrl`, with no refresh token of its
    *   own.
    * - Signs out through `logoutUrl`. Without one, `logout()` clears the marker alone, and the server's cookies stay.
+   * - Asks the proxy for no credentials, with `X-Druxt-Auth: none`, on every request while it holds no marker: after
+   *   `logout()`, after a refused refresh, and while a sign-in runs.
+   *
+   * The `tokenUrl` route clears its cookies when it answers a refresh with a 400 or a 401, as Druxt's does. A route
+   * that keeps them leaves the session in the cookies, and the proxy adds it again once the client stores a marker.
    */
   session?: boolean
   /** In session mode, the site's route that clears the session's cookies. */
@@ -246,9 +251,19 @@ export interface DruxtRequestOptions {
    * request is not sent again, and is not repeated anonymously. The caller retries with a new stream.
    */
   body?: unknown
+  /**
+   * A query to add to the URL, as `buildQueryUrl()` adds one: a string, a plain object, `URLSearchParams`, or an
+   * object with `getQueryString()`. A query the URL already has is kept.
+   */
+  params?: DruxtClientQuery | URLSearchParams
   /** Decides which statuses resolve and which throw. Only a 2xx resolves by default. */
   validateStatus?: (status: number) => boolean
-  /** Set to false to send the request without the signed-in user's token, and with no refresh or retry. */
+  /**
+   * Set to false to send the request without the signed-in user's token, and with no refresh or retry.
+   *
+   * Any other value is ignored, with a warning. 1.x's Axios read Basic credentials here, as `{ username, password }`:
+   * send those as an `Authorization` header in `headers`.
+   */
   auth?: false
   /**
    * What fetch does with a redirect, as its own `redirect` option: `follow` by default.
@@ -358,6 +373,14 @@ export interface DruxtClientOptions {
   cache?: DruxtCacheOptions | false
   /** Logs each request's URL. */
   debug?: boolean
+  /**
+   * The langcode a request without one asks for, such as `en`.
+   *
+   * With the `prefixes` option, such a request goes under this language's prefix: `/en/jsonapi` for
+   * `{ en: 'en', es: 'es' }`. Without it, the request is unprefixed. Druxt's core module fills it from the build's
+   * read of the languages.
+   */
+  defaultLangcode?: string
   /** The JSON:API endpoint's path, `/jsonapi` by default. */
   endpoint?: string
   /**

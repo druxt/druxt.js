@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MISSING } from '../../packages/schema/src/runtime/missing'
-import { schemaResponse } from '../../packages/schema/src/runtime/server/utils/response'
+import { schemaResponse, sitePrefix } from '../../packages/schema/src/runtime/server/utils/response'
 import type { Schema } from '../../packages/schema/src/runtime/types'
 
 const ID = 'node--page--default--view'
@@ -38,6 +38,13 @@ describe('schemaResponse()', () => {
     expect(failed.headers['X-Druxt-Schema']).toBeUndefined()
   })
 
+  // Either answer can change with the next clear, or with Drupal's next answer.
+  it('never lets the answer for a missing display, or for a failed generation, be cached', async () => {
+    const getSchema = vi.fn().mockResolvedValueOnce(MISSING).mockRejectedValueOnce(new Error('down'))
+    expect((await schemaResponse('node--page--teaser--view', getSchema)).headers).toEqual({ 'Cache-Control': 'no-store', 'X-Druxt-Schema': 'missing' })
+    expect((await schemaResponse('node--page--teaser--view', getSchema)).headers).toEqual({ 'Cache-Control': 'no-store' })
+  })
+
   it('answers a plain 404 while the build\'s schemas stand, so the browser uses its chunk', async () => {
     const res = await schemaResponse(ID, vi.fn(async () => undefined))
     expect(res.status).toBe(404)
@@ -54,6 +61,15 @@ describe('schemaResponse()', () => {
       expect(refused.headers['X-Druxt-Schema']).toBeUndefined()
     }
     expect(getSchema).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers a language prefix outside ASCII however the URL writes it, and reads the site\'s own spelling', async () => {
+    const getSchema = vi.fn(async (id: string) => schema(id))
+    for (const prefix of ['français', 'fran%C3%A7ais', 'fran%c3%a7ais']) {
+      expect((await schemaResponse(ID, getSchema, 'GET', { prefix, prefixes: ['français'] })).status, prefix).toBe(200)
+    }
+    expect(sitePrefix('fran%C3%A7ais', ['es', 'français'])).toBe('français')
+    expect(sitePrefix('fran%E7ais', ['français'])).toBeUndefined()
   })
 
   it('allows GET only', async () => {

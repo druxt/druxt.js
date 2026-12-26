@@ -59,4 +59,14 @@ describe('sessionHeaders(), on the cookies Drupal receives', () => {
   it('honours the site\'s own session cookie pattern in place of Drupal\'s', () => {
     expect(sent('site_session=one; SESSabc=two; other=1', 'site_session')).toBe('site_session=one')
   })
+
+  // A pattern such as `.*SESS.*` would otherwise run on from a cookie's name into its value.
+  it('matches the site\'s pattern against a cookie\'s name alone, never its value', () => {
+    expect(sent('theme=xSESSy=1', '.*SESS.*')).toBeUndefined()
+    expect(sent('theme=dark; my_SESS=1', '.*SESS.*')).toBe('my_SESS=1')
+  })
+
+  it('sends Drupal every cookie a pattern as wide as .* matches, and never Druxt\'s own', () => {
+    expect(sent('nuxt-session=sealed; druxt.auth.access_token=a; SESSabc=drupal', '.*')).toBe('nuxt-session=sealed; SESSabc=drupal')
+  })
 })

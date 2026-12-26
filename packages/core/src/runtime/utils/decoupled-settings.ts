@@ -85,7 +85,28 @@ export interface DruxtSettingsFromDecoupled {
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
 
-const absolute = (url: string, baseUrl: string): string => (/^https?:\/\//.test(url) ? url : `${trimEndSlashes(baseUrl)}${url.startsWith('/') ? '' : '/'}${url}`)
+const absolute = (url: string, baseUrl: string): string => {
+  if (/^https?:\/\//.test(url)) return url
+  const base = trimEndSlashes(baseUrl)
+  let drupal: URL | undefined
+  try {
+    drupal = new URL(base)
+  } catch {
+    drupal = undefined
+  }
+  // A URL with a host and no scheme is another host's. The base gives it its scheme.
+  if (url.startsWith('//')) {
+    try {
+      return new URL(url, drupal ?? 'https://druxt.invalid').href
+    } catch {
+      return url
+    }
+  }
+  // A Drupal served under a path writes that path into a file's URL, so it is not added a second time.
+  const under = drupal ? trimEndSlashes(drupal.pathname) : ''
+  if (drupal && under && url.startsWith(`${under}/`)) return `${drupal.origin}${url}`
+  return `${base}${url.startsWith('/') ? '' : '/'}${url}`
+}
 
 // A file URL's extension, such as `.svg`, or nothing when it has none worth keeping.
 const extensionOf = (url: string): string => {

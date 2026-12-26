@@ -102,7 +102,9 @@ type Options = DruxtAuthOptions
  * refresh in flight that callers join, a request's refresh and retry after a 401, and a sign-in's tokens. Once the
  * epoch has moved, that work stores nothing, and is not done again as the session now held.
  *
- * Another client can write the same storage, which the epoch cannot see. {@link DruxtAuth.held} covers that case.
+ * Another client can write the same storage, as another tab does on shared cookies, and the epoch cannot see that.
+ * {@link DruxtAuth.heldSince} covers that case: it tells what this client's own refreshes stored from what another
+ * client wrote.
  */
 export class DruxtAuth {
   /** The client this auth belongs to. */
@@ -129,6 +131,9 @@ export class DruxtAuth {
 
   /** The session's number, which {@link DruxtAuth.epoch} returns. */
   private generation = 0
+
+  /** For each snapshot this session's own refreshes started from, the snapshot each one stored. */
+  private refreshes = new Map<string, string>()
 
   /**
    * Creates the auth for a client.
@@ -222,6 +227,7 @@ export class DruxtAuth {
       this.generation++
       this.refreshing = null
       this.refreshedAt = 0
+      this.refreshes.clear()
     }
 
     // In session mode the site's server has set the token cookies. The browser keeps the marker alone.
@@ -270,11 +276,31 @@ export class DruxtAuth {
     if (this.held() === sent) this.clearTokens()
   }
 
+  /**
+   * Whether the storage holds what it held at a snapshot, or what this client's own refreshes stored since.
+   *
+   * Another client that wrote the storage since makes it false, whether it signed in, signed out or refreshed. A
+   * request is refreshed for and retried only while it is true.
+   *
+   * @param snapshot - What the storage held, from {@link DruxtAuth.held}.
+   * @returns Whether the storage still holds the session of the snapshot, as this client left it.
+   */
+  heldSince(snapshot: string): boolean {
+    const now = this.held()
+    const seen = new Set<string>()
+    for (let at: string | undefined = snapshot; at !== undefined && !seen.has(at); at = this.refreshes.get(at)) {
+      if (at === now) return true
+      seen.add(at)
+    }
+    return false
+  }
+
   /** Ends the session. It forgets the tokens, the refresh in flight and the refresh grace, and moves the epoch on. */
   clearTokens(): void {
     this.generation++
     this.refreshing = null
     this.refreshedAt = 0
+    this.refreshes.clear()
     for (const key of Object.values(KEYS)) this.storage.remove(key)
   }
 
@@ -284,8 +310,9 @@ export class DruxtAuth {
    * It ends the session held as it starts. So a sign-in that fails leaves no session, as in druxt-auth 0.x. A client
    * that stores its own tokens sends nothing as the last user while the sign-in runs.
    *
-   * In session mode, the last session is in the site's cookies. The site's proxy adds it to requests until the
-   * sign-in at `tokenUrl` answers. Druxt's Nuxt module does not start a sign-in while a session is held.
+   * In session mode, the last session stays in the site's cookies until the sign-in at `tokenUrl` answers. The
+   * client's requests meanwhile ask the proxy for no credentials, as the client holds no marker. Druxt's Nuxt module
+   * does not start a sign-in while a session is held.
    *
    * A later sign-in, or a sign-out, replaces a sign-in that is still running. The replaced sign-in stores nothing.
    * When Drupal had issued its tokens, it rejects with an error that `isSuperseded()` identifies. When it failed, it
@@ -334,11 +361,13 @@ export class DruxtAuth {
     const option = confidential && !code && this.options.passwordTokenUrl ? 'passwordTokenUrl' : 'tokenUrl'
     const url = this.options[option]!
 
-    // Sent with `auth: false`, because a token request must not carry the user's token.
+    // Sent with `auth: false`, because a token request must not carry the user's token. An `Authorization` header
+    // the site set for every request is left off too, as druxt-auth 0.x left it: the request names its Consumer in
+    // its body, and Simple OAuth reads a Basic header as the Consumer's credentials.
     //
     // No redirect is followed. A 307 or a 308 would send the form again, with the password or the Consumer's secret,
     // wherever the redirect points. The redirect is this request's answer, and the request fails with it.
-    const { data } = await this.client.request<TokenResponse>(url, { method: 'POST', body, auth: false, redirect: 'manual' })
+    const { data } = await this.client.request<TokenResponse>(url, { method: 'POST', body, auth: false, redirect: 'manual', headers: { Authorization: undefined } })
       .catch((error: RequestError) => {
         const status = error.response?.status
         // A browser gives the status 0 for a redirect it was told not to follow, and says nothing of where it points.
@@ -403,7 +432,9 @@ export class DruxtAuth {
   /**
    * Starts the authorization code grant.
    *
-   * @param options - Where Drupal sends the visitor back, and an optional scope and state.
+   * @param options - Where Drupal sends the visitor back, and an optional scope and state. `authorizeUrl` names the
+   *   authorization endpoint for this sign-in alone, when it is not the client's `authorizeUrl`. A site whose server
+   *   opened the visitor's Drupal session gives the endpoint on its own origin, where that session's cookie is.
    * @returns The URL to send the visitor to, and the state and PKCE verifier to keep until Drupal sends them back.
    *
    * @example @lang js
@@ -413,10 +444,11 @@ export class DruxtAuth {
    * // Keep state and verifier until Drupal sends the visitor back, then:
    * window.location.assign(url)
    */
-  async authorize({ redirectUri, scope = this.options.scope, state = randomString(32) }: {
+  async authorize({ redirectUri, scope = this.options.scope, state = randomString(32), authorizeUrl = this.options.authorizeUrl }: {
     redirectUri: string
     scope?: string
     state?: string
+    authorizeUrl?: string
   }): Promise<{ url: string, state: string, verifier: string }> {
     const { verifier, challenge } = await createPkce()
     const params = new URLSearchParams({
@@ -428,7 +460,7 @@ export class DruxtAuth {
       state,
       ...(scope ? { scope } : {}),
     })
-    return { url: withQuery(this.client.url(this.options.authorizeUrl), params.toString()), state, verifier }
+    return { url: withQuery(this.client.url(authorizeUrl), params.toString()), state, verifier }
   }
 
   /**
@@ -509,6 +541,9 @@ export class DruxtAuth {
           if (!current()) throw supersededError()
           this.setTokens(data, issuer, true)
           this.refreshedAt = Date.now()
+          // A request sent before it then knows the session it was sent with. Only the last few are kept.
+          this.refreshes.set(before, this.held())
+          if (this.refreshes.size > 8) this.refreshes.delete(this.refreshes.keys().next().value!)
           return data
         }, (error: unknown) => {
           // A refresh token that Drupal refused is spent, and signing in again is the only way back. Only the

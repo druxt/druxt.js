@@ -52,6 +52,17 @@ describe('shareRefresh()', () => {
     expect(a.auth.accessToken).not.toBe(b.auth.accessToken)
   })
 
+  // Two users can hold one refresh token only by a mistake elsewhere. Sharing by the refresh token alone would then
+  // hand one user's new session to the other.
+  it('does not share between renders that hold one refresh token and different access tokens', async () => {
+    const { fetch, calls } = simpleOauth()
+    const [a, b] = [render(fetch, 'browser-9'), render(fetch, 'browser-9')]
+    b.auth.setTokens({ access_token: 'access-other', refresh_token: 'browser-9', expires_in: 300 }, 'druxt')
+    await Promise.all([a.auth.refresh(), b.auth.refresh()])
+    expect(tokenRequests(calls)).toHaveLength(2)
+    expect(a.auth.accessToken).not.toBe(b.auth.accessToken)
+  })
+
   it('shares a refresh that just ended within the grace period, and not after it', async () => {
     const now = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
