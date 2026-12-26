@@ -1,0 +1,121 @@
+import { defineStore } from 'pinia'
+import { isMapKey, ownValue } from '@druxt/core/routes'
+import { schemaIdFor } from './utils/schemaId'
+import type { DruxtSchemaService, Schema, SchemaContext } from './types'
+
+// Each store's generation. A flush moves it on, so a schema whose load started before the flush is not stored. It is
+// kept per store, and so per request.
+const generations = new WeakMap<object, number>()
+const generation = (store: object): number => generations.get(store) || 0
+
+// The schemas being loaded, by prefix and id. Instances that ask for one schema at once share its load. They are kept
+// per store, and so per request.
+const loading = new WeakMap<object, Map<string, Promise<Schema | undefined>>>()
+const loads = (store: object): Map<string, Promise<Schema | undefined>> => {
+  if (!loading.has(store)) loading.set(store, new Map())
+  return loading.get(store)!
+}
+
+/**
+ * The druxtSchema Pinia store, ported from 1.x's Vuex module.
+ *
+ * It keeps Druxt schemas in `schemas`, and `get` loads them. They are keyed by the URL prefix of their language,
+ * which is empty for the default language, and then by schema id.
+ *
+ * @example @lang ts
+ * import { useDruxtSchemaStore } from '@druxt/schema/runtime'
+ *
+ * const schema = await useDruxtSchemaStore().get({ resourceType: 'node--page' })
+ */
+export const useDruxtSchemaStore = defineStore('druxtSchema', {
+  state: () => ({
+    /** The loaded schemas, by the URL prefix of their language and then by id. The default language's is empty. */
+    schemas: {} as Record<string, Record<string, Schema>>,
+  }),
+
+  actions: {
+    /**
+     * Gets a schema, and loads it into the store on first use.
+     *
+     * A schema loaded across a flush may be stale, so it is loaded again, up to three times. Instances that ask for a
+     * schema while it loads share the load.
+     *
+     * The state can keep no value under `__proto__` or `hasOwnProperty`. A schema with either as its prefix or its id
+     * is loaded on each call, and is not stored.
+     *
+     * @param context - The resource type, or the entity type and bundle, with the mode and the schema type.
+     * @param options - How to get it.
+     * @param options.reload - Loads the schema again when the store has it. The stored one stays until the new one
+     *   arrives, and when the load fails.
+     * @returns The schema. It is undefined when Drupal has no such display, and when the context has no id, resource
+     *   type or bundle.
+     * @throws When the load fails, and when `druxt.schema.filter` excluded the display. That error has `excluded`.
+     *
+     * @example @lang ts
+     * const schema = await useDruxtSchemaStore().get({ resourceType: 'node--page', mode: 'teaser' })
+     */
+    async get(context: SchemaContext = {}, { reload = false }: { reload?: boolean } = {}): Promise<Schema | undefined> {
+      const id = schemaIdFor(context)
+      if (!id) return undefined
+      const prefix = context.prefix || ''
+      // A prefix and an id are a site's data, and either can be named after a member every object inherits, such as
+      // `constructor`. So the state is read by its own keys alone.
+      const held = ownValue(ownValue(this.schemas, prefix), id)
+      if (held && !reload) return held
+
+      // Another instance may be loading it, such as a field beside its entity. Share that load.
+      const pending = loads(this)
+      const key = JSON.stringify([prefix, id])
+      const shared = pending.get(key)
+      if (shared) return shared
+
+      const load = (async () => {
+        let schema: Schema | undefined
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const since = generation(this)
+          try {
+            schema = await this.$druxtSchema.import(id, prefix || undefined)
+          } catch (err) {
+            // A display Drupal does not have is an answer. Any other error is the caller's.
+            if (!(err as { absent?: boolean } | undefined)?.absent) throw err
+            schema = undefined
+          }
+          if (since === generation(this)) {
+            const stored = ownValue(this.schemas, prefix)
+            if (!schema) {
+              // A reload can find that the display is gone.
+              if (stored) delete stored[id]
+              return undefined
+            }
+            // The state can keep no value under some keys, such as `__proto__`. The schema is used but not stored.
+            if (!isMapKey(prefix) || !isMapKey(id)) return schema
+            const byPrefix = stored || (this.schemas[prefix] = {})
+            byPrefix[id] = schema
+            return byPrefix[id]!
+          }
+        }
+
+        // Every attempt was flushed. The last schema is used but not stored.
+        return schema
+      })()
+
+      pending.set(key, load)
+      const clear = () => { if (pending.get(key) === load) pending.delete(key) }
+      load.then(clear, clear)
+      return load
+    },
+
+    /** Removes the stored schemas, so each is loaded again, as a cache clear does. */
+    flushSchemas(): void {
+      generations.set(this, generation(this) + 1)
+      loads(this).clear()
+      this.schemas = {}
+    },
+  },
+})
+
+declare module 'pinia' {
+  export interface PiniaCustomProperties {
+    $druxtSchema: DruxtSchemaService
+  }
+}

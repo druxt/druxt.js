@@ -1,0 +1,118 @@
+import { describe, expect, it, vi } from 'vitest'
+import { MISSING } from '../../packages/schema/src/runtime/missing'
+import { createSchemaService } from '../../packages/schema/src/runtime/service'
+import type { Schema } from '../../packages/schema/src/runtime/types'
+import { INHERITED_KEYS } from '../inherited'
+
+// A stand-in schema, told apart by `v`.
+const schema = (v: string) => ({ v }) as unknown as Schema
+const chunk = (v: string) => async () => schema(v)
+const chunks = { 'node--page--default--view': chunk('built default'), 'node--page--teaser--view': chunk('built teaser'), 'node--article--default--view': chunk('built article') }
+
+describe('MISSING', () => {
+  it('is the registered symbol, so two copies of the package agree', () => {
+    expect(MISSING).toBe(Symbol.for('druxt.schema.missing'))
+  })
+})
+
+describe('createSchemaService()', () => {
+  it('without refresh, serves the built chunk', async () => {
+    const refreshed = vi.fn(async () => undefined)
+    const service = createSchemaService({ chunks, refreshed })
+    expect(await service.import('node--page--default--view')).toEqual({ v: 'built default' })
+    expect(refreshed).toHaveBeenCalledWith('node--page--default--view', undefined)
+  })
+
+  it('serves the refreshed schema first, and the built chunk when there is none', async () => {
+    const refreshed = vi.fn(async (id: string) => (id === 'node--page--default--view' ? schema('held') : undefined))
+    const service = createSchemaService({ chunks, refreshed })
+    expect(await service.import('node--page--default--view')).toEqual({ v: 'held' })
+    expect(await service.import('node--article--default--view')).toEqual({ v: 'built article' })
+  })
+
+  it('falls back to the default mode, refreshed first', async () => {
+    const refreshed = vi.fn(async (id: string) => (id === 'node--page--default--view' ? schema('held default') : undefined))
+    const service = createSchemaService({ chunks: { 'node--page--default--view': chunk('built default') }, refreshed })
+    expect(await service.import('node--page--card--view')).toEqual({ v: 'held default' })
+  })
+
+  it('does not serve a schema Drupal no longer has from the build', async () => {
+    const refreshed = vi.fn(async (id: string) => (id === 'node--page--default--view' ? schema('held default') : MISSING))
+    const service = createSchemaService({ chunks, refreshed })
+    expect(await service.import('node--page--teaser--view')).toEqual({ v: 'held default' })
+    await expect(createSchemaService({ chunks, refreshed: async () => MISSING }).import('node--page--default--view')).rejects.toThrow('No Druxt schema')
+  })
+
+  it('throws for an id with no chunk and no default', async () => {
+    await expect(createSchemaService({ chunks, refreshed: async () => undefined }).import('block_content--basic--default--view')).rejects.toThrow('No Druxt schema: block_content--basic--default--view')
+  })
+
+  it('throws an excluded error for a display the filter excluded, and never falls back to default', async () => {
+    const refreshed = vi.fn(async () => undefined)
+    const service = createSchemaService({ chunks, excluded: ['node--page--card--view'], refreshed })
+    const error = await service.import('node--page--card--view').catch((e: unknown) => e) as { excluded?: boolean, absent?: boolean, id?: string, message: string }
+    expect(error).toMatchObject({ excluded: true, id: 'node--page--card--view' })
+    expect(error.absent).toBeUndefined()
+    expect(error.message).toContain('druxt.schema.filter')
+    expect(refreshed).not.toHaveBeenCalled()
+    // A mode Drupal has no display for still falls back, quietly.
+    expect(await service.import('node--page--full--view')).toEqual({ v: 'built default' })
+  })
+
+  it('throws an excluded error naming default when a missing mode falls back to an excluded default', async () => {
+    const service = createSchemaService({ chunks: {}, excluded: ['node--page--default--view'], refreshed: async () => undefined })
+    await expect(service.import('node--page--card--view')).rejects.toMatchObject({ excluded: true, id: 'node--page--default--view' })
+  })
+
+  it('serves a language\'s own chunk under its prefix, and the built chunk where the language has none', async () => {
+    const refreshed = vi.fn(async () => undefined)
+    const localized = { es: { 'node--page--default--view': chunk('built default, es') } }
+    const service = createSchemaService({ chunks, localized, refreshed })
+    expect(await service.import('node--page--default--view', 'es')).toEqual({ v: 'built default, es' })
+    expect(await service.import('node--page--default--view')).toEqual({ v: 'built default' })
+    // A schema whose config Drupal does not translate is built once, for every language.
+    expect(await service.import('node--article--default--view', 'es')).toEqual({ v: 'built article' })
+    expect(await service.import('node--page--default--view', 'en')).toEqual({ v: 'built default' })
+    // The fallback to default keeps the language.
+    expect(await service.import('node--page--card--view', 'es')).toEqual({ v: 'built default, es' })
+    expect(refreshed).toHaveBeenCalledWith('node--page--card--view', 'es')
+    expect(refreshed).toHaveBeenCalledWith('node--page--default--view', 'es')
+  })
+
+  it('does not replace a chunk that fails to load with the default', async () => {
+    const failing = { ...chunks, 'node--page--teaser--view': async () => { throw new Error('chunk failed') } }
+    await expect(createSchemaService({ chunks: failing, refreshed: async () => undefined }).import('node--page--teaser--view')).rejects.toThrow('chunk failed')
+  })
+
+  it('names the requested id when it and the default are both absent', async () => {
+    await expect(createSchemaService({ chunks, refreshed: async () => undefined }).import('node--none--teaser--view')).rejects.toThrow('No Druxt schema: node--none--teaser--view')
+  })
+
+  // An id or a prefix can be any text a site passes on, one named after a member every object inherits too.
+  describe.each(INHERITED_KEYS)('with the name %s', (name) => {
+    const localized = { es: { 'node--page--default--view': chunk('built default, es') } }
+
+    it('has no schema of that id, in any language', async () => {
+      const service = createSchemaService({ chunks, localized, refreshed: async () => undefined })
+      await expect(service.import(name)).rejects.toMatchObject({ absent: true, message: `No Druxt schema: ${name}` })
+      await expect(service.import(name, 'es')).rejects.toMatchObject({ absent: true, message: `No Druxt schema: ${name}` })
+    })
+
+    it('has no language of that prefix, and serves the build\'s own chunk for it', async () => {
+      const service = createSchemaService({ chunks, localized, refreshed: async () => undefined })
+      expect(await service.import('node--page--default--view', name)).toEqual({ v: 'built default' })
+      // An id that names a member of what the prefix would reach, such as `Object.keys`, is no schema either.
+      for (const id of ['keys', 'name', 'toString', 'call']) {
+        await expect(service.import(id, name)).rejects.toMatchObject({ absent: true, message: `No Druxt schema: ${id}` })
+      }
+    })
+
+    it('serves the chunk the build has under that id, and under that prefix', async () => {
+      // `Object.fromEntries()` makes each key the object's own, `__proto__` too, as `JSON.parse()` does.
+      const own = <T>(value: T) => Object.fromEntries([[name, value]]) as Record<string, T>
+      const service = createSchemaService({ chunks: { ...chunks, ...own(chunk('built, by id')) }, localized: own({ 'node--page--default--view': chunk('built, by prefix') }), refreshed: async () => undefined })
+      expect(await service.import(name)).toEqual({ v: 'built, by id' })
+      expect(await service.import('node--page--default--view', name)).toEqual({ v: 'built, by prefix' })
+    })
+  })
+})
