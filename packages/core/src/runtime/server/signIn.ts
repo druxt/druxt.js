@@ -107,11 +107,14 @@ const clientKey = (baseUrl: string, options: Record<string, unknown>, auth: Cred
  * - A sign-in that failed is forgotten, so the next call tries again.
  *
  * @param clients - The map this caller keeps its clients in.
- * @param baseUrl - The Drupal backend.
+ * @param backend - The Drupal backend's URL. Slashes at its end are left out.
  * @param options - The client options, which the build's credentials do not belong in.
  * @param config - The credentials, raw.
  */
-export const signedInClient = (clients: Map<string, Promise<DruxtClient>>, baseUrl: string, options: Record<string, unknown>, config: DruxtServerAuthConfig): Promise<DruxtClient> => {
+export const signedInClient = (clients: Map<string, Promise<DruxtClient>>, backend: string, options: Record<string, unknown>, config: DruxtServerAuthConfig): Promise<DruxtClient> => {
+  // The module trims the URL at build. A URL set at runtime, such as with NUXT_PUBLIC_DRUXT_BASE_URL, replaces that
+  // value as it is typed, and a slash at its end would put two before `oauth/token`.
+  const baseUrl = trimEndSlashes(backend)
   const auth = serverAuthOptions(config)
   const key = clientKey(baseUrl, options, auth)
   const proxy = options.proxy as object | undefined

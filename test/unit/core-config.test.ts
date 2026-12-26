@@ -152,6 +152,14 @@ describe('druxtClientOptions()', () => {
     expect(secretKeys(browser)).toEqual([])
   })
 
+  // The module trims the URL at build, and a runtime override such as NUXT_PUBLIC_DRUXT_BASE_URL replaces that value.
+  it.each(['https://drupal.test/', 'https://drupal.test///'])('leaves the slashes at the end of a base URL set as %s out of the options and the sign-in address', (baseUrl) => {
+    const browser = druxtClientOptions({ ...config, baseUrl } as DruxtPublicConfig, { server: false, origin: 'https://site.test' })
+    expect(browser.baseUrl).toBe('https://drupal.test')
+    expect(browser.auth).toMatchObject({ authorizeUrl: 'https://drupal.test/oauth/authorize' })
+    expect(druxtClientOptions({ ...config, baseUrl } as DruxtPublicConfig, { server: true }).baseUrl).toBe('https://drupal.test')
+  })
+
   it('sends the server straight to Drupal, with the secret', () => {
     const server = druxtClientOptions(config, { server: true, clientSecret: 'auth-secret' })
     expect(server.proxy).toEqual({ api: false })
