@@ -48,8 +48,11 @@ describe('the druxt-entity example', async () => {
     expect(document.querySelector('article.article .druxt-field__item--field-tags a')?.getAttribute('href')).toMatch(/^\/en\/tags\//)
   })
 
-  it('renders a page with no wrapper from Drupal\'s display alone', async () => {
-    const document = page(await $fetch<string>('/en/about-umami'))
+  it('renders a page with no wrapper from Drupal\'s display alone, at the header\'s About link', async () => {
+    // The header links to the page under its language prefix, where Drupal's canonical URL for it is.
+    const about = page(await $fetch<string>('/en')).querySelector('.site__nav a[href$="about-umami"]')?.getAttribute('href')
+    expect(about).toBe('/en/about-umami')
+    const document = page(await $fetch<string>(about!))
     expect(texts(document, 'h1')).toEqual(['About Umami'])
     expect(document.querySelector('.site__main .druxt-field__item--field-body')?.textContent?.trim()).toBeTruthy()
   })

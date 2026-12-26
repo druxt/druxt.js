@@ -15,6 +15,7 @@ import { druxtEntityProps } from '../../packages/entity/src/runtime/props'
 import { BASE_URL, drupal, index, individual, json, requested } from '../unit/fake-drupal'
 import type { Call, FakeResource } from '../unit/fake-drupal'
 import { nest, settle } from './helpers'
+import { INHERITED_KEYS } from '../inherited'
 
 enableAutoUnmount(afterEach)
 
@@ -269,7 +270,7 @@ describe('the payload', () => {
       display: { id: 'node--recipe--default--view', prefix: '' },
       notice: null,
       // The heading subtree's order: the entities rendered inside the recipe in a view mode, by type, id and display.
-      headings: { lang: '', entries: [{ type: 'node--recipe', id: RECIPE, schema: '' }, { type: 'media--image', id: MEDIA, schema: 'media--image--responsive_3x2--view' }] },
+      headings: { lang: '', entries: [{ type: 'node--recipe', id: RECIPE, schema: '' }, { type: 'media--image', id: MEDIA, schema: 'media--image--responsive_3x2--view', parent: `node--recipe:${RECIPE}`, field: 'field_media_image' }] },
     })
     // No module state carries an entity's values or a schema's settings, only field names.
     expect(JSON.stringify(states)).not.toContain('Quiche')
@@ -277,6 +278,21 @@ describe('the payload', () => {
     expect(JSON.stringify(states)).not.toContain('text_default')
     expect(useDruxtStore().peekResource({ type: 'node--recipe', id: RECIPE })!.attributes!.title).toBe('Quiche')
     expect(useDruxtSchemaStore().schemas['']!['node--recipe--default--view']).toBeDefined()
+  })
+
+  // The recipe is off the route and adds no ids. An entity inside it is off the route too and has no `headingIds`,
+  // so it could never be the root of a heading subtree.
+  it('holds no heading order for an entity rendered inside another that could not root a subtree', async () => {
+    const wrapper = await mountSuspended(Entity, { props: { type: 'node--recipe', uuid: RECIPE } })
+    await settle(() => expect(wrapper.find('img').exists()).toBe(true))
+    await settle()
+    const inside = Object.entries(useNuxtApp().payload.data)
+      .filter(([key, value]) => key.startsWith('druxt:DruxtEntity:') && value)
+      .map(([, value]) => (value as { state: { entity: { type: string, id: string }, headings: unknown } }).state)
+      .filter((state) => state.entity.id !== RECIPE)
+    // The two tags, the category, the media and its file.
+    expect(inside.map((state) => state.entity.id).sort()).toEqual([TAG, OTHER_TAG, MEDIA, FILE, CATEGORY])
+    expect(inside.map((state) => [state.entity.type, state.headings])).toEqual(inside.map((state) => [state.entity.type, null]))
   })
 
   // A site wrapper that records the entity it receives, for the server's render and the browser's alike.
@@ -566,6 +582,28 @@ describe('query.schema', () => {
     expect(rootFields()).not.toContain('field_other')
   })
 
+  it('leaves a field the resource type does not serve out of the fieldset when a wrapper reads it, with no development note', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const config = { data: [{ type: 'jsonapi_resource_config--jsonapi_resource_config', id: 'recipe', attributes: { drupal_internal__id: 'node--recipe', resourceType: 'node--recipe', resourceFields: { [HIDDEN]: { fieldName: HIDDEN, publicName: HIDDEN, disabled: true } } } }] }
+    const fake = drupal({
+      'GET /jsonapi': index('', ['node--recipe', 'media--image', 'file--file', 'taxonomy_term--tags', 'taxonomy_term--recipe_category', 'jsonapi_resource_config--jsonapi_resource_config']),
+      [`GET /jsonapi/node/recipe/${RECIPE}`]: individual(recipe, RESOURCES),
+      ...Object.fromEntries(RESOURCES.map((r) => [`GET /jsonapi/${r.type.replace('--', '/')}/${r.id}`, individual(r, RESOURCES)])),
+      'GET /jsonapi/jsonapi_resource_config/jsonapi_resource_config': config,
+    })
+    calls = fake.calls
+    vi.stubGlobal('fetch', fake.fetch)
+    wrapperFields({ DruxtEntityNodeRecipe: [HIDDEN] })
+    const wrapper = await mount()
+    await settle(() => expect(wrapper.find('.note').text()).toBe('none'))
+    await settle()
+    const own = param(resourceCalls().find((r) => r.includes('/node/recipe/'))!, 'fields[node--recipe]')!.split(',')
+    expect(own).toEqual(expect.arrayContaining(['field_summary', 'field_tags']))
+    expect(own).not.toContain(HIDDEN)
+    // Asking for the field would change nothing, so the note that says to ask for it stays out.
+    expect(warn.mock.calls.map((args) => args.join(' ')).filter((line) => line.includes(`read ${HIDDEN}`))).toEqual([])
+  })
+
   it('asks for every field when a wrapper reads fields its source does not name', async () => {
     wrapperFields({ DruxtEntityNodeRecipe: '*' })
     const wrapper = await mount()
@@ -650,6 +688,24 @@ describe('includes a bundle cannot answer', () => {
     const recipeCalls = resourceCalls().filter((r) => r.includes('/node/recipe/'))
     expect(recipeCalls).toHaveLength(1)
     expect(param(recipeCalls[0]!, 'include')!.split(',')).not.toContain('field_tags')
+    // The display shows the field, and the entity's own fieldset still leaves it out. Drupal would drop it from the
+    // answer, and the store would ask again for it on every later read.
+    const own = param(recipeCalls[0]!, 'fields[node--recipe]')!.split(',')
+    expect(own).not.toContain('field_tags')
+    expect(own).toEqual(expect.arrayContaining(['field_summary', 'title']))
+  })
+
+  it('leaves a field JSON:API Extras disables out of the fieldset of the read that follows a refused include', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const druxt = useNuxtApp().$druxt as unknown as { log?: { warn: (...args: unknown[]) => void } }
+    if (druxt.log) vi.spyOn(druxt.log, 'warn').mockImplementation(() => {})
+    const config = { data: [{ type: 'jsonapi_resource_config--jsonapi_resource_config', id: 'recipe', attributes: { drupal_internal__id: 'node--recipe', resourceType: 'node--recipe', resourceFields: { field_tags: { fieldName: 'field_tags', publicName: 'field_tags', disabled: true }, uid: { fieldName: 'uid', publicName: 'uid', disabled: false } } } }] }
+    refusing(['uid'], { 'GET /jsonapi/jsonapi_resource_config/jsonapi_resource_config': config })
+    const wrapper = await Recipe({ query: { include: ['uid'] } })
+    await settle(() => expect(wrapper.find('.druxt-field__item--field-summary').exists()).toBe(true))
+    const recipeCalls = resourceCalls().filter((r) => r.includes('/node/recipe/'))
+    expect(recipeCalls).toHaveLength(2)
+    for (const call of recipeCalls) expect(param(call, 'fields[node--recipe]')!.split(',')).not.toContain('field_tags')
   })
 
   it('logs DRUXT_E04004 with the status and the request\'s shape for a refused read with no includes, and after a failed retry', async () => {
@@ -728,6 +784,36 @@ describe('loadRelated() and partial targets', () => {
     const tagCalls = resourceCalls().filter((r) => r.includes('/taxonomy_term/tags/'))
     expect(tagCalls).toHaveLength(2)
     for (const call of tagCalls) expect(param(call, 'fields[taxonomy_term--tags]')).toBe('field_image')
+  })
+})
+
+// A field is Drupal's own name. A target has one only when Drupal sent it, even one every object inherits a member
+// for, such as `constructor`.
+describe('loadRelated() and a field named after an inherited member', () => {
+  it.each(INHERITED_KEYS)('fetches a field named %s that a held target lacks', async (name) => {
+    const loaded: unknown[] = []
+    const Wrapper = defineComponent({
+      props: druxtEntityProps,
+      setup(props) {
+        const { loadRelated } = useDruxtEntity(props)
+        loadRelated('field_tags', [name]).then((resources) => loaded.push(resources.length))
+        return () => h('article')
+      },
+    })
+    const routes = drupal({
+      'GET /jsonapi': index('', ['node--recipe', 'media--image', 'file--file', 'taxonomy_term--tags', 'taxonomy_term--recipe_category']),
+      [`GET /jsonapi/node/recipe/${RECIPE}`]: individual(recipe, RESOURCES),
+      [`GET /jsonapi/taxonomy_term/tags/${TAG}`]: individual(RESOURCES[0]!),
+      [`GET /jsonapi/taxonomy_term/tags/${OTHER_TAG}`]: individual(RESOURCES[1]!),
+    })
+    calls = routes.calls
+    vi.stubGlobal('fetch', routes.fetch)
+    const Row = defineComponent({ ...DruxtEntityComponent, components: { DruxtEntityNodeRecipe: Wrapper } }) as Component
+    await mountSuspended(defineComponent({ setup: () => () => h(Row, { type: 'node--recipe', uuid: RECIPE }) }))
+    await settle(() => expect(loaded).toEqual([2]))
+    // Each tag is held with its label and path alone, so each is asked for the field.
+    const tagCalls = resourceCalls().filter((r) => r.includes('/taxonomy_term/tags/'))
+    expect(tagCalls.map((call) => param(call, 'fields[taxonomy_term--tags]'))).toEqual([name, name])
   })
 })
 

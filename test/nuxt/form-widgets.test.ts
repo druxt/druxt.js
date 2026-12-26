@@ -12,9 +12,11 @@ import DruxtEntityComponent from '../../packages/entity/src/runtime/components/D
 import DruxtEntityFormComponent from '../../packages/entity/src/runtime/components/DruxtEntityForm'
 import DruxtEntityFormButtonsComponent from '../../packages/entity/src/runtime/components/DruxtEntityFormButtons'
 import DruxtFieldComponent from '../../packages/entity/src/runtime/components/DruxtField'
+import { renderChoices } from '../../packages/entity/src/runtime/render'
 import { BASE_URL, drupal, index, individual, json, requested } from '../unit/fake-drupal'
 import type { Call, FakeResource } from '../unit/fake-drupal'
 import { settle } from './helpers'
+import { INHERITED_KEYS, UNKEPT_KEYS } from '../inherited'
 
 // The widgets Drupal core ships, each with its basic default: a recipe's form display with one field per widget.
 
@@ -485,6 +487,35 @@ describe('form widget defaults', () => {
       expect(sent(writes()[1]).data.relationships).toEqual({ field_tags: { data: [{ type: 'taxonomy_term--tags', id: EGG }, { type: 'taxonomy_term--tags', id: NEW_TAG }] } })
     })
 
+    it('drops a search that answers after a match was picked, leaving the search box and its matches empty', async () => {
+      // The search for "e" waits until the test lets it go. Any other answers at once.
+      let release: (() => void) | undefined
+      const eclair = term('taxonomy_term--tags', 'c0c0c0c0-0000-4000-8000-00000000000d', 'Eclair')
+      site({
+        'GET /jsonapi/taxonomy_term/tags': (call) => {
+          const search = (params(call).get('filter[name][value]') || '').toLowerCase()
+          if (search !== 'e') return collection(tags.filter((tag) => String(tag.attributes!.name).toLowerCase().includes(search)))
+          return new Promise<Response>((resolve) => {
+            release = () => resolve(collection([eclair]))
+          })
+        },
+      })
+      const wrapper = await mountRecipe()
+      const tagsWidget = widget(wrapper, 'field_tags')
+      const search = tagsWidget.find('input[role="combobox"]')
+      await search.setValue('eg')
+      await settle(() => expect(tagsWidget.findAll('[role="option"]').map((option) => option.text())).toEqual(['Egg', 'Add “eg”']))
+      // A shorter search goes out, and a match of the last one is picked while it waits.
+      await search.setValue('e')
+      await settle(() => expect(release).toBeDefined())
+      await tagsWidget.findAll('[role="option"]')[0]!.trigger('click')
+      await settle(() => expect(tagsWidget.findAll('ul li span').map((item) => item.text())).toEqual(['Pastry', 'Egg']))
+      release!()
+      await settle()
+      expect((search.element as HTMLInputElement).value).toBe('')
+      expect(tagsWidget.findAll('[role="option"]')).toEqual([])
+    })
+
     it('reads Drupal\'s 10 matches when the widget sets no match_limit, and every match for 0', async () => {
       const unlimited = { ...recipeForm, fields: recipeForm.fields.map((item) => (item.id === 'field_tags' ? { ...item, settings: { ...item.settings, display: { match_operator: 'CONTAINS', match_limit: 0 } } } : item)) } as Schema
       vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockImplementation(async () => unlimited)
@@ -525,6 +556,40 @@ describe('form widget defaults', () => {
       await settle(() => expect(tagsWidget.find('.druxt-form__error').text()).toBe('“Caramel” could not be created.'))
       expect(writes().map((call) => call.method)).toEqual(['POST'])
       expect(wrapper.find('.druxt-form__status').text()).toBe('Not saved')
+    })
+
+    it('keeps a new entry apart from one whose create failed, and creates both on the next save', async () => {
+      let refuse = 'Second'
+      const ids: Record<string, string> = { First: 'c0c0c0c0-0000-4000-8000-0000000000e1', Second: 'c0c0c0c0-0000-4000-8000-0000000000e2', Third: 'c0c0c0c0-0000-4000-8000-0000000000e3' }
+      site({
+        'POST /jsonapi/taxonomy_term/tags': (call) => {
+          const name = String((sent(call).data.attributes as { name: string }).name)
+          if (name === refuse) return json({ errors: [{ status: '403', title: 'Forbidden' }] }, 403)
+          return json({ data: { ...sent(call).data, id: ids[name] } }, 201)
+        },
+      })
+      const wrapper = await mountRecipe()
+      const tagsWidget = widget(wrapper, 'field_tags')
+      const search = tagsWidget.find('input[role="combobox"]')
+      const add = async (text: string) => {
+        await search.setValue(text)
+        await settle(() => expect(tagsWidget.findAll('[role="option"]').map((option) => option.text())).toContain(`Add “${text}”`))
+        await tagsWidget.findAll('[role="option"]').find((option) => option.text() === `Add “${text}”`)!.trigger('click')
+      }
+      await add('First')
+      await add('Second')
+      // The first create succeeds and the second fails, so the form doesn't save.
+      await submit(wrapper)
+      await settle(() => expect(tagsWidget.find('.druxt-form__error').text()).toBe('“Second” could not be created.'))
+
+      await add('Third')
+      refuse = ''
+      await submit(wrapper)
+      await settle(() => expect(writes().map((call) => call.method)).toContain('PATCH'))
+      const created = writes().filter((call) => call.method === 'POST').map((call) => (sent(call).data.attributes as { name: string }).name)
+      expect(created).toEqual(['First', 'Second', 'Second', 'Third'])
+      const saved = (sent(writes().at(-1)).data.relationships as { field_tags: { data: Array<{ id: string }> } }).field_tags.data.map((item) => item.id)
+      expect(saved).toEqual([PASTRY, ids.First, ids.Second, ids.Third])
     })
 
     it('picks media by name, with each one\'s thumbnail', async () => {
@@ -571,6 +636,35 @@ describe('form widget defaults', () => {
     expect(writes()).toEqual([])
   })
 
+  // A target's id is Drupal's own. A picker knows it as a choice, or as a term to create, only once it has it.
+  it.each(INHERITED_KEYS)('labels a picked tag whose id is %s by its own name, and saves the form with it', async (name) => {
+    site({
+      [`GET /jsonapi/node/recipe/${RECIPE}`]: individual({ ...recipe, relationships: { ...recipe.relationships, field_tags: { data: [{ type: 'taxonomy_term--tags', id: name }] } } }),
+      [`GET /jsonapi/taxonomy_term/tags/${name}`]: individual(term('taxonomy_term--tags', name, 'Named tag')),
+    })
+    const wrapper = await mountRecipe()
+    const tagsWidget = widget(wrapper, 'field_tags')
+    await settle(() => expect(tagsWidget.find('ul li span').text()).toBe('Named tag'))
+    await wrapper.find('input[name="title[0]"]').setValue('Renamed')
+    await submit(wrapper)
+    await settle(() => expect(writes().map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual([`PATCH /jsonapi/node/recipe/${RECIPE}`]))
+    expect(sent(writes()[0]).data.attributes).toEqual({ title: 'Renamed' })
+  })
+
+  // A field's id is Drupal's own name. It can be one every object inherits a member for, such as `constructor`. The
+  // form can hold no field under `__proto__` or `hasOwnProperty`, so it asks for neither.
+  it.each(INHERITED_KEYS)('checks a required field named %s the entity has no value for, when the form shows it', async (name) => {
+    const required = { ...recipeForm, fields: [...recipeForm.fields, field(name, 'string_textfield', { required: true, label: { text: 'Named', position: 'above' } })] } as Schema
+    vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockImplementation(async () => required)
+    const wrapper = await mountRecipe()
+    const shown = !UNKEPT_KEYS.includes(name)
+    expect(widget(wrapper, name).exists()).toBe(shown)
+    await submit(wrapper)
+    await settle()
+    expect(wrapper.text().includes('Named field is required.')).toBe(shown)
+    if (shown) expect(writes()).toEqual([])
+  })
+
   describe('data keys', () => {
     const moderation = (wrapper: VueWrapper, index: number) => wrapper.findAll('[data-druxt-field="moderation_state"]')[index]!.findAll('option').map((option) => option.text())
 
@@ -610,6 +704,54 @@ describe('form widget defaults', () => {
       expect(widget(wrapper, 'layout_builder__layout').exists()).toBe(false)
       expect(notes.map((note) => note.kind)).toEqual(expect.arrayContaining(['widget-fallback:layout_builder__layout', 'form-component-skipped:url_redirects']))
       expect(warned.map((message) => message.slice(0, 20))).toEqual(expect.arrayContaining(['[druxt] DRUXT_E04005', '[druxt] DRUXT_E04006']))
+    })
+  })
+
+  // A value no listed choice holds, such as a reference whose candidates are not read yet, keeps its own button.
+  it.each([['several values', true, false], ['a required value', false, true]])('labels the button of a value no choice holds, for %s', async (_kind, multiple, required) => {
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('div', renderChoices({
+        kind: 'buttons',
+        id: 'edit-field-category',
+        label: 'Category',
+        multiple,
+        required,
+        selected: [MAINS_CATEGORY],
+        choices: [],
+        selectedLabel: (_value, render) => render({ label: 'Main courses' }),
+        onChange: () => {},
+      }) as never),
+    }))
+    const input = wrapper.find('input')
+    const label = wrapper.find('label')
+    expect(label.text()).toBe('Main courses')
+    expect(label.attributes('for')).toBe(input.attributes('id'))
+  })
+
+  describe('a reference\'s JSON textarea', () => {
+    it('reads the linkage typed for an empty reference as JSON, and leaves text that is not JSON unsent', async () => {
+      const FILE = 'c0c0c0c0-0000-4000-8000-0000000000f1'
+      const wrapper = await mountRecipe()
+      const area = widget(wrapper, 'field_file').find('textarea')
+      expect((area.element as HTMLTextAreaElement).value).toBe('')
+      await area.setValue('{"type": "file--')
+      await area.setValue(`{"type": "file--file", "id": "${FILE}"}`)
+      await submit(wrapper)
+      await settle(() => expect(writes()).toHaveLength(1))
+      expect(sent(writes()[0]).data.relationships).toEqual({ field_file: { data: { type: 'file--file', id: FILE } } })
+    })
+
+    it('sends no JSON scalar typed for an empty reference, with the textarea emptied after it', async () => {
+      const wrapper = await mountRecipe()
+      const area = widget(wrapper, 'field_file').find('textarea')
+      // A number, a boolean and a string are JSON, and none is linkage.
+      for (const scalar of ['5', 'true', '"a"']) await area.setValue(scalar)
+      await area.setValue('')
+      // Another field's change, so the form has something to send.
+      await wrapper.find('input[name="field_phone[0]"]').setValue('+61 2 0000 0000')
+      await submit(wrapper)
+      await settle(() => expect(writes()).toHaveLength(1))
+      expect(sent(writes()[0]).data.relationships).toEqual({})
     })
   })
 

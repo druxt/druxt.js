@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 import { useAsyncData, useRoute } from '#imports'
 import type { JsonApiError, JsonApiResource, JsonApiResourceIdentifier } from '@druxt/client'
@@ -13,6 +13,7 @@ import type { DruxtEntityField, DruxtEntityModel, DruxtEntitySettings, DruxtHead
 import { classesFor, isMultiple, itemsFor, kindOf, labelFor } from './field'
 import type { DruxtFieldKind, DruxtFieldLabel } from './field'
 import { applyDisplay, resolveFormatterSettings } from './formatters'
+import { DRUXT_FIELD_ENTITY } from './contract'
 
 /** The props a DruxtEntity wrapper may declare. */
 export interface DruxtEntityWrapperProps {
@@ -119,7 +120,8 @@ export const useDruxtEntity = (props?: DruxtEntityWrapperProps): UseDruxtEntity 
         const found = held(target)
         // A held target that has every field asked for answers first, with no request. A prerender's copy answers
         // this way when the store is empty.
-        const holds = (name: string) => name in (found?.attributes || {}) || name in (found?.relationships || {})
+        // The target has a field only as its own: every object inherits a member for a name such as `constructor`.
+        const holds = (name: string) => [found?.attributes, found?.relationships].some((values) => !!values && Object.hasOwn(values, name))
         if (found && (!fields || fields.every(holds))) return found
         if (!fields) return (await store.getResource({ type: target.type, id: target.id, prefix })).data
         return (await store.getResource({ type: target.type, id: target.id, prefix, query: { fields: { [target.type]: fields.join(',') } } })).data
@@ -255,6 +257,13 @@ export const useDruxtField = (props?: DruxtFieldWrapperProps): UseDruxtField => 
   const relationship = computed(() => props?.relationship ?? fromModule<boolean>('relationship') ?? false)
   // Without a module, the model is an empty ref, so `model.value` reads undefined and does not throw.
   const model = module?.model ?? ref(undefined)
+  // The entity the field is rendered in. Its language decides a base field's built-in label, as it does for the
+  // component. A standalone field's module names its own entity.
+  const owner = inject(DRUXT_FIELD_ENTITY, undefined)
+  const ownerLangcode = (): string | undefined => {
+    const langcode = fromModule<string>('uuid') ? undefined : owner?.value?.attributes?.langcode
+    return typeof langcode === 'string' ? langcode : undefined
+  }
   return {
     schema,
     errors: computed(() => props?.errors ?? fromModule<JsonApiError[]>('errors') ?? []),
@@ -262,7 +271,7 @@ export const useDruxtField = (props?: DruxtFieldWrapperProps): UseDruxtField => 
     langcode: computed(() => props?.langcode ?? fromModule<string>('langcode')),
     model,
     items: computed(() => itemsFor(model.value, relationship.value, schema.value)),
-    label: computed(() => schema.value ? labelFor(schema.value, schema.value.config?.schemaType, { entityType: schema.value.config?.entityType }) : { position: 'hidden' }),
+    label: computed(() => schema.value ? labelFor(schema.value, schema.value.config?.schemaType, { entityType: schema.value.config?.entityType, langcode: ownerLangcode() }) : { position: 'hidden' }),
     kind: computed(() => schema.value ? kindOf(schema.value) : 'unknown'),
     isMultiple: computed(() => isMultiple(schema.value, model.value)),
     error: computed(() => undefined),

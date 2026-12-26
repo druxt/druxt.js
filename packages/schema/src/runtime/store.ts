@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { isMapKey, ownValue } from '@druxt/core/routes'
 import { schemaIdFor } from './utils/schemaId'
 import type { DruxtSchemaService, Schema, SchemaContext } from './types'
 
@@ -39,6 +40,9 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
      * A schema loaded across a flush may be stale, so it is loaded again, up to three times. Instances that ask for a
      * schema while it loads share the load.
      *
+     * The state can keep no value under `__proto__` or `hasOwnProperty`. A schema with either as its prefix or its id
+     * is loaded on each call, and is not stored.
+     *
      * @param context - The resource type, or the entity type and bundle, with the mode and the schema type.
      * @param options - How to get it.
      * @param options.reload - Loads the schema again when the store has it. The stored one stays until the new one
@@ -54,7 +58,9 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
       const id = schemaIdFor(context)
       if (!id) return undefined
       const prefix = context.prefix || ''
-      const held = this.schemas[prefix]?.[id]
+      // A prefix and an id are a site's data, and either can be named after a member every object inherits, such as
+      // `constructor`. So the state is read by its own keys alone.
+      const held = ownValue(ownValue(this.schemas, prefix), id)
       if (held && !reload) return held
 
       // Another instance may be loading it, such as a field beside its entity. Share that load.
@@ -75,12 +81,15 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
             schema = undefined
           }
           if (since === generation(this)) {
+            const stored = ownValue(this.schemas, prefix)
             if (!schema) {
               // A reload can find that the display is gone.
-              if (this.schemas[prefix]) delete this.schemas[prefix][id]
+              if (stored) delete stored[id]
               return undefined
             }
-            const byPrefix = this.schemas[prefix] || (this.schemas[prefix] = {})
+            // The state can keep no value under some keys, such as `__proto__`. The schema is used but not stored.
+            if (!isMapKey(prefix) || !isMapKey(id)) return schema
+            const byPrefix = stored || (this.schemas[prefix] = {})
             byPrefix[id] = schema
             return byPrefix[id]!
           }

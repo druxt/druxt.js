@@ -1,5 +1,6 @@
 import { druxtClassNames } from '@druxt/core/classes'
 import { isFilePath } from '@druxt/core/files'
+import { ownValue } from '@druxt/core/routes'
 import type { SchemaField } from '@druxt/schema/types'
 import { labelKeyFor } from '../field'
 
@@ -73,13 +74,66 @@ export function linkTarget(uri: unknown, lang?: string, site?: (url: string) => 
   return isFilePath(path.split(/[?#]/)[0]!) ? { href: path } : { to: localPath(path, lang) }
 }
 
+/**
+ * Makes the scan that finds the `>` ending the tag a `<` starts: the first one outside a quoted attribute value.
+ *
+ * A quote that never closes leaves the first `>`, and so does a tag with no `>` outside its quoted values. The scan
+ * gives -1 when no `>` follows.
+ *
+ * One scan serves one text. A tag that ends at its first `>` is read past that `>` first, and a tag can be asked for
+ * inside one already read. The scan keeps what such a reading found at each place it read, and a later reading that
+ * comes to one of those places takes it. So splitting a text into its tags takes time in proportion to its length,
+ * whatever the text.
+ *
+ * @param html - The text.
+ * @returns The scan: given the place of a `<`, it gives the place of the `>` that ends its tag.
+ */
+export function tagEnds(html: string): (open: number) => number {
+  // What a reading found, for each place it read outside a quoted value: the place after the `>`, or -1 for none.
+  let known: Int32Array | undefined
+  // Where the readings that kept nothing have read to.
+  let read = 0
+  // Gives the place after the first `>` outside a quoted value, or -1. With `keep`, that is kept at each place read.
+  const scan = (from: number, keep?: number): number => {
+    for (let at = from; at < html.length; at++) {
+      if (known?.[at]) return known[at]!
+      if (keep) known![at] = keep
+      const char = html[at]
+      if (char === '>') return at + 1
+      if (char !== '=') continue
+      let value = at + 1
+      while (value < html.length && /\s/.test(html[value]!)) value++
+      const quote = html[value]
+      if (quote !== '"' && quote !== "'") continue
+      const closed = html.indexOf(quote, value + 1)
+      if (closed < 0) return -1
+      at = closed
+    }
+    return -1
+  }
+  return (open) => {
+    const first = html.indexOf('>', open)
+    if (first < 0) return -1
+    const after = scan(open + 1)
+    if (after < 0 || open < read) {
+      // The tag ends at its first `>`, or starts in a part already read. The same reading again keeps what it found.
+      known ??= new Int32Array(html.length)
+      scan(open + 1, after)
+    } else {
+      read = after
+    }
+    return after < 0 ? first : after - 1
+  }
+}
+
 /** Splits HTML into its tags and the text between them, in one pass. A `<` that no `>` follows is text. */
 function splitTags(html: string): Array<{ tag: boolean, text: string }> {
   const parts: Array<{ tag: boolean, text: string }> = []
+  const tagEnd = tagEnds(html)
   let at = 0
   while (at < html.length) {
     const open = html.indexOf('<', at)
-    const close = open < 0 ? -1 : html.indexOf('>', open)
+    const close = open < 0 ? -1 : tagEnd(open)
     if (close < 0) {
       parts.push({ tag: false, text: html.slice(at) })
       break
@@ -184,7 +238,8 @@ export function listLabel(schema: FieldSettings, key: unknown): string {
     return found?.label !== undefined ? String(found.label) : text
   }
   if (allowed && typeof allowed === 'object') {
-    const label = (allowed as Record<string, unknown>)[text]
+    // The field's own values alone, so a key such as `constructor` never reads what every object has.
+    const label = Object.hasOwn(allowed, text) ? (allowed as Record<string, unknown>)[text] : undefined
     return label !== undefined && label !== null ? String(label) : text
   }
   return text
@@ -235,7 +290,7 @@ export function booleanLabel(schema: FieldSettings, value: unknown): string {
   const format = display(schema).format as string | undefined
   const pair: [unknown, unknown] = format === 'custom'
     ? [display(schema).format_custom_true, display(schema).format_custom_false]
-    : BOOLEAN_FORMATS[format || ''] || [config(schema).on_label || 'On', config(schema).off_label || 'Off']
+    : ownValue(BOOLEAN_FORMATS, format || '') || [config(schema).on_label || 'On', config(schema).off_label || 'Off']
   return String((value ? pair[0] : pair[1]) ?? '')
 }
 
@@ -357,7 +412,9 @@ export function decodeEntities(value: string): string {
       const code = name[1]?.toLowerCase() === 'x' ? Number.parseInt(name.slice(2), 16) : Number.parseInt(name.slice(1), 10)
       return code > 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : entity
     }
-    return ENTITIES[name.toLowerCase()] ?? entity
+    // Only a name of the table's own, never one every object inherits, such as `constructor`.
+    const key = name.toLowerCase()
+    return Object.hasOwn(ENTITIES, key) ? ENTITIES[key]! : entity
   })
 }
 

@@ -1,5 +1,5 @@
 // cspell:ignore fieldsets (JSON:API's sparse fieldsets)
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, markRaw } from 'vue'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { DruxtClient } from '../../packages/client/src'
@@ -8,6 +8,7 @@ import { useDruxtRouterStore } from '../../packages/router/src/runtime/store'
 import { useDruxtSchemaStore } from '../../packages/schema/src/runtime/store'
 import { BASE_URL, drupal, index, individual, json, requested } from './fake-drupal'
 import type { Call } from './fake-drupal'
+import { INHERITED_KEYS, UNKEPT_KEYS, watchBuiltIns } from '../inherited'
 
 const page = { type: 'node--page', id: 'p1', attributes: { title: 'About' }, relationships: { uid: { data: { type: 'user--user', id: 'u1' } } } }
 const user = { type: 'user--user', id: 'u1', attributes: { name: 'editor' } }
@@ -912,3 +913,143 @@ describe('useDruxtStore() rules carried from 0.25.x', () => {
   })
 })
 
+// A resource type, an id, a prefix and a field are a site's data. Any of them can be named after a member every
+// object inherits, such as `constructor`.
+describe.each(INHERITED_KEYS)('useDruxtStore() with the name %s', (name) => {
+  // The state cannot keep a value under two of the names. Such a resource is used and not stored.
+  const kept = !UNKEPT_KEYS.includes(name)
+  let changed: () => string[]
+  beforeEach(() => { changed = watchBuiltIns() })
+  // What a failed test changed on a built-in is put back, so the next test starts clean.
+  afterEach(() => { changed() })
+
+  // A store of its own Pinia, as each request to a server has, on a Drupal that answers any resource and collection.
+  const requestStore = () => {
+    const answers = (call: Call): Response => {
+      const [, type = '', id] = new URL(call.url).pathname.split('/').slice(1)
+      const resource = { type, id: id || 'r1', attributes: { title: `Read ${calls.length}` } }
+      return json(id ? { data: resource } : { data: [resource] })
+    }
+    const { fetch, calls } = drupal({ 'GET /jsonapi': index('', ['node--page']), [`GET /jsonapi/${name}`]: answers, [`GET /jsonapi/${name}/r1`]: answers, 'GET /jsonapi/node/page': answers, [`GET /jsonapi/node/page/${name}`]: answers, [`GET /es/jsonapi/${name}/r1`]: answers })
+    const pinia = createPinia()
+    pinia.use(() => ({ $druxt: markRaw(new DruxtClient(BASE_URL, { fetch })) }))
+    createApp({}).use(pinia)
+    setActivePinia(pinia)
+    return { store: useDruxtStore(), resources: () => requested(calls).filter((r) => !r.endsWith('/jsonapi')).map(decodeURIComponent) }
+  }
+
+  // Each place a name can take: the resource's type, its id, and the prefix it is read under.
+  const places = [
+    { place: 'type', type: name, id: 'r1', prefix: undefined },
+    { place: 'id', type: 'node--page', id: name, prefix: undefined },
+    { place: 'prefix', type: 'node--page', id: 'p1', prefix: name },
+  ]
+
+  it.each(places)('keeps a resource with that $place in its own state, and nowhere else', ({ type, id, prefix }) => {
+    const { store } = requestStore()
+    store.addResource({ prefix, resource: { data: { type, id, attributes: { title: 'First' } } } })
+    expect(changed()).toEqual([])
+    for (const map of [store.resources, ...Object.values(store.resources), ...Object.values(store.resources).flatMap((byId) => Object.values(byId))]) {
+      expect(Object.getPrototypeOf(map)).toBe(Object.prototype)
+    }
+    expect(store.peekResource({ type, id, prefix })).toEqual(kept ? { type, id, attributes: { title: 'First' } } : undefined)
+    expect(store.peekResources({ type, prefix }).map((resource) => resource.id)).toEqual(kept ? [id] : [])
+
+    // Another request's store has none of it.
+    const other = requestStore().store
+    expect(other.peekResource({ type, id, prefix })).toBeUndefined()
+    expect(other.peekMeta({ type, id, prefix })).toBeUndefined()
+    expect(other.peekResources({ type, prefix })).toEqual([])
+    expect(other.resources).toEqual({})
+  })
+
+  it.each(places)('keeps a collection with that $place in its own state, and nowhere else', ({ type, id: hash, prefix }) => {
+    const { store } = requestStore()
+    store.addCollection({ type, hash, prefix, collection: { data: [{ type: 'node--page', id: 'p1', attributes: { title: 'First' } }] } as never })
+    expect(changed()).toEqual([])
+    for (const map of [store.collections, ...Object.values(store.collections), ...Object.values(store.collections).flatMap((byHash) => Object.values(byHash))]) {
+      expect(Object.getPrototypeOf(map)).toBe(Object.prototype)
+    }
+    expect(Object.keys(store.collections)).toEqual(kept ? [type] : [])
+    expect(requestStore().store.collections).toEqual({})
+  })
+
+  it('reads a resource and a collection of that type from Drupal once, and again for another request', async () => {
+    const first = requestStore()
+    expect((await first.store.getResource({ type: name, id: 'r1' })).data?.attributes).toEqual({ title: 'Read 2' })
+    expect((await first.store.getResource({ type: name, id: 'r1' })).data?.attributes).toEqual({ title: kept ? 'Read 2' : 'Read 3' })
+    expect((await first.store.getCollection({ type: name })).data.map((row) => row.id)).toEqual(['r1'])
+    await first.store.getCollection({ type: name })
+    expect(first.resources()).toEqual(kept ? [`GET /jsonapi/${name}/r1`, `GET /jsonapi/${name}`] : [`GET /jsonapi/${name}/r1`, `GET /jsonapi/${name}/r1`, `GET /jsonapi/${name}`, `GET /jsonapi/${name}`])
+    expect(changed()).toEqual([])
+
+    // Another request's store reads Drupal itself, and holds none of the first one's answers.
+    const second = requestStore()
+    expect((await second.store.getResource({ type: name, id: 'r1' })).data?.attributes).toEqual({ title: 'Read 2' })
+    expect((await second.store.getCollection({ type: name })).data.map((row) => row.attributes?.title)).toEqual(['Read 3'])
+    expect(second.resources()).toEqual([`GET /jsonapi/${name}/r1`, `GET /jsonapi/${name}`])
+    expect(changed()).toEqual([])
+  })
+
+  it('reads a resource of that id, and under that prefix, from Drupal for each request', async () => {
+    const first = requestStore()
+    await first.store.getResource({ type: 'node--page', id: name })
+    await first.store.getResource({ type: name, id: 'r1', prefix: 'es' })
+    const second = requestStore()
+    expect((await second.store.getResource({ type: 'node--page', id: name })).data?.attributes).toEqual({ title: 'Read 2' })
+    expect(second.resources()).toEqual([`GET /jsonapi/node/page/${name}`])
+    expect(changed()).toEqual([])
+  })
+
+  it('flushes nothing but its own state for that type, id, hash or prefix', () => {
+    const { store } = requestStore()
+    store.addResource({ resource: { data: { type: 'node--page', id: 'p1', attributes: { title: 'Kept' } } } })
+    for (const other of [...INHERITED_KEYS, 'keys', 'call', 'length']) {
+      store.flushResource({ type: name, id: other })
+      store.flushResource({ type: name, id: other, prefix: 'toString' })
+      store.flushResource({ type: other, id: name, prefix: 'toString' })
+      store.flushResource({ type: 'constructor', id: other, prefix: name })
+      store.flushCollection({ type: name, hash: other })
+      store.flushCollection({ type: name, hash: other, prefix: 'toString' })
+      store.flushCollection({ type: 'constructor', hash: other, prefix: name })
+    }
+    store.flushResource({ type: name })
+    store.flushCollection({ type: name })
+    expect(changed()).toEqual([])
+    expect(store.peekResource({ type: 'node--page', id: 'p1' })).toMatchObject({ attributes: { title: 'Kept' } })
+  })
+
+  it('reads a field of that name which a stored copy lacks in one request, with its include', async () => {
+    const author = { type: 'user--user', id: 'u1', attributes: { name: 'editor' } }
+    // `Object.fromEntries()` makes the field the resource's own, `__proto__` too, as `JSON.parse()` does.
+    const page = { type: 'node--page', id: 'p1', attributes: Object.fromEntries([['title', 'About'], [name, 'Held']]), relationships: { uid: { data: { type: 'user--user', id: 'u1' } } } }
+    const { fetch, calls } = drupal({ 'GET /jsonapi': index('', ['node--page', 'user--user']), 'GET /jsonapi/node/page/p1': individual(page as never, [author]), 'GET /jsonapi/user/user/u1': individual(author) })
+    const pinia = createPinia()
+    pinia.use(() => ({ $druxt: markRaw(new DruxtClient(BASE_URL, { fetch })) }))
+    createApp({}).use(pinia)
+    setActivePinia(pinia)
+    const store = useDruxtStore()
+    const resources = () => requested(calls).filter((r) => !r.endsWith('/jsonapi')).map(decodeURIComponent)
+
+    await store.getResource({ type: 'node--page', id: 'p1', query: { fields: { 'node--page': 'title,uid' } } })
+    // The stored copy lacks the field, so it does not answer the read. One request brings the field and the author.
+    await store.getResource({ type: 'node--page', id: 'p1', query: { include: 'uid', fields: { 'node--page': `title,uid,${name}` } } })
+    expect(resources()).toEqual(['GET /jsonapi/node/page/p1?fields[node--page]=title,uid', `GET /jsonapi/node/page/p1?include=uid&fields[node--page]=${name}`])
+    expect(changed()).toEqual([])
+  })
+
+  it('sends a related resource of that type no fieldset the query does not have', async () => {
+    const parent = { type: 'node--page', id: 'p1', attributes: { title: 'About' }, relationships: { related: { data: { type: name, id: 'r1' } } } }
+    const { fetch, calls } = drupal({ 'GET /jsonapi': index('', ['node--page']), 'GET /jsonapi/node/page/p1': individual(parent as never), [`GET /jsonapi/${name}/r1`]: () => json({ data: { type: name, id: 'r1', attributes: { title: 'Related' } } }) })
+    const pinia = createPinia()
+    pinia.use(() => ({ $druxt: markRaw(new DruxtClient(BASE_URL, { fetch })) }))
+    createApp({}).use(pinia)
+    setActivePinia(pinia)
+    const store = useDruxtStore()
+    await store.getResource({ type: 'node--page', id: 'p1' })
+    // The parent is stored whole, so its include is read from the store, one related resource at a time.
+    await store.getResource({ type: 'node--page', id: 'p1', query: { include: 'related', fields: { 'user--user': 'name' } } })
+    expect(requested(calls).filter((r) => !r.endsWith('/jsonapi')).map(decodeURIComponent)).toEqual(['GET /jsonapi/node/page/p1', `GET /jsonapi/${name}/r1`])
+    expect(changed()).toEqual([])
+  })
+})

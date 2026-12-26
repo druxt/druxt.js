@@ -1,4 +1,5 @@
 import type { JsonApiError } from '@druxt/client'
+import { isMapKey, ownValue } from '@druxt/core/routes'
 import type { Schema } from '@druxt/schema/types'
 import type { DruxtEntityField, DruxtEntityModel } from './types'
 import { isEmpty } from './query'
@@ -70,6 +71,8 @@ const withoutDenied = (value: unknown, denied: (type: string, id: string) => boo
  * A field is a relationship when its storage names a target type, or else when the model has a relationship under its
  * id.
  *
+ * A map can keep nothing under `__proto__` or `hasOwnProperty`, so a field with either as its id is left out.
+ *
  * @param context - The entity, its schema, schema type, errors, language and denied resources.
  * @returns The fields, or `undefined` without a schema.
  */
@@ -82,8 +85,11 @@ export function buildFields({ model, schema, schemaType, errors, langcode, omitt
   for (const field of schema.fields || []) {
     if (field.type === null) continue
 
-    const relationship = !!field.settings?.storage?.target_type || !!model.relationships?.[field.id]
-    const held = relationship ? model.relationships?.[field.id] : model.attributes?.[field.id]
+    // A field's id is Drupal's own name. One a map can keep nothing under, such as `__proto__`, is not built. Any
+    // other is read as the entity's own: every object inherits a member for an id such as `constructor`.
+    if (!isMapKey(field.id)) continue
+    const relationship = !!field.settings?.storage?.target_type || !!ownValue(model.relationships, field.id)
+    const held = relationship ? ownValue(model.relationships, field.id) : ownValue(model.attributes, field.id)
     const value = relationship && schemaType !== 'form' ? withoutDenied(held, isDenied) : held
     if (schemaType !== 'form' && isEmpty(value)) continue
 

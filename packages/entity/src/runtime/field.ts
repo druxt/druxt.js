@@ -1,3 +1,4 @@
+import { ownValue } from '@druxt/core/routes'
 import type { Schema, SchemaField } from '@druxt/schema/types'
 import { DRUXT_FORMATTERS } from './field-plugins'
 
@@ -52,7 +53,9 @@ export function labelKeyFor(type: string, schema?: Pick<Schema, 'config'>): stri
   const key = schema?.config?.labelKey
   if (typeof key === 'string' && key) return key
   const entityType = schema?.config?.entityType || type.split('--')[0]!
-  return LABEL_KEYS[entityType] || 'label'
+  // An entity type is Drupal's own name. One every object inherits a member for, such as `constructor`, has the label
+  // key of any type Druxt does not know.
+  return ownValue(LABEL_KEYS, entityType) || 'label'
 }
 
 /**
@@ -166,7 +169,8 @@ const words = (id: string): string => {
  */
 export function labelFor(schema: Pick<SchemaField, 'id' | 'label'>, schemaType?: string, { entityType, langcode }: { entityType?: string, langcode?: string } = {}): DruxtFieldLabel {
   const english = !langcode || langcode === 'en' || langcode.startsWith('en-')
-  const builtIn = schemaType === 'form' || english ? (entityType && DRUXT_ENTITY_BASE_FIELD_LABELS[entityType]?.[schema.id]) || DRUXT_BASE_FIELD_LABELS[schema.id] : undefined
+  // A field and an entity type are Drupal's own names. Each has a built-in label only when the tables list it.
+  const builtIn = schemaType === 'form' || english ? (entityType && ownValue(ownValue(DRUXT_ENTITY_BASE_FIELD_LABELS, entityType), schema.id)) || ownValue(DRUXT_BASE_FIELD_LABELS, schema.id) : undefined
   const text = schema.label?.text || builtIn || (schemaType === 'form' ? words(schema.id) : undefined)
   const position = schema.label?.position
   if (!text) return { position: 'hidden' }
