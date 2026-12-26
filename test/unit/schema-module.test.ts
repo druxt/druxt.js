@@ -85,21 +85,22 @@ describe('the schema template, on a site with languages', () => {
   // English unprefixed, the default, and Spanish under /es, where Drupal translates the article's tags label. The page's
   // config has nothing translated. At a base URL of its own, as the build's client and its index are kept per backend.
   const root = '/multilingual'
-  const site = () => {
+  const site = (langcodes = ['en', 'es'], prefixes = ['', '/es'], at = root) => {
     const types = ['node--article', 'node--page', 'entity_view_display--entity_view_display', 'field_config--field_config', 'configurable_language--configurable_language']
     const content = { field_tags: { type: 'entity_reference_label', label: 'above', weight: 0, settings: {} } }
     const views = (bundles: string[]) => ({ data: bundles.map((bundle) => ({ ...display('node', bundle, 'default'), attributes: { ...display('node', bundle, 'default').attributes, content } })) })
     const field = (label: string) => ({ data: [{ type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_tags', label, settings: {} } }] })
     return drupal({
-      [`GET ${root}/jsonapi`]: () => json(index(root, types), 200, { 'Content-Language': 'en' }),
-      [`GET ${root}/es/jsonapi`]: () => json(index(`${root}/es`, types), 200, { 'Content-Language': 'es' }),
-      [`GET ${root}/jsonapi/configurable_language/configurable_language`]: () => json({ data: ['en', 'es'].map((langcode) => ({ type: 'configurable_language--configurable_language', id: langcode, attributes: { drupal_internal__id: langcode } })) }),
-      ...Object.fromEntries(['', '/es'].flatMap((prefix) => [
-        [`GET ${root}${prefix}/jsonapi/entity_view_display/entity_view_display`, (call: { url: string }) => {
+      [`GET ${at}/jsonapi`]: () => json(index(at, types), 200, { 'Content-Language': 'en' }),
+      [`GET ${at}/es/jsonapi`]: () => json(index(`${at}/es`, types), 200, { 'Content-Language': 'es' }),
+      ...(langcodes.includes('pt') ? { [`GET ${at}/__proto__/jsonapi`]: () => json(index(`${at}/__proto__`, types), 200, { 'Content-Language': 'pt' }) } : {}),
+      [`GET ${at}/jsonapi/configurable_language/configurable_language`]: () => json({ data: langcodes.map((langcode) => ({ type: 'configurable_language--configurable_language', id: langcode, attributes: { drupal_internal__id: langcode } })) }),
+      ...Object.fromEntries(prefixes.flatMap((prefix) => [
+        [`GET ${at}${prefix}/jsonapi/entity_view_display/entity_view_display`, (call: { url: string }) => {
           const id = new URL(call.url).searchParams.get('filter[drupal_internal__id]')
           return json(id ? views([id.split('.')[1]!]) : views(['article', 'page']))
         }],
-        [`GET ${root}${prefix}/jsonapi/field_config/field_config`, (call: { url: string }) => {
+        [`GET ${at}${prefix}/jsonapi/field_config/field_config`, (call: { url: string }) => {
           const bundle = new URL(call.url).searchParams.get('filter[bundle]')
           return json(field(prefix && bundle === 'article' ? 'Etiquetas' : 'Tags'))
         }],
@@ -127,5 +128,24 @@ describe('the schema template, on a site with languages', () => {
     expect(spanish.fields[0].label.text).toBe('Etiquetas')
     // The default language is read once, unprefixed: nothing under its own prefix.
     expect(calls.map((c) => c.url.slice(`${BASE_URL}${root}`.length)).filter((path) => path.startsWith('/en/'))).toEqual([])
+  })
+
+  // A site can give a language any URL prefix. The schemas are kept by prefix, and can be kept under no prefix named
+  // `__proto__`, so that language is built as the default language is.
+  it('builds no schemas of its own for a language whose prefix is __proto__, and reads Drupal for none', async () => {
+    const proto = await loadNuxt({ cwd: join(repository, 'test/unit/fixtures/schema-module'), ready: true, overrides: { _prepare: true, druxt: { baseUrl: `${BASE_URL}${root}/proto`, prefixes: { pt: '__proto__' } } } as never })
+    try {
+      const { fetch, calls } = site(['en', 'es', 'pt'], ['', '/es', '/__proto__'], `${root}/proto`)
+      vi.stubGlobal('fetch', fetch)
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const template = proto.options.build.templates.find((t: NuxtTemplate) => t.filename === 'druxt/schemas.mjs')!
+      proto.options._prepare = false
+      const contents = await template.getContents!({ nuxt: proto, app: proto.apps.default!, options: {} } as never)
+      expect(contents).toContain(`export const localized = {\n  "es": {\n    "node--article--default--view": () => import('./schemas/es/node--article--default--view.json')`)
+      expect(contents).not.toContain('__proto__')
+      expect(calls.map((c) => c.url.slice(`${BASE_URL}${root}/proto`.length)).filter((path) => path.startsWith('/__proto__/'))).toEqual([])
+    } finally {
+      await proto.close()
+    }
   })
 })
