@@ -1,21 +1,32 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, markRaw } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Pinia } from 'pinia'
 import { useDruxtSchemaStore } from '../../packages/schema/src/runtime/store'
+import { INHERITED_KEYS, UNKEPT_KEYS, watchBuiltIns } from '../inherited'
 
 let pinia: Pinia
 let importSchema: ReturnType<typeof vi.fn<(id: string, prefix?: string) => Promise<unknown>>>
+let changed: () => string[]
 
-beforeEach(() => {
+// A new Pinia, as each request to a server has its own.
+const newRequest = (): void => {
   pinia = createPinia()
-  importSchema = vi.fn(async (id: string) => ({ id }))
   // The service core's Pinia plugin gives every store, as `this.$druxtSchema`.
   pinia.use(() => ({ $druxtSchema: markRaw({ import: (id: string, prefix?: string) => importSchema(id, prefix) as never }) }))
   // Plugins wait for an app before they apply.
   createApp({}).use(pinia)
   setActivePinia(pinia)
+}
+
+beforeEach(() => {
+  importSchema = vi.fn(async (id: string) => ({ id }))
+  newRequest()
+  changed = watchBuiltIns()
 })
+
+// What a failed test changed on a built-in is put back, so the next test starts clean.
+afterEach(() => { changed() })
 
 describe('useDruxtSchemaStore()', () => {
   it('is undefined without an id', async () => {
@@ -125,5 +136,51 @@ describe('useDruxtSchemaStore()', () => {
     expect(await store.get({ id: 'test' })).toEqual({ version: 'last' })
     expect(importSchema).toHaveBeenCalledTimes(3)
     expect(store.schemas).toEqual({})
+  })
+
+  // A language prefix can be any path segment, one named after a member every object inherits too.
+  describe.each(INHERITED_KEYS)('with the name %s', (name) => {
+    // The state cannot keep a value under two of the names. Such a schema is loaded each time, used and not stored.
+    const kept = !UNKEPT_KEYS.includes(name)
+
+    it('keeps a schema under that prefix in its own state, and loads it once', async () => {
+      const store = useDruxtSchemaStore()
+      expect(await store.get({ id: 'node--page--default--view', prefix: name })).toEqual({ id: 'node--page--default--view' })
+      expect(await store.get({ id: 'node--page--default--view', prefix: name })).toEqual({ id: 'node--page--default--view' })
+      expect(changed()).toEqual([])
+      expect(Object.getPrototypeOf(store.schemas)).toBe(Object.prototype)
+      expect(importSchema).toHaveBeenCalledTimes(kept ? 1 : 2)
+      expect(Object.keys(store.schemas)).toEqual(kept ? [name] : [])
+    })
+
+    it('gives another request its own schema under that prefix, never one a request before it loaded', async () => {
+      importSchema.mockImplementation(async (id: string) => ({ id, label: 'first' }))
+      await useDruxtSchemaStore().get({ id: 'node--page--default--view', prefix: name })
+      newRequest()
+      importSchema.mockImplementation(async (id: string) => ({ id, label: 'second' }))
+      const store = useDruxtSchemaStore()
+      expect(await store.get({ id: 'node--page--default--view', prefix: name })).toEqual({ id: 'node--page--default--view', label: 'second' })
+      // Another language's schema of the same id is not the first request's either.
+      expect(await store.get({ id: 'node--page--default--view', prefix: 'es' })).toEqual({ id: 'node--page--default--view', label: 'second' })
+      expect(changed()).toEqual([])
+    })
+
+    it('removes nothing but its own schema when a reload under that prefix finds the display gone', async () => {
+      const store = useDruxtSchemaStore()
+      await store.get({ id: 'toString', prefix: name })
+      importSchema.mockRejectedValueOnce(Object.assign(new Error('gone'), { absent: true }))
+      expect(await store.get({ id: 'toString', prefix: name }, { reload: true })).toBeUndefined()
+      expect(changed()).toEqual([])
+    })
+
+    it('keeps a schema of that id in its own state, and loads it once', async () => {
+      const store = useDruxtSchemaStore()
+      expect(await store.get({ id: name, prefix: 'es' })).toEqual({ id: name })
+      expect(await store.get({ id: name, prefix: 'es' })).toEqual({ id: name })
+      expect(changed()).toEqual([])
+      expect(importSchema).toHaveBeenCalledTimes(kept ? 1 : 2)
+      expect(Object.keys(store.schemas)).toEqual(kept ? ['es'] : [])
+      if (kept) expect(Object.getPrototypeOf(store.schemas.es)).toBe(Object.prototype)
+    })
   })
 })

@@ -1,3 +1,4 @@
+import { ownValue } from '@druxt/core/routes'
 import type { useDruxtStore } from '@druxt/core/store'
 import type { useDruxtSchemaStore } from '@druxt/schema/runtime'
 import type { DruxtFieldSchema, Schema } from '@druxt/schema/types'
@@ -201,7 +202,9 @@ async function batchedRead(store: DruxtStore, { type, id, fields, include, prefi
  */
 export async function loadFieldValue(store: DruxtStore, { type, uuid, field, display, schema, link, readLangcode }: DruxtStandaloneField & { schema: DruxtFieldSchema, link?: boolean, readLangcode?: boolean }, lang?: string): Promise<DruxtStandaloneFieldData> {
   const related = isRelated(schema, display)
-  const internal = INTERNAL_ID[(type || '').split('--')[0]!]
+  // An entity type and a field are a site's own names. Either can be one every object inherits a member for, such
+  // as `constructor`, so each is read as the table's or the resource's own.
+  const internal = ownValue(INTERNAL_ID, (type || '').split('--')[0]!)
   const linkFields = link ? ['path', ...(internal ? [internal] : [])] : []
   // Batched with the entity's other standalone fields read in the same tick, such as those of a views fields row.
   const result = await batchedRead(store, {
@@ -216,8 +219,8 @@ export async function loadFieldValue(store: DruxtStore, { type, uuid, field, dis
   const entity: DruxtEntityModel | undefined = link && resource
     ? { type: resource.type, id: resource.id, attributes: Object.fromEntries(linkFields.filter((key) => key in (resource.attributes || {})).map((key) => [key, resource.attributes![key]])), relationships: {} }
     : undefined
-  const relationship = !!resource?.relationships && field! in resource.relationships
-  const value = relationship ? resource!.relationships![field!] : resource?.attributes?.[field!]
+  const relationship = !!resource?.relationships && Object.hasOwn(resource.relationships, field!)
+  const value = relationship ? resource!.relationships![field!] : ownValue(resource?.attributes, field!)
   if (value === undefined) return { schema, relationship, missing: `Drupal did not return ${field} of ${type}.` }
   const held = readLangcode ? resource?.attributes?.langcode : undefined
   // A copy is returned, so a wrapper that writes its model never writes into the store.

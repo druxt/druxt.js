@@ -7,7 +7,7 @@ import { useDruxtSettings } from '@druxt/core/settings'
 import type { DruxtSlots } from '@druxt/core/types'
 import { druxtRoutePath, useDruxtRouterStore } from '../store'
 import type { DruxtStoredRoute } from '../store'
-import { trimEndSlashes } from '@druxt/core/routes'
+import { ownValue, trimEndSlashes } from '@druxt/core/routes'
 import { requestOrigin } from '../utils/origin'
 
 /** Whether this process has warned that siteUrl is unset. */
@@ -176,8 +176,9 @@ export default defineComponent({
         ctx.model.value = resolved
 
         // A flush while the route was fetched keeps it out of the cache. So the active route is set from the route
-        // itself, not by path.
-        if (requested === vueRoute.fullPath) store.setRoute({ path: requested, route: resolved })
+        // itself, not by path. The two addresses are compared as the key is: one lookup answers for a path whatever
+        // its query or fragment, and the address can gain either while the lookup is out.
+        if (druxtRoutePath(requested) === druxtRoutePath(vueRoute.fullPath)) store.setRoute({ path: requested, route: resolved })
       },
 
       /**
@@ -247,7 +248,10 @@ export default defineComponent({
         if (own) ctx.model.value = route.value
       },
 
-      key: () => `DruxtRouter:${path.value}${owned.value ? `:${id}` : ''}`,
+      // The key is the path the store holds the route by, without the query, the fragment or a trailing slash. The
+      // server never sees a fragment, and a cached or generated page answers for every query, so a key with either
+      // would name data the server never wrote, and the page would render twice.
+      key: () => `DruxtRouter:${druxtRoutePath(path.value)}${owned.value ? `:${id}` : ''}`,
 
       /** Runs the pipeline again when the path changes, or when the parent sets a route through v-model. */
       watch: () => [path.value, given.value],
@@ -259,8 +263,11 @@ export default defineComponent({
     // then resolved again, since Drupal may answer another visitor otherwise. Only a route that was held and then
     // went counts: one restored from a prerendered page's own copy was never in the store. A route the parent gave
     // is the parent's, and is left alone.
+    //
+    // The `path` prop can be any text, one named after a member every object inherits too. Such a route is held only
+    // once the store has it as its own.
     if (import.meta.client) {
-      watch(() => !!store.routes[druxtRoutePath(path.value)], (held, was) => {
+      watch(() => !!ownValue(store.routes, druxtRoutePath(path.value)), (held, was) => {
         const model = props.modelValue as DruxtStoredRoute | undefined
         const given = !!model && toRaw(model) !== toRaw(fetched)
         if (was && !held && !given && context) void context.refresh()

@@ -5,6 +5,7 @@ import { readBuildDecoupledSettings, staticSettingsAssets } from '../../packages
 import { readDecoupledSettings } from '../../packages/core/src/runtime/server/utils/decoupledSettings'
 import { druxtSettingsFromDecoupled, settingsAssetName, themeSettingsObject } from '../../packages/core/src/runtime/utils/decoupled-settings'
 import type { DruxtDecoupledSettingsDocument } from '../../packages/core/src/runtime/utils/decoupled-settings'
+import { INHERITED_KEYS } from '../inherited'
 
 const BASE = 'https://drupal.test'
 
@@ -52,6 +53,20 @@ describe('druxtSettingsFromDecoupled()', () => {
 
     const named = druxtSettingsFromDecoupled(document(), { baseUrl: BASE, publish: ['system.site', 'not.exposed'] })
     expect(named.public.decoupled).toEqual({ settings: { 'system.site': document().settings['system.site'] } })
+  })
+
+  // A config object's name is Drupal's, or the site's own. Every object inherits a member for some names.
+  it.each(INHERITED_KEYS)('has no config object named %s unless Drupal exposes one', (name) => {
+    const structure = { ...document().theme!, settings_object: name }
+    expect(themeSettingsObject(document({ theme: structure }))).toBeUndefined()
+    const tiers = druxtSettingsFromDecoupled(document({ theme: structure }), { baseUrl: BASE, publish: [name] })
+    expect(tiers.assets).toEqual({})
+    expect(Object.keys(tiers.public)).toEqual(['site'])
+
+    // `Object.fromEntries()` makes each key the object's own, `__proto__` too, as `JSON.parse()` does.
+    const exposed = document({ theme: structure, settings: Object.fromEntries([[name, { logo: { url: '/own.svg' } }]]) })
+    expect(themeSettingsObject(exposed)).toBe(name)
+    expect(druxtSettingsFromDecoupled(exposed, { baseUrl: BASE, publish: [name] })).toMatchObject({ assets: { logo: 'https://drupal.test/own.svg' }, public: { decoupled: { settings: Object.fromEntries([[name, { logo: { url: '/own.svg' } }]]) } } })
   })
 
   it('joins a file to a base URL that ends in slashes, in linear time', () => {

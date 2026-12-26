@@ -22,6 +22,8 @@ To read your own Drupal, with no mock:
 DRUXT_BASE_URL=https://drupal.example.com yarn dev:example
 ```
 
+Only then does the example get build credentials, such as `DRUXT_BUILD_*` and `NUXT_DRUXT_BUILD_AUTH_*`, from your shell or from a `.env` file in this directory. With the mock, the script leaves them out, as they may belong to another site.
+
 ## Wrappers
 
 Druxt renders each route and entity from Drupal's configuration. A wrapper is a component in `app/components/` that Druxt finds by its name, and that decides the markup.

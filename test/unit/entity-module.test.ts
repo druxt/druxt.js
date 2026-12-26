@@ -110,16 +110,42 @@ describe('the entity module', () => {
     await alone.nuxt.callHook('builder:watch', 'change', article)
     expect(JSON.parse((await contents()).replace('export default ', '')).DruxtEntityNodeArticle).toEqual(['field_kicker'])
 
-    // A wrapper added or removed while the app runs: the components are scanned again, and the file is written again.
-    // Before the app's first templates exist, the scan alone is enough.
+    // A wrapper added or removed while the app runs: the components are scanned again. Nuxt calls components:extend
+    // only from its app:templates hook, inside the app generation that then writes every template, this one
+    // included. So the scan asks for no generation of its own: one would run components:extend again, and so on
+    // without end, as the generation scans the components again until the outer one returns.
     const rewrites: unknown[] = []
     alone.nuxt.hook('builder:generateApp', (options) => { rewrites.push(options) })
-    await alone.nuxt.callHook('components:extend', [{ pascalName: 'DruxtEntityNodeArticle', filePath: article }] as never)
-    expect(rewrites).toHaveLength(0)
     await alone.nuxt.callHook('app:templatesGenerated', {} as never, [], {})
     await alone.nuxt.callHook('components:extend', [{ pascalName: 'DruxtEntityNodeArticle', filePath: article }] as never)
-    expect(rewrites).toHaveLength(1)
-    expect((rewrites[0] as { filter: (template: { filename: string }) => boolean }).filter({ filename: 'druxt/wrapper-fields.mjs' })).toBe(true)
+    expect(rewrites).toHaveLength(0)
     expect(Object.keys(JSON.parse((await contents()).replace('export default ', '')))).toEqual(['DruxtEntityNodeArticle'])
+  })
+
+  it('writes the fields every variant of a wrapper reads, such as its .client and .server files, and every field when one reads every field', async () => {
+    const wrappers = join(root, 'test/unit/fixtures/entity-module/.variants')
+    mkdirSync(wrappers, { recursive: true })
+    const client = join(wrappers, 'DruxtEntityNodeArticle.client.vue')
+    const server = join(wrappers, 'DruxtEntityNodeArticle.server.vue')
+    writeFileSync(client, '<template><p>{{ entity.attributes.field_kicker }}</p></template>')
+    writeFileSync(server, '<template><p>{{ entity.attributes.field_subtitle }}</p></template>')
+    onTestFinished(() => rmSync(wrappers, { recursive: true, force: true }))
+    // Nuxt lists each variant as a component of its own, under the one name.
+    await alone.nuxt.callHook('components:extend', [
+      { pascalName: 'DruxtEntityNodeArticle', filePath: client, mode: 'client' },
+      { pascalName: 'DruxtEntityNodeArticle', filePath: server, mode: 'server' },
+    ] as never)
+    const template = alone.nuxt.options.build.templates.find((entry) => entry.filename === 'druxt/wrapper-fields.mjs')!
+    const read = async () => JSON.parse(String(await template.getContents!({ nuxt: alone.nuxt, app: {} as never, options: {} })).replace('export default ', '')).DruxtEntityNodeArticle
+    expect(await read()).toEqual(['field_kicker', 'field_subtitle'])
+
+    // An edit of one variant is scanned again, and joins the other's reads.
+    writeFileSync(client, '<template><p>{{ entity.attributes.field_teaser }}</p></template>')
+    await alone.nuxt.callHook('builder:watch', 'change', client)
+    expect(await read()).toEqual(['field_subtitle', 'field_teaser'])
+
+    writeFileSync(server, '<template><p>{{ entity.attributes[key] }}</p></template>')
+    await alone.nuxt.callHook('builder:watch', 'change', server)
+    expect(await read()).toBe('*')
   })
 })
