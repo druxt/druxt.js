@@ -47,8 +47,13 @@ describe('clientOptions', () => {
     expect(DRUXT_CLIENT_KEYS).toContain('jsonapiResourceConfig')
     expect(DRUXT_CLIENT_KEYS).toContain('warnOmitted')
     expect(DRUXT_CLIENT_KEYS).toContain('prefixes')
+    expect(DRUXT_CLIENT_KEYS).toContain('defaultLangcode')
     expect(DRUXT_CLIENT_KEYS).not.toContain('axios')
-    expect(DRUXT_CLIENT_KEYS).toHaveLength(13)
+    expect(DRUXT_CLIENT_KEYS).toHaveLength(14)
+  })
+
+  it('keeps the default language, the langcode a request without one asks for', () => {
+    expect(clientOptions({ baseUrl: BASE_URL, defaultLangcode: 'en' })).toEqual({ baseUrl: BASE_URL, defaultLangcode: 'en' })
   })
 })
 
