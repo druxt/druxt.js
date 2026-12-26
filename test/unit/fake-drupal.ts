@@ -348,3 +348,87 @@ export const viewResults = (count = 2) => ({
   meta: { count },
   links: { self: { href: `${BASE_URL}/en/jsonapi/views/frontpage/page_1` } },
 })
+
+/** An account on the fake Drupal, by its user name. */
+export interface FakeAccount {
+  pass: string
+  uid?: string
+  mail?: string
+  blocked?: boolean
+}
+
+/** The name of the fake Drupal's session cookie: `SSESS` and a hash of its host, as Drupal names one over https. */
+export const SESSION_COOKIE = 'SSESS0f1e2d3c4b5a69788796a5b4c3d2e1f0'
+
+/**
+ * Drupal's JSON login, logout and password routes, with the sessions they open.
+ *
+ * They answer as core's `UserAuthenticationController` does, and its routes' access checks:
+ *
+ * - `POST /user/login?_format=json` takes `{ name, pass }`. It answers the account, a CSRF token and a logout token,
+ *   and sets the session cookie. A request that already has a session gets a 403 that names anonymous users.
+ * - `POST /user/logout?_format=json&token=` ends the request's session, for that session's logout token alone. A
+ *   request with no session, or with another token, gets a 403.
+ * - `POST /user/password?_format=json` takes `{ name }` or `{ mail }`, and answers 400 for an account it does not have.
+ * - `GET /session/token` answers the session's CSRF token, as text.
+ *
+ * @param accounts - The accounts, by user name.
+ * @returns The routes for `drupal()`, the open sessions by their cookie's value, and the names sent a reset.
+ */
+export const userSessions = (accounts: Record<string, FakeAccount>) => {
+  const open = new Map<string, { name: string, logoutToken: string, csrfToken: string }>()
+  const resets: string[] = []
+  let opened = 0
+  const message = (text: string, status: number) => new Response(JSON.stringify({ message: text }), { status, headers: { 'Content-Type': 'application/json' } })
+  // The request's session, when its cookie names one that is open.
+  const sessionOf = (call: Call): string | undefined => {
+    const header = Object.entries(call.headers).find(([name]) => name.toLowerCase() === 'cookie')?.[1] || ''
+    const id = header.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${SESSION_COOKIE}=`))?.slice(SESSION_COOKIE.length + 1)
+    return id && open.has(id) ? id : undefined
+  }
+  const posted = (call: Call): Record<string, string | undefined> => {
+    try {
+      return JSON.parse(String(call.body || '{}')) as Record<string, string | undefined>
+    } catch {
+      return {}
+    }
+  }
+  const attributes = 'path=/; domain=.drupal.test; secure; HttpOnly; SameSite=Lax'
+  const routes: Record<string, Reply> = {
+    'POST /user/login': (call) => {
+      if (sessionOf(call)) return message('This route can only be accessed by anonymous users.', 403)
+      const { name, pass } = posted(call)
+      if (!name || !pass) return message('Missing credentials.', 400)
+      const account = Object.hasOwn(accounts, name) ? accounts[name] : undefined
+      if (!account || account.pass !== pass) return message('Sorry, unrecognized username or password.', 400)
+      if (account.blocked) return message('The user has not been activated or is blocked.', 400)
+      const id = `session-${++opened}`
+      const session = { name, logoutToken: `logout-${opened}`, csrfToken: `csrf-${opened}` }
+      open.set(id, session)
+      return new Response(JSON.stringify({ current_user: { uid: account.uid || '2', name }, csrf_token: session.csrfToken, logout_token: session.logoutToken }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Set-Cookie': `${SESSION_COOKIE}=${id}; Max-Age=2000000; ${attributes}` },
+      })
+    },
+    'POST /user/logout': (call) => {
+      const id = sessionOf(call)
+      if (!id) return message('This route can only be accessed by authenticated users.', 403)
+      if (new URL(call.url).searchParams.get('token') !== open.get(id)!.logoutToken) return message('\'csrf_token\' URL query argument is invalid.', 403)
+      open.delete(id)
+      return new Response(null, { status: 204, headers: { 'Set-Cookie': `${SESSION_COOKIE}=deleted; expires=Thu, 01 Jan 1970 00:00:01 GMT; Max-Age=0; ${attributes}` } })
+    },
+    'POST /user/password': (call) => {
+      const { name, mail } = posted(call)
+      if (!name && !mail) return message('Missing credentials.name or credentials.mail', 400)
+      const found = Object.entries(accounts).find(([account, { mail: address }]) => (name ? account === name : address === mail))
+      if (!found) return message('Unrecognized username or email address.', 400)
+      resets.push(found[0])
+      return new Response(null, { status: 200 })
+    },
+    'GET /session/token': (call) => {
+      const id = sessionOf(call)
+      return new Response(id ? open.get(id)!.csrfToken : 'csrf-anonymous', { status: 200, headers: { 'Content-Type': 'text/plain' } })
+    },
+  }
+  return { routes, open, resets }
+}

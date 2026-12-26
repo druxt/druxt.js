@@ -8,6 +8,7 @@ apos
 Appétit
 artefacts
 Artículos
+authorisation
 autobuild
 Autobuild
 automerge
@@ -73,13 +74,17 @@ Drupals
 drush
 druxt
 druxtclass
+druxtclient
+druxtcomponentmixin
 druxtentitycontextmixin
+druxtfield
 druxtjs
 DSCN
 endswith
 esm
 extensionless
 felixfbecker
+fieldset
 filesystems
 Fraunces
 freetype
@@ -193,6 +198,7 @@ preflighted
 preparación
 prerender
 prerendered
+processcache
 profundo
 publicidad
 página
@@ -264,6 +270,7 @@ Unsets
 unstub
 unthemed
 urandom
+usedruxtclient
 Valeryan
 vetur
 vfox
