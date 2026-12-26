@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadNuxt } from 'nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 import { afterAll, describe, expect, it } from 'vitest'
+import { loadNuxt } from './offline-nuxt'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const css = readFileSync(join(root, 'packages/core/src/runtime/assets/druxt.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')

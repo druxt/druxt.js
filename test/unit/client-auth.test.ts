@@ -285,6 +285,70 @@ describe('refresh and retry', () => {
     }
   })
 
+  // A header a site set can sign the request in by itself, as Drupal's basic_auth module reads one. druxt-auth 0.x
+  // took it off the repeat, whatever added it.
+  describe('a read repeated as the anonymous visitor', () => {
+    /** The `Authorization` headers each request to the article carried, by any spelling of the name. */
+    const authorizations = (calls: Call[]) => calls.filter((call) => call.method === 'GET').map((call) => Object.entries(call.headers).filter(([name]) => name.toLowerCase() === 'authorization').map(([, value]) => value))
+    const own = { headers: { authorization: 'Bearer of-the-caller' } }
+    const cases = [
+      ['the client\'s headers option', { headers: { Authorization: 'Basic gatekeeper' } }, undefined, undefined],
+      ['addHeaders()', {}, { AUTHORIZATION: 'Basic gatekeeper' }, undefined],
+      ['the request\'s own headers', {}, undefined, own],
+    ] as const
+
+    it.each(cases)('has no Authorization header set by %s, after a refresh Drupal refused', async (_name, options, added, request) => {
+      const { fetch, calls } = drupal({
+        'POST /oauth/token': () => json({ error: 'invalid_grant' }, 400),
+        [`GET ${ARTICLE}`]: (call) => (Object.keys(call.headers).some((name) => name.toLowerCase() === 'authorization') ? json({ errors: [{ title: 'Unauthorized' }] }, 401) : json(article)),
+      })
+      const client = new DruxtClient(BASE_URL, { fetch, ...options, auth: { clientId: 'druxt' } }) as DruxtClient & { auth: DruxtAuth }
+      client.auth.setTokens({ access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 300 }, 'druxt')
+      if (added) client.addHeaders(added)
+      expect((await client.request(ARTICLE, request)).status).toBe(200)
+      expect(authorizations(calls)).toEqual([[request ? 'Bearer of-the-caller' : 'Bearer access-1'], []])
+      // The repeat keeps the client's other headers.
+      expect(calls.at(-1)!.headers.Accept).toContain('application/vnd.api+json')
+    })
+
+    it.each(cases)('has no Authorization header set by %s, for a session with no refresh token, or one refused before the read', async (_name, options, added, request) => {
+      for (const expired of [false, true]) {
+        const { fetch, calls } = drupal({
+          'POST /oauth/token': () => json({ error: 'invalid_grant' }, 400),
+          [`GET ${ARTICLE}`]: (call) => (Object.keys(call.headers).some((name) => name.toLowerCase() === 'authorization') ? json({ errors: [{ title: 'Unauthorized' }] }, 401) : json(article)),
+        })
+        const client = new DruxtClient(BASE_URL, { fetch, ...options, auth: { clientId: 'druxt' } }) as DruxtClient & { auth: DruxtAuth }
+        client.auth.setTokens({ access_token: 'access-1', refresh_token: expired ? 'refresh-1' : undefined, expires_in: 300 }, 'druxt')
+        if (added) client.addHeaders(added)
+        if (expired) expire(client)
+        expect((await client.request(ARTICLE, request)).status).toBe(200)
+        expect(authorizations(calls).at(-1)).toEqual([])
+      }
+    })
+  })
+
+  // A token request names its Consumer in its body. Simple OAuth reads an `Authorization: Basic` header as the
+  // Consumer's credentials too, and druxt-auth 0.x sent none.
+  it.each([
+    ['the client\'s headers option', { headers: { Authorization: 'Basic gatekeeper', 'X-Consumer-ID': 'site' } }, undefined],
+    ['addHeaders()', { headers: { 'X-Consumer-ID': 'site' } }, { authorization: 'Basic gatekeeper' }],
+  ] as const)('sends a sign-in\'s and a refresh\'s token request with no Authorization header set by %s', async (_name, options, added) => {
+    const { fetch, calls } = simpleOauth(() => true)
+    const client = new DruxtClient(BASE_URL, { fetch, ...options, auth: { clientId: 'druxt' } })
+    if (added) client.addHeaders(added)
+    await client.auth!.loginWithPassword({ username: 'editor', password: 'sesame' })
+    await client.auth!.refresh()
+    const tokenRequests = calls.filter((call) => call.method === 'POST')
+    expect(tokenRequests).toHaveLength(2)
+    for (const call of tokenRequests) {
+      expect(Object.keys(call.headers).filter((name) => name.toLowerCase() === 'authorization')).toEqual([])
+      expect(call.headers['X-Consumer-ID']).toBe('site')
+    }
+    // Any other request still has the site's header, under the session's token.
+    await client.request(ARTICLE)
+    expect(calls.at(-1)!.headers.Authorization).toBe('Bearer access-3')
+  })
+
   it('repeats every read refused together anonymously, after their one refused refresh', async () => {
     const { fetch, calls } = simpleOauth((authorization) => !authorization, 400)
     const client = signedIn(fetch)
@@ -966,6 +1030,16 @@ describe('DruxtAuth', () => {
     expect(url.startsWith(`${BASE_URL}/oauth/authorize?`)).toBe(true)
   })
 
+  // A sign-in whose Drupal session is on the site's own origin takes the authorize step there, through the proxy.
+  it('sends the visitor to the authorize URL one sign-in names, and the next to the configured one again', async () => {
+    const auth = new DruxtClient(BASE_URL, { auth: { clientId: 'druxt', authorizeUrl: `${BASE_URL}/oauth/authorize` } }).auth!
+    const proxied = await auth.authorize({ redirectUri: 'https://site.test/callback', authorizeUrl: 'https://site.test/oauth/authorize' })
+    expect(proxied.url.startsWith('https://site.test/oauth/authorize?')).toBe(true)
+    expect(Object.fromEntries(new URL(proxied.url).searchParams)).toMatchObject({ response_type: 'code', client_id: 'druxt', code_challenge_method: 'S256' })
+    const next = await auth.authorize({ redirectUri: 'https://site.test/callback' })
+    expect(next.url.startsWith(`${BASE_URL}/oauth/authorize?`)).toBe(true)
+  })
+
   it('keeps a query the authorize URL already has, and adds its own to it', async () => {
     const client = new DruxtClient(BASE_URL, { auth: { clientId: 'druxt', authorizeUrl: '/oauth/authorize?audience=site' } })
     const { url } = await client.auth!.authorize({ redirectUri: 'https://site.test/callback', state: 'xyz-state' })
@@ -977,6 +1051,73 @@ describe('DruxtAuth', () => {
     const { verifier, challenge } = await createPkce()
     expect(verifier).toMatch(/^[\w-]{64}$/)
     expect(challenge).toBe(createHash('sha256').update(verifier).digest('base64url'))
+  })
+
+  // A 403 is Drupal saying no to this user: the token was accepted. A request with no answer says nothing of it.
+  describe('a signed-in read that is not answered with a 401', () => {
+    it.each([['a refresh token', 'refresh-1'], ['no refresh token', undefined]] as const)('is not refreshed, repeated or signed out for a 403, with %s', async (_name, refreshToken) => {
+      const { fetch, calls } = drupal({
+        'POST /oauth/token': () => json({ token_type: 'Bearer', access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 300 }),
+        [`GET ${ARTICLE}`]: () => json({ errors: [{ title: 'Forbidden' }] }, 403),
+      })
+      const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } }) as DruxtClient & { auth: DruxtAuth }
+      client.auth.setTokens({ access_token: 'access-1', refresh_token: refreshToken, expires_in: 300 }, 'druxt')
+      await expect(client.request(ARTICLE)).rejects.toMatchObject({ response: { status: 403 } })
+      expect(requested(calls)).toEqual([`GET ${ARTICLE}`])
+      expect([client.auth.loggedIn, client.auth.accessToken]).toEqual([true, 'access-1'])
+    })
+
+    it('is not refreshed, repeated or signed out when the request gets no answer at all', async () => {
+      const { fetch, calls } = drupal({
+        'POST /oauth/token': () => json({ token_type: 'Bearer', access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 300 }),
+        [`GET ${ARTICLE}`]: () => { throw new TypeError('fetch failed') },
+      })
+      const client = signedIn(fetch)
+      await expect(client.request(ARTICLE)).rejects.toThrow('fetch failed')
+      expect(requested(calls)).toEqual([`GET ${ARTICLE}`])
+      expect([client.auth.loggedIn, client.auth.accessToken, client.auth.refreshToken]).toEqual([true, 'access-1', 'refresh-1'])
+    })
+  })
+
+  // druxt-auth 0.x refused to replay a URL such as `//evil.test/collect`, which names another host.
+  describe('a URL that names another host without a scheme the client reads', () => {
+    const urls = ['//evil.test/collect', '/\\evil.test/collect', 'HTTPS://evil.test/collect']
+
+    it.each(urls)('sends %s to Drupal\'s own origin, as a path there, and the token with it to no other', async (url) => {
+      const { fetch, calls } = drupal({})
+      const client = signedIn(fetch)
+      await client.request(url).catch(() => undefined)
+      expect(calls).toHaveLength(1)
+      expect(new URL(calls[0]!.url).origin).toBe(BASE_URL)
+      expect(calls[0]!.headers.Authorization).toBe('Bearer access-1')
+    })
+
+    // A proxied client with no page, as on a server, has no origin to put before a path. What it sends is the URL as
+    // a browser on the site would resolve it: another host gets no token, and a path on the site is the site's.
+    it.each(urls)('sends %s no token from a proxied client with no page, unless it is a path on the site itself', async (url) => {
+      const { fetch, calls } = drupal({})
+      const client = new DruxtClient(BASE_URL, { fetch, proxy: { api: true }, auth: { clientId: 'druxt' } })
+      client.auth!.setTokens({ access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 300 }, 'druxt')
+      await client.request(url).catch(() => undefined)
+      expect(calls).toHaveLength(1)
+      const elsewhere = new URL(calls[0]!.url, 'https://site.test').origin !== 'https://site.test'
+      const token = Object.keys(calls[0]!.headers).some((name) => name.toLowerCase() === 'authorization')
+      expect([calls[0]!.url, elsewhere, token]).toEqual(url.startsWith('HTTPS:') ? ['/HTTPS://evil.test/collect', false, true] : [url, true, false])
+    })
+  })
+
+  it('reuses a refresh until the grace period is over, and refreshes again for a refusal past it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { fetch, calls } = simpleOauth(() => true)
+    const client = signedIn(fetch)
+    expect(await client.auth.refresh()).toMatchObject({ access_token: 'access-2' })
+    // The default grace is 5000 milliseconds.
+    vi.advanceTimersByTime(4999)
+    expect(await client.auth.refresh()).toBeUndefined()
+    expect(calls).toHaveLength(1)
+    vi.advanceTimersByTime(2)
+    expect(await client.auth.refresh()).toMatchObject({ access_token: 'access-3' })
+    expect(calls).toHaveLength(2)
   })
 
   it('reuses a refresh made within the grace period', async () => {
@@ -1259,6 +1400,36 @@ describe('a session the site\'s server holds', () => {
     expect(calls[0]?.headers.Authorization).toBeUndefined()
   })
 
+  it('asks the proxy for no credentials on every request once a refused refresh signed it out, though the route kept its cookies', async () => {
+    const PRIVATE = '/jsonapi/node/article/private'
+    // A site's own token route refuses the refresh and keeps its cookies. Its proxy adds their token unless it is
+    // asked for none. Drupal refuses one request of that account's.
+    const actsAs: string[] = []
+    const { fetch, calls } = drupal({
+      'POST /api/_druxt/auth/token': () => json({ error: 'invalid_grant' }, 400),
+      [`GET ${ARTICLE}`]: (call) => {
+        actsAs.push(call.headers['X-Druxt-Auth'] === 'none' ? 'anonymous' : 'the cookies\' account')
+        return call.headers['X-Druxt-Auth'] === 'none' ? json(article) : json({ errors: [{ title: 'Unauthorized' }] }, 401)
+      },
+      [`GET ${PRIVATE}`]: (call) => {
+        actsAs.push(call.headers['X-Druxt-Auth'] === 'none' ? 'anonymous' : 'the cookies\' account')
+        return json(article)
+      },
+    })
+    const client = sessionClient(fetch, marker('on').storage)
+    await client.request(ARTICLE)
+    expect(requested(calls)).toEqual([`GET ${ARTICLE}`, 'POST /api/_druxt/auth/token', `GET ${ARTICLE}`])
+    expect(client.auth.loggedIn).toBe(false)
+    await client.request(PRIVATE)
+    expect(actsAs).toEqual(['the cookies\' account', 'anonymous', 'anonymous'])
+  })
+
+  it('asks the proxy for no credentials while it holds no marker', async () => {
+    const { fetch, calls } = server()
+    await sessionClient(fetch, marker().storage).request(ARTICLE)
+    expect(calls[0]?.headers['X-Druxt-Auth']).toBe('none')
+  })
+
   it('asks the proxy for no credentials on the read it repeats after a refused refresh', async () => {
     const { fetch, calls } = drupal({
       'POST /api/_druxt/auth/token': () => json({ error: 'invalid_grant' }, 400),
@@ -1482,5 +1653,131 @@ describe('a session the site\'s server holds', () => {
     answers.token()
     await expect(signIn).rejects.toMatchObject({ superseded: true })
     expect(client.auth.loggedIn).toBe(false)
+  })
+})
+
+describe('two clients on one storage, as two tabs on the same cookies are', () => {
+  const unauthorized = () => json({ errors: [{ title: 'Unauthorized' }] }, 401)
+
+  /** One storage, and a client for each tab. */
+  const tabs = (fetch: DruxtFetch) => {
+    const values = new Map<string, string | number | undefined>()
+    const storage: AuthStorage = { get: (key) => values.get(key), set: (key, value) => { values.set(key, value) }, remove: (key) => { values.delete(key) } }
+    const client = () => new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt', storage } }) as DruxtClient & { auth: DruxtAuth }
+    return { first: client(), second: client(), values }
+  }
+
+  /** User B signs in with a password, and each refresh answers for the refresh token it is given. */
+  const tokens = (refuseRefresh = false) => (call: Call): Response => {
+    const fields = form(call)
+    if (fields.grant_type !== 'refresh_token') return json({ access_token: 'access-b', refresh_token: 'refresh-b', expires_in: 300 })
+    if (refuseRefresh) return json({ error: 'invalid_grant' }, 400)
+    return json({ access_token: `${fields.refresh_token}-access`, refresh_token: `${fields.refresh_token}-next`, expires_in: 300 })
+  }
+
+  /** Drupal holds the first request to a path until `answer()`, then answers each later one with `then`. */
+  const held = (then: () => Response) => {
+    let answer = () => {}
+    let count = 0
+    return {
+      handler: () => (++count === 1 ? new Promise<Response>((resolve) => { answer = () => resolve(unauthorized()) }) : then()),
+      answer: () => answer(),
+      count: () => count,
+    }
+  }
+
+  const sentAs = (calls: Call[], path: string) => calls.filter((call) => call.url.endsWith(path)).map((call) => call.headers.Authorization)
+
+  it('neither refreshes nor retries a write as the session the other client signed in after it was sent', async () => {
+    const post = held(() => json(article, 201))
+    const { fetch, calls } = drupal({ 'POST /oauth/token': tokens(), 'POST /jsonapi/node/article': post.handler })
+    const { first, second } = tabs(fetch)
+    first.auth.setTokens({ access_token: 'access-a', refresh_token: 'refresh-a', expires_in: 300 }, 'druxt')
+    const epoch = first.auth.epoch
+    const write = first.request('/jsonapi/node/article', { method: 'POST', body: { data: { type: 'node--article' } } }).then((response) => response.status, (error: { response?: { status?: number } }) => error.response?.status)
+    await vi.waitFor(() => expect(post.count()).toBe(1))
+    // The first tab's client sees the storage change, and not its own epoch.
+    await second.auth.loginWithPassword({ username: 'b', password: 'b' })
+    expect(first.auth.epoch).toBe(epoch)
+    post.answer()
+    expect({ status: await write, requests: requested(calls), sentAs: sentAs(calls, '/jsonapi/node/article') }).toEqual({
+      status: 401,
+      requests: ['POST /jsonapi/node/article', 'POST /oauth/token'],
+      sentAs: ['Bearer access-a'],
+    })
+    expect([first.auth.accessToken, first.auth.refreshToken]).toEqual(['access-b', 'refresh-b'])
+  })
+
+  it('keeps the session the other client signed in, and spends none of its refresh token, on a 401 to a write sent before', async () => {
+    const post = held(() => json(article, 201))
+    const { fetch, calls } = drupal({ 'POST /oauth/token': tokens(true), 'POST /jsonapi/node/article': post.handler })
+    const { first, second } = tabs(fetch)
+    first.auth.setTokens({ access_token: 'access-a', refresh_token: 'refresh-a', expires_in: 300 }, 'druxt')
+    const write = first.request('/jsonapi/node/article', { method: 'POST', body: { data: { type: 'node--article' } } }).catch(() => undefined)
+    await vi.waitFor(() => expect(post.count()).toBe(1))
+    await second.auth.loginWithPassword({ username: 'b', password: 'b' })
+    post.answer()
+    await write
+    expect({ held: [second.auth.accessToken, second.auth.refreshToken], refreshes: calls.filter((call) => call.url.endsWith('/oauth/token')).map((call) => form(call).refresh_token).filter(Boolean) })
+      .toEqual({ held: ['access-b', 'refresh-b'], refreshes: [] })
+  })
+
+  it('does not send a write that waited on its refresh as the session the other client signed in meanwhile', async () => {
+    let issue = () => {}
+    const { fetch, calls } = drupal({
+      'POST /oauth/token': (call) => (form(call).grant_type === 'refresh_token'
+        ? new Promise<Response>((resolve) => { issue = () => resolve(json({ access_token: 'access-a2', refresh_token: 'refresh-a2', expires_in: 300 })) })
+        : json({ access_token: 'access-b', refresh_token: 'refresh-b', expires_in: 300 })),
+      'POST /jsonapi/node/article': () => json(article, 201),
+    })
+    const { first, second, values } = tabs(fetch)
+    first.auth.setTokens({ access_token: 'access-a', refresh_token: 'refresh-a', expires_in: 300 }, 'druxt')
+    values.set(AUTH_STORAGE_KEYS.expiresAt, String(Date.now() - 1000))
+    const write = first.request('/jsonapi/node/article', { method: 'POST', body: { data: { type: 'node--article' } } }).then((response) => response.status, (error: unknown) => (isSuperseded(error) ? 'superseded' : error))
+    await vi.waitFor(() => expect(requested(calls)).toContain('POST /oauth/token'))
+    await second.auth.loginWithPassword({ username: 'b', password: 'b' })
+    issue()
+    expect({ outcome: await write, sentAs: sentAs(calls, '/jsonapi/node/article') }).toEqual({ outcome: 'superseded', sentAs: [] })
+  })
+
+  // The storage alone cannot tell the other tab's refresh of the same session from another account's sign-in. A write
+  // is not made again as a session this client did not store, and its caller sends it again.
+  it('keeps the 401 of a write sent before the other client refreshed the same session', async () => {
+    const post = held(() => json(article, 201))
+    const { fetch, calls } = drupal({ 'POST /oauth/token': tokens(), 'POST /jsonapi/node/article': post.handler })
+    const { first, second } = tabs(fetch)
+    first.auth.setTokens({ access_token: 'access-a', refresh_token: 'refresh-a', expires_in: 300 }, 'druxt')
+    const write = first.request('/jsonapi/node/article', { method: 'POST', body: { data: { type: 'node--article' } } }).then((response) => response.status, (error: { response?: { status?: number } }) => error.response?.status)
+    await vi.waitFor(() => expect(post.count()).toBe(1))
+    await second.auth.refresh()
+    post.answer()
+    expect({ status: await write, sentAs: sentAs(calls, '/jsonapi/node/article') }).toEqual({ status: 401, sentAs: ['Bearer access-a'] })
+  })
+
+  it('sends a read again once, with what the storage holds, after the other client refreshed the same session', async () => {
+    const get = held(() => json(article))
+    const { fetch, calls } = drupal({ 'POST /oauth/token': tokens(), [`GET ${ARTICLE}`]: get.handler })
+    const { first, second } = tabs(fetch)
+    first.auth.setTokens({ access_token: 'access-a', refresh_token: 'refresh-a', expires_in: 300 }, 'druxt')
+    const read = first.request(ARTICLE)
+    await vi.waitFor(() => expect(get.count()).toBe(1))
+    await second.auth.refresh()
+    get.answer()
+    expect((await read).status).toBe(200)
+    expect({ sentAs: sentAs(calls, ARTICLE), refreshes: calls.filter((call) => call.url.endsWith('/oauth/token')).map((call) => form(call).refresh_token) })
+      .toEqual({ sentAs: ['Bearer access-a', 'Bearer refresh-a-access'], refreshes: ['refresh-a'] })
+  })
+
+  it('still refreshes for and retries a write after this client\'s own refresh, which another request started', async () => {
+    const post = held(() => json(article, 201))
+    const { fetch, calls } = drupal({ 'POST /oauth/token': tokens(), 'POST /jsonapi/node/article': post.handler })
+    const { first } = tabs(fetch)
+    first.auth.setTokens({ access_token: 'access-a', refresh_token: 'refresh-a', expires_in: 300 }, 'druxt')
+    const write = first.request('/jsonapi/node/article', { method: 'POST', body: { data: { type: 'node--article' } } })
+    await vi.waitFor(() => expect(post.count()).toBe(1))
+    await first.auth.refresh()
+    post.answer()
+    expect((await write).status).toBe(201)
+    expect(sentAs(calls, '/jsonapi/node/article')).toEqual(['Bearer access-a', 'Bearer refresh-a-access'])
   })
 })

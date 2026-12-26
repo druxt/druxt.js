@@ -66,6 +66,23 @@ describe('errors', () => {
     expect(error.response).toBeUndefined()
   })
 
+  // 1.x's own case. A site that keeps an Axios instance for its other requests still formats their errors here.
+  it('formats an error with a message alone, one in Axios\'s shape, and one with a context and details', () => {
+    const client = new DruxtClient(BASE_URL)
+    const url = `${BASE_URL}/test/error`
+    expect(() => client.error(new Error('Test error'))).toThrow(/^Test error$/)
+    // Axios keeps the request's URL in the response's `config`.
+    const axios = { response: { config: { url }, status: 500, statusText: 'Test error' } }
+    expect((thrown(() => client.error(axios)) as DruxtError).message).toBe(`500: Test error\n\nURL: ${url}`)
+    // A path there is shown under the base URL, as any other.
+    expect((thrown(() => client.error({ response: { config: { url: '/test/error' }, status: 500 }, message: 'Test error' })) as DruxtError).message).toBe(`500: Test error\n\nURL: ${url}`)
+    const detailed = { response: { status: 500, statusText: 'Test error', data: { errors: [{ detail: 'Test error details.' }] } } }
+    const error = thrown(() => client.error(detailed, { url })) as DruxtError
+    expect(error.message).toBe(`500: Test error\n\nURL: ${url}\n\nTest error details.`)
+    expect(error.response).toBe(detailed.response)
+    expect(error.druxt).toEqual({ url })
+  })
+
   it('rejects from request() with the response, unformatted', async () => {
     const { fetch } = drupal({ 'GET /jsonapi': () => json({ errors: [{ title: 'Internal Server Error' }] }, 500) })
     const error = await rejection(new DruxtClient(BASE_URL, { fetch }).request('/jsonapi'))
