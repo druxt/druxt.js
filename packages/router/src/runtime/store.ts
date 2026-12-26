@@ -41,6 +41,9 @@ const generation = (store: object): number => generations.get(store) || 0
 
 // The lookups in flight, by pathname. Readers of one path share a request. They are kept per store, and so per
 // request.
+// Each store's count of `get()` calls. Only the latest call sets the active route and redirect.
+const getCalls = new WeakMap<object, number>()
+
 const inflight = new WeakMap<object, Map<string, Promise<DruxtStoredRoute>>>()
 const lookups = (store: object): Map<string, Promise<DruxtStoredRoute>> => {
   if (!inflight.has(store)) inflight.set(store, new Map())
@@ -83,8 +86,8 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
      * The cache holds pathnames only. Decoupled Router's JSON:API links, and a canonical URL on the backend, are
      * dropped.
      *
-     * A path with no leading slash can be any text. The state can keep no route under `__proto__` or
-     * `hasOwnProperty`, so a route with either as its path is not stored.
+     * A path with no leading slash can be any text. The state can keep no route under `__proto__`, `hasOwnProperty`
+     * or a key Vue keeps for itself, such as `__v_raw`, so a route with such a path is not stored.
      *
      * @param payload - The route path and the route object.
      * @param payload.path - The route path.
@@ -143,7 +146,7 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
      * Gets a path's route and redirect, and sets them as the active route and redirect.
      *
      * When the route has an error with a status code, such as a 403 or a 404, it sets neither the active route nor
-     * the redirect.
+     * the redirect. Neither does a call that a later one overtook: each call still returns its own route.
      *
      * @param path - The router path.
      * @returns `{ redirect, route }`, or `{ error, route }` for a route with such an error.
@@ -157,15 +160,20 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
      * if (error) throw createError({ statusCode: error.statusCode, message: error.message })
      */
     async get(path: string): Promise<{ error?: DruxtRouterRouteError, redirect?: DruxtRouterRedirectTarget, route: DruxtStoredRoute }> {
+      const call = (getCalls.get(this) || 0) + 1
+      getCalls.set(this, call)
       const route = await this.getRoute(path)
 
       if (route.error && typeof route.error.statusCode !== 'undefined') {
         return { error: route.error, route }
       }
 
-      this.setRoute({ path, route })
       const redirect = this.$druxtRouter().getRedirect(path, route)
-      this.setRedirect(redirect?.to)
+      // A call that another started after answers last. The active route stays the later call's.
+      if (getCalls.get(this) === call) {
+        this.setRoute({ path, route })
+        this.setRedirect(redirect?.to)
+      }
       return { redirect, route }
     },
 
@@ -177,6 +185,9 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
      *
      * A failed lookup gives a route with only an `error`. It is cached only when the backend answered with a 4xx, so
      * a transient failure is tried again.
+     *
+     * A 404 that did not come from Decoupled Router, as a Drupal without the module answers, also logs a warning to
+     * check that the module is installed.
      *
      * @param path - The route path.
      * @returns The route.
@@ -201,11 +212,14 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
         try {
           route = await this.$druxtRouter().getRoute(key)
         } catch (caught) {
-          const { error, answered } = buildRouteError(caught as RouteRequestError, !!import.meta.dev)
+          const { error, answered, hint } = buildRouteError(caught as RouteRequestError, !!import.meta.dev)
 
           // The client's text names the backend. So a production server logs it and does not serve it. The browser
           // logs nothing.
           if (!answered && !import.meta.dev && import.meta.server) this.$druxtRouter().druxt?.log?.warn((caught as Error).message)
+          // A Drupal without Decoupled Router answers every lookup with a 404. The route error's message does not say
+          // why, so the router's hint is logged. It names no backend, and is logged wherever the lookup ran.
+          if (hint) this.$druxtRouter().druxt?.log?.warn(hint)
           route = { error }
 
           // Only a 4xx from the backend is stored, so a transient failure is tried again.

@@ -1,14 +1,16 @@
 import { defineEventHandler, getRouterParam, setResponseHeader, setResponseStatus } from 'h3'
 import { consola } from 'consola'
+import { httpCacheGeneration } from '@druxt/client'
 import { useStorage } from 'nitropack/runtime'
 import { useRuntimeConfig } from '#imports'
 import prefixes from '#druxt/schema-prefixes'
 import { druxtSettingsFrom, useDruxtAnonymousClient, useDruxtServerClient, useDruxtServerSettings } from '@druxt/core/server'
 import { trimEndSlashes } from '@druxt/core/routes'
 import { DruxtSchema } from '../../generator'
+import { refreshOff } from '../../utils/refresh'
 import { createSchemaHold } from '../hold'
 import type { SchemaHold } from '../hold'
-import { schemaResponse } from '../utils/response'
+import { schemaResponse, sitePrefix } from '../utils/response'
 
 const logger = consola.withTag('druxt:schema')
 
@@ -44,24 +46,45 @@ export const useSchemaHold = (): SchemaHold => {
   return hold
 }
 
+// The server cache's count of clears when this process's hold last looked.
+let seen = httpCacheGeneration()
+
 /**
  * Clears the hold, for the Nitro plugin.
  *
  * It makes the hold when there is none yet, so a clear before any request still moves the epoch.
  */
-export const clearSchemaHolds = (): Promise<void> => useSchemaHold().clear()
+export const clearSchemaHolds = (): Promise<void> => {
+  // The clear route empties the server cache before its hook, and this clear is the one for it.
+  seen = httpCacheGeneration()
+  return useSchemaHold().clear()
+}
+
+/**
+ * Clears the hold when the server cache was emptied since the hold last looked, as 1.x's hold did.
+ *
+ * `$druxt.clearCache()` and the Druxt store's `clearCache()` empty the server cache when a site's own server code
+ * calls them. Neither calls the clear route's hook, so the route and each render ask here first.
+ */
+export const followCacheClears = async (): Promise<void> => {
+  if (httpCacheGeneration() !== seen) await clearSchemaHolds()
+}
 
 // Answers `GET /api/_druxt/schema/<id>` for the default language, and `GET /api/_druxt/schema/<prefix>/<id>` for a
 // language the site has.
 export default defineEventHandler(async (event) => {
-  // The prefix is compared as the URL carried it. A prefix is plain letters, so an encoded one is never the site's.
+  // The prefix is compared decoded, and the site's own spelling of it is read, as a URL encodes one such as `français`.
   const prefix = getRouterParam(event, 'prefix')
   const language = prefix === undefined ? undefined : { prefix, prefixes }
+  const own = prefix === undefined ? undefined : sitePrefix(prefix, prefixes)
 
   // The build registers this route unless its own config turns refresh off. A source at runtime, such as Drupal's
   // settings, can turn it off later. The route then answers as before any clear, and reads Drupal for no one.
   const settings = await useDruxtServerSettings(event) as { schema?: { refresh?: boolean } }
-  const read = settings.schema?.refresh === false ? async () => undefined : (id: string) => useSchemaHold().get(id, language?.prefix)
+  const read = refreshOff(settings.schema?.refresh) ? async () => undefined : async (id: string) => {
+    await followCacheClears()
+    return useSchemaHold().get(id, own)
+  }
   const res = await schemaResponse(getRouterParam(event, 'id') || '', read, event.method, language)
   for (const [name, value] of Object.entries(res.headers)) setResponseHeader(event, name, value)
   setResponseStatus(event, res.status)

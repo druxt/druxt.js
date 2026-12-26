@@ -132,6 +132,11 @@ export interface SchemaContext {
    * Leave it out for the default language.
    */
   prefix?: string | null
+  /**
+   * The langcode of a language, such as `es`, in place of `prefix`. It is turned into the prefix the site serves the
+   * language under, which is not always the langcode.
+   */
+  langcode?: string | null
 }
 
 /** The `$druxtSchema` service the schema plugin provides. */
@@ -143,6 +148,8 @@ export interface DruxtSchemaService {
    *
    * @param id - The schema id.
    * @param prefix - The URL prefix of the language.
+   * @throws An error with `code: 'DRUXT_SCHEMA_MISSING'` and `absent` when neither Drupal nor the build has the
+   *   display, one with `excluded` when `druxt.schema.filter` left it out, and the load's own error when it failed.
    */
   import(id: string, prefix?: string): Promise<Schema>
 }

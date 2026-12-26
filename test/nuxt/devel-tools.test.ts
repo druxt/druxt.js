@@ -210,6 +210,11 @@ describe('DruxtDebug', () => {
     expect(debug.find('.druxt-debug__meta').text()).toBe('node--recipe · 4 keys')
   })
 
+  it('is titled Debug when it is given no summary and no title', async () => {
+    const debug = await mountSuspended(DruxtDebug, { props: { json, visible: true } })
+    expect(debug.find('.druxt-debug__title').text()).toBe('Debug')
+  })
+
   it('takes a title as its summary, never as the root\'s tooltip, and passes other attributes to the root', async () => {
     const debug = await mountSuspended(DruxtDebug, { props: { visible: true }, attrs: { 'title': 'Route error', 'class': 'mine', 'data-test': 'x' } })
     expect(debug.find('.druxt-debug__title').text()).toBe('Route error')

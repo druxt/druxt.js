@@ -1,5 +1,5 @@
 // cspell:ignore Bmore (a percent-encoded plus before a word)
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { DruxtClient, clearHttpCache } from '../../packages/client/src'
@@ -77,6 +77,13 @@ describe('DruxtRouter', () => {
       expect(await asked('/fran%C3%A7ais/recipes')).toEqual(['GET /fran%C3%A7ais/router/translate-path?path=/fran%25C3%25A7ais/recipes'])
     })
 
+    // 0.33.0 asked under a prefix with a character a URL reserves as one path segment. A `#` written out would end
+    // the request's path before the endpoint.
+    it('asks under a prefix with a character a URL reserves as one path segment', async () => {
+      const { asked } = prefixed({ en: '', fr: 'a%23b' })
+      expect(await asked('/a%23b/recipes')).toEqual(['GET /a%23b/router/translate-path?path=/a%2523b/recipes'])
+    })
+
     // Decoupled Router reads the parameter's value as the path of a URL, and decodes it once more than the query.
     // So the lookup sends the path as Drupal writes it in a URL, encoded again for the query.
     //
@@ -118,6 +125,30 @@ describe('DruxtRouter', () => {
     const recipe = await router.getRoute('/node/1')
     expect(recipe).toMatchObject({ type: 'entity', component: 'druxt-entity', isHomePath: false, label: 'Borscht' })
     expect(recipe.props).toEqual({ langcode: 'en', type: 'node--recipe', uuid: recipeRoute.entity.uuid })
+  })
+
+  // `get()` is the one call a site's own code makes for a path: the route, and where the path redirects to.
+  describe('get()', () => {
+    it('gives an entity route with its component, type and props, and the redirect to its clean path', async () => {
+      const { router } = site()
+      const { redirect, route } = await router.get('/node/1')
+      expect(route).toMatchObject({ type: 'entity', component: 'druxt-entity', label: 'Borscht' })
+      expect(route.props).toEqual({ langcode: 'en', type: 'node--recipe', uuid: recipeRoute.entity.uuid })
+      expect(redirect).toEqual({ to: '/en/recipes/borscht', status: 301 })
+    })
+
+    it('gives a Views route with its component, type and props, and no redirect from the root', async () => {
+      const { router } = site()
+      const { redirect, route } = await router.get('/')
+      expect(route).toMatchObject({ type: 'views', component: 'druxt-view', label: 'Home' })
+      expect(route.props).toEqual({ displayId: 'page_1', langcode: 'en', type: 'view--view', uuid: homeRoute.view.uuid, viewId: 'frontpage' })
+      expect(redirect).toBeUndefined()
+    })
+
+    it('rejects with the 404 and Decoupled Router\'s message for a path Drupal cannot resolve', async () => {
+      const { router } = site()
+      await expect(router.get('/missing')).rejects.toMatchObject({ response: { status: 404, data: { message: 'Unable to resolve path /missing.' } } })
+    })
   })
 
   // The record a page carries in its payload, and a breadcrumb stores one of per parent: pathnames, never the backend.
@@ -243,7 +274,40 @@ describe('DruxtRouter', () => {
     expect(router.getRedirect('/node/2', { resolvedPath: '/about', props: {} })).toBeUndefined()
   })
 
+  // 1.x took a call with no path, as from code that wants Drupal's own redirect alone.
+  it('takes a call with no path: Drupal\'s redirect is given, and a route with none does not redirect', () => {
+    const router = new DruxtRouter('https://drupal.test')
+    const none = null as unknown as string
+    expect(router.getRedirect(none, {})).toBeUndefined()
+    expect(router.getRedirect(none, { redirect: [{ from: '/old', to: '/', status: '301' }] })).toEqual({ to: '/', status: 301 })
+    // The front page's route still names its home path.
+    expect(router.getRedirect(undefined as unknown as string, { isHomePath: true, props: {} })).toEqual({ to: '/', status: 301 })
+  })
+
   describe('route errors', () => {
+    // A Drupal without Decoupled Router answers the lookup with a 404 page of its own.
+    const hint = 'Please ensure the Decoupled Router module is installed and configured correctly.'
+
+    it('says to check the Decoupled Router module when the lookup\'s 404 is not Decoupled Router\'s own', async () => {
+      const { router } = site()
+      await expect(router.getRoute('/html')).rejects.toMatchObject({ message: expect.stringContaining(hint), response: { status: 404, data: { errors: [{ detail: hint }] } } })
+      // Decoupled Router's own 404 says what it could not resolve.
+      await expect(router.getRoute('/missing')).rejects.toMatchObject({ message: expect.not.stringContaining(hint), response: { data: { errors: [{ detail: 'Unable to resolve path /missing.\nNo match.' }] } } })
+    })
+
+    // The store's route error names no module: its message is Drupal's own, or else the status's reason phrase. So
+    // the hint goes to the log, where the person who runs the site reads it.
+    it('logs that hint when the store looks such a path up, and for no other 4xx', async () => {
+      const { router } = site()
+      const warn = vi.spyOn(router.druxt.log, 'warn').mockImplementation(() => {})
+      const store = storeFor(router)
+      expect((await store.getRoute('/html')).error).toEqual({ statusCode: 404, message: 'Not Found' })
+      expect(warn.mock.calls).toEqual([[hint]])
+      await store.getRoute('/missing')
+      await store.getRoute('/forbidden')
+      expect(warn).toHaveBeenCalledTimes(1)
+    })
+
     it('keeps the backend address out of a 5xx route error, and out of its details outside dev', async () => {
       const { router } = site()
       const { error } = await storeFor(router).getRoute('/broken')
@@ -275,6 +339,69 @@ describe('DruxtRouter', () => {
     const recipe = await router.getRoute('/node/1')
     expect((await router.getResourceByRoute(recipe))?.attributes?.title).toBe('Borscht')
     expect((await router.getResourceByRoute({ ...recipe, prefix: 'es' }))?.attributes?.title).toBe('Borscht (es)')
+  })
+
+  // A site's own route types take the place of the default `entity` and `views` types.
+  describe('the types option', () => {
+    it('replaces the default route types, and gives a route the first type whose property the response has', async () => {
+      const { druxtClient } = site()
+      const router = new DruxtRouter(BASE_URL, { druxtClient, types: [
+        { type: 'recipe', canonical: 'https://drupal.test/a/fixed/path?page=1', component: 'my-recipe', property: 'entity', props: { fixed: true } },
+        { type: 'second', component: 'my-second', property: 'entity' },
+      ] })
+      const recipe = await router.getRoute('/node/1')
+      // A canonical and props given as values are used as they are, and the canonical is kept as a pathname.
+      expect(recipe).toMatchObject({ type: 'recipe', component: 'my-recipe', resolvedPath: '/a/fixed/path', props: { fixed: true } })
+      expect(recipe).not.toHaveProperty('property')
+
+      // The front page is a Views route. The default `views` type went with the default `entity` type.
+      const home = await router.getRoute('/')
+      expect(home).toMatchObject({ isHomePath: true, label: 'Home', resolvedPath: '/en/node' })
+      expect(home.type).toBeUndefined()
+      expect(home.component).toBeUndefined()
+      expect(home.props).toBeUndefined()
+    })
+
+    // A route has one clean path, which the redirect and the canonical link both read. 1.x kept a type's canonical
+    // apart, and a route of a type with none did not redirect.
+    it('gives a route of a type with no canonical the path Decoupled Router resolved, and redirects to it', async () => {
+      const { druxtClient } = site()
+      const router = new DruxtRouter(BASE_URL, { druxtClient, types: [{ type: 'entity', component: 'my-entity', property: 'entity' }] })
+      const route = await router.getRoute('/node/1')
+      expect(route.resolvedPath).toBe('/en/recipes/borscht')
+      expect(router.getRedirect('/node/1', route)).toEqual({ to: '/en/recipes/borscht', status: 301 })
+      expect(router.getRedirect('/en/recipes/borscht', route)).toBeUndefined()
+    })
+  })
+
+  // 1.x read the resource type from Decoupled Router's `jsonapi.resourceName`, which a stored route does not keep.
+  it('getResourceByRoute() fetches the entity of a custom route type, whose props have no type', async () => {
+    const { calls, druxtClient } = site()
+    // The custom type of the constructor's own example.
+    const router = new DruxtRouter(BASE_URL, { druxtClient, types: [{
+      type: 'entity',
+      canonical: (route) => route.entity?.canonical,
+      component: 'my-entity-component',
+      property: 'entity',
+      props: (route) => ({ uuid: route.entity?.uuid }),
+    }] })
+    const route = await router.getRoute('/node/1')
+    expect(route).toMatchObject({ component: 'my-entity-component', props: { uuid: recipeRoute.entity.uuid } })
+    expect(route.props).not.toHaveProperty('type')
+    expect((await router.getResourceByRoute(route))?.attributes?.title).toBe('Borscht')
+    expect(requested(calls)).toContain(`GET /jsonapi/node/recipe/${recipeRoute.entity.uuid}`)
+  })
+
+  it('getResourceByRoute() fetches the entity of Decoupled Router\'s own data, by the resource name it gives', async () => {
+    // A site that names its resource types itself: the name is not the entity's type and bundle.
+    const data = { ...recipeRoute, jsonapi: { ...recipeRoute.jsonapi, resourceName: 'recipes' } }
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', ['recipes']),
+      [`GET /jsonapi/recipes/${recipeRoute.entity.uuid}`]: { data: { type: 'recipes', id: recipeRoute.entity.uuid, attributes: { title: 'Borscht' } } },
+    })
+    const router = new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) })
+    expect((await router.getResourceByRoute(data as unknown as Parameters<DruxtRouter['getResourceByRoute']>[0]))?.attributes?.title).toBe('Borscht')
+    expect(requested(calls)).toContain(`GET /jsonapi/recipes/${recipeRoute.entity.uuid}`)
   })
 
   // 0.x kept these (#1054, #1065): a route found by its path alone keeps the rest of the URL on a redirect.
@@ -326,12 +453,59 @@ describe('DruxtRouter', () => {
     expect((await router.getRoute('/node/1')).prefix).toBeUndefined()
   })
 
+  // 0.26.0 took a langcode the site's map lacks for its own prefix. A language added in Drupal since the build is
+  // served under its langcode, and its front page is no redirect to the default language's.
+  it('takes a langcode the site\'s prefixes lack for its own prefix, for the home path and for a route', async () => {
+    const router = new DruxtRouter(BASE_URL, { prefixes: { en: '', es: 'spanish' } })
+    const home = (langcode: string) => ({ isHomePath: true, props: { langcode } })
+    expect(router.getRedirect('/fr', home('fr'))).toBeUndefined()
+    expect(router.getRedirect('/fr/node', home('fr'))).toEqual({ to: '/fr', status: 301 })
+    // A front page reached under its langcode, on a site that serves the language under another prefix.
+    expect(router.getRedirect('/es', home('es'))).toEqual({ to: '/spanish', status: 301 })
+    // A language with no page of its own, as Drupal's "not specified", has no prefix.
+    expect(router.getRedirect('/und/node', home('und'))).toEqual({ to: '/', status: 301 })
+    expect(homePathFor(home('zxx'), { en: '' })).toBe('/')
+    // A site the build read, and found one language on, has no prefixes at all.
+    expect(homePathFor(home('en'), {})).toBe('/')
+
+    const italian = { ...recipeRoute, resolved: `${BASE_URL}/it/recipes/1`, entity: { ...recipeRoute.entity, langcode: 'it' } }
+    const { fetch } = drupal({ 'GET /jsonapi': index(), 'GET /router/translate-path?path=/it/recipes/1': translatePath(italian) })
+    const late = new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {}, prefixes: { en: '', es: 'spanish' } }) })
+    expect((await late.getRoute('/it/recipes/1')).prefix).toBe('it')
+  })
+
+  it('gives a route its language when the path starts with that language\'s prefix, which is not always its langcode', async () => {
+    const answered = (langcode: string) => translatePath({ ...recipeRoute, entity: { ...recipeRoute.entity, langcode } })
+    const { fetch } = drupal({
+      'GET /jsonapi': index(),
+      'GET /spanish/router/translate-path?path=/spanish/recipes/1': answered('es'),
+      'GET /router/translate-path?path=/es/recipes/1': answered('es'),
+      'GET /fran%C3%A7ais/router/translate-path?path=/fran%25C3%25A7ais/recipes/1': answered('fr'),
+      'GET /router/translate-path?path=/recipes/1': answered('en'),
+      'GET /spanish/router/translate-path?path=/spanish/recipes/2': answered('en'),
+    })
+    const router = new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {}, prefixes: { en: '', es: 'spanish', fr: 'français' } }) })
+    expect((await router.getRoute('/spanish/recipes/1')).prefix).toBe('es')
+    expect((await router.getRoute('/es/recipes/1')).prefix).toBeUndefined()
+    expect((await router.getRoute('/fran%C3%A7ais/recipes/1')).prefix).toBe('fr')
+    expect((await router.getRoute('/recipes/1')).prefix).toBeUndefined()
+    expect((await router.getRoute('/spanish/recipes/2')).prefix).toBeUndefined()
+  })
+
+  // The client's map is the site's: the build's list with the site's options over it. The router's own is a
+  // fallback, for a router made by hand.
+  it('reads the client\'s prefixes before its own', () => {
+    const router = new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { prefixes: { en: '', es: 'spanish' } }), prefixes: {} })
+    expect(router.pathPrefix('/spanish/recipes')).toBe('spanish')
+    expect(router.homePath({ props: { langcode: 'es' } })).toBe('/spanish')
+  })
+
   // A langcode is Drupal's own. One named after a member every object inherits, such as `constructor`, has a prefix
   // only when the site gives it one.
-  it.each(INHERITED_KEYS)('gives a language with the langcode %s the prefix the site has for it, and none otherwise', async (langcode) => {
+  it.each(INHERITED_KEYS)('gives a language with the langcode %s the prefix the site has for it, and its langcode otherwise', async (langcode) => {
     const front = { type: 'entity', isHomePath: true, resolvedPath: '/home', props: { langcode } }
-    expect(homePathFor(front, { en: '', es: 'es' })).toBe('/')
-    expect(new DruxtRouter(BASE_URL, { prefixes: { en: '', es: 'es' } }).homePath(front)).toBe('/')
+    expect(homePathFor(front, { en: '', es: 'es' })).toBe(`/${langcode}`)
+    expect(new DruxtRouter(BASE_URL, { prefixes: { en: '', es: 'es' } }).homePath(front)).toBe(`/${langcode}`)
     // `Object.fromEntries()` makes each key the object's own, `__proto__` too, as `JSON.parse()` does.
     expect(homePathFor(front, Object.fromEntries([['en', ''], [langcode, 'own']]))).toBe('/own')
     expect(homePathFor(front)).toBe(`/${langcode}`)

@@ -13,7 +13,7 @@ import type { Schema, SchemaContext } from './types'
  * with reaches the browser in the payload.
  *
  * @param context - The resource type, or the entity type and bundle, with the mode and the schema type. It can also
- *   have the language prefix, which defaults to the URL's.
+ *   have a language, as its `langcode` or its URL `prefix`. The language defaults to the URL's.
  * @returns The `schema`, a `pending` flag, and a `refresh` function that loads the schema again. The schema stays
  *   until the new one arrives. When the load fails, `refresh` rejects and the schema stays.
  *
@@ -27,14 +27,14 @@ export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { sche
   const id = computed(() => schemaIdFor(toValue(context)) || '')
   const { languages } = useDruxtLanguages()
 
-  // The schema is the language's own, under the context's prefix or the URL's.
+  // The schema is the language's own, under the context's prefix, the context's langcode or the URL's.
   //
-  // Schemas are keyed by URL prefix, and Drupal may set a prefix that is not the langcode. So the route's langcode is
-  // mapped to its language's prefix.
+  // Schemas are keyed by URL prefix, and Drupal may set a prefix that is not the langcode. So a langcode, the
+  // context's or the route's, is mapped to its language's prefix.
   const prefix = computed(() => {
     const given = toValue(context).prefix
     if (given !== undefined) return given
-    const langcode = route.meta.langcode as string | undefined
+    const langcode = toValue(context).langcode || (route.meta.langcode as string | undefined)
     if (!langcode) return ''
     return languages.value.find((language) => language.langcode === langcode)?.prefix ?? langcode
   })

@@ -83,6 +83,8 @@ export function getQuery(settings: DruxtEntitySettings, schema?: Schema, type?: 
  * Checks whether a field value is empty.
  *
  * - An attribute is empty when it is `undefined`, `null`, an empty string or an empty array.
+ * - A text item with an empty or `null` `value`, and no `processed` text or `summary`, is empty. So is a list of only
+ *   such items.
  * - A relationship is empty when its `data` is.
  * - Zero and `false` are values, not empty.
  *
@@ -91,10 +93,18 @@ export function getQuery(settings: DruxtEntitySettings, schema?: Schema, type?: 
  */
 export function isEmpty(value: unknown): boolean {
   if (typeof value === 'undefined' || value === null || value === '') return true
-  if (Array.isArray(value)) return value.length === 0
+  // A list is empty when it has no item, or only empty items, such as text items with no text.
+  if (Array.isArray(value)) return value.every(emptyItem)
   if (typeof value === 'object' && 'data' in value) {
     const { data } = value as { data?: unknown }
     return Array.isArray(data) ? data.length === 0 : !data
   }
-  return false
+  return emptyItem(value)
+}
+
+/** Whether an item is a text item with no text: an empty or null `value`, and no `processed` text or `summary`. */
+const emptyItem = (item: unknown): boolean => {
+  if (typeof item !== 'object' || item === null || !('value' in item)) return false
+  const { value, processed, summary } = item as { value?: unknown, processed?: unknown, summary?: unknown }
+  return (value === '' || value === null) && !processed && !summary
 }

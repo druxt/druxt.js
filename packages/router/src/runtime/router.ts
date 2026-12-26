@@ -8,6 +8,7 @@
 import { DruxtClient, ownValue } from '@druxt/client'
 import type { DruxtClientOptions, JsonApiError, JsonApiResource } from '@druxt/client'
 import { parsePath, parseURL } from 'ufo'
+import { MODULE_HINT } from './utils/errors'
 
 /** Matches the scheme at the start of a URL, such as `https:`. */
 const SCHEME = /^[a-z][a-z\d+.-]*:/i
@@ -208,23 +209,38 @@ export interface DruxtRouterOptions extends DruxtClientOptions {
 }
 
 /**
+ * Gets the URL prefix of the langcode a route reports.
+ *
+ * - A langcode in the site's prefixes has the prefix the site gives it, which is empty for a language served
+ *   unprefixed. The langcode is Drupal's own, so one named after a member every object inherits, such as
+ *   `constructor`, is read as the map's own key.
+ * - `und` and `zxx` are no language of a page, and have no prefix.
+ * - A site with prefixes that lack the langcode serves it under the langcode itself, as 1.x did. That is a language
+ *   Drupal gained since the build.
+ * - A site the build found no languages on has an empty map, and no prefix for any langcode.
+ * - Without the site's prefixes, as for a router made by hand, the langcode is the prefix.
+ */
+const routePrefix = (langcode: string, prefixes?: Record<string, string>): string => {
+  if (!langcode) return ''
+  const own = ownValue(prefixes, langcode)
+  if (typeof own === 'string') return own
+  if (langcode === 'und' || langcode === 'zxx') return ''
+  return prefixes && !Object.keys(prefixes).length ? '' : langcode
+}
+
+/**
  * Gets the home path of a route's language.
  *
  * It is the language's prefixed root, `/<prefix>`, or `/` for a language served unprefixed. The front page and its
  * alias redirect to it, and the front page's canonical link names it. So the front page has one URL.
  *
  * @param route - Druxt route object.
- * @param prefixes - The site's URL prefix for each langcode. Without them, the route's langcode is its prefix.
+ * @param prefixes - The site's URL prefix for each langcode. Without them, the route's langcode is its prefix. So is
+ *   a langcode they lack.
  * @returns The home path.
  */
 export const homePathFor = (route: Partial<DruxtRouterRoute>, prefixes?: Record<string, string>): string => {
-  const langcode = (route.props?.langcode as string | undefined) || ''
-
-  // An entity route reports the entity's langcode. A site that serves the language unprefixed has no prefix for it.
-  //
-  // The langcode is Drupal's own. One named after a member every object inherits, such as `constructor`, has a
-  // prefix only when the site gives it one.
-  const prefix = prefixes && langcode ? (ownValue(prefixes, langcode) ?? '') : langcode
+  const prefix = routePrefix((route.props?.langcode as string | undefined) || '', prefixes)
   return prefix ? `/${prefix}` : '/'
 }
 
@@ -265,7 +281,9 @@ class DruxtRouter {
    * @param options.types - The route type definitions. They are constructor-only: the Nuxt module's plugin does not
    *   forward a `types` option from `nuxt.config.js`. Each definition has:
    *   - `type`: an id, such as `entity` or `views`.
-   *   - `canonical`: a path, or a function of the route data that returns it.
+   *   - `canonical`: a path, or a function of the route data that returns it. It is the route's clean path. Without
+   *     it, the clean path is the one Decoupled Router resolved. A request at another path redirects to the clean
+   *     path either way, where 1.x did not redirect for a type with no `canonical`.
    *   - `component`: the component used to render the route.
    *   - `property`: the route response property to extract. The type matches only when the response has it.
    *   - `props`: a function of the route data that returns the props object for the component.
@@ -355,7 +373,7 @@ class DruxtRouter {
    * @todo Move this to a DruxtRouterRedirect class.
    * @todo Remove the path parameter.
    *
-   * @param path - The route path.
+   * @param path - The route path. A call with none is read as one with an empty path.
    * @param route - Druxt route object.
    *
    * @returns The redirect target, or undefined when there is none.
@@ -368,10 +386,12 @@ class DruxtRouter {
       return { to: drupal.to, status: status >= 300 && status < 400 ? status : 302 }
     }
 
-    const pathname = pathnameOf(path)
+    // A call with no path, which 1.x took, is read as one with an empty path.
+    const asked = typeof path === 'string' ? path : ''
+    const pathname = pathnameOf(asked)
     // The route was found by the path alone. A redirect keeps the query and the hash, as written.
-    const at = path.search(/[?#]/)
-    const rest = at < 0 ? '' : path.slice(at)
+    const at = asked.search(/[?#]/)
+    const rest = at < 0 ? '' : asked.slice(at)
 
     // The front page redirects to its home path, unless the path is already the root or the home path.
     if (route.isHomePath) {
@@ -409,7 +429,7 @@ class DruxtRouter {
    * @returns The home path.
    */
   homePath (route: Partial<DruxtRouterRoute>): string {
-    return homePathFor(route, this.options.prefixes || this.druxt.options.prefixes)
+    return homePathFor(route, this.druxt.options.prefixes || this.options.prefixes)
   }
 
   /**
@@ -419,17 +439,29 @@ class DruxtRouter {
    * const route = await router.getRoute('/')
    * const data = await router.getResourceByRoute(route)
    *
+   * The resource type is the first of these the route has:
+   *
+   * 1. Its `props.type`, as the default route types set it.
+   * 2. Decoupled Router's `jsonapi.resourceName`, for a call with the `translate-path` data itself.
+   * 3. Its entity's type and bundle, as `node--page`, for a custom route type whose props have no type.
+   *
    * @param route - Druxt Router route object.
    *
    * @returns The JSON:API resource data, or undefined for a route with no entity.
    */
   async getResourceByRoute (route: DruxtRouterRoute & { prefix?: string }): Promise<JsonApiResource | undefined> {
     // A views route, an error route or any other route with no entity has no resource to fetch.
-    const type = route.props?.type
-    if (!route.entity?.uuid || typeof type !== 'string' || !type) return undefined
+    const entity = route.entity
+    if (!entity?.uuid) return undefined
+
+    // 1.x read the type from Decoupled Router's own data. A stored route does not keep that, and names its entity.
+    const { jsonapi } = route as { jsonapi?: Partial<DecoupledRouterJsonApi> }
+    const type = [route.props?.type, jsonapi?.resourceName, entity.type && entity.bundle ? `${entity.type}--${entity.bundle}` : undefined]
+      .find((name): name is string => typeof name === 'string' && !!name)
+    if (!type) return undefined
 
     // The prefix is the fourth argument. 1.x passed it as the query.
-    const resource = await this.druxt.getResource(type, route.entity.uuid, undefined, route.prefix)
+    const resource = await this.druxt.getResource(type, entity.uuid, undefined, route.prefix)
     return resource?.data
   }
 
@@ -447,7 +479,7 @@ class DruxtRouter {
    * @returns The prefix, as the path writes it. It is empty for a path with no prefix.
    */
   pathPrefix (path: string): string {
-    const prefixes = this.options.prefixes || this.druxt.options.prefixes || {}
+    const prefixes = this.druxt.options.prefixes || this.options.prefixes || {}
     const segment = String(path).split(/[/?#]/)[1] || ''
     if (!segment) return ''
     const known = Object.values(prefixes).filter(Boolean).map(decodePrefix)
@@ -533,9 +565,7 @@ class DruxtRouter {
       if (response.status === 404) {
         // A 404 whose body is not an object did not come from Decoupled Router, so the module may not be installed.
         if (typeof (response.data as unknown) !== 'object') {
-          response.data = { errors: [{
-            detail: 'Please ensure the Decoupled Router module is installed and configured correctly.'
-          }]}
+          response.data = { errors: [{ detail: MODULE_HINT }] }
         }
         // Decoupled Router's own message and details become the error's detail.
         else if (response.data.message || response.data.details) {
@@ -551,8 +581,7 @@ class DruxtRouter {
     // unprefixed path can report the default langcode, and gets no prefix.
     const langcode = route.props?.langcode
     if (typeof langcode === 'string' && langcode) {
-      const prefixes = this.options.prefixes || this.druxt.options.prefixes
-      const languagePrefix = prefixes ? (ownValue(prefixes, langcode) ?? '') : langcode
+      const languagePrefix = routePrefix(langcode, this.druxt.options.prefixes || this.options.prefixes)
       if (languagePrefix && decodePrefix(pathname.split('/')[1] || '') === decodePrefix(languagePrefix)) route.prefix = langcode
     }
 

@@ -89,6 +89,17 @@ describe('Druxt core components', () => {
     expect(wrapper.find('.hero').attributes()).not.toHaveProperty('title')
   })
 
+  // As in 1.x, every attribute the site sets on a module is on the module's root once, whatever the slot does.
+  it('puts every attribute the site sets on the module on the default output\'s element, once', async () => {
+    const slots = { default: (d: { title: string }) => h('span', d.title) }
+    const labelled = await mountSuspended(nest(Module), { attrs: { 'data-test': 'passed', 'aria-label': 'Region' }, slots })
+    await settle(() => expect(labelled.find('span').exists()).toBe(true))
+    expect(labelled.html()).toBe('<div data-test="passed" aria-label="Region"><span>Hi</span></div>')
+    const all = await mountSuspended(nest(Module), { attrs: { 'id': 'region', 'data-test': 'passed', 'aria-label': 'Region' }, slots })
+    await settle(() => expect(all.find('span').exists()).toBe(true))
+    expect(all.html()).toBe('<div id="region" data-test="passed" aria-label="Region"><span>Hi</span></div>')
+  })
+
   // With the `wrapper` prop the module has an element of its own, and the site's attributes are that element's. An
   // id is on one element, and so is a class.
   it('puts the site\'s id and class on the module\'s own element alone, when the wrapper prop gives it one', async () => {
@@ -150,6 +161,67 @@ describe('Druxt core components', () => {
     expect(wrapper.html()).toBe('<section>\n  <p id="one" class="mine">Hi</p>\n</section>')
     await wrapper.find('p').trigger('click')
     expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  // A module that emits what a click tells it to. It stands in for any module: <Druxt> only passes a model through.
+  const emitting = (name: string, emitted: () => unknown[]) => defineComponent({
+    name,
+    props: { modelValue: { type: null, default: undefined } },
+    emits: ['update:modelValue'],
+    setup: (_props, { emit }) => () => h('button', { onClick: () => { for (const value of emitted()) emit('update:modelValue', value) } }),
+  })
+
+  it('<Druxt> passes each update of its module up, in order, though two come in one tick or repeat one object', async () => {
+    const heard: unknown[] = []
+    // As a 1.x wrapper did: the model is edited in place and emitted again.
+    const edited = { count: 0 }
+    let next: unknown[] = []
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(resolveComponent('Druxt'), { 'module': 'emit-probe', 'onUpdate:modelValue': (value: unknown) => { heard.push(value) } }),
+    }), { global: { components: { DruxtEmitProbe: emitting('DruxtEmitProbe', () => next) } } })
+    next = ['B', 'C']
+    await wrapper.find('button').trigger('click')
+    expect(heard).toEqual(['B', 'C'])
+
+    heard.length = 0
+    for (let click = 0; click < 3; click++) {
+      edited.count += 1
+      next = [edited]
+      await wrapper.find('button').trigger('click')
+    }
+    expect(heard).toHaveLength(3)
+    expect(heard.every((value) => value === edited)).toBe(true)
+  })
+
+  // With no model bound, the module keeps reading for itself: a value handed back would tell it to skip its request.
+  it('<Druxt> hands its module no model after the module emits one, when its parent binds none', async () => {
+    const heard: unknown[] = []
+    const Probe = emitting('DruxtUnboundProbe', () => [{ fetched: true }])
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(resolveComponent('Druxt'), { 'module': 'unbound-probe', 'onUpdate:modelValue': (value: unknown) => { heard.push(value) } }),
+    }), { global: { components: { DruxtUnboundProbe: Probe } } })
+    await wrapper.find('button').trigger('click')
+    await settle()
+    expect(heard).toEqual([{ fetched: true }])
+    expect(wrapper.findComponent(Probe).props('modelValue')).toBeUndefined()
+  })
+
+  // `inner` is the module's own `wrapper` option, and `propsData` is the module's props. 1.x let the props win.
+  it('<Druxt> gives its module the wrapper option in propsData over inner, and inner when propsData has none', async () => {
+    const InnerProbe = defineComponent({
+      name: 'DruxtInnerProbe',
+      props: druxtModuleProps,
+      emits: [...druxtModuleEmits],
+      setup: (p) => useDruxtModule(p, { componentOptions: () => [['default']], slots: () => ({ default: () => h('p', 'Hi') }) }),
+    })
+    const render = async (props: Record<string, unknown>) => {
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(resolveComponent('Druxt'), { module: 'inner-probe', ...props })]) }), { global: { components: { DruxtInnerProbe: InnerProbe } } })
+      await settle(() => expect(wrapper.find('p').exists()).toBe(true))
+      return wrapper.find('main').element.innerHTML
+    }
+    expect(await render({})).toBe('<p>Hi</p>')
+    expect(await render({ inner: { component: 'aside' } })).toBe('<aside><p>Hi</p></aside>')
+    expect(await render({ inner: { component: 'aside' }, propsData: { wrapper: { component: 'section' } } })).toBe('<section><p>Hi</p></section>')
   })
 
   it('<Druxt> hands its default slot to the module, as the module\'s template', async () => {

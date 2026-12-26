@@ -1,10 +1,11 @@
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadNuxt, logger } from 'nuxt/kit'
+import { logger } from 'nuxt/kit'
 import type { Nuxt, NuxtModule } from 'nuxt/schema'
 import { describe, expect, it } from 'vitest'
 import { requireDruxtAnchors } from '../../packages/core/src/kit'
 import type { DruxtAnchorsState } from '../../packages/core/src/anchors'
+import { loadNuxt } from './offline-nuxt'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 

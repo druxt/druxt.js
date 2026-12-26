@@ -25,6 +25,10 @@ const bindings = (attrs: { id?: unknown, class?: unknown, style?: unknown }): Re
   Object.fromEntries(Object.entries({ id: attrs.id === undefined || attrs.id === null ? undefined : String(attrs.id), class: attrs.class, style: attrs.style })
     .filter(([, value]) => !isEmptyAttr(value)))
 
+/** The attributes other than id, class, style and listeners, such as `aria-*` and `data-*`. Each is left out when unset. */
+const others = (attrs: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(attrs)
+  .filter(([name, value]) => !['id', 'class', 'style'].includes(name) && !/^on[A-Z]/.test(name) && value !== undefined && value !== null))
+
 /**
  * The default wrapper of the Druxt Wrapper theming system.
  *
@@ -77,24 +81,27 @@ export default defineComponent({
     },
 
     // The element's attributes, without any left empty. A server render would write an empty style as `style=""`.
-    // The module's other attributes, such as DruxtEntity's `data-druxt-*` anchors, go on the element too.
+    // The module's other attributes, such as DruxtEntity's `data-druxt-*` anchors, go on the element too, and so do
+    // the site's, such as an `aria-label` or a `data-*` attribute.
     //
     // An attribute the site set is kept as the site wrote it. `false` and an empty string are values there, as in
     // `aria-expanded="false"` and a bare `data-nosnippet`. Only a missing one is left out.
     elementBindings(): Record<string, unknown> {
-      const { id, class: _class, style, ...others } = this.moduleAttrs || {}
+      const { id, class: _class, style, ...own } = this.moduleAttrs || {}
       void id
       void _class
       void style
       const site = { ...this.$attrs, ...this.moduleSiteAttrs }
-      return Object.fromEntries(Object.entries({ ...this.elementAttrs, ...others }).filter(([name, value]) => (
-        name in others && name in site ? value !== undefined && value !== null : !isEmptyAttr(value)
+      const siteOthers = others(site)
+      return Object.fromEntries(Object.entries({ ...this.elementAttrs, ...own, ...siteOthers }).filter(([name, value]) => (
+        (name in own && name in site) || name in siteOthers ? value !== undefined && value !== null : !isEmptyAttr(value)
       )))
     },
 
-    // What the site set, on the module or on this wrapper. It keeps the element even with nothing in it.
+    // What the site set, on the module or on this wrapper, but its listeners. It keeps the element even with nothing
+    // in it.
     siteBindings(): Record<string, unknown> {
-      return { ...bindings(this.$attrs), ...bindings(this.moduleSiteAttrs) }
+      return { ...bindings(this.$attrs), ...bindings(this.moduleSiteAttrs), ...others(this.$attrs), ...others(this.moduleSiteAttrs) }
     },
 
     // The module's attributes, for the default slot. The `id` is left out, as only one element can have it.

@@ -2,8 +2,9 @@
 // input that breaks the rule, and the seed to run it again with.
 import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
+import { headersHaveCredentials } from '../../packages/client/src/cacheHeaders'
 import { MAX_VARIANTS, byteSize, cachedRequest, clearHttpCache, dumpHttpCache } from '../../packages/client/src/httpCache'
-import type { HttpCacheRequest, HttpCacheResponse } from '../../packages/client/src/httpCache'
+import type { HttpCacheHeaders, HttpCacheRequest, HttpCacheResponse } from '../../packages/client/src/httpCache'
 
 const CACHEABLE = { 'cache-control': 'public, max-age=300', vary: 'Accept-Language' }
 
@@ -119,6 +120,68 @@ describe('cachedRequest, for any run of requests', () => {
       await cachedRequest({ maxSize: 1024 * 1024 }, request, send)
       expect((await cachedRequest({ maxSize: 1024 * 1024 }, request, send)).body).toBe(body)
       expect(send).toHaveBeenCalledTimes(1)
+    }))
+  })
+})
+
+describe('for any shape of credentials', () => {
+  // A value as one text or as a list, as Node gives a header sent more than once.
+  const listed = <T>(value: fc.Arbitrary<T>) => fc.oneof(value, fc.array(value, { minLength: 1, maxLength: 3 }))
+  const text = fc.string({ minLength: 1, maxLength: 20 }).filter((value) => value.trim() !== '')
+  const hex = fc.string({ unit: fc.constantFrom(...'0123456789abcdef'), minLength: 1, maxLength: 43 })
+  const pair = fc.tuple(
+    fc.string({ unit: fc.constantFrom(...'abcdefghij_'), minLength: 1, maxLength: 8 }),
+    fc.string({ unit: fc.constantFrom(...'abcXYZ019%-'), maxLength: 12 }),
+  ).map(([name, value]) => `${name}=${value}`)
+  // Drupal's session cookie, or one of Druxt's own token cookies, anywhere among a visitor's other cookies.
+  const secret = fc.oneof(
+    fc.tuple(fc.boolean(), hex).map(([secure, hash]) => `${secure ? 'S' : ''}SESS${hash}=abc`),
+    fc.constantFrom('druxt.auth.access_token=abc', 'druxt.auth.refresh_token=abc'),
+  )
+  const session = fc.tuple(secret, fc.array(pair, { maxLength: 3 }), fc.array(pair, { maxLength: 3 }), fc.constantFrom('; ', ';'))
+    .map(([cookie, before, after, joint]) => [...before, cookie, ...after].join(joint))
+  const credentials: fc.Arbitrary<HttpCacheHeaders> = fc.oneof(
+    listed(text).map((authorization) => ({ authorization })),
+    session.map((cookie) => ({ cookie })),
+    // Each cookie as an item of a list, the session among them.
+    fc.tuple(fc.array(pair, { maxLength: 3 }), secret).map(([others, cookie]) => ({ cookie: [...others, cookie] })),
+  )
+  const anonymous: HttpCacheRequest = { method: 'GET', url: 'https://drupal.test/jsonapi/node/1', headers: {} }
+
+  it('a request with credentials goes to Drupal, and neither reads nor fills the cache', async () => {
+    await fc.assert(fc.asyncProperty(credentials, async (headers) => {
+      clearHttpCache()
+      const options = { maxSize: 1024 * 1024 }
+      const send = vi.fn(async (): Promise<HttpCacheResponse> => ({ status: 200, headers: { 'cache-control': 'public, max-age=300' }, body: '{}' }))
+      // An anonymous answer is there to be read.
+      await cachedRequest(options, anonymous, send)
+      const before = JSON.stringify(dumpHttpCache())
+
+      await cachedRequest(options, { ...anonymous, headers }, send)
+      await cachedRequest(options, { ...anonymous, headers }, send)
+      expect(send).toHaveBeenCalledTimes(3)
+      expect(JSON.stringify(dumpHttpCache())).toBe(before)
+    }))
+  })
+
+  // The client reads its own headers, whose names a site writes in any case, before a request is given to the cache.
+  it('the client counts them as credentials, whatever the case of the header\'s name', () => {
+    fc.assert(fc.property(credentials, fc.infiniteStream(fc.boolean()), (headers, upper) => {
+      const cased = Object.fromEntries(Object.entries(headers).map(([name, value]) => [[...name].map((letter) => (upper.next().value ? letter.toUpperCase() : letter)).join(''), value]))
+      expect(headersHaveCredentials(cased)).toBe(true)
+    }))
+  })
+
+  it('cookies that are not a session are not credentials, and share the anonymous answer', async () => {
+    const cookies = listed(fc.array(pair, { minLength: 1, maxLength: 4 }).map((pairs) => pairs.join('; ')))
+    await fc.assert(fc.asyncProperty(cookies, async (cookie) => {
+      clearHttpCache()
+      const options = { maxSize: 1024 * 1024 }
+      const send = vi.fn(async (): Promise<HttpCacheResponse> => ({ status: 200, headers: { 'cache-control': 'public, max-age=300', 'vary': 'Cookie' }, body: '{}' }))
+      await cachedRequest(options, anonymous, send)
+      await cachedRequest(options, { ...anonymous, headers: { cookie } }, send)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(headersHaveCredentials({ Cookie: cookie })).toBe(false)
     }))
   })
 })

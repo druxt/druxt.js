@@ -36,6 +36,13 @@ describe('resolveFileUrl()', () => {
     expect(resolveFileUrl(under, { baseUrl: 'https://cms.example/drupal' })).toEqual({ url: 'https://cms.example/drupal/sites/default/files/a.png', rewritten: true })
   })
 
+  // The site is served under the same path as Drupal, so the proxied URL is the one Drupal gave.
+  it('says a URL that comes out as Drupal gave it was not rewritten, proxied or statically copied', () => {
+    const under = '/drupal/sites/default/files/a.png'
+    expect(resolveFileUrl(under, { baseUrl: 'https://cms.example/drupal', proxyFiles: true, appBaseURL: '/drupal/' })).toEqual({ url: under, rewritten: false })
+    expect(resolveFileUrl(under, { baseUrl: 'https://cms.example/drupal', static: true, staticFiles: true, appBaseURL: '/drupal/' })).toEqual({ url: under, rewritten: false })
+  })
+
   it('makes it absolute on filesUrl when set', () => {
     expect(resolveFileUrl(path, { baseUrl, filesUrl: 'https://cdn.example.com' }).url).toBe(`https://cdn.example.com${path}`)
   })
@@ -120,6 +127,20 @@ describe('resolveFileUrlsInHtml()', () => {
   it('leaves a path outside the files directories, and an attribute that only ends in src, alone', () => {
     const other = '<img data-src="/sites/default/files/a.png"><a href="/sites/default/about">x</a>'
     expect(resolveFileUrlsInHtml(other, resolve({ baseUrl }))).toBe(other)
+  })
+
+  // HTML ignores the slash of `<textarea/>`: the element is open, and what follows is its text.
+  it('leaves the text of a text area written as self-closed byte for byte', () => {
+    for (const text of ['<textarea/><img src="/sites/default/files/a.png"></textarea>', '<TEXTAREA rows="2" /><img src="/sites/default/files/a.png"></TEXTAREA>']) {
+      expect(resolveFileUrlsInHtml(text, resolve({ baseUrl }))).toBe(text)
+    }
+  })
+
+  it('resolves a src and an href written with no quotes, and quotes a value that needs them', () => {
+    expect(resolveFileUrlsInHtml('<img src=/sites/default/files/a.png>', resolve({ baseUrl }))).toBe(`<img src=${baseUrl}/sites/default/files/a.png>`)
+    expect(resolveFileUrlsInHtml('<a href=/sites/default/files/a.pdf class=x>a</a>', resolve({ baseUrl }))).toBe(`<a href=${baseUrl}/sites/default/files/a.pdf class=x>a</a>`)
+    expect(resolveFileUrlsInHtml('<img src=/sites/default/files/a.png>', () => 'https://cdn.example/a.png?x="1"')).toBe('<img src="https://cdn.example/a.png?x=&quot;1&quot;">')
+    expect(resolveFileUrlsInHtml('<img data-src=/sites/default/files/a.png>', resolve({ baseUrl }))).toBe('<img data-src=/sites/default/files/a.png>')
   })
 })
 

@@ -1,5 +1,5 @@
+import { underPrefix } from '@druxt/client'
 import { druxtClassNames } from '@druxt/core/classes'
-import { isFilePath } from '@druxt/core/files'
 import { ownValue } from '@druxt/core/routes'
 import type { SchemaField } from '@druxt/schema/types'
 import { labelKeyFor } from '../field'
@@ -21,7 +21,8 @@ export const DEFAULT_TRIM_LENGTH = 600
 /**
  * Puts a path under the URL's language prefix: `/<lang><path>`.
  *
- * The path is returned as it is without a language, or when it already carries the prefix.
+ * The path is returned as it is without a language, or when it already carries the prefix. The path's first segment
+ * is compared with the prefix decoded, so `/fran%C3%A7ais/x` is under `français`.
  *
  * @param path - A path starting with `/`.
  * @param lang - The URL's language prefix.
@@ -31,47 +32,7 @@ export const DEFAULT_TRIM_LENGTH = 600
  * localPath('/about', 'es') // '/es/about'
  */
 export function localPath(path: string, lang?: string): string {
-  if (!lang || path === `/${lang}` || path.startsWith(`/${lang}/`)) return path
-  return `/${lang}${path === '/' ? '' : path}`
-}
-
-/** Where a link item points: a route for a path on the site, or an `href` for anything else. */
-export type DruxtLinkTarget = { to: string } | { href: string }
-
-/**
- * Finds where a link field's URI points.
- *
- * - `internal:`, `entity:` and `base:` URIs and plain paths are routes on the site, under the URL's language prefix.
- * - A fragment or a query alone, such as `internal:#details`, is a route on the current page.
- * - A path to a Drupal file is an `href`, under no prefix: Drupal serves it, never the site's router.
- * - `http`, `https`, `ftp`, `mailto` and `tel` URIs, and protocol-relative ones, are `href`s.
- * - Anything else, such as `route:<nolink>` or a `javascript:` URI, points nowhere.
- *
- * The site's own rule is asked first, for a path and for an absolute URL. `useDruxtSiteLink()` gives it: it knows
- * where the site serves Drupal's files, and which hosts are the site's.
- *
- * @param uri - The link item's `uri`.
- * @param lang - The URL's language prefix.
- * @param site - The site's rule for a URL, or none.
- * @returns The target, or `undefined` for none.
- */
-export function linkTarget(uri: unknown, lang?: string, site?: (url: string) => DruxtLinkTarget | undefined): DruxtLinkTarget | undefined {
-  if (typeof uri !== 'string' || !uri) return undefined
-  if (/^(?:(?:https?|ftp):)?\/\//i.test(uri)) return site?.(uri) ?? { href: uri }
-  if (/^(?:mailto|tel):/i.test(uri)) return { href: uri }
-  if (uri === 'route:<front>') return { to: localPath('/', lang) }
-  const path = uri.startsWith('internal:')
-    ? uri.slice('internal:'.length)
-    : uri.startsWith('entity:')
-      ? `/${uri.slice('entity:'.length)}`
-      : uri.startsWith('base:') ? `/${uri.slice('base:'.length).replace(/^\/+/, '')}` : uri
-  // A fragment or a query alone is on the current page, so the router resolves it against the current route.
-  if (/^[?#]/.test(path)) return { to: path }
-  // A path on the site, never one that starts another scheme.
-  if (!path.startsWith('/') || path.startsWith('//')) return undefined
-  const own = site?.(path)
-  if (own) return own
-  return isFilePath(path.split(/[?#]/)[0]!) ? { href: path } : { to: localPath(path, lang) }
+  return underPrefix(path, lang)
 }
 
 /**
@@ -196,8 +157,8 @@ export function trimHtml(html: string, length: number): string {
       out += token
       continue
     }
-    // The text's characters. An entity counts as one.
-    const chars = token.match(/&[a-z0-9#]+;|[\s\S]/gi) || []
+    // The text's characters, by code point, so an emoji is one and never split. An entity counts as one too.
+    const chars = token.match(/&[a-z0-9#]+;|[\s\S]/giu) || []
     if (chars.length <= left) {
       out += token
       left -= chars.length

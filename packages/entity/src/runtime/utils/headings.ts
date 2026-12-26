@@ -252,7 +252,8 @@ const WALK_DEPTH = 6
  * find, then the targets of the target's own display, and so on. Such a reference is one rendered by
  * `entity_reference_entity_view`, or by a formatter Druxt does not know.
  *
- * A label or a file is not an entity rendered inside. An entity is listed once, the first time it is reached.
+ * A label or a file is not an entity rendered inside. An entity is listed once, at the first reference whose display
+ * can be read.
  *
  * @param root - The root entity.
  * @param schema - The root's view display.
@@ -267,18 +268,22 @@ export async function headingSubtree(root: Walked, schema: Pick<Schema, 'fields'
     for (const field of display.fields) {
       if (!field.type) continue
       const kind = kindOf(field)
-      const types = targetTypes(field)
-      if (kind !== 'reference' && !(kind === 'unknown' && types)) continue
+      // A formatter Druxt does not know renders a relationship as a nested entity, as the include plan reads it, even
+      // when its target bundles are all open. Each target's type is read from the relationship.
+      const storage = field.settings?.storage as Record<string, unknown> | undefined
+      const related = !!targetTypes(field) || typeof storage?.target_type === 'string' || !!storage?.entity_type_ids
+      if (kind !== 'reference' && !(kind === 'unknown' && related)) continue
       const data = (model.relationships?.[field.id] as { data?: unknown } | undefined)?.data
       const targets = (Array.isArray(data) ? data : data ? [data] : []) as Array<{ type?: string, id?: string }>
       const mode = (field.settings?.display?.view_mode as string | undefined) || 'default'
       for (const { type, id } of targets) {
         if (!type || !id || seen.has(`${type}:${id}`)) continue
-        seen.add(`${type}:${id}`)
         const entity = find(type, id)
         if (!entity) continue
         const nested = await read(type, mode)
-        if (!nested) continue
+        // A display that can't be read leaves the entity for a later reference that renders it in another.
+        if (!nested || seen.has(`${type}:${id}`)) continue
+        seen.add(`${type}:${id}`)
         entries.push({ type, id, schema: `${type}--${mode}--view`, parent: `${model.type}:${model.id || ''}`, field: field.id })
         await visit(entity, nested, level + 1)
       }

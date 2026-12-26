@@ -1,21 +1,51 @@
-import { headersHaveCredentials } from '@druxt/client'
+import { encodePrefix, headersHaveCredentials } from '@druxt/client'
 import { DRUXT_API_BASE, trimEndSlashes } from '@druxt/core/routes'
 import { decodeCookie } from '../../utils/session'
 
 /**
  * A request path as a URL resolves it. Encoded slashes and dot segments are resolved.
  *
+ * Each segment is in one spelling, decoded and then percent-encoded. A request and a route can write one path in more
+ * than one: `fran%c3%a7ais`, `fran%C3%A7ais` and `français` are one segment, and so are `%65s` and `es`.
+ *
  * Undefined for a path that does not start with a slash, or does not parse.
  */
 const resolvedPath = (path: string): string | undefined => {
   if (!path.startsWith('/')) return undefined
   try {
-    const raw = path.split('?')[0]!.replace(/%2f/gi, '/').replace(/%5c/gi, '\\')
+    // An encoded slash and a backslash, encoded or not, are read as a slash, as a URL reads them.
+    const raw = path.split('?')[0]!.replace(/%2f/gi, '/').replace(/%5c/gi, '\\').replace(/\\/g, '/')
+    const spelled = raw.split('/').map(encodePrefix).join('/')
     // The path is put after a host, so a leading `//` cannot be read as a host.
-    return new URL(`http://_${raw}`).pathname
+    return new URL(`http://_${spelled}`).pathname
   } catch {
     return undefined
   }
+}
+
+/**
+ * Gets the request's own path and query, below the app's base URL, as the browser wrote them.
+ *
+ * h3 decodes the path it routes by. A decoded `#` or `?` would end the path the proxy sends on, and a prefix Drupal
+ * wrote percent-encoded would be sent in another spelling. So the proxy reads the request's own URL.
+ *
+ * @param original - The request's own URL, `event.node.req.originalUrl`.
+ * @param routed - The path the server routed by, `event.path`. It is used without a URL of the request's own, and for
+ *   one that is not below the base URL.
+ * @param base - The app's base URL, such as `/app/`.
+ * @returns The path and query.
+ *
+ * @example @lang ts
+ * requestPath('/app/fran%C3%A7ais/jsonapi/node/page', '/français/jsonapi/node/page', '/app/')
+ * // '/fran%C3%A7ais/jsonapi/node/page'
+ */
+export const requestPath = (original: string | undefined, routed: string, base = ''): string => {
+  if (!original || !original.startsWith('/')) return routed
+  const mount = trimEndSlashes(base)
+  if (!mount) return original
+  const rest = original.slice(mount.length)
+  if (!original.startsWith(mount) || !/^(?:$|[/?])/.test(rest)) return routed
+  return rest.startsWith('/') ? rest : `/${rest}`
 }
 
 /** Whether a resolved path is at or below `DRUXT_API_BASE`. */
@@ -66,8 +96,9 @@ export const proxyTarget = (path: string, baseUrl: string, routes: readonly stri
   const matched = routes.some((route) => {
     const below = route.endsWith('/**')
     const written = below ? route.slice(0, -3) : route
-    // The request's path is as a URL writes it, so the route's is too.
-    const base = resolvedPath(written) ?? written
+    // The request's path is as a URL writes it, so the route's is too. A route is a path alone: a `?` or a `#` in it
+    // is part of a language prefix, and never starts a query or a fragment.
+    const base = resolvedPath(written.replace(/\?/g, '%3F').replace(/#/g, '%23')) ?? written
     return pathname === base || (below && pathname.startsWith(`${base}/`))
   })
   if (!matched) return undefined
@@ -79,8 +110,60 @@ export const proxyTarget = (path: string, baseUrl: string, routes: readonly stri
   } catch {
     basePath = ''
   }
-  if (basePath && resolvedPath(`${basePath}${path}`) !== `${basePath}${pathname}`) return undefined
+  if (basePath && resolvedPath(`${basePath}${path}`) !== resolvedPath(`${basePath}${pathname}`)) return undefined
   return `${trimEndSlashes(baseUrl)}${path}`
+}
+
+/**
+ * The path and query Drupal is sent, below its base path, in the one spelling the proxy decides by.
+ *
+ * fetch resolves the dot segments of the URL it is given, so a request for `/jsonapi/../oauth/authorize` reaches
+ * Drupal's `/oauth/authorize`. Each decision about a request reads this path, never the request's own: which token
+ * goes, whether a write makes the cache stale, and whether a form's post is turned back. Each segment is spelled as
+ * `resolvedPath()` spells it, so an encoded and a plain spelling of one segment are one.
+ *
+ * @param target - The URL on Drupal, from `proxyTarget()`.
+ * @param baseUrl - Drupal's base URL.
+ * @returns The path and query.
+ *
+ * @example @lang ts
+ * sentPath('https://drupal.test/jsonapi/../oauth/authorize?response_type=code', 'https://drupal.test')
+ * // '/oauth/authorize?response_type=code'
+ */
+export const sentPath = (target: string, baseUrl: string): string => {
+  const url = new URL(target)
+  let basePath: string
+  try {
+    basePath = trimEndSlashes(new URL(baseUrl).pathname)
+  } catch {
+    basePath = ''
+  }
+  const below = basePath && url.pathname.startsWith(`${basePath}/`) ? url.pathname.slice(basePath.length) : url.pathname
+  return `${resolvedPath(below) ?? below}${url.search}`
+}
+
+/** Drupal's session routes the proxy takes for a `POST` alone. Drupal's JSON routes at those paths need a `_format`. */
+const SESSION_POSTS = new Set(['/user/login', '/user/logout', '/user/password'])
+
+/**
+ * Whether a request is a form's post to one of Drupal's session paths, which the proxy turns back to the site's page.
+ *
+ * Druxt's login page is at `/user/login`, and its form is sent there when the visitor submits before the page's
+ * scripts load. Drupal's JSON login, logout and password routes take a `POST` with a `_format` query, such as
+ * `?_format=json`, which a site's own code sends. A `POST` without one could only reach Drupal's own forms, with the
+ * visitor's password, so it is never proxied.
+ *
+ * @param method - The request's method.
+ * @param sent - The path and query Drupal would be sent, from `sentPath()`.
+ *
+ * @example @lang ts
+ * isSessionFormPost('POST', '/user/login') // true
+ * isSessionFormPost('POST', '/user/login?_format=json') // false
+ */
+export const isSessionFormPost = (method: string, sent: string): boolean => {
+  if (method.toUpperCase() !== 'POST') return false
+  const [pathname = '', query = ''] = sent.split('?')
+  return SESSION_POSTS.has(trimEndSlashes(pathname) || '/') && !new URLSearchParams(query).has('_format')
 }
 
 /**
@@ -252,34 +335,77 @@ export interface ProxyBodyResponse {
   off: (name: 'drain' | 'close', listener: () => void) => unknown
 }
 
+/** Waits for the response's buffer to drain, or for the browser to go away, whichever is first. */
+const drained = (res: ProxyBodyResponse) => new Promise<void>((resolve) => {
+  const done = () => {
+    res.off('drain', done)
+    res.off('close', done)
+    resolve()
+  }
+  res.once('drain', done)
+  res.once('close', done)
+})
+
 /**
  * Writes Drupal's response body to the browser, no faster than the browser takes it, and ends the response.
  *
  * When a write says the response's buffer is full, the next chunk is not read until it has drained. So a large file
  * from a fast Drupal is not queued in memory for a slow browser. h3's `sendProxy()` writes every chunk at once.
  *
- * When the browser goes away, the rest of the body is not read, and Drupal's response is cancelled.
+ * When the browser goes away, the rest of the body is not read, and Drupal's response is cancelled, even while a
+ * read waits for Drupal's next chunk.
  *
  * @param res - Node's response. Its status and headers are already set.
  * @param body - Drupal's response body, if it has one.
  */
 export const sendProxyBody = async (res: ProxyBodyResponse, body?: AsyncIterable<Uint8Array> | null): Promise<void> => {
+  const stream = body as (AsyncIterable<Uint8Array> & { getReader?: () => ReadableStreamDefaultReader<Uint8Array> }) | null | undefined
+  if (typeof stream?.getReader === 'function') {
+    // A read can wait on Drupal for as long as Drupal pauses. Cancelling the reader when the browser goes away ends
+    // that read at once, and cancels Drupal's response.
+    const reader = stream.getReader()
+    const cancel = () => { reader.cancel().catch(() => {}) }
+    res.once('close', cancel)
+    try {
+      while (!res.destroyed) {
+        const { done, value } = await reader.read()
+        if (done || res.destroyed) break
+        if (!res.write(value)) await drained(res)
+      }
+      if (res.destroyed) await reader.cancel()
+    }
+    finally {
+      res.off('close', cancel)
+    }
+    res.end()
+    return
+  }
   for await (const chunk of body || []) {
     if (res.destroyed) break
-    if (res.write(chunk)) continue
-    // Waits for the buffer to drain, or for the browser to go away, whichever is first.
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        res.off('drain', done)
-        res.off('close', done)
-        resolve()
-      }
-      res.once('drain', done)
-      res.once('close', done)
-    })
+    if (!res.write(chunk)) await drained(res)
   }
   res.end()
 }
+
+/**
+ * Drupal's routes that a request is sent to with no access token: it asks for a token, or for the code of one, or it
+ * is about Drupal's own session.
+ */
+const NO_TOKEN_ROUTES = ['/oauth/token', '/oauth/authorize', '/user/login', '/user/logout', '/user/password', '/session/token']
+
+/**
+ * Whether a proxied request goes to Drupal without the session's access token.
+ *
+ * A token request has no user's token. Drupal's authorize step reads Drupal's own session cookie: a token there
+ * would have Drupal read the request as the token's, and a token Drupal no longer takes would refuse the sign-in.
+ * Drupal's login, logout, password and CSRF token routes are about that same session, and take the cookie alone.
+ *
+ * @param path - The request's path and query.
+ *
+ * @example @lang ts
+ * takesNoToken('/oauth/authorize?response_type=code') // true
+ */
+export const takesNoToken = (path: string): boolean => NO_TOKEN_ROUTES.some((route) => path.startsWith(route))
 
 /** The prefix of the cookies Druxt keeps a session in. Only the site reads them. */
 const SESSION_COOKIE = /^druxt\.auth\./
@@ -288,19 +414,21 @@ const SESSION_COOKIE = /^druxt\.auth\./
  * Whether one cookie of a `Cookie` header is Drupal's session cookie.
  *
  * It uses the cache's test for one: Drupal's `S?SESS<hash>` name, or the site's `cache.sessionCookie` pattern in its
- * place. That test counts Druxt's own cookies too, so the caller takes those out first.
+ * place. That test counts Druxt's own cookies too, so the caller takes those out first. It is given the cookie's name
+ * alone, so a pattern such as `.*SESS.*` cannot run on into the value.
  */
-const isDrupalSessionCookie = (part: string, sessionCookie?: string): boolean =>
-  headersHaveCredentials({ cookie: part }, sessionCookie || undefined)
+const isDrupalSessionCookie = (name: string, sessionCookie?: string): boolean =>
+  headersHaveCredentials({ cookie: `${name}=` }, sessionCookie || undefined)
 
 /**
  * The headers to send Drupal for the browser's session.
  *
  * Cookies:
  *
- * - Of the browser's cookies, only Drupal's own session cookie goes.
- * - The site's other cookies never reach Drupal, such as nuxt-auth-utils' `nuxt-session`. Nor do Druxt's session
- *   cookies, which are the site's.
+ * - Of the browser's cookies, only Drupal's own session cookie goes, or each cookie whose name the site's
+ *   `cache.sessionCookie` pattern matches.
+ * - The site's other cookies never reach Drupal, such as nuxt-auth-utils' `nuxt-session`, unless that pattern
+ *   matches them. Druxt's session cookies, which are the site's, never do.
  * - No `Cookie` header goes when no cookie is Drupal's.
  *
  * The access token:
@@ -332,7 +460,8 @@ export const sessionHeaders = (headers: Record<string, string>, session: boolean
       if (name === 'druxt.auth.access_token') token = decodeCookie(part.slice(part.indexOf('=') + 1))
       return false
     }
-    return isDrupalSessionCookie(part, sessionCookie)
+    // A part with no `=` is no cookie.
+    return part.includes('=') && isDrupalSessionCookie(name, sessionCookie)
   })
   const sent: Record<string, string> = { ...(kept.length ? { cookie: kept.join('; ') } : {}), ...rest }
   if (session && token && ask !== 'none' && !Object.keys(rest).includes('authorization')) sent.authorization = `Bearer ${token}`

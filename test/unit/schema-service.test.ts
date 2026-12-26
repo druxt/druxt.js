@@ -36,11 +36,36 @@ describe('createSchemaService()', () => {
     expect(await service.import('node--page--card--view')).toEqual({ v: 'held default' })
   })
 
+  // A form display's default is the default form display, never the default view display.
+  it('falls back to the default mode of the same schema type', async () => {
+    const both = { 'node--page--default--view': chunk('built default view'), 'node--page--default--form': chunk('built default form') }
+    const service = createSchemaService({ chunks: both, refreshed: async () => undefined })
+    expect(await service.import('node--page--teaser--form')).toEqual({ v: 'built default form' })
+    expect(await service.import('node--page--teaser--view')).toEqual({ v: 'built default view' })
+    const viewOnly = createSchemaService({ chunks: { 'node--page--default--view': chunk('built default view') }, refreshed: async () => undefined })
+    await expect(viewOnly.import('node--page--teaser--form')).rejects.toThrow('No Druxt schema: node--page--teaser--form')
+  })
+
   it('does not serve a schema Drupal no longer has from the build', async () => {
     const refreshed = vi.fn(async (id: string) => (id === 'node--page--default--view' ? schema('held default') : MISSING))
     const service = createSchemaService({ chunks, refreshed })
     expect(await service.import('node--page--teaser--view')).toEqual({ v: 'held default' })
     await expect(createSchemaService({ chunks, refreshed: async () => MISSING }).import('node--page--default--view')).rejects.toThrow('No Druxt schema')
+  })
+
+  // 1.x marked the error with this code, so a component can tell a display that is missing from a load that failed.
+  it('rejects with the code DRUXT_SCHEMA_MISSING when neither Drupal nor the build has the display', async () => {
+    const missing = { code: 'DRUXT_SCHEMA_MISSING', absent: true }
+    // Drupal no longer has the display, though the build has a chunk for it.
+    await expect(createSchemaService({ chunks, refreshed: async () => MISSING }).import('node--page--default--view')).rejects.toMatchObject(missing)
+    // The build has no chunk for the display, nor for its default mode.
+    const service = createSchemaService({ chunks, excluded: ['node--page--card--view'], refreshed: async () => undefined })
+    await expect(service.import('block_content--basic--default--view')).rejects.toMatchObject(missing)
+    await expect(service.import('node--none--teaser--view')).rejects.toMatchObject(missing)
+    // A display the filter excluded is not missing, and neither is a chunk that fails to load.
+    expect(await service.import('node--page--card--view').catch((error: { code?: string }) => error.code)).toBeUndefined()
+    const failing = createSchemaService({ chunks: { 'node--page--default--view': async () => { throw new Error('chunk failed') } }, refreshed: async () => undefined })
+    expect(await failing.import('node--page--default--view').catch((error: { code?: string }) => error.code)).toBeUndefined()
   })
 
   it('throws for an id with no chunk and no default', async () => {
@@ -82,6 +107,15 @@ describe('createSchemaService()', () => {
   it('does not replace a chunk that fails to load with the default', async () => {
     const failing = { ...chunks, 'node--page--teaser--view': async () => { throw new Error('chunk failed') } }
     await expect(createSchemaService({ chunks: failing, refreshed: async () => undefined }).import('node--page--teaser--view')).rejects.toThrow('chunk failed')
+  })
+
+  // On 0.26.0, labels that failed to load left the built schema in place. A language's own schema is its labels now.
+  it('serves the default language\'s chunk when a language\'s own chunk fails to load', async () => {
+    const localized = { es: { 'node--page--default--view': async () => { throw new Error('chunk failed') } } }
+    const service = createSchemaService({ chunks, localized, refreshed: async () => undefined })
+    expect(await service.import('node--page--default--view', 'es')).toEqual({ v: 'built default' })
+    // With no default language's chunk to serve, the failure is the language's own.
+    await expect(createSchemaService({ chunks: {}, localized, refreshed: async () => undefined }).import('node--page--default--view', 'es')).rejects.toThrow('chunk failed')
   })
 
   it('names the requested id when it and the default are both absent', async () => {

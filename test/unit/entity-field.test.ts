@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { Schema } from '@druxt/schema/types'
 import { INHERITED_KEYS } from '../inherited'
 import { classesFor, isMultiple, itemsFor, kindOf, labelFor, labelKeyFor } from '../../packages/entity/src/runtime/field'
-import { booleanLabel, decodeEntities, entityClasses, entityLabel, formatDate, isDateOnly, itemClasses, labelClasses, linkTarget, listClasses, listLabel, localPath, numberAffixes, splitOffset, stripTags, toDrupalDate, toNumber, trimHtml } from '../../packages/entity/src/runtime/utils/items'
+import { booleanLabel, decodeEntities, entityClasses, entityLabel, formatDate, isDateOnly, itemClasses, labelClasses, listClasses, listLabel, localPath, numberAffixes, splitOffset, stripTags, toDrupalDate, toNumber, trimHtml } from '../../packages/entity/src/runtime/utils/items'
+import { linkTarget } from '../../packages/entity/src/runtime/link'
 
 const page = JSON.parse(readFileSync(new URL('../__fixtures__/schemas/node--page--default--view.json', import.meta.url), 'utf8')) as Schema
 const card = JSON.parse(readFileSync(new URL('../__fixtures__/schemas/node--article--card--view.json', import.meta.url), 'utf8')) as Schema
@@ -172,6 +173,14 @@ describe('localPath()', () => {
     expect(localPath('/es/about', 'es')).toBe('/es/about')
     expect(localPath('/es', 'es')).toBe('/es')
   })
+
+  // 1.x compared a path's first segment with the prefix decoded, so a path Drupal wrote under it was left alone.
+  it('leaves a path already under a prefix that is not the langcode, or that a URL percent-encodes', () => {
+    expect(localPath('/spanish/acerca-de-umami', 'spanish')).toBe('/spanish/acerca-de-umami')
+    expect(localPath('/fran%C3%A7ais/x', 'français')).toBe('/fran%C3%A7ais/x')
+    expect(localPath('/spanish-food', 'spanish')).toBe('/spanish/spanish-food')
+    expect(linkTarget('/spanish/acerca-de-umami', 'spanish')).toEqual({ to: '/spanish/acerca-de-umami' })
+  })
 })
 
 describe('linkTarget()', () => {
@@ -248,6 +257,12 @@ describe('trimHtml()', () => {
   it('cuts at the last space, and closes the open elements', () => {
     expect(trimHtml('<p>Druxt renders Drupal.</p>', 15)).toBe('<p>Druxt renders</p>')
     expect(trimHtml('<div><p>Druxt <em>renders</em> Drupal</p></div>', 9)).toBe('<div><p>Druxt <em></em></p></div>')
+  })
+
+  // Drupal counts characters, not UTF-16 units. A character outside the Basic Multilingual Plane is one.
+  it('counts a character such as an emoji as one, and never splits it', () => {
+    expect(trimHtml('<h2>😀abc def</h2>', 1)).toBe('<h2>😀</h2>')
+    expect(trimHtml('<p>😀😀 ab</p>', 2)).toBe('<p>😀😀</p>')
   })
 
   it('cuts at a word\'s end when a space follows it', () => {

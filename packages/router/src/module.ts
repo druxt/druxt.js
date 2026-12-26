@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs'
 import { resolve as joinPath } from 'node:path'
-import { addComponent, addImports, addPlugin, addRouteMiddleware, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, useLogger } from '@nuxt/kit'
-import { getLanguages } from '@druxt/core'
-import { addDruxtDefaults, addDruxtDevtoolsPlugin, addDruxtProxy, addPrebundle, corePrebundle } from '@druxt/core/kit'
+import { addComponent, addImports, addPlugin, addRouteMiddleware, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, resolvePath, useLogger } from '@nuxt/kit'
+import { encodePrefix } from '@druxt/client'
+import { getLanguages, optionLanguages } from '@druxt/core'
+import { addDruxtDefaults, addDruxtDevtoolsPlugin, addDruxtProxy, addPrebundle, corePrebundle, installDruxtModule } from '@druxt/core/kit'
 import type { DruxtOptions } from '@druxt/core'
 import { catchAllPrefix, dropSitePages, routerPages } from './utils/pages'
 
@@ -14,7 +15,7 @@ export interface DruxtRouterModuleOptions {
   /** Whether to add the wildcard routes that DruxtRouter renders. */
   wildcard: boolean
 
-  /** Whether to run the `druxt-router` route middleware. `false` turns it off. */
+  /** Whether to run the `druxt-router` route middleware. `false` turns it off, as does any value that is set and falsy. */
   middleware?: boolean
 
   /**
@@ -31,7 +32,9 @@ export interface DruxtRouterModuleOptions {
  * It adds a wildcard route that DruxtRouter renders. It also adds one route for each language that Drupal serves under
  * a prefix, with the language's langcode in the route meta.
  *
- * 1.x's page `middleware` option is a named route middleware here. The settings are read from `druxt.router`.
+ * 1.x's page `middleware` option is a named route middleware here. The settings are read from `druxt.router`. An
+ * option given inline in the `modules` entry is read as one of them, as on 1.x. Where both set an option, the
+ * entry's is used. A `baseUrl` in the entry is Drupal's base URL, and is used only when `druxt.baseUrl` is not set.
  *
  * @example @lang js
  * // `nuxt.config.ts`
@@ -41,13 +44,18 @@ export interface DruxtRouterModuleOptions {
  *     baseUrl: 'https://api.umami.demo.druxtjs.org'
  *   }
  * })
+ *
+ * @example <caption>An option given inline</caption> @lang js
+ * export default defineNuxtConfig({
+ *   modules: [['@druxt/router', { wildcard: false }]],
+ * })
  */
 export default defineNuxtModule({
   meta: {
     name: '@druxt/router',
   },
 
-  async setup(_options, nuxt) {
+  async setup(entry, nuxt) {
     const { resolve } = createResolver(import.meta.url)
     const logger = useLogger('druxt')
 
@@ -55,9 +63,15 @@ export default defineNuxtModule({
     nuxt.options.druxt = nuxt.options.druxt || {} as DruxtOptions
     const options = nuxt.options.druxt as DruxtOptions & { router: DruxtRouterModuleOptions }
 
-    // `own` is the site's own options. At runtime the defaults rank below Drupal's settings. For the build they are
-    // merged here.
-    const own = options.router as Partial<DruxtRouterModuleOptions> | undefined
+    // The options given inline in the `modules` entry, as 1.x read them. A `baseUrl` there is Drupal's, and is used
+    // only when `druxt.baseUrl` is not set.
+    const { baseUrl, ...inline } = entry as Partial<DruxtRouterModuleOptions> & { baseUrl?: string }
+    if (baseUrl && !options.baseUrl) options.baseUrl = baseUrl
+
+    // `own` is the site's own options: `druxt.router`, and over it the entry's. At runtime the defaults rank below
+    // Drupal's settings. For the build they are merged here.
+    const set = options.router as Partial<DruxtRouterModuleOptions> | undefined
+    const own = set || Object.keys(inline).length ? { ...set, ...inline } : undefined
     const defaults = { pages: existsSync(joinPath(nuxt.options.srcDir, nuxt.options.dir.pages)), wildcard: true }
     addDruxtDefaults(nuxt, { router: defaults })
     options.router = { ...defaults, ...own }
@@ -65,9 +79,7 @@ export default defineNuxtModule({
     // Core's CommonJS browser dependencies are chained through this module, for an app that does not list core.
     await addPrebundle(nuxt, corePrebundle('@druxt/router'))
 
-    if (!hasNuxtModule('@druxt/core')) {
-      await installModule('@druxt/core')
-    }
+    await installDruxtModule(nuxt, '@druxt/core')
 
     // Only the site's own options go into the public runtime config.
     const publicDruxt = nuxt.options.runtimeConfig.public.druxt as { router?: unknown }
@@ -116,20 +128,28 @@ export default defineNuxtModule({
     //
     // Core reads the languages first, and stops a production build that Drupal refused. So a failure that reaches this
     // read is one that core let pass: a Drupal that is away, or any failure in development. It warns once and goes on
-    // with no languages.
+    // with the languages `druxt.prefixes` names, as core does, or with none.
+    let read = !nuxt.options._prepare
     const all = nuxt.options._prepare
       ? []
       : await getLanguages(options).catch((error: unknown) => {
-          logger.warn(`The site's languages could not be read from Drupal at ${options.baseUrl}, so ${options.router.wildcard ? 'no language-prefixed routes are built: a path under a language\'s prefix is resolved by the wildcard route, with no language of its own,' : 'a path under a language\'s prefix is resolved with no language of its own'} until a restart reads them: ${(error as Error)?.message || error}`)
-          return []
+          read = false
+          const given = optionLanguages(options)
+          const lost = given.length
+            ? `the routes are built for those druxt.prefixes sets, ${given.map((language) => language.langcode).join(', ')},`
+            : options.router.wildcard ? 'no language-prefixed routes are built: a path under a language\'s prefix is resolved by the wildcard route, with no language of its own,' : 'a path under a language\'s prefix is resolved with no language of its own'
+          logger.warn(`The site's languages could not be read from Drupal at ${options.baseUrl}, so ${lost} until a restart reads them: ${(error as Error)?.message || error}`)
+          return given
         })
 
-    // A site with one language has no prefixes, so its front page is `/`.
-    if (!nuxt.options._prepare) prefixes = Object.fromEntries(all.map(({ langcode, prefix }) => [langcode, prefix]))
+    // A site with one language has no prefixes, so its front page is `/`. When Drupal was not read and the option
+    // names no language, the map stays undefined, and a langcode stands for its prefix.
+    if (read || all.length) prefixes = Object.fromEntries(all.map(({ langcode, prefix }) => [langcode, prefix]))
     const languages = all.filter((language) => language.prefix)
-    // The router asks for a path under a language's prefix at that prefix, so the proxy answers there too.
+    // The router asks for a path under a language's prefix at that prefix, so the proxy answers there too. A request
+    // percent-encodes a prefix such as `français`, so the path is proxied as written and as a request writes it.
     if (options.proxy?.api) {
-      for (const language of languages) addDruxtProxy(nuxt, `/${language.prefix}/router/translate-path`)
+      for (const prefix of new Set(languages.flatMap((language) => [language.prefix, encodePrefix(language.prefix)]))) addDruxtProxy(nuxt, `/${prefix}/router/translate-path`)
     }
 
     if (!options.router.wildcard) return

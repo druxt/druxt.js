@@ -1,3 +1,4 @@
+import { druxtPrefixPaths } from '@druxt/core/kit'
 import { trimEndSlashes } from '@druxt/core/routes'
 
 /**
@@ -30,32 +31,6 @@ export const dropSitePages = <T extends { file?: string }>(pages: T[], dirs: str
   }
 }
 
-/**
- * Writes a prefix as text in a route's path.
- *
- * Vue Router reads `:` as the start of a parameter and `\\` as an escape, and the rest as syntax after a parameter.
- */
-const literal = (text: string): string => text.replace(/[\\:*?+()]/g, '\\$&')
-
-/** The route path of a language's pages: its front page and every path below it. The prefix is a whole segment. */
-const under = (prefix: string): string => `/${literal(prefix)}/:pathMatch(.*)*`
-
-/**
- * Gets the other ways a URL can write a prefix.
- *
- * A browser percent-encodes a prefix outside ASCII, and Vue Router matches a path as it is written. So `français` is
- * also `fran%C3%A7ais`, and a prefix that Drupal wrote percent-encoded is also its decoded text.
- */
-const otherSpellings = (prefix: string): string[] => {
-  let decoded = prefix
-  try {
-    decoded = decodeURIComponent(prefix)
-  } catch {
-    // Not percent-encoded text, so it is used as written.
-  }
-  return [...new Set([decoded, encodeURI(decoded)])].filter((spelling) => spelling !== prefix)
-}
-
 /** A page of the router module: a language's route, or the wildcard. */
 export interface DruxtRouterPage {
   name: string
@@ -78,8 +53,8 @@ export const routerPages = (languages: { langcode: string, prefix: string }[], f
   const pages: DruxtRouterPage[] = []
   for (const { langcode, prefix } of languages) {
     if (!prefix) continue
-    const alias = otherSpellings(prefix).map(under)
-    pages.push({ name: `druxt-router__${langcode}`, path: under(prefix), ...(alias.length ? { alias } : {}), file, meta: { ...meta, langcode } })
+    // A language's front page and every path below it. The prefix is a whole segment.
+    pages.push({ name: `druxt-router__${langcode}`, ...druxtPrefixPaths(prefix, '/:pathMatch(.*)*'), file, meta: { ...meta, langcode } })
   }
   pages.push({ name: 'druxt-router', path: '/:pathMatch(.*)*', file, meta })
   return pages

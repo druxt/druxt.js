@@ -135,7 +135,8 @@ export interface DruxtModuleContract {
    *
    * The module then runs its pipeline again, as for a miss. It does so before a server render, and at once in the
    * browser. It does so once per instance and key. It never does so on a result that an instance in the same app
-   * produced. So a read that leaves the stores lacking, such as a failed lookup, is not repeated.
+   * produced since the caches were last cleared. So a read that leaves the stores lacking, such as a failed lookup, is
+   * not repeated.
    *
    * @example @lang js
    * restore: () => !!stored.value
@@ -425,6 +426,14 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     },
   })
 
+  // An update from the wrapper. Vue's model drops a write of the value it already holds. A wrapper that edits the
+  // model in place emits that very object, as a 1.x wrapper did, so the module passes that one up itself. The parent
+  // then hears each update of the wrapper, as it heard each `input` in 1.x.
+  const update = (value: unknown): void => {
+    if (Object.is(value, vueModel.value)) instance.emit('update:modelValue', value)
+    else model.value = value
+  }
+
   let refresh = (): Promise<void> => Promise.resolve()
   // The results this instance's own pipeline has produced. The restore watcher below uses it to tell them apart
   // from a result that hydration delivers.
@@ -654,6 +663,8 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     missed = false
     const key = dataKey()
     const started = nuxtRun(key)
+    // The entry as the read starts. Another instance's read again for the same key can set it before this one ends.
+    const before = asyncData.data.value ? toRaw(asyncData.data.value) : undefined
     const reading = pipeline()
     // The pipeline counts its run before its first `await`.
     const run = runs
@@ -666,6 +677,13 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
       asyncData.error.value = undefined
     } catch (err) {
       if (!current()) return
+      // Another read again for the key ended first and brought a result. This failure does not replace it, and the
+      // state is put back from that result.
+      const now = asyncData.data.value ? toRaw(asyncData.data.value) : undefined
+      if (now && now !== before) {
+        revert()
+        return
+      }
       // As Nuxt's own run does: a plain object a module throws becomes an error, with a message.
       asyncData.error.value = createError(err as Parameters<typeof createError>[0]) as typeof asyncData.error.value
     }
@@ -811,7 +829,10 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     // it in a child's context, where a name resolves only against what the app registered.
     const registeredOrGlobal = (component: string): Component => registered(component) || resolveDynamicComponent(component) as Component
 
-    const error = asyncData.error.value
+    // Nuxt keeps the error of the read before until the next read ends. While that read is out the module renders
+    // its loading state, as 1.x did, and never the failure of a read it has left. A hydrating page is the exception:
+    // the server rendered the failure, and the first render in the browser must match it.
+    const error = asyncData.status.value === 'pending' && !nuxtApp.isHydrating ? undefined : asyncData.error.value
     // Only development shows a failure. A production build renders no markup for one, as DruxtDebug renders none.
     if (error) return quiet || !import.meta.dev ? createCommentVNode('druxt') : wrap(debug({ summary: error.message, json: error.data, visible: true }))
 
@@ -827,7 +848,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     const delivered = pickProps(ctx.propsData.value, ownsWrapper ? payload.wrapperProps : [])
     // Vue 3 passes undeclared listeners to a root component. So the module listens only when the wrapper declares
     // the event.
-    const listeners = ownsWrapper && payload.listens ? { 'onUpdate:modelValue': (value: unknown) => { model.value = value } } : {}
+    const listeners = ownsWrapper && payload.listens ? { 'onUpdate:modelValue': update } : {}
     // The module's own root attributes. DruxtWrapper takes them as a prop, so it can tell them from the site's.
     const rootAttrs = ownsWrapper ? contract.wrapperAttrs?.(ctx) : undefined
     // There is nothing to wrap: no site wrapper, no root of the module's own, and nothing the site set on the

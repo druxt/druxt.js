@@ -214,8 +214,11 @@ export interface SetDrupalSettingsOptions {
  *
  * @example <caption>A server-only plugin, over the tiers a Nitro plugin stored</caption> @lang ts
  * // plugins/drupal-settings.server.ts
+ * // The fetcher's own reader, from Nuxt's `shared/` directory. Core neither exports nor imports it.
+ * import { readDrupalSettings } from '#shared/read-drupal-settings'
+ *
  * export default defineNuxtPlugin(async () => {
- *   const { publicSettings, serverSettings } = await readDrupalSettings()
+ *   const { publicSettings, serverSettings } = await readDrupalSettings(useDruxtClient())
  *   setDrupalSettings('default', { public: publicSettings, server: serverSettings })
  * })
  *
