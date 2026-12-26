@@ -7,6 +7,7 @@ import { DruxtRouter, homePathFor } from '../../packages/router/src/runtime/rout
 import { buildRouteError } from '../../packages/router/src/runtime/utils/errors'
 import { useDruxtRouterStore } from '../../packages/router/src/runtime/store'
 import { BASE_URL, drupal, homeRoute, index, json, pageRoute, recipeRoute, requested, translatePath } from './fake-drupal'
+import { INHERITED_KEYS } from '../inherited'
 
 const storeFor = (router: DruxtRouter) => {
   const pinia = createPinia()
@@ -323,6 +324,23 @@ describe('DruxtRouter', () => {
     expect(requested(calls)).toContain(`GET /es/jsonapi/node/recipe/${recipeRoute.entity.uuid}`)
     // An unprefixed path can report the default langcode, and gets no prefix.
     expect((await router.getRoute('/node/1')).prefix).toBeUndefined()
+  })
+
+  // A langcode is Drupal's own. One named after a member every object inherits, such as `constructor`, has a prefix
+  // only when the site gives it one.
+  it.each(INHERITED_KEYS)('gives a language with the langcode %s the prefix the site has for it, and none otherwise', async (langcode) => {
+    const front = { type: 'entity', isHomePath: true, resolvedPath: '/home', props: { langcode } }
+    expect(homePathFor(front, { en: '', es: 'es' })).toBe('/')
+    expect(new DruxtRouter(BASE_URL, { prefixes: { en: '', es: 'es' } }).homePath(front)).toBe('/')
+    // `Object.fromEntries()` makes each key the object's own, `__proto__` too, as `JSON.parse()` does.
+    expect(homePathFor(front, Object.fromEntries([['en', ''], [langcode, 'own']]))).toBe('/own')
+    expect(homePathFor(front)).toBe(`/${langcode}`)
+
+    // A path that starts with the text of the inherited member is not under that language's prefix.
+    const member = String(({} as Record<string, unknown>)[langcode])
+    const { fetch } = drupal({ 'GET /jsonapi': index(), 'GET /router/translate-path': translatePath({ ...recipeRoute, entity: { ...recipeRoute.entity, langcode } }) })
+    const router = new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }), prefixes: { en: '' } })
+    expect((await router.getRoute(`/${member}/page`)).prefix).toBeUndefined()
   })
 
   it('getResourceByRoute() answers undefined for a route with no entity, asking nothing', async () => {

@@ -1,3 +1,4 @@
+import { isMapKey, ownValue } from '@druxt/client'
 import type { DruxtClientQuery, JsonApiDocument, JsonApiResource, ResourceField } from '@druxt/client'
 import type { DruxtSchema } from '../generator'
 import type { Schema as SchemaData, SchemaConfig, SchemaField } from '../types'
@@ -26,6 +27,21 @@ const translatableOf = (field: string, fieldConfig: ConfigCollection, overrides?
   if (typeof own === 'boolean') return own
   const base = flag(overrides)
   return typeof base === 'boolean' ? base : true
+}
+
+/**
+ * Gets the name a field has in the resource, which the JSON:API resource config can change.
+ *
+ * A field is Drupal's own name, and can be one every object inherits a member for, such as `constructor`. The
+ * resource config has a name for it only when it lists the field.
+ *
+ * @param field - The field's name in Drupal.
+ * @param resourceFields - The resource type's fields, from the JSON:API resource config.
+ * @returns The public name, or the field's own name when the resource config gives no other.
+ */
+const publicNameOf = (field: string, resourceFields?: Record<string, ResourceField>): string => {
+  const listed = ownValue(resourceFields, field)
+  return listed && listed.publicName !== field ? listed.publicName : field
 }
 
 /**
@@ -150,8 +166,9 @@ class Schema {
     this.displayId = [this.config.entityType, this.config.bundle, this.config.mode].join('.')
     this.resourceType = [this.config.entityType, this.config.bundle].join('--')
 
+    // A resource type is Drupal's own name. One a map can keep nothing under, such as `__proto__`, is not preloaded.
     this.data = {}
-    if (typeof data !== 'undefined') {
+    if (typeof data !== 'undefined' && isMapKey(data.type)) {
       this.data[data.type] = data
     }
 
@@ -182,7 +199,8 @@ class Schema {
    * @returns The whole JSON:API collection, the preloaded resource, or undefined when the index does not list the type.
    */
   async getResources(resource: string, query: Record<string, unknown>): Promise<ConfigCollection | ConfigResource | undefined> {
-    if (this.data[resource]) return this.data[resource]
+    const preloaded = ownValue(this.data, resource)
+    if (preloaded) return preloaded
 
     const client = this.druxtSchema.druxt
     if (!resourceCache.has(this.druxtSchema)) resourceCache.set(this.druxtSchema, new Map())
@@ -336,10 +354,9 @@ class Schema {
       }
 
       // The JSON:API resource config can give the field another public name.
-      let fieldName = field
-      if (this.resourceFields?.[field] && this.resourceFields[field].publicName !== field) {
-        fieldName = this.resourceFields[field].publicName
-      }
+      const fieldName = publicNameOf(field, this.resourceFields)
+      // A field a map can keep nothing under, such as one named `__proto__`, is in no schema.
+      if (!isMapKey(fieldName)) continue
 
       this.fields[fieldName] = {
         id: fieldName,
@@ -368,7 +385,7 @@ class Schema {
     if (moderated.length) {
       const workflows = await this.getResources('workflow--workflow', {}).catch(() => undefined) as ConfigCollection | undefined
       const settings = (workflows?.data || []).map((item) => item.attributes?.type_settings as { entity_types?: Record<string, string[]> } | undefined)
-        .find((item) => !!this.config.bundle && !!item?.entity_types?.[this.config.entityType]?.includes(this.config.bundle))
+        .find((item) => !!this.config.bundle && !!ownValue(item?.entity_types, this.config.entityType)?.includes(this.config.bundle))
 
       // The build user's own permitted transitions are left out. They say nothing of the editor's.
       const { permitted_transitions: _own, ...shared } = (settings || {}) as Record<string, unknown>
@@ -458,10 +475,9 @@ class Schema {
       const storage = fieldStorageConfig ? { cardinality: null, settings: {}, ...storageResource?.attributes } : undefined
 
       // The JSON:API resource config can give the field another public name.
-      let fieldName = field
-      if (this.resourceFields?.[field] && this.resourceFields[field].publicName !== field) {
-        fieldName = this.resourceFields[field].publicName
-      }
+      const fieldName = publicNameOf(field, this.resourceFields)
+      // A field a map can keep nothing under, such as one named `__proto__`, is in no schema.
+      if (!isMapKey(fieldName)) continue
 
       this.fields[fieldName] = {
         id: fieldName,
@@ -522,7 +538,7 @@ class Schema {
     const defaults = form ? DEFAULT_WIDGETS : DEFAULT_FORMATTERS
 
     // The base fields Drupal shows by default, in their listed order.
-    const base = ((form ? BASE_FORM_DEFAULTS : BASE_DEFAULTS)[this.config.entityType] || []).map((field, weight): SchemaField => {
+    const base = (ownValue(form ? BASE_FORM_DEFAULTS : BASE_DEFAULTS, this.config.entityType) || []).map((field, weight): SchemaField => {
       const override = baseFieldOverrides?.data.find((element) => element.attributes.field_name === field.id)?.attributes || {}
       return {
         id: this.resourceFields?.[field.id]?.publicName || field.id,
@@ -538,7 +554,7 @@ class Schema {
 
     // The bundle's own fields, after the base fields. A field type with no default is left out.
     const own = fieldConfig.data
-      .filter((element) => !!defaults[element.attributes.field_type])
+      .filter((element) => !!ownValue(defaults, element.attributes.field_type))
       .map((element, index): SchemaField => {
         const storage = fieldStorageConfig?.data.find((item) => item.attributes.field_name === element.attributes.field_name)?.attributes
         const name = this.resourceFields?.[element.attributes.field_name]?.publicName || element.attributes.field_name

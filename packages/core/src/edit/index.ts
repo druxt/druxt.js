@@ -10,6 +10,7 @@
 //
 // A draft holds field values only. It never holds a token, a credential, Drupal's links or its meta.
 
+import { isMapKey, ownValue } from '@druxt/client'
 import { DELTA, ENTITY, FIELD, LANGCODE, TYPE } from '../anchors'
 import type { DruxtAnchorDescriptor } from '../anchors'
 
@@ -240,8 +241,10 @@ export function createDraft(target: DruxtEditTarget, pristine: DruxtEditResource
  * An edit that now equals the pristine value is dropped. The changed fields keep the order they changed in.
  */
 const settle = (pristine: DruxtEditResource, edits: DruxtDraftEdits, order: string[] = []): { edits: DruxtDraftEdits, dirty: string[] } => {
-  const attributes = Object.fromEntries(Object.entries(edits.attributes).filter(([id, value]) => asJson(value) !== asJson(pristine.attributes?.[id])))
-  const relationships = Object.fromEntries(Object.entries(edits.relationships).filter(([id, value]) => asJson(dataOf(value)) !== asJson(dataOf(pristine.relationships?.[id]))))
+  // A field is read as the resource's own. A field can be named after a member every object inherits, such as
+  // `constructor`, and the resource has it only when Drupal sent it.
+  const attributes = Object.fromEntries(Object.entries(edits.attributes).filter(([id, value]) => asJson(value) !== asJson(ownValue(pristine.attributes, id))))
+  const relationships = Object.fromEntries(Object.entries(edits.relationships).filter(([id, value]) => asJson(dataOf(value)) !== asJson(dataOf(ownValue(pristine.relationships, id)))))
   const changed = new Set([...Object.keys(attributes), ...Object.keys(relationships)])
   const dirty = [...order.filter((id) => changed.has(id)), ...[...changed].filter((id) => !order.includes(id))]
   return { edits: { attributes, relationships }, dirty }
@@ -376,7 +379,14 @@ export function startSave(draft: DruxtDraft, destination: string, payload: Druxt
  */
 export function keyErrors(errors: DruxtEditError[] | undefined): Record<string, DruxtEditError[]> {
   const keyed: Record<string, DruxtEditError[]> = {}
-  for (const error of errors || []) (keyed[error.source?.pointer || ''] ||= []).push(copy(error))
+  for (const error of errors || []) {
+    // A pointer a map can keep nothing under names no field, so its error is kept with those that name none.
+    const pointer = error.source?.pointer || ''
+    const key = isMapKey(pointer) ? pointer : ''
+    const held = ownValue(keyed, key)
+    if (held) held.push(copy(error))
+    else keyed[key] = [copy(error)]
+  }
   return keyed
 }
 
@@ -423,16 +433,16 @@ export function draftErrors(draft: DruxtDraft): DruxtEditError[] {
  * @returns The field, or undefined when the draft has no such field.
  */
 export function draftField(draft: DruxtDraft, field: string): DruxtDraftField | undefined {
-  const relationship = field in draft.edits.relationships || field in (draft.pristine.relationships || {})
+  const relationship = Object.hasOwn(draft.edits.relationships, field) || Object.hasOwn(draft.pristine.relationships || {}, field)
   const part = relationship ? 'relationships' : 'attributes'
-  const known = field in draft.edits[part] || field in (draft.pristine[part] || {})
+  const known = Object.hasOwn(draft.edits[part], field) || Object.hasOwn(draft.pristine[part] || {}, field)
   if (!known) return undefined
-  const pristine = draft.pristine[part]?.[field]
+  const pristine = ownValue(draft.pristine[part], field)
   return {
     id: field,
     relationship,
     pristine: copy(pristine),
-    value: copy(field in draft.edits[part] ? draft.edits[part][field] : pristine),
+    value: copy(Object.hasOwn(draft.edits[part], field) ? draft.edits[part][field] : pristine),
     dirty: draft.dirty.includes(field),
     errors: Object.entries(draft.errors).filter(([pointer]) => namesField(pointer, field)).flatMap(([, errors]) => errors),
   }
@@ -516,7 +526,7 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
     const same = asJson(draftPayload(draft, fields)) === asJson(sent)
     // The save may have been for some of the fields. An edit to another one, which the draft may send, has gone nowhere.
     const own = draftPayload(draft)
-    const left = draft.dirty.some((field) => (['attributes', 'relationships'] as const).some((part) => field in own[part] && !(field in sent[part])))
+    const left = draft.dirty.some((field) => (['attributes', 'relationships'] as const).some((part) => Object.hasOwn(own[part], field) && !Object.hasOwn(sent[part], field)))
     return { ...draft, ...done, status: same && !left ? 'staged' : 'idle' }
   }
   const pristine = editResource({ ...saved, type: draft.type })
@@ -524,7 +534,7 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
   // An edit equal to what was sent is now Drupal's, so it is cleared. An edit made since then stays.
   const unsent = (part: 'attributes' | 'relationships') => Object.fromEntries(Object.entries(draft.edits[part]).filter(([field, value]) => {
     const values = sent[part] as Record<string, unknown>
-    if (!(field in values)) return true
+    if (!Object.hasOwn(values, field)) return true
     return part === 'relationships' ? asJson(dataOf(value)) !== asJson(dataOf(values[field])) : asJson(value ?? null) !== asJson(values[field])
   }))
   // A sent field with no edit now was set back to its old value while the write ran. Drupal no longer holds that
@@ -532,10 +542,10 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
   // is kept this way.
   const kept = draft.pending?.discarded ? new Set(draft.pending.touched || []) : undefined
   const reverted = (part: 'attributes' | 'relationships') => Object.fromEntries(Object.entries(sent[part])
-    .filter(([field]) => (!kept || kept.has(field)) && !(field in draft.edits[part]))
+    .filter(([field]) => (!kept || kept.has(field)) && !Object.hasOwn(draft.edits[part], field))
     .map(([field, value]): [string, unknown, unknown] => (part === 'relationships'
-      ? [field, { data: copy(dataOf(draft.pristine.relationships?.[field])) ?? null }, { data: dataOf(value) }]
-      : [field, fieldValue(draft.pristine.attributes?.[field]), value]))
+      ? [field, { data: copy(dataOf(ownValue(draft.pristine.relationships, field))) ?? null }, { data: dataOf(value) }]
+      : [field, fieldValue(ownValue(draft.pristine.attributes, field)), value]))
     .filter(([, old, value]) => (part === 'relationships' ? asJson(dataOf(old)) !== asJson(dataOf(value)) : asJson(old) !== asJson(value)))
     .map(([field, old]) => [field, old]))
   const edits = {
