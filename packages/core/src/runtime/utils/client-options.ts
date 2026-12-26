@@ -25,6 +25,9 @@ export type DruxtClientSide =
  */
 export const druxtClientOptions = (config: DruxtPublicConfig, side: DruxtClientSide): DruxtClientOptions & { baseUrl: string } => {
   const options = clientOptions(config as unknown as DruxtConfig)
+  // The module trims the URL at build. A URL set at runtime, such as with NUXT_PUBLIC_DRUXT_BASE_URL, replaces that
+  // value as it is typed, so the slashes at its end are left out here too.
+  options.baseUrl = trimEndSlashes(options.baseUrl)
   if (side.server && options.proxy?.api) options.proxy = { ...options.proxy, api: false }
   // The site serves the proxy under the app's base URL, as it serves its own routes. The browser asks for it there.
   const base = side.server ? '' : trimEndSlashes(side.base || '/')
