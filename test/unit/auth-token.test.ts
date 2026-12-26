@@ -51,7 +51,9 @@ const expectNoSession = () => {
 /** Calls the route, with Drupal answering `answer`, and returns what it sent Drupal and what it answered. */
 const request = async (answer: { status: number, body: Record<string, unknown> } = { status: 200, body: { access_token: 'token' } }) => {
   const sent: URLSearchParams[] = []
-  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: URLSearchParams }) => {
+  const urls: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: URLSearchParams }) => {
+    urls.push(String(url))
     sent.push(init.body)
     return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } })
   }))
@@ -59,7 +61,7 @@ const request = async (answer: { status: number, body: Record<string, unknown> }
   const cookie = state.cookieHeader ?? Object.entries(state.cookies).map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('; ')
   const event = { context: {}, node: { req: { headers: { ...state.headers, ...(cookie ? { cookie } : {}) } } } }
   const result = await (handler as unknown as (event: unknown) => Promise<unknown>)(event)
-  return { sent: sent[0] ? Object.fromEntries(sent[0]) : undefined, result }
+  return { sent: sent[0] ? Object.fromEntries(sent[0]) : undefined, result, urls }
 }
 
 beforeEach(() => {
@@ -89,6 +91,13 @@ describe('POST /api/_druxt/auth/token', () => {
     const { sent, result } = await request()
     expect(sent).toEqual({ ...credentials, client_id: 'site-password', client_secret: 'runtime-secret' })
     expect(result).toEqual({ access_token: 'token' })
+  })
+
+  // The module trims the URL at build, and a runtime override such as NUXT_PUBLIC_DRUXT_BASE_URL replaces that value.
+  it.each(['https://drupal.test', 'https://drupal.test/', 'https://drupal.test///'])('redeems at /oauth/token for a base URL set as %s', async (baseUrl) => {
+    state.config = { public: { druxt: { ...publicConfig.druxt, baseUrl } }, druxt: { auth: { clientSecret: '' } } }
+    const { urls } = await request()
+    expect(urls).toEqual(['https://drupal.test/oauth/token'])
   })
 
   it('sends a secret from DRUXT_AUTH_CLIENT_SECRET at runtime', async () => {
