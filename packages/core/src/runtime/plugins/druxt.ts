@@ -3,14 +3,16 @@ import { consola } from 'consola'
 import { getRequestProtocol } from 'h3'
 import { ref } from 'vue'
 import type { Pinia } from 'pinia'
-import type { AuthStorage } from '@druxt/client'
-import { defineNuxtPlugin, useCookie, useRequestEvent, useRuntimeConfig, useState } from '#app'
+import type { AuthStorage, UserInfo } from '@druxt/client'
+import { defineNuxtPlugin, useCookie, useRequestEvent, useRouter, useRuntimeConfig, useState } from '#app'
 import { languages } from '#druxt/languages'
-import { druxtClientOptions, languagePrefixes } from '../utils/client-options'
+import { druxtClientOptions, siteLanguages } from '../utils/client-options'
 import { browserBaseUrl } from '../utils/origin'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '../utils/drupal-settings'
+import { forwardRequestHeaders, runtimeForwardHeaderNames } from '../utils/forward-headers'
 import { shareRefresh } from '../utils/refresh'
 import { decodeStoredCookie, secureSite, sessionMarkerStorage } from '../utils/session'
+import { isSiteCallback, readSignedInUser } from '../utils/sign-in'
 import type { DruxtPrivateConfig, DruxtPublicConfig } from '../types'
 
 /**
@@ -18,6 +20,15 @@ import type { DruxtPrivateConfig, DruxtPublicConfig } from '../types'
  *
  * They are hidden from the browser's scripts when the server holds the session.
  */
+// A forwarded header list the runtime config cannot give, as `NUXT_DRUXT_FORWARD_HEADERS` may set it, warns once for
+// the server process.
+let forwardHeadersWarned = false
+const warnForwardHeaders = (message: string): void => {
+  if (forwardHeadersWarned) return
+  forwardHeadersWarned = true
+  consola.warn(message)
+}
+
 const HIDDEN = new Set<string>([AUTH_STORAGE_KEYS.accessToken, AUTH_STORAGE_KEYS.refreshToken, AUTH_STORAGE_KEYS.clientId, AUTH_STORAGE_KEYS.expiresAt])
 
 /**
@@ -79,11 +90,16 @@ const cookieStorage = ({ session, server, path, secure }: { session: boolean, se
  * The core plugin: creates the Druxt client and provides it as `$druxt`.
  *
  * On the server it also seeds the public tier of settings from Drupal into state, and fetches the signed-in user.
+ *
+ * In the browser, on a site with `druxt.auth`:
+ *
+ * - It fetches the signed-in user when the page came with none, as a page with no server render does.
+ * - It finishes a sign-in on a callback page of the site's own, with `useDruxtAuth().handleCallback()`.
  */
 export default defineNuxtPlugin({
   name: 'druxt',
   enforce: 'pre',
-  async setup() {
+  async setup(nuxtApp) {
     const config = useRuntimeConfig()
     // A page written without Drupal's address gives the browser the site's own origin. Its requests go there.
     const published = config.public.druxt as unknown as DruxtPublicConfig
@@ -112,9 +128,10 @@ export default defineNuxtPlugin({
     options.logger = consola.withTag('DruxtClient')
     // In development, a response that Drupal omitted resources from warns once per resource type.
     options.warnOmitted ??= import.meta.dev
-    // Each langcode's URL prefix, as the build read them. A module's language then reaches Drupal under the prefix
-    // it is served at, such as `spanish` for `es` on a site that configures one.
-    options.prefixes = languagePrefixes(languages, options.prefixes)
+    // Each langcode's URL prefix, as the build read them, and the site's default language. A module's language then
+    // reaches Drupal under the prefix it is served at, such as `spanish` for `es` on a site that configures one. A
+    // request without a langcode goes under the default language's prefix.
+    Object.assign(options, siteLanguages(languages, published))
     const druxt = new DruxtClient(options.baseUrl, options)
     // Only the server's answers change the session's marker, so the browser reads it again as each request ends.
     const sync = (options.auth as { storage?: { sync?: () => void } } | undefined)?.storage?.sync
@@ -124,6 +141,12 @@ export default defineNuxtPlugin({
 
     if (import.meta.server) {
       const event = useRequestEvent()
+      // The visitor's headers the site forwards, `Accept-Language` by default, go with each of this render's requests.
+      // A prerendered page is served to every visitor, so it forwards none.
+      // `NUXT_DRUXT_FORWARD_HEADERS` can set the list at runtime, as a string. A value that cannot be read warns once.
+      const forwarded = runtimeForwardHeaderNames((config.druxt as Partial<DruxtPrivateConfig> | undefined)?.forwardHeaders, warnForwardHeaders)
+      if (event && !import.meta.prerender) forwardRequestHeaders(event, druxt, forwarded)
+
       // The public tier of settings from Drupal. It is the one set for this request, or else the one stored at
       // server start. It goes into the state `useDruxtSettings()` reads, which the payload carries.
       const fromDrupal = event?.context.druxtSettings?.default?.public ?? (await event?.context.druxtStoredSettings?.('default'))?.public
@@ -134,6 +157,24 @@ export default defineNuxtPlugin({
         const user = useState<unknown>('druxt-auth-user', () => null)
         user.value = (await druxt.auth.getUser().catch(() => undefined)) ?? null
       }
+    }
+
+    if (import.meta.client && druxt.auth) {
+      // The signed-in user, when no server render read it for this page. It is not waited for: the page hydrates
+      // as it was rendered, and shows the user once Drupal has answered.
+      void readSignedInUser(druxt.auth, useState<UserInfo | null>('druxt-auth-user', () => null))
+
+      // A page of the site's own at the callback path finishes the sign-in too, as with druxt-auth 0.x. Druxt's own
+      // callback page does it itself. A failure is the developer's to read: the page is the site's to write.
+      const router = useRouter()
+      nuxtApp.hook('app:mounted', async () => {
+        const callback = (druxt.options.auth as { callback?: string } | undefined)?.callback
+        const route = router.currentRoute.value
+        if (!callback || !isSiteCallback(route, router.resolve(callback).path)) return
+        const { useDruxtAuth } = await import('../auth')
+        await nuxtApp.runWithContext(() => useDruxtAuth().handleCallback(route.query))
+          .catch((error: unknown) => druxt.log.warn(`The sign-in could not be finished on the site's callback page: ${(error as Error)?.message || error}`))
+      })
     }
 
     return { provide: { druxt } }

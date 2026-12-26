@@ -89,6 +89,8 @@ const clientKey = (baseUrl: string, options: Record<string, unknown>, auth: Cred
     `/${trimEndSlashes(trimStartSlashes(String(options.endpoint ?? '/jsonapi')))}`,
     options.jsonapiResourceConfig ?? undefined,
     prefixes.length ? prefixes : undefined,
+    // A request without a langcode goes under the default language's prefix.
+    options.defaultLangcode || undefined,
     auth?.clientId,
     auth?.username,
     auth?.scope,
@@ -96,6 +98,9 @@ const clientKey = (baseUrl: string, options: Record<string, unknown>, auth: Cred
     sent.length ? digest(JSON.stringify(sent)) : undefined,
   ])
 }
+
+/** The clients each map has built, from the moment each is made, before its first sign-in ends. */
+const built = new WeakMap<Map<string, Promise<DruxtClient>>, Set<DruxtClient>>()
 
 /**
  * Gets the signed-in client for a backend, an endpoint and credentials. There is one of each, kept in `clients`.
@@ -134,7 +139,17 @@ export const signedInClient = (clients: Map<string, Promise<DruxtClient>>, backe
             ? { clientId: auth.clientId, clientSecret: auth.clientSecret, scope: auth.scope, tokenUrl: `${baseUrl}/oauth/token`, userInfoUrl: `${baseUrl}/oauth/userinfo` }
             : undefined,
         } as DruxtClientOptions)
-        if (auth) await login(client, auth)
+        const made = built.get(clients) ?? new Set<DruxtClient>()
+        built.set(clients, made)
+        made.add(client)
+        try {
+          if (auth) await login(client, auth)
+        }
+        catch (error) {
+          // A client whose first sign-in failed is forgotten, as its promise is.
+          made.delete(client)
+          throw error
+        }
         return client
       })()
   clients.set(key, next)
@@ -151,13 +166,11 @@ export const serverClients = new Map<string, Promise<DruxtClient>>()
  * Empties every server client's cache, the JSON:API index included.
  *
  * The next request after a Druxt cache clear then sees resource types Drupal added. A client whose sign-in failed
- * has nothing to clear.
+ * has nothing to clear. A client that is signing in is cleared too, at once: the clear never waits on Drupal's token
+ * endpoint.
  *
  * @param clients - The map the clients are kept in.
  */
 export const clearServerClients = async (clients: Map<string, Promise<DruxtClient>> = serverClients): Promise<void> => {
-  const settled = await Promise.allSettled(clients.values())
-  for (const result of settled) {
-    if (result.status === 'fulfilled') result.value.clearCache()
-  }
+  for (const client of built.get(clients) ?? []) client.clearCache()
 }
