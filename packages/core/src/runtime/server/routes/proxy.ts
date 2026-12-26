@@ -1,9 +1,11 @@
-import { createError, defineEventHandler, getProxyRequestHeaders, getRequestHeader, getRequestHost, getRequestIP, getRequestProtocol, getRequestWebStream, getResponseHeader, removeResponseHeader, sendProxy, setResponseHeader } from 'h3'
+import { createError, defineEventHandler, getProxyRequestHeaders, getRequestHeader, getRequestHost, getRequestIP, getRequestProtocol, getRequestWebStream, getResponseHeader, removeResponseHeader, sendProxy, sendRedirect, setResponseHeader } from 'h3'
+import type { H3Event } from 'h3'
 import routes from '#druxt/proxy-routes'
 import { useRuntimeConfig } from '#imports'
 import type { DruxtPrivateConfig } from '../../types'
-import { forgetHttpCache } from '@druxt/client'
-import { forwardedHeaders, hostname, isDruxtRoute, proxyCookie, proxyLocation, proxyTarget, responseHopHeaders, sendProxyBody, sessionHeaders, writtenResource } from '../utils/proxy'
+import { forgetHttpCache, normalEndpoint } from '@druxt/client'
+import { trimEndSlashes } from '@druxt/core/routes'
+import { forwardedHeaders, hostname, isDruxtRoute, isSessionFormPost, proxyCookie, proxyLocation, proxyTarget, requestPath, responseHopHeaders, sendProxyBody, sentPath, sessionHeaders, takesNoToken, writtenResource } from '../utils/proxy'
 import { holdsSession } from '../utils/session'
 
 /** The methods that send a body. Their body is streamed to Drupal. */
@@ -13,7 +15,8 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  * The proxy to Drupal, for the paths the modules register with `addDruxtProxy()`.
  *
  * Those paths are the JSON:API under each language prefix, the files directory, the token and userinfo routes, and
- * the router's translate-path.
+ * the router's translate-path. `auth.credentials` adds Drupal's authorize step, and `auth.sessionProxy` its session
+ * routes.
  *
  * The base URL is read from the runtime config for each request. So a build pointed at another Drupal with
  * `NUXT_PUBLIC_DRUXT_BASE_URL` sends the browser's requests to the same Drupal as the server's.
@@ -29,6 +32,10 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  *   are set from the site's own view of the request.
  * - The private `druxt.proxy.trustForwarded` is for a front proxy that sets the forwarding headers. With it, the
  *   client is added to the inbound `X-Forwarded-For` chain, and the inbound host and protocol pass on.
+ * - A `POST` to `/user/login`, `/user/logout` or `/user/password` without a `_format` query answers a 303 to the same
+ *   path, and never reaches Drupal. It is the login form's post, sent before the page's scripts load.
+ * - Each decision about the path reads the path Drupal is sent, with its dot segments resolved, as `sentPath()`
+ *   gives it.
  * - A path below Druxt's own routes, `/api/_druxt`, answers 404 and never reaches Drupal. Without this, a request
  *   with a method its route does not take would fall through to a proxy at `/api/**`.
  *
@@ -37,7 +44,9 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  * - Of the browser's cookies, only Drupal's session cookie goes to Drupal. It is found by the cache's pattern for
  *   its name, or by the site's `cache.sessionCookie`. No `Cookie` header goes when there is none.
  * - When the site's server holds the session, its access token goes as the `Authorization` header. It does not when
- *   the request sent its own, or asked for none with `X-Druxt-Auth: none`.
+ *   the request sent its own, or asked for none with `X-Druxt-Auth: none`. Nor does it to `/oauth/token`,
+ *   `/oauth/authorize`, or Drupal's session routes: `/user/login`, `/user/logout`, `/user/password` and
+ *   `/session/token`.
  *
  * The response:
  *
@@ -53,9 +62,21 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  *   content cache: those for that resource, its type's collections, every Views result and the route lookups. An
  *   anonymous render after an editor's save then reads the saved entity, in a listing too. Other processes' caches
  *   are Purge's job.
+ *
+ * The path sent on is the request's own, as the browser wrote it. So a language prefix reaches Drupal in the
+ * spelling the request has, such as `fran%C3%A7ais`, and a `%23` in a prefix stays a `%23`.
+ *
+ * @param event - The request.
+ * @param passOn - Whether a request the proxy does not take is passed on, with no answer. The proxy does that as a
+ *   middleware, below a path the server's router cannot hold. As a route it answers such a request with an error.
+ * @returns The proxied response, or nothing for a request that is passed on.
  */
-export default defineEventHandler((event) => {
+export const proxyRequest = (event: H3Event, passOn = false) => {
   const baseUrl = String((useRuntimeConfig(event).public.druxt as { baseUrl?: string } | undefined)?.baseUrl || '')
+  // Nitro takes the app's base URL off the path before this handler. So it goes back on what the browser follows.
+  const mount = useRuntimeConfig(event).app?.baseURL || ''
+  const path = requestPath(event.node.req.originalUrl, event.path, mount)
+  if (passOn && (isDruxtRoute(path) || !proxyTarget(path, baseUrl, routes))) return undefined
   // A base URL that does not parse is the deployment's fault, not the request's, so the answer is a 502.
   let backend: string
   let basePath: string
@@ -65,9 +86,13 @@ export default defineEventHandler((event) => {
     throw createError({ statusCode: 502, statusMessage: 'Bad Gateway', message: 'The Drupal base URL is not a valid URL.' })
   }
   // Druxt's own routes belong to the site, whatever the method. None of their paths reaches Drupal.
-  if (isDruxtRoute(event.path)) throw createError({ statusCode: 404, statusMessage: 'Not Found' })
-  const target = proxyTarget(event.path, baseUrl, routes)
+  if (isDruxtRoute(path)) throw createError({ statusCode: 404, statusMessage: 'Not Found' })
+  const target = proxyTarget(path, baseUrl, routes)
   if (!target) throw createError({ statusCode: 400, statusMessage: 'Bad Request' })
+  // Every decision below reads the path Drupal is sent, with its dot segments resolved as fetch resolves them.
+  const sent = sentPath(target, baseUrl)
+  // A form's post to the login page, sent before its scripts load, goes back to the page and never to Drupal.
+  if (isSessionFormPost(event.method, sent)) return sendRedirect(event, `${trimEndSlashes(mount)}${path}`, 303)
 
   // A front proxy's forwarding headers are trusted only when the deployment says so. A browser can send them too.
   const proxy = (useRuntimeConfig(event).druxt as Partial<DruxtPrivateConfig> | undefined)?.proxy
@@ -75,16 +100,17 @@ export default defineEventHandler((event) => {
   // The public host. It is the cookie domain too.
   const host = getRequestHost(event, { xForwardedHost: trust })
   // The session's access token is read from its httpOnly cookie and sent as the `Authorization` header, so the
-  // browser never holds it. A token request gets none, as it carries no user's token.
+  // browser never holds it. A token request gets none, as it carries no user's token. Nor does Drupal's authorize
+  // step or one of its session routes, which read Drupal's own session cookie.
+  // That is decided on the path Drupal is sent, in one spelling, so an encoded spelling of such a route is one too,
+  // and so is a path whose dot segments lead to one.
   const headers = sessionHeaders(forwardedHeaders(getProxyRequestHeaders(event), {
     ip: getRequestIP(event),
     host,
     protocol: getRequestProtocol(event, { xForwardedProto: trust }),
-  }, trust, getRequestHeader(event, 'connection')), holdsSession(event) && !event.path.startsWith('/oauth/token'), proxy?.sessionCookie)
+  }, trust, getRequestHeader(event, 'connection')), holdsSession(event) && !takesNoToken(sent), proxy?.sessionCookie)
   const stream = payloadMethods.has(event.method)
   const site = hostname(host)
-  // Nitro takes the app's base URL off the path before this handler. So it goes back on what the browser follows.
-  const mount = useRuntimeConfig(event).app?.baseURL || ''
   return sendProxy(event, target, {
     fetchOptions: {
       method: event.method,
@@ -94,7 +120,8 @@ export default defineEventHandler((event) => {
     } as RequestInit,
     onResponse: async (event, response) => {
       if (stream && response.ok) {
-        const stale = writtenResource(event.path, String((useRuntimeConfig(event).public.druxt as { endpoint?: string } | undefined)?.endpoint || '/jsonapi'))
+        // The endpoint can be set at runtime, as it is typed. It is read in the one spelling the build writes.
+        const stale = writtenResource(sent, normalEndpoint((useRuntimeConfig(event).public.druxt as { endpoint?: string } | undefined)?.endpoint))
         if (stale) forgetHttpCache('content', stale)
       }
       // A header for the hop from Drupal stops here. h3 has copied each one to the response by now.
@@ -109,4 +136,6 @@ export default defineEventHandler((event) => {
       await sendProxyBody(event.node.res, response.body as AsyncIterable<Uint8Array> | null)
     },
   })
-})
+}
+
+export default defineEventHandler((event) => proxyRequest(event))

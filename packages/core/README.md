@@ -137,8 +137,7 @@ One server handler serves them all. It reads the base URL for each request, so `
 - The method and the headers pass through, and the body streams through.
 - `Host`, `Accept` and `Accept-Encoding` are not forwarded, so Drupal sees its own host. Nor is `Connection`, a header it names, or another header for one hop only, such as `TE` and `Proxy-Authorization`.
 - `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` are set from the site's own view of the request. Every other forwarding header the browser sent is dropped: `Forwarded`, `X-Real-IP`, and any `X-Forwarded-*` such as `X-Forwarded-Port` and `X-Forwarded-Prefix`.
-- Of the browser's cookies, Drupal gets only its own session cookie: `SESS` or `SSESS` and a hash. A `cache.sessionCookie` pattern replaces that one. Drupal never gets Druxt's `druxt.auth.*` cookies, another module's, such as nuxt-auth-utils' `nuxt-session`, or the site's own. A request with none of Drupal's goes to Drupal without a `Cookie` header.
-- When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add that token to a request that sends `X-Druxt-Auth: none`. A token cookie that does not decode, such as a bare `%`, counts as none. Either way, the request keeps an `Authorization` header of its own and Drupal's session cookie.
+- When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add that token to a request that sends `X-Druxt-Auth: none`, or to `/oauth/token`, `/oauth/authorize` and Drupal's session paths. A token cookie that does not decode, such as a bare `%`, counts as none. Either way, the request keeps an `Authorization` header of its own and Drupal's session cookie.
 
 - A redirect passes through to the browser. A `Location` on Drupal's base URL becomes the same path on the site, always a path that starts with one `/`. A `Location` on another host is left as it is, as any reverse proxy leaves it. The browser then follows Drupal's redirect off the site.
 - A cookie Drupal sets for its own host is set for the site's host.
@@ -166,17 +165,13 @@ Many Drupal sites serve JSON:API at `/api`. Set `endpoint: '/api'` with `proxy.a
 
 ### Languages
 
-The JSON:API is proxied under each language's URL prefix as Drupal is configured, such as `/english/jsonapi` for `en`. The build reads the prefixes from Drupal:
-
-- The default language's prefix comes from the unprefixed index. A default language with no prefix is served unprefixed.
-- Each other language's prefix comes from a probe at its langcode.
 - When the decoupled_settings module publishes `language.negotiation` to visitors, the build reads every prefix from it. That is the one way to learn a prefix that is neither the langcode nor the default language's.
+- Otherwise, the default language's prefix comes from the unprefixed index, when Drupal answers at that prefix in the default language. A default language with no prefix is served unprefixed.
+- Each other language's prefix comes from a probe at its langcode. The language Drupal answers in decides.
 - A prefix the build cannot read is taken to be the langcode, with a warning.
 
 - When Drupal refuses a production build's read of the languages, such as with the wrong build credentials, the build stops with `DRUXT_E01008`. The site would otherwise route and proxy only its default language.
-- When Drupal does not answer, as in a build that cannot connect to it, the build warns once and goes on with no languages.
-
-With no languages read, the proxy serves only the unprefixed endpoint. A request under a language prefix misses it until a build reads them.
+- When Drupal does not answer, as in a build that cannot connect to it, the build warns once and goes on with the languages `druxt.prefixes` sets, or with none.
 
 The prefixes are read at build, so rebuild after changing them in Drupal. The client gets the same map. It sends a request in a module's language to Drupal under the prefix that language is served at.
 
@@ -191,33 +186,11 @@ A module can store settings from another source in the same tiers.
 
 Such a module stores both tiers at server start, and while `nuxt generate` builds static pages, from a Nitro plugin:
 
-```ts
-// server/plugins/drupal-settings.ts
-import { useDruxtServerClient } from '@druxt/core/server'
-// The fetcher's own reader, which splits what Drupal returns into the two tiers.
-import { readDrupalSettings } from './read-drupal-settings'
-
-export default defineNitroPlugin(async () => {
-  const client = await useDruxtServerClient()
-  const { publicSettings, serverSettings } = await readDrupalSettings(client)
-  await storeDrupalSettings('default', { public: publicSettings, server: serverSettings })
-})
-```
-
 - A call with one tier keeps the other.
 - Calls for one connection write one after another, so two that overlap, such as one per tier, keep both.
 - That holds within one server process. Instances that share a storage driver each write on their own, so store both tiers in one call there.
 
 To set the settings for one request during a server render, the fetcher calls `setDrupalSettings()` from a server-only plugin:
-
-```ts
-// plugins/drupal-settings.server.ts
-export default defineNuxtPlugin(async () => {
-  // Fresh values for this request, over what the Nitro plugin above stored.
-  const { publicSettings, serverSettings } = await readDrupalSettings(useDruxtClient())
-  setDrupalSettings('default', { public: publicSettings, server: serverSettings })
-})
-```
 
 - The public tier is merged over the stored one. A key stored at server start stays unless the request's tier sets it. Objects merge key by key, and arrays are replaced.
 - Pass `{ replace: true }` as the third argument to replace the stored public tier instead.
@@ -248,7 +221,7 @@ Drupal sets that header from the maximum age of its page cache (Administration >
 // nuxt.config.ts
 export default defineNuxtConfig({
   druxt: {
-    cache: { content: true, secret: process.env.DRUXT_CACHE_SECRET },
+    cache: { content: true },
   },
 })
 ```
@@ -258,7 +231,7 @@ export default defineNuxtConfig({
 | `cache.content`       | `boolean` | `false`             | Also keep entities, collections, views and route lookups.                                                                            |
 | `cache.maxSize`       | `number`  | `52428800` (50 MB)  | Bytes kept per cache area. Each response counts its text with its URL and headers, and about a kilobyte. The least recently used go. |
 | `cache.ttl`           | `number`  |                     | Seconds a response may be kept at most. With `0`, a response is not kept.                                                            |
-| `cache.secret`        | `string`  |                     | Turns on `POST /api/_druxt/cache/clear`.                                                                                             |
+| `cache.secret`        | `string`  |                     | Turns on `POST /api/_druxt/cache/clear`. Prefer `NUXT_DRUXT_CACHE_SECRET` at runtime.                                                |
 | `cache.sessionCookie` | `string`  | `'S?SESS[0-9a-f]+'` | A pattern for the session cookie name, for a proxy that renames it. The proxy sends Drupal only the cookies it matches.              |
 
 - A request with an `Authorization` header, a Drupal session cookie or the site's own `druxt.auth.*` token cookie skips the cache. A signed-in render then reads Drupal.
@@ -290,9 +263,9 @@ The [Purge](https://www.drupal.org/project/purge) module can send that request o
    drush p:purger-add httpbundled
    ```
 
-3. Give it the method `POST`, the Nuxt host and port, the path `/api/_druxt/cache/clear`, a header `X-Druxt-Secret` with the secret, and the invalidation type `tag`.
+3. Give it the method `POST`, the host and port of the Nuxt process, the path `/api/_druxt/cache/clear`, a header `X-Druxt-Secret` with the secret, and the invalidation type `tag`.
 
-One save then costs one request, whatever it invalidates. A request refused for a wrong secret is sent again with the next batch.
+A request refused for a wrong secret is sent again with the next batch.
 
 Keep the secret out of exported configuration: set it from `settings.php` as a `$config` override.
 

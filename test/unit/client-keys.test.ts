@@ -63,4 +63,53 @@ describe('isMapKey()', () => {
     }
     expect(changed()).toEqual([])
   })
+
+  // Vue answers a read of some of these keys itself, records no read of the others, and hands a map that holds one
+  // of three back raw.
+  const VUE_KEYS = ['__v_isReactive', '__v_isReadonly', '__v_isShallow', '__v_raw', '__v_skip', '__v_isRef', '__isVue']
+
+  it.each(VUE_KEYS)('refuses %s, which Vue keeps for itself on a reactive map', (key) => {
+    expect(isMapKey(key)).toBe(false)
+    expect(UNKEPT_KEYS).toContain(key)
+  })
+
+  it.each(VUE_KEYS)('runs a reader of a reactive map again when %s is set, or refuses the key', (key) => {
+    const map = reactive({} as Record<string, unknown>)
+    const read: unknown[] = []
+    effect(() => { read.push(ownValue(map, key)) })
+    if (isMapKey(key)) map[key] = 'held'
+    expect(read).toEqual(isMapKey(key) ? [undefined, 'held'] : [undefined])
+  })
+
+  it.each(['__v_isReadonly', '__v_raw', '__v_skip'])('keeps a map in a state reactive, as %s is never stored in it', (key) => {
+    const state = reactive({ links: {} as Record<string, unknown> })
+    if (isMapKey(key)) state.links[key] = { main: [] }
+    const read: unknown[] = []
+    effect(() => { read.push(ownValue(state.links, 'fr')) })
+    state.links.fr = 'later'
+    expect(read).toEqual([undefined, 'later'])
+  })
+
+  it('keeps the other prefixes of a state\'s map, as a map replaced with one under `__v_raw` is never written', () => {
+    const state = reactive({ links: { en: { main: 'Main' } } as Record<string, Record<string, string>> })
+    const prefix = '__v_raw'
+    if (isMapKey(prefix)) state.links = { ...state.links, [prefix]: { ...ownValue(state.links, prefix), main: 'Principal' } }
+    expect(ownValue(state.links, 'en')).toEqual({ main: 'Main' })
+  })
+})
+
+describe('watchBuiltIns()', () => {
+  // A property made non-configurable cannot be put back by anything, so this file leaves that attribute alone.
+  it.each(['enumerable', 'writable'] as const)('names a built-in property whose `%s` attribute alone changed, and puts it back', (attribute) => {
+    const before = Object.getOwnPropertyDescriptor(Object.prototype, 'toString')!
+    // The value stays the same function.
+    Object.defineProperty(Object.prototype, 'toString', { [attribute]: !before[attribute] })
+    try {
+      expect(changed()).toEqual(['Object.prototype: toString (replaced)'])
+      expect(Object.getOwnPropertyDescriptor(Object.prototype, 'toString')).toEqual(before)
+    }
+    finally {
+      Object.defineProperty(Object.prototype, 'toString', before)
+    }
+  })
 })
