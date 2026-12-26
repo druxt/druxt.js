@@ -1,0 +1,9 @@
+---
+'@druxt/client': minor
+---
+
+feat(#979): each set of client headers has its own cache entries.
+
+A response or an index is stored under the headers its request was sent with, whatever the client's headers become while it is in flight. A client keeps the index it has read, so build a client for each set of headers, or call `clearCache()` after `addHeaders()` to read the index again.
+
+`cache.maxSize` bounds each cache area across all its sets: an area stores one kind of answer, such as the content or a module's menus. Past it the area's least recently used entries go, whichever set holds them. Each URL keeps 32 answers at most.

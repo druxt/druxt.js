@@ -15,7 +15,7 @@ Run it from the repository root, in this order, for every change:
 yarn lint && yarn build && yarn typecheck && yarn test
 ```
 
-`yarn build` must produce `dist/` output for every package this line has. It has none yet, and the build then passes with no output. CI builds before it runs the tests, so do the same.
+`yarn build` must produce `dist/` output for every `@druxt/*` workspace. CI builds before it runs the unit tests, so do the same.
 
 ## Checks for what changed
 

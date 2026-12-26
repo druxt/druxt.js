@@ -1,0 +1,7 @@
+---
+'@druxt/client': minor
+---
+
+feat(#979): `auth.session` is for a browser whose site's server holds the tokens, in httpOnly cookies, behind a proxy that adds the `Authorization` header.
+
+The client then has only the `druxt.auth.session` marker and does not send an `Authorization` header. It refreshes through the route its Consumer uses, `tokenUrl` or `passwordTokenUrl`, with no refresh token of its own. `logout()` clears the server's cookies through `logoutUrl`. Without a `logoutUrl`, it clears the marker alone. A request made with `auth: false` asks the proxy for no credentials with `X-Druxt-Auth: none`. A signed-in session-mode client never reads or writes the process cache, on a server too.
