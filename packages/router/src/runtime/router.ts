@@ -5,7 +5,7 @@
  * ---
  */
 
-import { DruxtClient } from '@druxt/client'
+import { DruxtClient, ownValue } from '@druxt/client'
 import type { DruxtClientOptions, JsonApiError, JsonApiResource } from '@druxt/client'
 import { parsePath, parseURL } from 'ufo'
 
@@ -221,7 +221,10 @@ export const homePathFor = (route: Partial<DruxtRouterRoute>, prefixes?: Record<
   const langcode = (route.props?.langcode as string | undefined) || ''
 
   // An entity route reports the entity's langcode. A site that serves the language unprefixed has no prefix for it.
-  const prefix = prefixes && langcode ? (prefixes[langcode] ?? '') : langcode
+  //
+  // The langcode is Drupal's own. One named after a member every object inherits, such as `constructor`, has a
+  // prefix only when the site gives it one.
+  const prefix = prefixes && langcode ? (ownValue(prefixes, langcode) ?? '') : langcode
   return prefix ? `/${prefix}` : '/'
 }
 
@@ -549,7 +552,7 @@ class DruxtRouter {
     const langcode = route.props?.langcode
     if (typeof langcode === 'string' && langcode) {
       const prefixes = this.options.prefixes || this.druxt.options.prefixes
-      const languagePrefix = prefixes ? (prefixes[langcode] ?? '') : langcode
+      const languagePrefix = prefixes ? (ownValue(prefixes, langcode) ?? '') : langcode
       if (languagePrefix && decodePrefix(pathname.split('/')[1] || '') === decodePrefix(languagePrefix)) route.prefix = langcode
     }
 

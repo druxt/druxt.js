@@ -5,13 +5,13 @@ import { createError, useRequestEvent } from '#imports'
 import type { JsonApiError, JsonApiResource } from '@druxt/client'
 import { entityAnchors, fieldAnchors } from '@druxt/core/anchors'
 import { druxtModuleEmits, druxtModuleProps, useDruxtAnchors, useDruxtClasses, useDruxtDevtools, useDruxtFileUrl, useDruxtModule, useDruxtSiteLink } from '@druxt/core/runtime'
-import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleProps } from '@druxt/core/runtime'
+import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleProps, DruxtModuleRun } from '@druxt/core/runtime'
 import { registerNote, unregisterNote } from '@druxt/core/devel'
 import { useDruxtSettings } from '@druxt/core/settings'
 import { useDruxtStore } from '@druxt/core/store'
 import type { DruxtSlots } from '@druxt/core/types'
 import type { DruxtClassContext } from '@druxt/core/classes'
-import { DRUXT_API_BASE } from '@druxt/core/routes'
+import { DRUXT_API_BASE, ownValue } from '@druxt/core/routes'
 import { useDruxtSchemaStore } from '@druxt/schema/runtime'
 import type { DruxtFieldSchema } from '@druxt/schema/types'
 import { DRUXT_ENTITY_HEADINGS, DRUXT_FIELD_ENTITY } from '../contract'
@@ -33,6 +33,7 @@ import { applyDisplay, resolveFormatterSettings } from '../formatters'
 import type { DruxtFieldDisplay } from '../formatters'
 import { dateOutput, textKey } from '../date-output'
 import { languageName } from '../utils/items'
+import { isEmpty } from '../query'
 
 /** The props `fieldContract()` reads. */
 interface DruxtFieldContractProps extends DruxtModuleProps, DruxtStandaloneField {
@@ -177,6 +178,9 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
   // The picker's active match, which the arrow keys move.
   const active = ref(-1)
   let searches = 0
+  // Counts the entries a picker offered to create. Each takes the next number, so it never names another, even after
+  // a create of an earlier one failed.
+  let creates = 0
   let loadingChoices = false
   // The last module context, for a save hook, which runs outside the hooks.
   let lastContext: DruxtModuleContext | undefined
@@ -328,7 +332,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       const data = keys.map((key) => held.find((target) => target.id === key)
         // A candidate's type comes from the search, from the choices, which a hydrated page restores from the
         // payload, or from a create.
-        || { type: known.value[key]?.type || choices.value?.find((choice) => choice.value === key)?.type || pending.value[key]?.type || '', id: key })
+        || { type: ownValue(known.value, key)?.type || choices.value?.find((choice) => choice.value === key)?.type || ownValue(pending.value, key)?.type || '', id: key })
       ctx.model.value = { ...(ctx.model.value as object || {}), data: multiple ? data : data[0] ?? null }
       return
     }
@@ -404,7 +408,8 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       if (!ctx || !field) return []
       const errors: JsonApiError[] = []
       for (const target of targets(ctx.model.value)) {
-        const create = pending.value[target.id]
+        // A target's id is Drupal's own. It is a term to create only when the picker has it as one, whatever its name.
+        const create = ownValue(pending.value, target.id)
         if (!create) continue
         try {
           const result = await ctx.client.createResource({ type: create.type, attributes: { [labelKeyFor(create.type)]: create.label } }, ctx.lang.value)
@@ -426,7 +431,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
     /** Standalone, reads the field's schema from its entity's display schema. Embedded, the parent gave it. */
     ...(standalone
       ? {
-          async fetchConfig(ctx: DruxtModuleContext) {
+          async fetchConfig(ctx: DruxtModuleContext, run: DruxtModuleRun) {
             // For a new entity or field, the last value is dropped. So is the model, when it is this module's own.
             if (ctx.model.value !== undefined && toRaw(ctx.model.value) === toRaw(fetched)) ctx.model.value = undefined
             fetched = undefined
@@ -436,6 +441,8 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
             entityLangcode.value = undefined
             if (!props.type || !props.uuid || !props.field) throw createError({ statusCode: 400, statusMessage: 'DruxtField needs a schema, or a type, uuid and field' })
             const result = await loadFieldSchema(schemaStore!, props, ctx.lang.value)
+            // A run that a newer one overtook, as when the field changed, leaves the field to the newer run.
+            if (!run.current()) return
             loaded.value = result.schema
             missing.value = result.missing
           },
@@ -449,11 +456,13 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
      * named date formats are put in the store first, on the server from the process's hold. "Time ago" text is
      * measured from now.
      */
-    async fetchData(ctx) {
+    async fetchData(ctx, _settings, run) {
       // A field with no formatter renders nothing, so it reads nothing.
       if (standalone && loaded.value && schema.value?.type) {
         const link = linksToEntity(schema.value.settings?.display)
         const result = await loadFieldValue(ctx.store, { ...props, schema: loaded.value, link, readLangcode: anchors.enabled }, ctx.lang.value)
+        // The value of a field or an entity the module has moved on from is never set on the v-model.
+        if (!run.current()) return
         value.value = result.value
         related.value = result.relationship
         missing.value = result.missing
@@ -604,8 +613,9 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       const items = itemsFor(current(ctx), relationship(), field)
       // An empty field renders nothing in a view, and no label. That holds standalone or inside an entity, and for a
       // reference or not. Drupal answers an empty reference with `data: null`, so the emptiness is known before the
-      // render.
-      if (!form && !items.length) {
+      // render. A value Drupal counts as empty, such as an empty string, is empty here too, as an entity's view
+      // leaves it out.
+      if (!form && (!items.length || isEmpty(current(ctx)))) {
         slots.default = () => []
         return slots
       }
@@ -675,7 +685,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       // A whole-field widget is one control for every value: a select, a set of buttons or a picker.
       const control = (attrs?: Record<string, unknown>) => {
         const own = ownChoices(field)
-        const lookup = (value: string) => own?.find((choice) => choice.value === value) || known.value[value] || choices.value?.find((choice) => choice.value === value)
+        const lookup = (value: string) => own?.find((choice) => choice.value === value) || ownValue(known.value, value) || choices.value?.find((choice) => choice.value === value)
         const held = targets(current(ctx))
         // A select or a set of buttons over more candidates than it lists searches instead.
         const pickerKind = (widget === 'select' || widget === 'buttons') && searching.value ? 'autocomplete' : widget as 'select' | 'buttons' | 'autocomplete' | 'media'
@@ -700,13 +710,16 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
           selectedLabel: (value, render) => {
             const known = lookup(value)
             if (known) return render(known)
-            if (pending.value[value]) return render({ label: pending.value[value]!.label })
+            const created = ownValue(pending.value, value)
+            if (created) return render({ label: created.label })
             const target = held.find((item) => item.id === value)
             return target ? renderEntityLabel({ type: target.type, uuid: target.id }, ctx.lang.value, render) : render({ label: value })
           },
           onChange: (keys) => {
             writeSelected(ctx, field, keys)
             if (pickerKind !== 'select' && pickerKind !== 'buttons') {
+              // A search still out is for the text just cleared, so its answer is dropped.
+              searches++
               search.value = ''
               results.value = []
             }
@@ -721,9 +734,10 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
             active.value = index
           },
           onCreate: (value) => {
-            const temporary = `druxt-new-${Object.keys(pending.value).length + 1}`
+            const temporary = `druxt-new-${++creates}`
             pending.value = { ...pending.value, [temporary]: { type: createType!, label: value } }
             writeSelected(ctx, field, [...(multiple ? selectedOf(field, current(ctx)) : []), temporary])
+            searches++
             search.value = ''
             results.value = []
           },
@@ -733,14 +747,35 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       // A reference whose widget falls back edits its targets as JSON, in one control.
       const raw = form && relationship() && widget === 'json'
       if (raw) {
-        slots['field-0'] = (attrs) => renderItem(kind, (current(ctx) as { data?: unknown } | undefined)?.data ?? null, {
-          ...options(0, attrs),
-          relationship: false,
-          multiple: false,
-          onInput: (data) => {
-            ctx.model.value = { ...((ctx.model.value as object | undefined) || {}), data }
-          },
-        })
+        slots['field-0'] = (attrs) => {
+          const linkage = (current(ctx) as { data?: unknown } | undefined)?.data ?? null
+          // Whether the textarea shows targets as JSON. It then gives parsed JSON, and no text.
+          const parsed = typeof linkage === 'object' && linkage !== null
+          return renderItem(kind, linkage, {
+            ...options(0, attrs),
+            relationship: false,
+            multiple: false,
+            onInput: (input) => {
+              // A reference with no targets gives its textarea's text, which is read as JSON, as linkage is. Blank
+              // text is `null`, which leaves the reference empty. Text that is not JSON leaves the value as it was.
+              //
+              // A reference with targets gives parsed JSON when its textarea loses focus. Text that is not JSON
+              // never arrives, so an emptied textarea leaves the targets as they were. JSON `null` clears them.
+              let data = input
+              if (!parsed && typeof input === 'string') {
+                try {
+                  data = input.trim() ? JSON.parse(input) : null
+                } catch {
+                  return
+                }
+              }
+              // Linkage is `null`, an object or an array. Any other JSON leaves the value as it was: a number, or a
+              // string such as `""`.
+              if (data !== null && typeof data !== 'object') return
+              ctx.model.value = { ...((ctx.model.value as object | undefined) || {}), data }
+            },
+          })
+        }
       }
       const deltas = whole || raw
         ? ['field-0']

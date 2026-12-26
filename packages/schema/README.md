@@ -22,7 +22,7 @@ It needs Node `^22.19.0`, `^24.11.0` or `>=26.0.0`, and Nuxt `^4.4.4`.
 
 ### Development releases
 
-Every change merged to `develop` is published under the `dev` tag:
+Every change merged to a release line is published under the `dev` tag:
 
 ```sh
 npm i @druxt/schema@dev

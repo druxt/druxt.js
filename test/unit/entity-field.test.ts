@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { Schema } from '@druxt/schema/types'
+import { INHERITED_KEYS } from '../inherited'
 import { classesFor, isMultiple, itemsFor, kindOf, labelFor, labelKeyFor } from '../../packages/entity/src/runtime/field'
 import { booleanLabel, decodeEntities, entityClasses, entityLabel, formatDate, isDateOnly, itemClasses, labelClasses, linkTarget, listClasses, listLabel, localPath, numberAffixes, splitOffset, stripTags, toDrupalDate, toNumber, trimHtml } from '../../packages/entity/src/runtime/utils/items'
 
@@ -221,6 +222,22 @@ describe('stripTags()', () => {
     expect(stripTags('A <scr<script>ipt>b')).toBe('A ipt>b')
     expect(stripTags('No tags')).toBe('No tags')
   })
+
+  it('ends a tag at the first > outside a quoted attribute value', () => {
+    expect(stripTags('<h2><a title="x > y">Read</a></h2>')).toBe('Read')
+    expect(stripTags("<a title='x > y' href=\"/a\">Read</a>")).toBe('Read')
+    // An unclosed quote ends the tag at the first >, as before.
+    expect(stripTags('<a title="x>Read')).toBe('Read')
+    // So does a tag with no > outside its quoted values.
+    expect(stripTags('<a b=">"'.repeat(3))).toBe('"""')
+  })
+
+  // Each such tag was once read to the end of the text for a `>` outside a quoted value, which took seconds here.
+  it('reads the text once, however many tags end inside a quoted value', () => {
+    const started = performance.now()
+    expect(stripTags('<a b=">"'.repeat(25_000))).toBe('"'.repeat(25_000))
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
 })
 
 describe('trimHtml()', () => {
@@ -241,10 +258,17 @@ describe('trimHtml()', () => {
     expect(trimHtml('<p>A&amp;B<br>C D</p>', 5)).toBe('<p>A&amp;B<br>C</p>')
   })
 
+  it('cuts only in text, never inside a quoted attribute value', () => {
+    expect(trimHtml('<p><a title="x > y">Read more here</a></p>', 9)).toBe('<p><a title="x > y">Read more</a></p>')
+  })
+
   // Each `<` was once read to the end of the text for its `>`, which took seconds here.
   it('reads the text once, however many tags it leaves open', () => {
     const started = performance.now()
     expect(trimHtml('<'.repeat(200_000), 5).length).toBe(5)
+    expect(trimHtml('<a b="'.repeat(100_000), 5)).toBe('<a')
+    // A `>` in every quoted value and none outside one, so each tag ends at its first `>`.
+    expect(trimHtml('<a b=">"'.repeat(25_000), 5)).toBe(`${'<a b=">"'.repeat(5)}<a b=">${'</a>'.repeat(6)}`)
     expect(performance.now() - started).toBeLessThan(1000)
   })
 })
@@ -259,6 +283,12 @@ describe('listLabel()', () => {
     expect(listLabel({ type: 'list_default', settings: { config: {}, display: {} } }, 'veg')).toBe('veg')
     expect(listLabel({ type: 'list_default', settings: { config: {}, display: {}, allowed_values: { a: 'A' } } as never }, 'veg')).toBe('veg')
     expect(listLabel({ type: 'list_key', settings: { config: {}, display: {}, allowed_values: { veg: 'Vegetarian' } } as never }, 'veg')).toBe('veg')
+  })
+
+  // Every object has a `constructor` and a `toString`. Neither is an allowed value unless the field lists it.
+  it.each(['constructor', 'toString', '__proto__'])('gives the key for %s, a value named like an object property', (key) => {
+    expect(listLabel({ type: 'list_default', settings: { config: {}, display: {}, allowed_values: { a: 'A' } } as never }, key)).toBe(key)
+    expect(listLabel({ type: 'list_default', settings: { config: {}, display: {}, allowed_values: JSON.parse(`{"${key}":"Listed"}`) } as never }, key)).toBe('Listed')
   })
 })
 
@@ -397,6 +427,10 @@ describe('decodeEntities()', () => {
   it('decodes common named and numeric entities, and leaves others', () => {
     expect(decodeEntities('Fish &amp; chips &#33; &#x41; &lt;b&gt; &nbsp;&unknown;')).toBe('Fish & chips ! A <b> \u00A0&unknown;')
   })
+
+  it('leaves a name every object inherits, such as constructor', () => {
+    expect(decodeEntities('&constructor; &toString; &amp;')).toBe('&constructor; &toString; &')
+  })
 })
 
 describe('itemClasses(), labelClasses(), listClasses() and entityClasses()', () => {
@@ -436,5 +470,28 @@ describe('labelKeyFor()', () => {
   it('reads the entity type from the schema, and the schema\'s own label key first', () => {
     expect(labelKeyFor('x', { config: { entityType: 'node', bundle: 'page', mode: 'full', schemaType: 'view', filter: [] } })).toBe('title')
     expect(labelKeyFor('node--page', { config: { entityType: 'node', bundle: 'page', mode: 'full', schemaType: 'view', filter: [], labelKey: 'headline' } })).toBe('headline')
+  })
+})
+
+// An entity type, a field and a formatter setting are Drupal's own names. Any of them can be one every object
+// inherits a member for, such as `constructor`.
+describe.each(INHERITED_KEYS)('with the name %s', (name) => {
+  it('labelKeyFor() gives an entity type of that name the label key of any type Druxt does not know', () => {
+    expect(labelKeyFor(`${name}--thing`)).toBe('label')
+    expect(labelKeyFor('node--page', { config: { ...page.config, entityType: name } })).toBe('label')
+  })
+
+  it('labelFor() gives a field of that name no built-in label, and an entity type of that name none either', () => {
+    expect(labelFor({ id: name, label: { text: null, position: null } }, 'view')).toEqual({ position: 'hidden' })
+    expect(labelFor({ id: name, label: { text: null, position: null } }, 'view', { entityType: 'user' })).toEqual({ position: 'hidden' })
+    // `Object.name` and `Object.length` are members of what the entity type's own labels would read.
+    for (const id of ['name', 'length', 'keys']) expect(labelFor({ id, label: { text: null, position: null } }, 'view', { entityType: name }).text, id).toBe(labelFor({ id, label: { text: null, position: null } }, 'view', { entityType: 'thing' }).text)
+    expect(labelFor({ id: name, label: { text: 'Own', position: 'inline' } }, 'view')).toEqual({ text: 'Own', position: 'inline' })
+  })
+
+  it('booleanLabel() reads a format of that name as the field\'s own labels, as any format Druxt does not know', () => {
+    const schema = (display: Record<string, unknown>, config: Record<string, unknown> = {}) => ({ settings: { config, display } })
+    expect(booleanLabel(schema({ format: name }), true)).toBe('On')
+    expect(booleanLabel(schema({ format: name }, { on_label: 'Published', off_label: 'Draft' }), false)).toBe('Draft')
   })
 })

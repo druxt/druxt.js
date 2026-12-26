@@ -28,7 +28,7 @@ export function namedFormats(type: string | null | undefined, settings: Record<s
   const names: unknown[] = []
   if (type === 'timestamp') names.push(settings.date_format, (settings.tooltip as { date_format?: unknown } | undefined)?.date_format)
   if (type === 'datetime_default' || type === 'daterange_default') names.push(settings.format_type || 'medium')
-  return names.filter((name): name is string => typeof name === 'string' && !!name && name !== 'custom' && !(name in HTML_DATE_FORMATS))
+  return names.filter((name): name is string => typeof name === 'string' && !!name && name !== 'custom' && !Object.hasOwn(HTML_DATE_FORMATS, name))
 }
 
 /** A reader of Drupal's date formats for a language prefix. On the server, it reads the process's hold. */
@@ -79,12 +79,15 @@ export async function loadDateFormats(store: DruxtStore, prefix?: string, read?:
  *
  * @param store - The core store.
  * @param prefix - The URL's language prefix.
- * @returns The patterns, empty when the store holds none.
+ * @returns The patterns, empty when the store holds none for the prefix.
  */
 export function heldDateFormats(store: DruxtStore, prefix?: string): Record<string, string> {
   const formats: Record<string, string> = {}
-  for (const resource of store.peekResources({ type: DATE_FORMAT_TYPE, prefix })) {
-    const { drupal_internal__id: id, pattern } = resource.attributes || {}
+  for (const listed of store.peekResources({ type: DATE_FORMAT_TYPE, prefix })) {
+    // Only this prefix's own copy. `peekResources()` answers with another language's when it has none of this one's,
+    // and a language whose read failed then keeps its `Intl` styles, as a direct render of its page does.
+    const resource = store.peekResource({ type: DATE_FORMAT_TYPE, id: listed.id, prefix })
+    const { drupal_internal__id: id, pattern } = resource?.attributes || {}
     if (typeof id === 'string' && typeof pattern === 'string' && pattern) formats[id] = pattern
   }
   return formats

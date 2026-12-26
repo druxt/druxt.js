@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, markRaw } from 'vue'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { defineDruxtEditDestination, draftKey } from '../../packages/core/src/edit'
 import type { DruxtDraft, DruxtEditResource } from '../../packages/core/src/edit'
 import type { DruxtEditEvent, DruxtEditSaveEvent } from '../../packages/core/src/runtime/edit-store'
+import { INHERITED_KEYS, watchBuiltIns } from '../inherited'
 
 // The store reads the Nuxt app for its hooks, its client and `druxt.editing`. A fake one stands in, so the store runs
 // with core alone, no Nuxt build and no other Druxt module.
@@ -673,5 +674,33 @@ describe('what the edit store never holds or serializes', () => {
     await saving
     expect(JSON.stringify(edits.get(key))).not.toContain('in-flight-secret-token')
     expect(JSON.stringify(hooked)).not.toContain('in-flight-secret-token')
+  })
+})
+
+// A draft's key is `open()`'s. Any other text names no draft, one named after a member every object inherits too.
+describe.each(INHERITED_KEYS)('useDruxtEditStore() with the key %s', (key) => {
+  let changed: () => string[]
+  beforeEach(() => { changed = watchBuiltIns() })
+  // What a failed test changed on a built-in is put back, so the next test starts clean.
+  afterEach(() => { changed() })
+
+  it('has no draft under it, and changes nothing for it', async () => {
+    const { edits, hooked } = setup()
+    const opened = edits.open(target, pristine)
+    expect(edits.get(key)).toBeUndefined()
+    expect(edits.errors(key)).toEqual([])
+    edits.edit(key, 'title', 'Edited')
+    edits.update(key, { attributes: { title: 'Edited' } })
+    edits.setErrors(key, [{ status: '422', detail: 'Bad.' }])
+    edits.start(key, 'title')
+    edits.discard(key)
+    expect(await edits.save(key)).toEqual({ ok: false, key, errors: [], skipped: 'missing' })
+    expect(await edits.saveAll([key])).toEqual([{ ok: false, key, errors: [], skipped: 'missing' }])
+    edits.close(key)
+    expect(Object.keys(edits.drafts)).toEqual([opened])
+    expect(Object.getPrototypeOf(edits.drafts)).toBe(Object.prototype)
+    expect(edits.get(opened)).toMatchObject({ dirty: [], errors: {}, status: 'idle' })
+    expect(hooked).toEqual([])
+    expect(changed()).toEqual([])
   })
 })

@@ -9,6 +9,7 @@ import type { DruxtWrapperFields } from '@druxt/core/fields'
 import { getModuleComponents, useDruxtAnchors, useDruxtClasses, useDruxtDevtools, useDruxtPageTitle } from '@druxt/core/runtime'
 import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleProps, DruxtModuleRun } from '@druxt/core/runtime'
 import { getDruxtStores } from '@druxt/core/registry'
+import { ownValue } from '@druxt/core/routes'
 import { useDruxtSettings, useDruxtStaticBuild } from '@druxt/core/settings'
 import { useDruxtStore } from '@druxt/core/store'
 import type { DruxtModuleSettings, DruxtSlots } from '@druxt/core/types'
@@ -203,6 +204,9 @@ const TEASER_IDS: Record<string, string> = { node: 'drupal_internal__nid', taxon
 const entityTypeOf = (type: string): string => type.split('--')[0]!
 // The attribute an entity's core path is built from when it has no alias, by entity type.
 const INTERNAL_IDS: Record<string, string> = { ...TEASER_IDS, user: 'drupal_internal__uid', media: 'drupal_internal__mid' }
+// The id attribute a table lists for a resource type's entity type. An entity type is a site's own name, and one
+// every object inherits a member for, such as `constructor`, is in neither table.
+const idOf = (table: Record<string, string>, type: string): string | undefined => ownValue(table, entityTypeOf(type))
 
 /**
  * Why the module renders other than its display's schema.
@@ -347,20 +351,28 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
   // - The route's subtree gets plain ids from one counter.
   // - The ids of any other root start with the first part of its uuid, so two roots on a page never share an id.
   // - An entity inside a subtree takes its ids from it, and the root lists every heading.
+  // - Every entity provides its tree, which is undefined when it adds no ids. An entity inside such an ancestor can
+  //   still root a subtree of its own.
   const isRouteEntity = useRouteEntityTest()
   const scope = inject(DRUXT_HEADING_SCOPE, undefined)
+  const inherited = () => !!scope?.value
   const heldHeadings = ref<DruxtHeldHeadings | null>(null)
   const entitySettingsNow = () => ({ ...(druxtSettings.entity as Partial<DruxtEntitySettings> | undefined), ...props.settings })
   /**
-   * Walks the subtree this entity would root, and keeps the order for the payload. Only a view outside any subtree is
-   * walked.
+   * Walks the subtree this entity would root, and keeps the order for the payload. Only a view outside any active
+   * subtree is walked.
    *
    * Whether it adds ids is decided when it renders, from the route and its `headingIds` prop. So the module's data
    * identity does not depend on them.
+   *
+   * An entity inside another is walked only when it could be a root as it loads: it has the `headingIds` prop, or it
+   * is the route's entity. Any other is a field's target that roots no subtree, such as a tag or an image. It walks
+   * nothing, and the payload has no order for it.
    */
   const planHeadings = async (ctx: DruxtModuleContext): Promise<void> => {
     heldHeadings.value = null
-    if (scope || schemaTypeOf() !== 'view' || entitySettingsNow().headingIds === false || !model.value.id) return
+    if (inherited() || schemaTypeOf() !== 'view' || entitySettingsNow().headingIds === false || !model.value.id) return
+    if (scope && !props.headingIds && !isRouteEntity(props.type, props.uuid || model.value.id)) return
     // The language as the schema store keys it: empty for the default.
     const lang = ctx.lang.value || ''
     const entries = await headingSubtree(model.value, schema.value, {
@@ -370,17 +382,18 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     heldHeadings.value = { lang, entries }
   }
   const tree = computed<DruxtHeadingTree | undefined>(() => {
-    if (scope) return scope.value
+    if (inherited()) return scope!.value
     const held = heldHeadings.value
     if (!held) return undefined
-    const onRoute = isRouteEntity(props.type, props.uuid)
+    const onRoute = isRouteEntity(props.type, props.uuid || model.value.id)
     if (!onRoute && !props.headingIds) return undefined
     const prefix = onRoute ? '' : `${String(props.uuid || model.value.id || '').split('-')[0]}-`
-    const byPrefix = schemaStore.schemas[held.lang] || {}
+    // The schema store's state is read by its own keys alone, as the store reads it. A prefix can be any path segment.
+    const byPrefix = ownValue(schemaStore.schemas, held.lang)
     const entries = held.entries.flatMap((entry, index) => {
       const entity = index === 0 ? model.value : store.peekResource({ type: entry.type, id: entry.id, prefix: held.lang || undefined }) ?? model.value.included?.find((item) => item.type === entry.type && item.id === entry.id)
-      const display = index === 0 ? schema.value : byPrefix[entry.schema]
-      return entity && display ? [{ type: entry.type, id: entry.id, model: entity, schema: display }] : []
+      const display = index === 0 ? schema.value : ownValue(byPrefix, entry.schema)
+      return entity && display ? [{ type: entry.type, id: entry.id, parent: entry.parent, field: entry.field, model: entity, schema: display }] : []
     })
     return treeHeadings(entries, { prefix, formatters: entitySettingsNow().formatters })
   })
@@ -391,11 +404,11 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     const key = `${model.value.type}:${model.value.id}`
     const current = tree.value
     if (current?.markup[key]) {
-      return { headings: scope ? current.headings.filter((heading) => heading.entity?.type === model.value.type && heading.entity.id === model.value.id) : current.headings, markup: current.markup[key] }
+      return { headings: inherited() ? current.headings.filter((heading) => heading.entity?.type === model.value.type && heading.entity.id === model.value.id) : current.headings, markup: current.markup[key] }
     }
     // The entity is inside a subtree, but the walk did not reach it, such as a target fetched on its own. It takes
     // the subtree's prefix, and no id the subtree gave. Two such entities can still repeat an id between them.
-    if (scope && current) return entityHeadings(model.value, schema.value, { prefix: current.prefix, formatters: entitySettings.formatters, used: new Set(current.headings.map((heading) => heading.id)) })
+    if (inherited() && current) return entityHeadings(model.value, schema.value, { prefix: current.prefix, formatters: entitySettings.formatters, used: new Set(current.headings.map((heading) => heading.id)) })
     return { headings: [], markup: {} }
   })
   provide(DRUXT_ENTITY_HEADINGS, headings)
@@ -467,14 +480,15 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
   const narrow = <T extends { attributes?: Record<string, unknown>, relationships?: Record<string, unknown> }>(resource: T | undefined, fields?: DruxtHeldFields): T | undefined => {
     if (!resource || !fields) return resource
     const [attributes, relationships] = fields
-    const pick = (values: Record<string, unknown> | undefined, names: string[]) => Object.fromEntries(names.filter((name) => values && name in values).map((name) => [name, values![name]]))
+    // A field is the resource's own. Every object inherits a member for a name such as `constructor`.
+    const pick = (values: Record<string, unknown> | undefined, names: string[]) => Object.fromEntries(names.filter((name) => values && name in values && Object.hasOwn(values, name)).map((name) => [name, values![name]]))
     const { relationships: _relationships, ...rest } = resource
     return { ...rest, attributes: pick(resource.attributes, attributes), ...(relationships ? { relationships: pick(resource.relationships, relationships) } : {}) } as T
   }
 
   /** Whether a stored resource has every attribute and relationship the model has. */
   const hasFieldsOf = (stored: { attributes?: Record<string, unknown>, relationships?: Record<string, unknown> }, current: DruxtEntityModel): boolean =>
-    (['attributes', 'relationships'] as const).every((kind) => Object.keys(current[kind] || {}).every((name) => name in (stored[kind] || {})))
+    (['attributes', 'relationships'] as const).every((kind) => Object.keys(current[kind] || {}).every((name) => name in (stored[kind] || {}) && Object.hasOwn(stored[kind] || {}, name)))
 
   // A view's loaded entity follows the store. When an editor's save publishes the saved resource there, the view
   // renders it, narrowed to the fields it already holds.
@@ -525,10 +539,14 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
 
   // The last fields built, and what they were built from, so propsData and slots build them once for each render.
   // It is not a computed, because the language comes from the module context, which only the hooks receive.
+  //
+  // The inputs include each field's value. A parent's reactive entity can change a field in place, and keep the
+  // model's identity.
   let memo: { inputs: unknown[], fields: Record<string, DruxtEntityField> | undefined } | undefined
   const fields = (ctx: DruxtModuleContext): Record<string, DruxtEntityField> | undefined => {
-    const inputs = [model.value, schema.value, schemaTypeOf(), errors?.(), ctx.lang.value]
-    if (memo && inputs.every((input, i) => input === memo!.inputs[i])) return memo.fields
+    const values = [model.value.attributes, model.value.relationships].flatMap((group) => group ? Object.entries(group).flat() : [undefined])
+    const inputs = [model.value, schema.value, schemaTypeOf(), errors?.(), ctx.lang.value, ...values]
+    if (memo && inputs.length === memo.inputs.length && inputs.every((input, i) => input === memo!.inputs[i])) return memo.fields
     const [entity, display, schemaType, matched, langcode] = inputs as [DruxtEntityModel, Schema | undefined, string, JsonApiError[] | undefined, string | undefined]
     omittedLang = langcode
     memo = { inputs, fields: buildFields({ model: entity, schema: display, schemaType, errors: matched, langcode, omitted: allOmitted() }) }
@@ -563,7 +581,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     return !uuid || uuid === (props.uuid || model.value.id)
   }
   const labelKey = (): string | undefined => {
-    if (schemaTypeOf() !== 'view' || (full() ? nested : !TEASER_IDS[entityTypeOf(props.type)])) return undefined
+    if (schemaTypeOf() !== 'view' || (full() ? nested : !idOf(TEASER_IDS, props.type))) return undefined
     const entitySettings = druxtSettings.entity as Partial<DruxtEntitySettings> | undefined
     const setting = props.settings?.label ?? entitySettings?.label
     if (setting === false) return undefined
@@ -579,7 +597,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
   const labelFields = (): string[] => {
     const key = labelKey()
     if (!key) return []
-    return full() ? [key] : [key, 'path', TEASER_IDS[entityTypeOf(props.type)]!]
+    return full() ? [key] : [key, 'path', idOf(TEASER_IDS, props.type)!]
   }
   const label = (ctx: DruxtModuleContext) => {
     const key = labelKey()
@@ -635,7 +653,8 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
    * - `true` asks for the display's fields.
    * - `false`, or a form, asks for every field.
    *
-   * Fields the settings name for the entity itself, in `query.fields`, join the display's, and never filter them.
+   * Fields the settings name for the entity itself, in `query.fields`, join the display's, and never filter them. With
+   * `false`, there is no display's fieldset, and they are the whole fieldset, with the required fields.
    *
    * The label, and a teaser's path, are asked for whenever the fields are limited, because the module renders them.
    */
@@ -655,7 +674,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     if (!resolved) return { settings: { ...entitySettings, query: { ...entitySettings.query, schema: false } }, required }
     // What the default output reads beside the fields: the langcode the anchors name, and the path a field links to.
     const links = schema.value.fields.some((field) => !!field.settings?.display?.link_to_entity || field.settings?.display?.image_link === 'content')
-    const internal = INTERNAL_IDS[entityTypeOf(props.type)]
+    const internal = idOf(INTERNAL_IDS, props.type)
     return {
       settings: { ...entitySettings, query: { ...entitySettings.query, schema: true } },
       required: [...new Set([...required, ...resolved, ...(anchors.enabled ? ['langcode'] : []), ...(links ? ['path', ...(internal ? [internal] : [])] : [])])],
@@ -798,12 +817,22 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
         })
       : undefined
     const { settings: querySettings, required } = requestedFields(ctx, entitySettings)
+    // The entity's own fieldset leaves out a field its resource type does not serve, such as one JSON:API Extras
+    // disables, whether the display, a wrapper or the settings name it. Drupal drops such a field from the answer,
+    // and the store would ask for it again on every later read.
+    const { disabled: unserved } = await servedFields(ctx, props.type)
+    const served = (built: ReturnType<typeof getQuery>): ReturnType<typeof getQuery> => {
+      const own = ownValue((built.getQueryObject() as { fields?: Record<string, string> }).fields, props.type)?.split(',') || []
+      const kept = own.filter((name) => !unserved.has(name))
+      if (kept.length && kept.length < own.length) built.addFields(props.type, kept)
+      return built
+    }
     // A label of the entity's own type needs its label fields in the entity's own fieldset.
-    const query = getQuery(querySettings, schema.value, props.type, [...new Set([...required, ...(references?.rootFields || [])])], references)
+    const query = served(getQuery(querySettings, schema.value, props.type, [...new Set([...required, ...(references?.rootFields || [])])], references))
     // The root's fields when they are limited, with the relationships the store adds. They are for the development
-    // safety net.
-    const limited = (query.getQueryObject() as { fields?: Record<string, string> }).fields?.[props.type]
-    fetchedFields = limited ? new Set([...limited.split(','), ...(references?.include || []).map((path) => path.split('.')[0]!)]) : undefined
+    // safety net, which stays quiet about a field the resource type does not serve: asking for it changes nothing.
+    const limited = ownValue((query.getQueryObject() as { fields?: Record<string, string> }).fields, props.type)
+    fetchedFields = limited ? new Set([...limited.split(','), ...unserved, ...(references?.include || []).map((path) => path.split('.')[0]!)]) : undefined
     const read = (q: ReturnType<typeof getQuery>) => store.getResource({ type: props.type, id: props.uuid!, query: q, prefix, bypassCache: settings.query?.bypassCache === true })
     let lastQuery = query
     let result = await read(query)
@@ -818,7 +847,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
         const log = (nuxtApp.$druxt as { log?: { warn: (...args: unknown[]) => void } } | undefined)?.log
         ;(log?.warn ?? console.warn)(`[druxt] ${DRUXT_E_REJECTED_INCLUDE}: Drupal answered 400 for ${props.type} with include=${includes}, so it was read again without its includes. Check each include names a relationship the bundle serves, such as a wrapper's druxt.query.include.`)
       }
-      const retried = getQuery({ ...querySettings, query: { ...querySettings.query, include: [] } }, schema.value, props.type, required)
+      const retried = served(getQuery({ ...querySettings, query: { ...querySettings.query, include: [] } }, schema.value, props.type, required))
       fetchedFields = undefined
       lastQuery = retried
       result = await read(retried)
@@ -892,9 +921,9 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
       schema.value = undefined
       return missed
     }
-    const byPrefix = schemaStore.schemas[ref.prefix] || {}
-    const loaded = byPrefix[ref.id]
-    const fallback = ref.fields ? byPrefix[ref.fields] : undefined
+    const byPrefix = ownValue(schemaStore.schemas, ref.prefix)
+    const loaded = ownValue(byPrefix, ref.id)
+    const fallback = ref.fields ? ownValue(byPrefix, ref.fields) : undefined
     schema.value = loaded && (!ref.fields || fallback) ? (fallback ? { ...loaded, fields: fallback.fields } : loaded) : ref.copy
     return missed
   }

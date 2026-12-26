@@ -10,6 +10,7 @@ import { defineDruxtClasses } from '@druxt/core/runtime'
 import type { DruxtClassContext } from '@druxt/core/classes'
 import { missingWrappers } from '@druxt/core/devel'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
+import { useDruxtEditStore } from '@druxt/core/edit-store'
 import { useDruxtStore } from '@druxt/core/store'
 import { useDruxtSchemaStore } from '@druxt/schema/runtime'
 import type { Schema } from '@druxt/schema/types'
@@ -375,6 +376,34 @@ describe('DruxtEntityForm', () => {
       expect(data.relationships).toEqual({})
     })
 
+    it('keeps an edit made while the save was out over the saved entity, and sends it with the next save', async () => {
+      // The first save waits until the test lets it go. The next answers at once.
+      let release: ((response: Response) => void) | undefined
+      site({
+        [`PATCH /jsonapi/node/page/${PAGE_UUID}`]: (call) => (release
+          ? json({ data: { ...page, attributes: { ...page.attributes, ...(sent(call).data.attributes as object) } } })
+          : new Promise<Response>((resolve) => {
+              release = resolve
+            })),
+      })
+      const { wrapper, model } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { bind: true })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      await titleInput(wrapper).setValue('Sent title')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(release).toBeDefined())
+
+      // Typed while the save is out, then Drupal answers with the title that was sent.
+      await titleInput(wrapper).setValue('Typed while saving')
+      release!(json({ data: { ...page, attributes: { ...page.attributes, title: 'Sent title' } } }))
+      await settle(() => expect(status(wrapper).text()).not.toBe('Saving…'))
+      expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Typed while saving')
+      expect((model.value?.attributes as { title?: string }).title).toBe('Typed while saving')
+
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(writes()).toHaveLength(2))
+      expect(sent(writes()[1]).data.attributes).toEqual({ title: 'Typed while saving' })
+    })
+
     it('saves as the signed-in user, without the token in the markup or the payload', async () => {
       useNuxtApp().$druxt.auth!.setTokens({ access_token: 'form-secret-token' })
       const { wrapper, events } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
@@ -504,6 +533,26 @@ describe('DruxtEntityForm', () => {
       await wrapper.find('form').trigger('reset')
       await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Saved title'))
     })
+
+    it('resets to what another editor saved through the shared draft, and never sends the older value back', async () => {
+      const { wrapper } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      const edits = useDruxtEditStore()
+      const key = Object.keys(edits.drafts).find((each) => edits.drafts[each]!.id === PAGE_UUID)!
+
+      // Another editor of the entity changes the title and saves the draft.
+      edits.edit(key, 'title', 'Saved elsewhere', { origin: 'another editor' })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Saved elsewhere'))
+      await edits.save(key)
+      expect(writes()).toHaveLength(1)
+
+      await wrapper.find('form').trigger('reset')
+      await settle(() => expect(status(wrapper).text()).toBe('Reset'))
+      expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Saved elsewhere')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(status(wrapper).text()).toBe('Saved'))
+      expect(writes().filter((call) => String(call.body).includes('About Druxt'))).toEqual([])
+    })
   })
 
   describe('instances and inputs', () => {
@@ -565,6 +614,33 @@ describe('DruxtEntityForm', () => {
       expect((model.value.attributes as { title: string }).title).toBe('Given draft')
     })
 
+    it('clears the last save\'s errors and status when another entity loads, and keeps them when the same one loads again', async () => {
+      const SECOND_UUID = 'b0b0b0b0-0000-4000-8000-000000000021'
+      const second: FakeResource = { ...page, id: SECOND_UUID, attributes: { ...page.attributes, title: 'Another page' } }
+      site({
+        [`PATCH /jsonapi/node/page/${PAGE_UUID}`]: () => json({ errors: [...fieldError.errors, ...formError.errors] }, 422),
+        [`GET /jsonapi/node/page/${SECOND_UUID}`]: individual(second),
+      })
+      const { wrapper, props, errors } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { bind: true })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      await titleInput(wrapper).setValue('Rejected')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(wrapper.find('.druxt-form__alert').exists()).toBe(true))
+
+      // The same entity, loaded again, keeps the feedback.
+      props.value = { type: 'node--page', uuid: PAGE_UUID, settings: { query: { bypassCache: true } } }
+      await settle()
+      expect(wrapper.find('.druxt-form__error').exists()).toBe(true)
+      expect(status(wrapper).text()).toBe('Not saved')
+
+      props.value = { type: 'node--page', uuid: SECOND_UUID }
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Another page'))
+      expect(wrapper.find('.druxt-form__alert').exists()).toBe(false)
+      expect(wrapper.find('.druxt-form__error').exists()).toBe(false)
+      expect(status(wrapper).text()).toBe('')
+      expect(errors.value).toEqual([])
+    })
+
     it('keeps a loaded entity\'s edits when its settings change', async () => {
       const { wrapper, props } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
       await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
@@ -612,6 +688,63 @@ describe('DruxtEntityForm', () => {
         props.value = { type: 'node--page', uuid: PAGE_UUID }
         await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('An English edit'))
       })
+
+      it('sends nothing when the language changes while a field prepares the save', async () => {
+        // The Spanish read and the field's step each wait until the test lets them go.
+        let load: (() => void) | undefined
+        let finish: ((errors: never[]) => void) | undefined
+        site({
+          'GET /es/jsonapi': index('/es', ['node--page', 'node--article', 'user--user']),
+          [`GET /es/jsonapi/node/page/${PAGE_UUID}`]: (call) => new Promise<Response>((resolve) => {
+            load = () => resolve((individual(spanish) as (call: Call) => Response)(call))
+          }),
+        })
+        let form: DruxtEntityFormContext | undefined
+        const Probe = defineComponent({
+          setup(_props, { slots }) {
+            form = useDruxtEntityForm()
+            form.beforeSave!(() => new Promise((resolve) => {
+              finish = resolve
+            }))
+            return () => h('form', slots.default?.())
+          },
+        })
+        const { wrapper, props } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { components: { DruxtEntityFormNodePage: Probe } })
+        await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+        await titleInput(wrapper).setValue('An English edit')
+
+        // The save waits on the field's step, then the language changes, and the step ends while Spanish loads.
+        const saving = form!.submit()
+        await settle(() => expect(finish).toBeDefined())
+        props.value = { ...props.value, langcode: 'es' }
+        await settle(() => expect(load).toBeDefined())
+        finish!([])
+        const outcome = await saving
+        expect(writes()).toEqual([])
+        expect(outcome).toBe(false)
+
+        load!()
+        await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Acerca de Druxt'))
+        expect(writes()).toEqual([])
+      })
+    })
+
+    it('records a model set through useDruxtEntityForm() as an edit of the draft', async () => {
+      let form: DruxtEntityFormContext | undefined
+      const Probe = defineComponent({
+        setup(_props, { slots }) {
+          form = useDruxtEntityForm()
+          return () => h('form', slots.default?.())
+        },
+      })
+      const { wrapper } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { components: { DruxtEntityFormNodePage: Probe } })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      const entity = form!.model.value!
+      form!.model.value = { ...entity, attributes: { ...entity.attributes, title: 'Set by a component' } }
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      const edits = useDruxtEditStore()
+      const draft = Object.values(edits.drafts).find((each) => each.id === PAGE_UUID)
+      expect(draft?.dirty).toEqual(['title'])
     })
 
     it('never saves a model of another type, and names the mistake in development', async () => {

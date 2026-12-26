@@ -1,4 +1,5 @@
 import type { DruxtClient, JsonApiResource } from '@druxt/client'
+import { ownValue } from '@druxt/core/routes'
 import type { DruxtFieldSchema, SchemaField } from '@druxt/schema/types'
 
 /** A choice a widget offers: its value as a string, the value it writes, and its label. */
@@ -113,7 +114,7 @@ export async function loadTransitions(client: DruxtClient, field: Pick<DruxtFiel
     // Not readable with the form's credentials.
   }
   const settings = workflows.map((item) => item.attributes?.type_settings as WorkflowSettings | undefined)
-    .find((item) => !!bundle && !!item?.entity_types?.[entityType]?.includes(bundle))
+    .find((item) => !!bundle && !!ownValue(item?.entity_types, entityType)?.includes(bundle))
     ?? field.settings?.workflow as WorkflowSettings | undefined
   if (!settings?.states) return { filtered: false }
   const permitted = Array.isArray(settings.permitted_transitions) ? new Set(settings.permitted_transitions) : undefined
@@ -122,6 +123,8 @@ export async function loadTransitions(client: DruxtClient, field: Pick<DruxtFiel
     .filter(([id, transition]) => transition.from?.includes(state) && transition.to && (!permitted || permitted.has(id)))
     .sort(([, a], [, b]) => Number(a.weight ?? 0) - Number(b.weight ?? 0))
     .map(([, transition]) => transition.to!)
-  const states = [...new Set([state, ...targets])].filter((id) => settings.states![id])
-  return { choices: states.map((id) => ({ value: id, label: String(settings.states![id]!.label || id), raw: id })), filtered: !!permitted }
+  // A state is Drupal's own name. One every object inherits a member for, such as `constructor`, is a state only
+  // when the workflow has it.
+  const states = [...new Set([state, ...targets])].filter((id) => ownValue(settings.states, id))
+  return { choices: states.map((id) => ({ value: id, label: String(ownValue(settings.states, id)!.label || id), raw: id })), filtered: !!permitted }
 }

@@ -70,6 +70,18 @@ describe('getDrupalJsonApiParams()', () => {
     expect(odd['filter[tags][]']).toBe('a')
   })
 
+  // `JSON.parse()` makes `__proto__` a query's own key. Written back with a plain write, it would name the new
+  // query's prototype, and every key of its value would then read as the query's own.
+  it('takes nothing from a key named __proto__ of a query object with flat keys', () => {
+    const given = JSON.parse('{"fields[node--page]":"title","__proto__":{"include":"uid","sort":"-created"}}') as Record<string, unknown>
+    const query = getDrupalJsonApiParams(given).getQueryObject() as Record<string, unknown>
+    expect(query).toEqual(getDrupalJsonApiParams({ fields: { 'node--page': 'title' } }).getQueryObject())
+    expect(getDrupalJsonApiParams(given).getQueryString()).toBe(getDrupalJsonApiParams({ fields: { 'node--page': 'title' } }).getQueryString())
+    // A key named after an inherited method is the query's own, as any other.
+    const methods = getDrupalJsonApiParams({ 'fields[node--page]': 'title', 'constructor': { a: '1' }, 'filter[toString][value]': '2' }).getQueryObject() as Record<string, unknown>
+    expect(methods).toMatchObject({ fields: { 'node--page': 'title' }, constructor: { a: '1' }, filter: { toString: { value: '2' } } })
+  })
+
   it('leaves the query it was given as it was', () => {
     const query = { include: ['uid'], sort: ['-created'] }
     getDrupalJsonApiParams(query)

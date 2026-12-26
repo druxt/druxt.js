@@ -1,3 +1,4 @@
+import { ownValue } from '@druxt/core/routes'
 import type { DruxtSchemaService, Schema } from './types'
 import { MISSING } from './missing'
 
@@ -48,7 +49,10 @@ export const createSchemaService = ({ chunks, localized = {}, excluded = [], ref
     if (schema) return schema
 
     // Use the language's own schema where Drupal translates its config, and the default language's otherwise.
-    const chunk = (prefix && localized[prefix]?.[id]) || chunks[id]
+    //
+    // An id and a prefix are a site's data, and either can be named after a member every object inherits, such as
+    // `constructor`. So a chunk is one the build has under that very key.
+    const chunk = (prefix && ownValue(ownValue(localized, prefix), id)) || ownValue(chunks, id)
     if (!chunk) throw absent(id)
     return chunk()
   }
