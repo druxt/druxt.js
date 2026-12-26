@@ -101,6 +101,7 @@ iconify
 ignorecase
 imagetools
 Inicio
+inlines
 inspiración
 intelephense
 interruptible
@@ -247,6 +248,7 @@ Tiempo
 timonwong
 toggleable
 topbar
+Transpiles
 Tricolon
 trixie
 ttfb
