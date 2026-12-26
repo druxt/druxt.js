@@ -19,3 +19,7 @@ export const DRUXT_API_BASE = '/api/_druxt'
 // The slash helpers, and the endpoint's one spelling. They live in @druxt/client, which stores its own `endpoint` with
 // them. Core re-exports them, so its modules read an endpoint as the client does.
 export { normalEndpoint, trimEndSlashes, trimStartSlashes } from '@druxt/client'
+
+// The helpers for a map that a site's data keys, such as a language prefix or a field. They live in @druxt/client
+// too. Core re-exports them for a module that depends on core alone.
+export { isMapKey, ownValue } from '@druxt/client'

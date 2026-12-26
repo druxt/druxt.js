@@ -1,7 +1,7 @@
 import { consola } from 'consola'
 import { digest } from 'ohash'
 import { defineStore } from 'pinia'
-import { mergeDeep as merge, omittedResources } from '@druxt/client'
+import { isMapKey, mergeDeep as merge, omittedResources, ownValue } from '@druxt/client'
 import type { DruxtClient, DruxtClientQuery, JsonApiCollection, JsonApiDocument, JsonApiLinks, JsonApiResource, JsonApiResourceIdentifier } from '@druxt/client'
 import type { ResourceError } from './types'
 import { getDrupalJsonApiParams } from './utils/getDrupalJsonApiParams'
@@ -51,6 +51,17 @@ export interface DruxtState {
 // The key of a prefix's slot. A prefix may be undefined, as in 1.x, and an object key turns it into a string anyway.
 // This names that slot explicitly.
 const slot = (prefix?: string): string => String(prefix)
+
+// A type, an id, a query's hash and a prefix are a site's data, and any of them can be named after a member every
+// object inherits, such as `constructor`. So each tree is read by its own keys alone, and a slot it does not hold is
+// undefined whatever its keys are.
+const heldAt = <T>(tree: Record<string, Record<string, Record<string, T>>>, key: string, inner: string, prefix?: string): T | undefined =>
+  ownValue(ownValue(ownValue(tree, key), inner), slot(prefix))
+
+// Whether a resource has a field of its own, attribute or relationship. A field named as an inherited member is one
+// it has only when Drupal sent it.
+const hasField = (data: JsonApiResource | undefined, key: string): boolean =>
+  [data?.attributes, data?.relationships].some((fields) => !!fields && key in fields && Object.hasOwn(fields, key))
 
 // A query, in any form the client takes, as a query object.
 const readQuery = (query?: DruxtClientQuery | QueryObject): QueryObject =>
@@ -354,14 +365,14 @@ const collectionHash = (query?: DruxtClientQuery): string => {
 // With no keys and no leaf, the whole of `key` goes. With a leaf, only that leaf goes, from the named keys or from
 // every key.
 const flush = (tree: Record<string, Record<string, Record<string, unknown>>>, key: string, keys: string[], leaf?: string): void => {
-  const byKey = tree[key]
+  const byKey = ownValue(tree, key)
   if (!byKey) return
   if (!keys.length && leaf === undefined) {
     delete tree[key]
     return
   }
   for (const k of keys.length ? keys : Object.keys(byKey)) {
-    const entry = byKey[k]
+    const entry = ownValue(byKey, k)
     if (!entry) continue
     if (leaf !== undefined) delete entry[leaf]
     else delete byKey[k]
@@ -417,6 +428,9 @@ export const useDruxtStore = defineStore('druxt', {
     /**
      * Adds a JSON:API collection to the store.
      *
+     * The state cannot keep a value under `__proto__` or `hasOwnProperty`. A collection with either as its type, its
+     * hash or its prefix is not stored, and neither are its resources.
+     *
      * @param payload - The action payload.
      * @param payload.collection - A collection of JSON:API resources.
      * @param payload.type - The JSON:API collection resource type.
@@ -443,8 +457,10 @@ export const useDruxtStore = defineStore('druxt', {
      * }
      */
     addCollection({ collection, type, hash, prefix, partial, query }: { collection: JsonApiCollection, type: string, hash: string, prefix?: string, partial?: boolean, query?: DruxtClientQuery | QueryObject }): void {
-      const byType = this.collections[type] || (this.collections[type] = {})
-      const byHash = byType[hash] || (byType[hash] = {})
+      // A key the state can keep no value under: the collection is its caller's alone, and is not stored.
+      if (![type, hash, slot(prefix)].every(isMapKey)) return
+      const byType = ownValue(this.collections, type) || (this.collections[type] = {})
+      const byHash = ownValue(byType, hash) || (byType[hash] = {})
 
       // The query it was fetched with. It is given, or read from the self link now, because the links are not kept.
       const queryObject = query !== undefined ? readQuery(query) : queryOf(collection)
@@ -463,13 +479,16 @@ export const useDruxtStore = defineStore('druxt', {
       }
 
       const hadIncluded = !!collection.included
-      const merged = merge(byHash[slot(prefix)] || {}, dehydrated)
+      const merged = merge(ownValue(byHash, slot(prefix)) || {}, dehydrated)
       if (!hadIncluded) delete merged.included
       byHash[slot(prefix)] = merged
     },
 
     /**
      * Adds a JSON:API resource to the store.
+     *
+     * The state cannot keep a value under `__proto__` or `hasOwnProperty`. A resource with either as its type, its id
+     * or its prefix is not stored, and neither are the resources it includes.
      *
      * @param payload - The action payload.
      * @param payload.prefix - The JSON:API endpoint prefix or langcode.
@@ -496,15 +515,16 @@ export const useDruxtStore = defineStore('druxt', {
      */
     addResource({ prefix, resource, partial, query }: { prefix?: string, resource: StoredResource, partial?: boolean, query?: DruxtClientQuery | QueryObject }): void {
       const { id, type } = resource?.data || {}
-      if (!id || !type) return
+      // A key the state can keep no value under: the resource is its caller's alone, and is not stored.
+      if (!id || !type || ![type, id, slot(prefix)].every(isMapKey)) return
 
       // Partial or full is decided now, because the links are not kept. `partial` decides when given, then the query
       // it was fetched with, then its self link. Its own attribute and relationship keys record the fields it holds.
       const queryObject = query !== undefined ? readQuery(query) : queryOf(resource)
       const flag = (partial ?? sparse(queryObject, type)) ? '_druxt_partial' : '_druxt_full'
 
-      const byType = this.resources[type] || (this.resources[type] = {})
-      const byId = byType[id] || (byType[id] = {})
+      const byType = ownValue(this.resources, type) || (this.resources[type] = {})
+      const byId = ownValue(byType, id) || (byType[id] = {})
 
       if (resource.included) dehydrateResources(this, resource.included, includedPartial(query), prefix)
 
@@ -517,7 +537,7 @@ export const useDruxtStore = defineStore('druxt', {
         ...(meta ? { meta } : {}),
         [flag]: Date.now(),
       }
-      byId[slot(prefix)] = merge(byId[slot(prefix)] || {}, stored)
+      byId[slot(prefix)] = merge(ownValue(byId, slot(prefix)) || {}, stored)
     },
 
     /**
@@ -646,9 +666,9 @@ export const useDruxtStore = defineStore('druxt', {
     async getCollection({ type, query, prefix, bypassCache = false }: { type: string, query?: DruxtClientQuery, prefix?: string, bypassCache?: boolean }): Promise<JsonApiCollection> {
       const hash = collectionHash(query)
 
-      const cached = this.collections[type]?.[hash]?.[slot(prefix)]
+      const cached = heldAt(this.collections, type, hash, prefix)
       if (!bypassCache && cached) {
-        const hydrate = (o: JsonApiResourceIdentifier) => this.resources[o.type]?.[o.id]?.[slot(prefix)]?.data
+        const hydrate = (o: JsonApiResourceIdentifier) => heldAt(this.resources, o.type, o.id, prefix)?.data
         const data = cached.data.map(hydrate)
         const included = cached.included ? cached.included.map(hydrate) : undefined
         if (data.every((o) => o) && (included || []).every((o) => o)) {
@@ -687,7 +707,7 @@ export const useDruxtStore = defineStore('druxt', {
      * const author = useDruxtStore().peekResource({ type: 'user--user', id, prefix: 'en' })
      */
     peekResource({ type, id, prefix }: { type: string, id: string, prefix?: string }): JsonApiResource | undefined {
-      return this.resources[type]?.[id]?.[slot(prefix)]?.data as JsonApiResource | undefined
+      return heldAt(this.resources, type, id, prefix)?.data as JsonApiResource | undefined
     },
 
     /**
@@ -706,7 +726,7 @@ export const useDruxtStore = defineStore('druxt', {
      * const denied = useDruxtStore().peekMeta({ type: 'node--recipe', id, prefix: 'en' })?.omitted?.resources
      */
     peekMeta({ type, id, prefix }: { type: string, id: string, prefix?: string }): Record<string, unknown> | undefined {
-      return this.resources[type]?.[id]?.[slot(prefix)]?.meta as Record<string, unknown> | undefined
+      return heldAt(this.resources, type, id, prefix)?.meta as Record<string, unknown> | undefined
     },
 
     /**
@@ -722,8 +742,8 @@ export const useDruxtStore = defineStore('druxt', {
      * const languages = useDruxtStore().peekResources({ type: 'configurable_language--configurable_language', prefix: 'en' })
      */
     peekResources({ type, prefix }: { type: string, prefix?: string }): JsonApiResource[] {
-      return Object.values(this.resources[type] || {})
-        .map((byPrefix) => (byPrefix[slot(prefix)] || Object.values(byPrefix)[0])?.data as JsonApiResource | undefined)
+      return Object.values(ownValue(this.resources, type) || {})
+        .map((byPrefix) => (ownValue(byPrefix, slot(prefix)) || Object.values(byPrefix)[0])?.data as JsonApiResource | undefined)
         .filter((resource): resource is JsonApiResource => !!resource)
     },
 
@@ -786,10 +806,9 @@ export const useDruxtStore = defineStore('druxt', {
       // There is no wait when the store already answers. There is none for the same query either: that request is
       // shared below as one request, its failure included.
       if (!bypassCache) {
-        const held = this.resources[type]?.[id]?.[slot(prefix)]
+        const held = heldAt(this.resources, type, id, prefix)
         const asked = queryObject.fields?.[type]
-        const holds = (key: string) => key in (held?.data.attributes || {}) || key in (held?.data.relationships || {})
-        const answered = !!held && (!!held._druxt_full || (typeof asked === 'string' && asked.split(',').filter(Boolean).every(holds)))
+        const answered = !!held && (!!held._druxt_full || (typeof asked === 'string' && asked.split(',').filter(Boolean).every((key) => hasField(held.data, key))))
         const { inFlight } = getRuntime(this)
         // The key of the request this read would send: beside a stored copy, that request asks only for the fields
         // the copy lacks.
@@ -801,14 +820,14 @@ export const useDruxtStore = defineStore('druxt', {
           if (pending.length) await Promise.allSettled(pending)
         }
       }
-      const existing = this.resources[type]?.[id]?.[slot(prefix)]
+      const existing = heldAt(this.resources, type, id, prefix)
       let storedResource: StoredResource | null = existing ? { ...existing } : null
 
       // The sub-includes a related resource can take. One relationship can hold several types, such as paragraphs,
       // and each takes only the includes its type has. The stored copy shows the relationships it has. A related
       // resource that was flushed has no stored copy, so its listed fields decide alone.
       const includeFor = (related: JsonApiResourceIdentifier, nested: string): string => {
-        const held = this.resources[related.type]?.[related.id]?.[slot(prefix)]
+        const held = heldAt(this.resources, related.type, related.id, prefix)
         const relationships = Object.keys(held?.data.relationships || {})
         return includesFor(nested, queryObject.fields?.[related.type], relationships)
       }
@@ -817,7 +836,7 @@ export const useDruxtStore = defineStore('druxt', {
       // those bring. With none, the response holds one type, so only that type's fieldset is sent.
       const relatedQuery = (related: JsonApiResourceIdentifier, nestedInclude: string): QueryObject => {
         if (nestedInclude) return { ...queryObject, include: nestedInclude }
-        const own = queryObject.fields?.[related.type]
+        const own = ownValue(queryObject.fields, related.type)
         const { fields: _fields, include: _include, ...rest } = queryObject
         return { ...rest, ...(own === undefined ? {} : { fields: { [related.type]: own } }) }
       }
@@ -830,8 +849,7 @@ export const useDruxtStore = defineStore('druxt', {
       // row once caused, sent a request for each, with includes their own types may not have.
       let included: JsonApiResource[] = []
       const askedFields = queryObject.fields?.[type]
-      const holdsField = (key: string) => key in (storedResource?.data.attributes || {}) || key in (storedResource?.data.relationships || {})
-      const answers = !!storedResource && (!!storedResource._druxt_full || (typeof askedFields === 'string' && askedFields.split(',').filter(Boolean).every(holdsField)))
+      const answers = !!storedResource && (!!storedResource._druxt_full || (typeof askedFields === 'string' && askedFields.split(',').filter(Boolean).every((key) => hasField(storedResource?.data, key))))
       if (include && storedResource && answers && !bypassCache) {
         const relationships = storedResource.data.relationships || {}
         const resources = await Promise.all(topIncludes(include)
@@ -845,7 +863,7 @@ export const useDruxtStore = defineStore('druxt', {
             // store does not hold.
             const denied = getRuntime(this).omitted.get(slot(prefix))
             const listed = new Set(((storedResource?.meta?.omitted as { resources?: Array<{ type: string, id?: string }> } | undefined)?.resources || []).map((o) => `${o.type}:${o.id}`))
-            const skipped = (o: JsonApiResourceIdentifier) => denied?.has(`${o.type}:${o.id}`) || (listed.has(`${o.type}:${o.id}`) && !this.resources[o.type]?.[o.id]?.[slot(prefix)])
+            const skipped = (o: JsonApiResourceIdentifier) => denied?.has(`${o.type}:${o.id}`) || (listed.has(`${o.type}:${o.id}`) && !heldAt(this.resources, o.type, o.id, prefix))
             return items.filter((o): o is JsonApiResourceIdentifier => typeof o === 'object' && !!o && o.id !== 'missing' && o.id !== 'virtual' && !skipped(o)).map((o) => this.getResource({
               id: o.id,
               prefix,
@@ -861,7 +879,7 @@ export const useDruxtStore = defineStore('druxt', {
         if (included.length) storedResource.included = included
         // A flush during that wait emptied the store. The copy then shows fields the store no longer holds, so the
         // read goes on as one of a resource that is not stored, and asks for every field.
-        if (!this.resources[type]?.[id]?.[slot(prefix)]) storedResource = null
+        if (!heldAt(this.resources, type, id, prefix)) storedResource = null
       }
 
       if (!bypassCache && storedResource?._druxt_full) {
@@ -909,11 +927,11 @@ export const useDruxtStore = defineStore('druxt', {
 
       // A flush during a read of only the missing fields emptied the store. The answer then lacks the fields the store
       // held, so the resource is read again, and that read asks for every field.
-      if (!error && storedResource && !bypassCache && typeof currentFields === 'string' && queryObject.fields?.[type] !== currentFields && since !== getRuntime(this).generation && !this.resources[type]?.[id]?.[slot(prefix)]) {
+      if (!error && storedResource && !bypassCache && typeof currentFields === 'string' && queryObject.fields?.[type] !== currentFields && since !== getRuntime(this).generation && !heldAt(this.resources, type, id, prefix)) {
         return this.getResource({ type, id, query: { ...queryObject, fields: { ...queryObject.fields, [type]: currentFields } }, prefix })
       }
 
-      const stored = this.resources[type]?.[id]?.[slot(prefix)]
+      const stored = heldAt(this.resources, type, id, prefix)
       // A read that a flush overtook is not stored. It is shaped as the store would hold it, without links.
       const fresh = resource?.data ? { data: withoutLinks(resource.data), ...(resource.meta ? { meta: storedMeta(resource as { meta?: Record<string, unknown> }, this.$druxt?.options?.endpoint) } : {}) } : undefined
       const result: Partial<StoredResource> & { error?: ResourceError } = { ...(since === getRuntime(this).generation && stored ? stored : fresh ?? stored) }
@@ -930,7 +948,7 @@ export const useDruxtStore = defineStore('druxt', {
         const named = new Map(included.filter((o) => o?.id).reverse().map((o) => [`${o.type}:${o.id}`, o]))
         result.included = Array.from(new Set(included.filter((o) => o?.id).map((o) => `${o.type}:${o.id}`)))
           .map((key) => named.get(key)!)
-          .map((o) => (overtaken ? undefined : this.resources[o.type]?.[o.id]?.[slot(prefix)]?.data as JsonApiResource | undefined) ?? withoutLinks(o))
+          .map((o) => (overtaken ? undefined : heldAt(this.resources, o.type, o.id, prefix)?.data as JsonApiResource | undefined) ?? withoutLinks(o))
       }
 
       if (error) result.error = error
