@@ -283,7 +283,7 @@ class Schema {
     const omitted = (overrides?.meta as { omitted?: unknown } | undefined)?.omitted
     if (!omitted || overrides?.data.length || warnedOverrides.has(this.resourceType)) return
     warnedOverrides.add(this.resourceType)
-    this.druxtSchema.druxt.log?.warn(`DRUXT_E02002: The build could not read the base field overrides of ${this.resourceType}, so its base fields keep Drupal's default labels, such as Title where the bundle says otherwise. Give the role of the build's credentials (DRUXT_BUILD_AUTH_CLIENT_ID and DRUXT_BUILD_AUTH_CLIENT_SECRET, or druxt.build.auth) the "administer ${this.config.entityType} fields" permission, or the Druxt Drupal module's "access druxt resources" once it grants the overrides, and rebuild.`)
+    this.druxtSchema.druxt.log?.warn(`DRUXT_E02002: The build could not read the base field overrides of ${this.resourceType}, so its base fields keep Drupal's default labels, such as Title where the bundle says otherwise. Give the role of the build's credentials (DRUXT_BUILD_CLIENT_ID and DRUXT_BUILD_CLIENT_SECRET, or druxt.build.auth) the "administer ${this.config.entityType} fields" permission, or the Druxt Drupal module's "access druxt resources" once it grants the overrides, and rebuild.`)
   }
 
   /**
@@ -392,7 +392,7 @@ class Schema {
       if (settings) for (const field of moderated) field.settings.workflow = shared
       else if (!warnedWorkflows.has(this.resourceType)) {
         warnedWorkflows.add(this.resourceType)
-        this.druxtSchema.druxt.log?.warn(`DRUXT_E04007: The build could not read the workflow that moderates ${this.resourceType}, so its moderation state widget is a text input for an editor who can't read it either. Give the role of the build's credentials (DRUXT_BUILD_AUTH_CLIENT_ID and DRUXT_BUILD_AUTH_CLIENT_SECRET, or druxt.build.auth) the "administer workflows" permission, and rebuild.`)
+        this.druxtSchema.druxt.log?.warn(`DRUXT_E04007: The build could not read the workflow that moderates ${this.resourceType}, so its moderation state widget is a text input for an editor who can't read it either. Give the role of the build's credentials (DRUXT_BUILD_CLIENT_ID and DRUXT_BUILD_CLIENT_SECRET, or druxt.build.auth) the "administer workflows" permission, and rebuild.`)
       }
     }
 

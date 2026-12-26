@@ -1,7 +1,10 @@
 import { defineNitroPlugin, useStorage } from 'nitropack/runtime'
 import { useRuntimeConfig } from '#imports'
+import { normalEndpoint } from '@druxt/client'
 import type { DruxtDecoupledSettingsOptions } from '../../utils/decoupled-settings'
-import { druxtSettingsFromDecoupled } from '../../utils/decoupled-settings'
+import { DRUXT_SETTINGS_ASSET_NAMES, DRUXT_SETTINGS_ASSETS_PATH, druxtSettingsFromDecoupled } from '../../utils/decoupled-settings'
+import { drupalSettingsStorageKey } from '../../utils/drupal-settings'
+import type { DrupalSettingsTiers } from '../../utils/drupal-settings'
 import { useDruxtServerClient } from '../client'
 import { serverAuthConfig } from '../signIn'
 import type { DruxtPrivateConfig } from '../../types'
@@ -18,7 +21,8 @@ import { storeDrupalSettings } from '../storage'
  * site's config has them. A refused reader and a Drupal that does not answer are warnings. Nothing stops the server.
  *
  * When a later read finds no settings, or is refused, what an earlier read stored is dropped. When Drupal does not
- * answer, the last values stay.
+ * answer, the last values stay. A logo or favicon stored on the asset route goes back to its URL on Drupal first when
+ * this build serves no asset route, so a storage that outlives a restart never links a route that is gone.
  */
 export default defineNitroPlugin(async (nitroApp) => {
   const config = useRuntimeConfig()
@@ -42,10 +46,38 @@ export default defineNitroPlugin(async (nitroApp) => {
     await storage.removeItem(DRUXT_SETTINGS_ASSETS_KEY)
   }
 
+  // A static build has no server for the asset route. With `static.files` the build copies the two files to the
+  // route's paths. Without it, their URLs point at Drupal.
+  const proxyAssets = options.assets !== false && (!druxt?.staticBuild || !!druxt.staticFiles)
+
+  // Points a logo or favicon an earlier run stored on the asset route back at Drupal, from the files' URLs stored with
+  // it. One with no URL is dropped. The other settings stay.
+  const pointAssetsAtDrupal = async (): Promise<void> => {
+    const storage = useStorage('druxt')
+    const assets = await storage.getItem<Record<string, string>>(DRUXT_SETTINGS_ASSETS_KEY)
+    if (!assets || typeof assets !== 'object' || !Object.keys(assets).length) return
+    const stored = await storage.getItem<DrupalSettingsTiers>(drupalSettingsStorageKey('default'))
+    const site = stored?.public?.site
+    if (site && typeof site === 'object') {
+      const next: Record<string, unknown> = { ...site }
+      for (const name of DRUXT_SETTINGS_ASSET_NAMES) {
+        const value = next[name]
+        if (typeof value !== 'string' || !value.startsWith(`${DRUXT_SETTINGS_ASSETS_PATH}/`)) continue
+        const url = Object.hasOwn(assets, name) ? assets[name] : undefined
+        if (typeof url === 'string' && url) next[name] = url
+        else delete next[name]
+      }
+      await storeDrupalSettings('default', { public: { ...stored!.public, site: next } })
+    }
+    // The key stays, so the tiers are still known to be this plugin's.
+    await storage.setItem(DRUXT_SETTINGS_ASSETS_KEY, {})
+  }
+
   const read = async (): Promise<void> => {
     try {
       const client = await useDruxtServerClient()
-      const answer = await readDecoupledSettings(client as never, { consumerId, endpoint: druxt?.endpoint })
+      // The endpoint can be set at runtime, as it is typed. It is read in the one spelling the build writes.
+      const answer = await readDecoupledSettings(client as never, { consumerId, endpoint: normalEndpoint(druxt?.endpoint) })
       if (answer.status !== 'read') {
         if (answer.status === 'missing') log('info', 'Drupal publishes no decoupled settings, so the site\'s settings come from nuxt.config alone. The decoupled_settings Drupal module publishes them. Set `druxt.decoupledSettings: false` to skip the read.')
         else if (answer.status === 'refused') log('warn', 'Drupal refused the reader the decoupled settings, so the site\'s settings come from nuxt.config alone. Grant the role of the build\'s credentials, or the anonymous role, the "read decoupled settings" permission.')
@@ -54,9 +86,7 @@ export default defineNitroPlugin(async (nitroApp) => {
         if (answer.status !== 'unreachable') await forget()
         return
       }
-      // A static build has no server for the asset route. With `static.files` the build copies the two files to the
-      // route's paths. Without it, their URLs point at Drupal.
-      const tiers = druxtSettingsFromDecoupled(answer.document, { baseUrl: druxt?.baseUrl || '', proxyAssets: options.assets !== false && (!druxt?.staticBuild || !!druxt.staticFiles), publish: options.public })
+      const tiers = druxtSettingsFromDecoupled(answer.document, { baseUrl: druxt?.baseUrl || '', proxyAssets, publish: options.public })
       const storage = useStorage('druxt')
       const assets = await storage.getItem(DRUXT_SETTINGS_ASSETS_KEY)
       await storage.setItem(DRUXT_SETTINGS_ASSETS_KEY, tiers.assets)
@@ -89,6 +119,11 @@ export default defineNitroPlugin(async (nitroApp) => {
     return next
   }
 
+  if (!proxyAssets) {
+    await pointAssetsAtDrupal().catch((error: unknown) => {
+      log('warn', `The stored logo and favicon could not be pointed back at Drupal: ${(error as Error)?.message || error}`)
+    })
+  }
   await refresh()
   // A Druxt cache clear reads them again, so a change in Drupal reaches the site without a restart.
   nitroApp.hooks.hook('druxt:cache:clear', refresh)

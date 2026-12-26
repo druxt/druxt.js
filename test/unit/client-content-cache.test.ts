@@ -79,10 +79,20 @@ describe('the content cache', () => {
     const { data } = await reader.get(page)
     expect(fetches()).toBe(1)
     expect(reader.cacheLifetime(data)).toBe(200)
+    // Anything that is no document this client read has none.
+    expect([{}, null, undefined, 'text'].map((other) => reader.cacheLifetime(other))).toEqual([0, 0, 0, 0])
     // Past Drupal's max-age the entry is gone.
     now.mockReturnValue(1000 + 301 * 1000)
     await client().get(page)
     expect(fetches()).toBe(2)
+  })
+
+  it('reports a fresh document\'s whole lifetime, and 0 for one Drupal sent with no Cache-Control', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000)
+    const reader = client()
+    expect(reader.cacheLifetime((await reader.get(page)).data)).toBe(300)
+    const uncached = client(drupal({ headers: {} }))
+    expect(uncached.cacheLifetime((await uncached.get(page, { bypassCache: true })).data)).toBe(0)
   })
 
   it('reports the time a stored document is kept for, when cache.ttl is less than Drupal\'s max-age', async () => {
@@ -97,6 +107,55 @@ describe('the content cache', () => {
     // A client that keeps nothing still reads Drupal's own headers.
     const plain = client(drupal(), false)
     expect(plain.cacheLifetime((await plain.get(page)).data)).toBe(300)
+  })
+
+  // The server cache is a shared cache: `s-maxage` is its limit, and the time a cache in front of Drupal held the
+  // response, the `Age` header, has already gone by.
+  it('keeps a response for its s-maxage before its max-age, less the Age it came with', async () => {
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValue(1000)
+    const aged = () => client(drupal({ headers: { 'cache-control': 'public, max-age=300, s-maxage=60', 'age': '50' } }))
+    await aged().get(page)
+    // Ten of the sixty seconds are left.
+    now.mockReturnValue(1000 + 9 * 1000)
+    await aged().get(page)
+    expect(fetches()).toBe(1)
+    now.mockReturnValue(1000 + 11 * 1000)
+    await aged().get(page)
+    expect(fetches()).toBe(2)
+  })
+
+  it('never keeps a response past Drupal\'s max-age, however long cache.ttl is', async () => {
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValue(1000)
+    const long = { content: true, ttl: 3600 }
+    const { data } = await client(drupal(), long).get(page)
+    expect(client(drupal(), long).cacheLifetime(data)).toBe(300)
+    now.mockReturnValue(1000 + 299 * 1000)
+    await client(drupal(), long).get(page)
+    expect(fetches()).toBe(1)
+    now.mockReturnValue(1000 + 301 * 1000)
+    await client(drupal(), long).get(page)
+    expect(fetches()).toBe(2)
+  })
+
+  it.each(['must-revalidate, no-cache, private', 'private, max-age=300', 'no-store', 'public, max-age=0', undefined])('does not keep a response with the Cache-Control %j', async (header) => {
+    const answer = () => drupal({ headers: header ? { 'cache-control': header } : {} })
+    await client(answer()).get(page)
+    await client(answer()).get(page)
+    expect(fetches()).toBe(2)
+  })
+
+  it('keeps nothing with a cache.ttl of 0, the index included', async () => {
+    const off = { content: true, ttl: 0 }
+    await client(drupal(), off).getResource('node--page', uuid)
+    await client(drupal(), off).getResource('node--page', uuid)
+    expect(fetches()).toBe(2)
+    expect(fetches('/jsonapi')).toBe(2)
+    // Nothing was kept for a client with the cache on to read either.
+    await client().getResource('node--page', uuid)
+    expect(fetches()).toBe(3)
+    expect(fetches('/jsonapi')).toBe(3)
   })
 
   it('keeps a credentialed client out: a token, a session cookie, Druxt\'s own token cookie, or credentials on the request', async () => {
@@ -170,6 +229,37 @@ describe('the content cache', () => {
     expect(fetches()).toBe(4)
   })
 
+  // 1.x handed `params` to Axios, which wrote them into the URL the cache keeps an answer under.
+  it('keeps one answer for each URL a request\'s params make, and a bypass refreshes it', async () => {
+    const asked: string[] = []
+    const answer = drupal()
+    const fetch: DruxtFetch = (input, init) => {
+      const url = new URL(String(input))
+      asked.push(`${url.pathname}${url.search}`)
+      return answer(input, init)
+    }
+    for (const params of [{ include: 'uid' }, { include: 'uid' }, { include: 'field_image' }, undefined]) await client(fetch).get(page, params && { params })
+    expect(asked).toEqual([`${page}?include=uid`, `${page}?include=field_image`, page])
+    const fresh = await client(fetch).get<{ data: { attributes: { sent: number } } }>(page, { params: { include: 'uid' }, bypassCache: true })
+    expect(asked).toHaveLength(4)
+    const read = await client(fetch).get<{ data: { attributes: { sent: number } } }>(page, { params: { include: 'uid' } })
+    expect(asked).toHaveLength(4)
+    expect(read.data.data.attributes.sent).toBe(fresh.data.data.attributes.sent)
+  })
+
+  // 1.x kept a request with Axios's `auth` or a binary `responseType` out of the cache. The client reads neither
+  // option, and such a request still goes to Drupal every time.
+  it('never reads or stores for a request with an option the client does not read', async () => {
+    const logger = { info: vi.fn(), warn: vi.fn() }
+    await client().get(page)
+    for (const options of [{ auth: { username: 'editor', password: 'secret' } }, { responseType: 'arraybuffer' }]) {
+      await client(drupal(), { content: true }, { logger }).get(page, options as never)
+      await client(drupal(), { content: true }, { logger }).get(page, options as never)
+    }
+    expect(fetches()).toBe(5)
+    expect(logger.warn).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps a client\'s entries apart from a client with other headers', async () => {
     // A Drupal that answers in the language the request asks for, with no Vary to say so.
     const localized: DruxtFetch = async (input, init = {}) => {
@@ -185,6 +275,32 @@ describe('the content cache', () => {
     expect(plain.data).toMatchObject({ data: { attributes: { lang: 'en' } } })
     const again = client(localized, { content: true }, { headers: { 'Accept-Language': 'es' } })
     expect((await again.get(page)).data).toMatchObject({ data: { attributes: { lang: 'es' } } })
+    expect(fetches()).toBe(2)
+  })
+
+  // Drupal varies by Cookie. A request the cache reads has no session, and no other cookie changes Drupal's answer.
+  it('shares an answer between clients whose Cookie headers hold no session, as 1.x did', async () => {
+    const varied = () => drupal({ headers: { ...PUBLIC, vary: 'Cookie, X-Consumer-ID' } })
+    const visitor = (cookie?: string, cache: Record<string, unknown> = { content: true }) => client(varied(), cache, cookie ? { headers: { Cookie: cookie } } : {})
+    await visitor('_ga=1').get(page)
+    await visitor('_ga=2').get(page)
+    await visitor().get(page)
+    expect(fetches()).toBe(1)
+    // A session keeps a client out, with or without other cookies beside it.
+    await visitor('_ga=3; SESSabc123=x').get(page)
+    await visitor('SSESSabc123=x').get(page)
+    expect(fetches()).toBe(3)
+    // Under a proxy's own name for the session cookie, Drupal's name is one more cookie that parts nothing.
+    const renamed = { content: true, sessionCookie: 'site_session' }
+    await visitor('SESSabc123=x', renamed).get(page)
+    expect(fetches()).toBe(3)
+    await visitor('site_session=x', renamed).get(page)
+    expect(fetches()).toBe(4)
+  })
+
+  it('keeps an answer for each Cookie header a client sends when cache.vary names Cookie', async () => {
+    const cookies = { content: true, vary: ['Cookie'] }
+    for (const language of ['en', 'es', 'en']) await client(drupal(), cookies, { headers: { cookie: `language=${language}` } }).get(page)
     expect(fetches()).toBe(2)
   })
 

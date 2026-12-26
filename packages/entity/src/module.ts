@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative } from 'node:path'
-import { addComponent, addImports, addPlugin, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, updateTemplates, useLogger } from '@nuxt/kit'
+import { addComponent, addImports, addPlugin, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, resolvePath, updateTemplates, useLogger } from '@nuxt/kit'
 import type { DruxtWrapperFields } from '@druxt/core/fields'
-import { getLanguages } from '@druxt/core'
+import { getLanguages, optionLanguages } from '@druxt/core'
 import type { DruxtLanguage, DruxtOptions } from '@druxt/core'
-import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE } from '@druxt/core/kit'
+import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE, installDruxtModule } from '@druxt/core/kit'
 import type { DruxtEntitySettings } from './runtime/types'
 import { DRUXT_LABEL_FORMATTERS } from './runtime/field'
 import { scanWrapperFields } from './utils/scan'
@@ -35,19 +35,24 @@ export default defineNuxtModule({
     name: '@druxt/entity',
   },
 
-  async setup(_options, nuxt) {
+  async setup(options, nuxt) {
     const { resolve } = createResolver(import.meta.url)
 
     // Read through a plain type, because Nuxt types `druxt` from whichever app was prepared.
     const nuxtOptions = nuxt.options as unknown as { druxt?: DruxtOptions & { entity?: DruxtEntityModuleOptions } }
     // Core, installed below, requires the baseUrl.
     nuxtOptions.druxt = nuxtOptions.druxt || {} as DruxtOptions
+    // Options given with the module entry, as `['@druxt/entity', { query }]`, are `druxt.entity`'s too. As in 1.x, one
+    // given there wins over the same key under `druxt.entity`, and a `baseUrl` is used when the site sets none.
+    const { baseUrl, ...inline } = options as DruxtEntityModuleOptions & { baseUrl?: string }
+    if (baseUrl && !nuxtOptions.druxt.baseUrl) nuxtOptions.druxt.baseUrl = baseUrl
+    if (Object.keys(inline).length) nuxtOptions.druxt.entity = { ...nuxtOptions.druxt.entity, ...inline }
     // The site's own options. The defaults are resolved below Drupal's settings, so either can change them.
     const own = nuxtOptions.druxt.entity
     addDruxtDefaults(nuxt, { entity: { query: {}, label: true, labelFormatters: [...DRUXT_LABEL_FORMATTERS], formatters: {}, headingIds: true } })
 
     for (const name of ['@druxt/core', '@druxt/schema', '@druxt/router']) {
-      if (!hasNuxtModule(name)) await installModule(name)
+      await installDruxtModule(nuxt, name)
     }
     // Only the site's own options are written, because core may have read them already.
     const publicConfig = nuxt.options.runtimeConfig.public as Record<string, Record<string, unknown>>
@@ -94,9 +99,9 @@ export default defineNuxtModule({
     }
     const ownedByDruxt = (file: string): boolean => !!packageOf(dirname(file))?.startsWith('@druxt/')
     let wrapperFields: Record<string, DruxtWrapperFields> = {}
-    // The scanned files, by path, with the wrapper each is a file of and what it reads. A change in development scans
-    // the one file again.
-    let scanned: Record<string, { name: string, read: DruxtWrapperFields }> = {}
+    // The scanned files, by path, with the wrappers each is a file of and what it reads. A file can be registered under
+    // more than one name. A change in development scans the one file again.
+    let scanned: Record<string, { names: Set<string>, read: DruxtWrapperFields }> = {}
     const scan = (file: string): DruxtWrapperFields => {
       try {
         return scanWrapperFields(readFileSync(file, 'utf8'))
@@ -110,7 +115,7 @@ export default defineNuxtModule({
     // A name with a file the scan does not read reads every field.
     let unread = new Set<string>()
     const merge = (name: string): void => {
-      const reads = Object.values(scanned).filter((entry) => entry.name === name).map((entry) => entry.read)
+      const reads = Object.values(scanned).filter((entry) => entry.names.has(name)).map((entry) => entry.read)
       wrapperFields[name] = unread.has(name) || reads.includes('*') ? '*' : [...new Set(reads.flat())].sort()
     }
     // Nuxt calls components:extend from its app:templates hook, inside an app generation that writes the templates
@@ -126,7 +131,8 @@ export default defineNuxtModule({
         if (!component.pascalName.startsWith('Druxt') || !file || ownedByDruxt(file)) continue
         names.add(component.pascalName)
         if (file.includes('node_modules') || relative(nuxt.options.rootDir, file).startsWith('..')) unread.add(component.pascalName)
-        else scanned[file] = { name: component.pascalName, read: scan(file) }
+        else if (scanned[file]) scanned[file].names.add(component.pascalName)
+        else scanned[file] = { names: new Set([component.pascalName]), read: scan(file) }
       }
       for (const name of names) merge(name)
     })
@@ -141,7 +147,7 @@ export default defineNuxtModule({
       const entry = scanned[file]
       if (event !== 'change' || !entry) return
       entry.read = scan(file)
-      merge(entry.name)
+      for (const name of entry.names) merge(name)
       await updateTemplates({ filter: (template) => template.filename === 'druxt/wrapper-fields.mjs' })
     })
     addTypeTemplate({
@@ -172,7 +178,9 @@ export default defineNuxtModule({
           try {
             languages = await getLanguages(nuxtOptions.druxt!)
           } catch (error) {
-            useLogger('druxt-entity').warn(`The site's languages could not be read, so the date format route answers only for no prefix: ${(error as Error)?.message || error}`)
+            // The languages `druxt.prefixes` sets, as the core module and the client have them.
+            languages = optionLanguages(nuxtOptions.druxt!)
+            useLogger('druxt-entity').warn(`The site's languages could not be read, so the date format route answers only for ${languages.some((language) => language.prefix) ? 'the prefixes druxt.prefixes sets, and' : ''} no prefix: ${(error as Error)?.message || error}`)
           }
         }
         return [

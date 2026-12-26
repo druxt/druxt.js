@@ -307,8 +307,10 @@ export function scanWrapperFields(source: string): DruxtWrapperFields {
     // The binding's keys as written, with any quoted key.
     const from = match.index + match[0].indexOf('{') + 1
     const keys = source.slice(from, from + match[1]!.length)
-    // A key that is renamed, quoted or not, a computed key and a rest binding are not followed.
-    if (/\b(?:entity|model|related|loadRelated)['"`]?\s*:|\.\.\.|\[/.test(keys)) return '*'
+    // A key that is renamed, quoted or not, a computed key and a rest binding are not followed. A comment can stand
+    // between a key and its colon, so the keys are read without their comments.
+    const bare = keys.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
+    if (/\b(?:entity|model|related|loadRelated)['"`]?\s*:|\.\.\.|\[/.test(bare)) return '*'
     covered.push([match.index, match.index + match[0].length])
     helpers ||= /\b(?:related|loadRelated)\b/.test(keys)
   }

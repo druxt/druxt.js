@@ -12,7 +12,7 @@ import type { DruxtEntitySettings } from '../types'
  * It loads the display's schema and the entity, under the URL's language prefix. Then it renders the most specific
  * wrapper component, or each field in the display's order through DruxtField.
  *
- * - A v-model value renders without a request.
+ * - A v-model value renders without a request. When the parent stops giving one, the entity is loaded by its `uuid`.
  * - An entity Drupal denies or does not have renders the module's error.
  * - A resource type with no schema, such as `file--file`, renders nothing of its own. Its wrapper or template renders
  *   it.
@@ -44,6 +44,9 @@ import type { DruxtEntitySettings } from '../types'
  *
  * The author and the date are not rendered. Drupal adds them outside the display, so the schema does not carry them.
  * A wrapper renders them from `entity`.
+ *
+ * A template ref to the component has `dirty`, which says whether the entity holds unsaved edits. It is `false` for
+ * an entity given through v-model, whose edits are the parent's.
  *
  * The wrapper's root carries `druxt-entity`, with `druxt-entity--<mode>` and `druxt-entity--<type>` in kebab case,
  * such as `druxt-entity--teaser` and `druxt-entity--node--recipe`.
@@ -116,7 +119,11 @@ export default defineComponent({
     uuid: { type: String, default: undefined },
     /** The Drupal display mode, such as `teaser`. A mode with no display uses `default`. */
     mode: { type: String, default: 'default' },
-    /** The Drupal display schema type, `view` or `form`. `view` when not set. */
+    /**
+     * The Drupal display schema type, `view` or `form`. `view` when not set.
+     *
+     * An edit made in one stays when the type changes, so a flip to `view` previews the unsaved edits.
+     */
     schemaType: { type: String, default: undefined },
     /**
      * Settings merged over `druxt.entity` and the wrapper's `druxt` settings.
@@ -161,10 +168,12 @@ export default defineComponent({
   // Spread into a new array, because Vue types `emits` as a mutable array.
   emits: [...druxtModuleEmits],
 
-  setup: (props) => {
+  setup: (props, { expose }) => {
     const classes = useDruxtClasses()
     const anchors = useDruxtAnchors()
     const contract = entityContract({ props })
+    // What a template ref reads: `dirty`, for a page's unsaved changes notice, as in 1.x.
+    expose({ dirty: contract.dirty })
     const editable = withEditControls(contract, {
       editing: () => props.editing,
       target: () => {

@@ -37,6 +37,44 @@ describe('DruxtSchema', () => {
     expect(await schema.getResources('field_config--field_config', {})).toBeUndefined()
     expect(calls.map((call) => call.url)).toEqual([`${BASE_URL}/jsonapi`])
   })
+
+  // The client refuses an empty base URL too, so the generator is given a client here.
+  it('needs a base URL, with a client of its own or one it is given', () => {
+    const { druxtSchema } = schemaFor()
+    expect(() => new DruxtSchema('')).toThrow('The \'baseUrl\' parameter is required.')
+    expect(() => new DruxtSchema('', { druxtClient: druxtSchema.druxt })).toThrow('The \'baseUrl\' parameter is required.')
+    expect(new DruxtSchema(BASE_URL)).toBeInstanceOf(DruxtSchema)
+  })
+
+  it('reads the displays again after a read that failed, and does not keep the failure', async () => {
+    let down = true
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['node--article', 'entity_view_display--entity_view_display']),
+      'GET /jsonapi/entity_view_display/entity_view_display': () => (down ? json({ errors: [{ status: '500', title: 'Internal Server Error' }] }, 500) : json(displays('view', [display('node', 'article', 'default')]))),
+    })
+    const druxtSchema = new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) })
+    await expect(druxtSchema.getDisplayIds()).rejects.toThrow('500')
+    down = false
+    expect([...(await druxtSchema.getDisplayIds())]).toEqual(['node--article--default--view'])
+  })
+})
+
+describe('Schema', () => {
+  const preloaded = { type: 'entity_view_display--entity_view_display', id: 'd1', attributes: { status: true, content: {} } }
+
+  it('keeps a preloaded resource under its resource type', () => {
+    const { druxtSchema } = schemaFor()
+    const schema = new Schema({ entityType: 'node', bundle: 'page' }, { druxtSchema, data: preloaded })
+    expect(schema.data).toStrictEqual({ 'entity_view_display--entity_view_display': preloaded })
+    expect(new Schema({ entityType: 'node', bundle: 'page' }, { druxtSchema }).data).toStrictEqual({})
+  })
+
+  it('answers a preloaded resource before it asks Drupal', async () => {
+    const { calls, druxtSchema } = schemaFor(['node--page', 'entity_view_display--entity_view_display'])
+    const schema = new Schema({ entityType: 'node', bundle: 'page' }, { druxtSchema, data: preloaded })
+    expect(await schema.getResources('entity_view_display--entity_view_display', { 'filter[drupal_internal__id]': 'node.page.default' })).toBe(preloaded)
+    expect(calls).toEqual([])
+  })
 })
 
 describe('DruxtSchema.getSchemaById()', () => {
@@ -85,6 +123,13 @@ describe('DruxtSchema.getSchemaById()', () => {
     const { calls, druxtSchema } = site(['node--page'])
     expect(await druxtSchema.getSchemaById('node--article--default--view')).toBeUndefined()
     expect(requested(calls).filter((r) => r.includes('field_config'))).toEqual([])
+  })
+
+  // An environment variable gives the server its filter as one string.
+  it('takes a filter that is one pattern, not a list, as a list of that pattern', async () => {
+    expect((await site('node--article--default' as never).druxtSchema.getSchemaById('node--article--default--view'))?.id).toBe('node--article--default--view')
+    expect(await site('node--page' as never).druxtSchema.getSchemaById('node--article--default--view')).toBeUndefined()
+    expect(new DruxtSchema(BASE_URL, { schema: { filter: /--form$/ as never } }).options.schema.filter).toEqual([/--form$/])
   })
 
   it('records the ids of the displays the filter excluded, apart from the schemas it built', async () => {
@@ -211,6 +256,7 @@ describe('view schemas', () => {
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('node--article')
     expect(warnings[0]).toContain('administer node fields')
+    expect(warnings[0]).toContain('DRUXT_BUILD_CLIENT_ID and DRUXT_BUILD_CLIENT_SECRET')
   })
 
   it('still build, with no storage, when Drupal does not list field storage', async () => {
@@ -242,6 +288,28 @@ describe('DruxtSchema under a language prefix', () => {
     expect(requested(calls).every((r) => r.startsWith('GET /es/jsonapi'))).toBe(true)
     const { schemas: base } = await new DruxtSchema(BASE_URL, { druxtClient }).get()
     expect(base['node--article--default--view']!.fields[0]!.label.text).toBe('Tags')
+  })
+
+  // druxt-schema 0.13.0 read a language's labels for `getSchemaById(id, { langcode })` under the prefix the site
+  // serves that language at, which needn't be its langcode.
+  it('reads a langcode\'s schema under the prefix the site serves the language at, for getSchemaById()', async () => {
+    const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
+    const field = (label: string) => ({ data: [{ type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_prep_time', label, settings: {} } }] })
+    const recipe = { ...display('node', 'recipe', 'default', true), attributes: { ...display('node', 'recipe', 'default', true).attributes, content: { field_prep_time: { type: 'number_integer', label: 'above', weight: 0, settings: {} } } } }
+    const routes = (prefix: string, label: string) => ({
+      [`GET ${prefix}/jsonapi`]: index(prefix, ['node--recipe', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+      [`GET ${prefix}/jsonapi/entity_view_display/entity_view_display?` + q({ sort: 'drupal_internal__id' })]: displays('view', [recipe]),
+      [`GET ${prefix}/jsonapi/entity_view_display/entity_view_display?` + q({ 'filter[drupal_internal__id]': 'node.recipe.default' })]: displays('view', [recipe]),
+      [`GET ${prefix}/jsonapi/field_config/field_config?` + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'recipe' })]: field(label),
+    })
+    const { fetch, calls } = drupal({ ...routes('', 'Preparation time'), ...routes('/spanish', 'Tiempo de preparación') })
+    const druxtSchema = new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {}, prefixes: { en: '', es: 'spanish' } }) })
+    expect(await druxtSchema.getSchemaById('node--recipe--default--view', { langcode: 'es' })).toMatchObject({ fields: [{ label: { text: 'Tiempo de preparación' } }] })
+    expect(requested(calls).every((r) => r.startsWith('GET /spanish/jsonapi'))).toBe(true)
+    calls.length = 0
+    expect(await druxtSchema.getSchemaById('node--recipe--default--view')).toMatchObject({ fields: [{ label: { text: 'Preparation time' } }] })
+    expect(await druxtSchema.getSchemaById('node--recipe--default--view', { langcode: 'en' })).toMatchObject({ fields: [{ label: { text: 'Preparation time' } }] })
+    expect(requested(calls).filter((r) => r.startsWith('GET /spanish'))).toEqual([])
   })
 })
 
@@ -317,7 +385,9 @@ describe('a bundle with no stored view display', () => {
     const warn = vi.fn()
     druxtClient.log = { ...druxtClient.log, warn } as typeof druxtClient.log
     expect([...(await new DruxtSchema(BASE_URL, { druxtClient }).getDisplayIds())]).toEqual(['taxonomy_term--topics--default--form'])
-    expect(warn.mock.calls.filter(([message]) => String(message).startsWith('DRUXT_E02003: Drupal omitted some of the view displays'))).toHaveLength(1)
+    const omitted = warn.mock.calls.map(([message]) => String(message)).filter((message) => message.startsWith('DRUXT_E02003: Drupal omitted some of the view displays'))
+    expect(omitted).toHaveLength(1)
+    expect(omitted[0]).toContain('DRUXT_BUILD_CLIENT_ID and DRUXT_BUILD_CLIENT_SECRET')
   })
 
   it('leaves a display it could not generate out of the schemas, so every id listed has a schema', async () => {
@@ -499,7 +569,9 @@ describe('a form display with a moderation state', () => {
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toMatch(/^DRUXT_E04007: .*node--article/)
     expect(warnings[0]).toContain('"administer workflows"')
-    expect(warnings[0]).toContain('DRUXT_BUILD_AUTH_CLIENT_ID')
+    // The variables the build reads, `DRUXT_BUILD_CLIENT_ID` and `DRUXT_BUILD_CLIENT_SECRET`.
+    expect(warnings[0]).toContain('DRUXT_BUILD_CLIENT_ID and DRUXT_BUILD_CLIENT_SECRET')
+    expect(warnings[0]).not.toContain('DRUXT_BUILD_AUTH_')
   })
 })
 

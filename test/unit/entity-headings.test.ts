@@ -160,6 +160,26 @@ describe('a heading subtree', () => {
     expect(tree.markup['node--page:p2']).toEqual({ body: ['<h2 id="method-1">Method</h2>'] })
   })
 
+  // A formatter Druxt does not know, on a relationship whose bundles are all open, renders its targets inside.
+  it('walks a reference a formatter Druxt does not know renders, though its target bundles are unrestricted', async () => {
+    const open = { type: 'node--page', id: 'p3', attributes: {}, relationships: { field_related: { data: [{ type: 'paragraph--text', id: 's2' }] } } }
+    const openView = { fields: [{ id: 'field_related', type: 'contrib_formatter', settings: { display: {}, storage: { target_type: 'paragraph' } } }] }
+    const entries = await headingSubtree(open as never, openView as never, { find, read })
+    expect(entries.map((entry) => entry.id)).toEqual(['p3', 's2'])
+  })
+
+  // Two fields reference one entity. The first renders it in a display the build left out, the second in `default`.
+  it('lists an entity at the first reference whose display can be read', async () => {
+    const twice = { type: 'node--page', id: 'p4', attributes: {}, relationships: { field_a: { data: { type: 'paragraph--text', id: 's2' } }, field_b: { data: { type: 'paragraph--text', id: 's2' } } } }
+    const twiceView = { fields: [reference('field_a', 'entity_reference_entity_view', 'paragraph', 'excluded'), reference('field_b', 'entity_reference_entity_view', 'paragraph')] }
+    const byMode = async (type: string, mode: string) => (mode === 'excluded' ? undefined : sectionView) as never
+    const entries = await headingSubtree(twice as never, twiceView as never, { find, read: byMode })
+    expect(entries).toEqual([
+      { type: 'node--page', id: 'p4', schema: '' },
+      { type: 'paragraph--text', id: 's2', schema: 'paragraph--text--default--view', parent: 'node--page:p4', field: 'field_b' },
+    ])
+  })
+
   it('seeds entityHeadings() with ids already taken', () => {
     expect(entityHeadings(page, pageView as never, { used: new Set(['intro']) }).headings[0]!.id).toBe('intro-1')
   })

@@ -41,11 +41,14 @@
     "consola": "^3.4.2",
     "defu": "^6.1.4",
     "drupal-jsonapi-params": "^2.3.2",
-    "h3": "^1.15.11",
-    "pinia": "^4.0.3"
+    "h3": "^1.15.11"
   },
   "peerDependencies": {
-    "nuxt": "^4.4.4"
+    "nuxt": "^4.4.4",
+    "pinia": "^4.0.3"
+  },
+  "devDependencies": {
+    "pinia": "^4.0.3"
   },
   "repository": {
     "type": "git",

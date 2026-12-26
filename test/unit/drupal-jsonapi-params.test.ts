@@ -70,6 +70,17 @@ describe('getDrupalJsonApiParams()', () => {
     expect(odd['filter[tags][]']).toBe('a')
   })
 
+  it('joins a flat key and a nested one under one branch, whichever comes first', () => {
+    const both = { filter: { c: { condition: { path: 'status', value: '1' } } } }
+    expect(getDrupalJsonApiParams({ 'filter': { c: { condition: { value: '1' } } }, 'filter[c][condition][path]': 'status' }).getQueryObject()).toMatchObject(both)
+    expect(getDrupalJsonApiParams({ 'filter[c][condition][path]': 'status', 'filter': { c: { condition: { value: '1' } } } }).getQueryObject()).toMatchObject(both)
+    expect(getDrupalJsonApiParams({ 'filter[c][condition][path]': 'status', 'filter[d][value]': '2', 'filter': { c: { condition: { value: '1' } }, e: '3' } }).getQueryObject())
+      .toMatchObject({ filter: { c: { condition: { path: 'status', value: '1' } }, d: { value: '2' }, e: '3' } })
+    const query = { 'filter[c][condition][path]': 'status', 'filter': { c: { condition: { value: '1' } } } }
+    getDrupalJsonApiParams(query)
+    expect(query).toEqual({ 'filter[c][condition][path]': 'status', 'filter': { c: { condition: { value: '1' } } } })
+  })
+
   // `JSON.parse()` makes `__proto__` a query's own key. Written back with a plain write, it would name the new
   // query's prototype, and every key of its value would then read as the query's own.
   it('takes nothing from a key named __proto__ of a query object with flat keys', () => {

@@ -303,6 +303,39 @@ describe('DruxtEntity', () => {
     expect(resourceCalls(calls)).toEqual([])
   })
 
+  // In a view a field with no value is left out. A value filled in place keeps its identity, and the field appears.
+  it('renders a field of a reactive v-model entity once the parent fills its empty value in place', async () => {
+    const model = reactive({ type: 'node--page', attributes: { field_body: [] as string[] } as Record<string, unknown>, relationships: {} })
+    await mountSuspended(entity(), { props: { type: 'node--page', modelValue: model } })
+    await settle()
+    expect(received.field_body).toBeUndefined()
+    ;(model.attributes.field_body as string[]).push('Filled')
+    await settle(() => expect(received.field_body?.props.modelValue).toEqual(['Filled']))
+  })
+
+  // A run overtaken by a newer one, such as for another mode, can read its schema after the newer run has read its own.
+  it('keeps the newer run\'s schema when an overtaken run\'s schema read ends after it', async () => {
+    let answer: (schema: Schema) => void = () => {}
+    vi.mocked(useNuxtApp().$druxtSchema.import).mockImplementation(async (id: string) => {
+      if (id === 'node--page--slow--view') return new Promise<Schema>((resolve) => { answer = resolve })
+      return SCHEMAS['node--page--default--view']!
+    })
+    const wrapper = await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID, mode: 'slow' } })
+    await settle(() => expect(vi.mocked(useNuxtApp().$druxtSchema.import)).toHaveBeenCalledWith('node--page--slow--view', undefined))
+    await wrapper.setProps({ mode: 'default' })
+    await settle(() => expect(received.field_body).toBeDefined())
+    const fields = Object.keys(received).sort()
+    // The overtaken run's display has another field.
+    const slow = SCHEMAS['node--page--default--view']! as unknown as { fields: Array<{ id: string }> }
+    answer({ ...slow, id: 'node--page--slow--view', fields: [{ ...slow.fields[0]!, id: 'field_slow_only' }] } as unknown as Schema)
+    await settle()
+    received = {}
+    await wrapper.setProps({ settings: { label: false } })
+    await settle(() => expect(Object.keys(received).length).toBeGreaterThan(0))
+    expect(Object.keys(received)).not.toContain('field_slow_only')
+    expect(Object.keys(received).sort()).toEqual(fields)
+  })
+
   it('writes a loaded entity\'s field edit to its model', async () => {
     const wrapper = await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID } })
     await settle(() => expect(received.field_body).toBeDefined())
@@ -605,6 +638,26 @@ describe('DruxtEntity', () => {
     expect(received.field_body!.props.langcode).toBe('es')
     // The schema is the language's own, with Drupal's translated labels and settings.
     expect(vi.mocked(useNuxtApp().$druxtSchema.import).mock.calls).toEqual([['node--page--default--view', 'es']])
+  })
+
+  // On druxt-entity 0.30.0 the field labels were the entity's language's, on a site that serves it under a prefix
+  // that is not its langcode too. Schemas are kept by that prefix, so the langcode is turned into it.
+  it('gives the fields the labels of the entity\'s language, under the prefix the site serves it at', async () => {
+    const options = useNuxtApp().$druxt.options
+    const before = options.prefixes
+    options.prefixes = { en: '', es: 'spanish' }
+    onTestFinished(() => {
+      options.prefixes = before
+    })
+    const spanish = { ...pageView, fields: pageView.fields.map((field) => (field.id === 'field_body' ? { ...field, label: { ...field.label, text: 'Cuerpo' } } : field)) } as unknown as Schema
+    vi.mocked(useNuxtApp().$druxtSchema.import).mockImplementation(async (id: string, prefix?: string) => (prefix === 'spanish' ? spanish : SCHEMAS[id]!))
+    site({ 'GET /spanish/jsonapi': index('/spanish', ['node--page']), [`GET /spanish/jsonapi/node/page/${PAGE_UUID}`]: individual(umamiPageNode) })
+    await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID, langcode: 'es' } })
+    await settle(() => expect(received.field_body).toBeDefined())
+    expect(resourceCalls(calls)).toEqual([`GET /spanish/jsonapi/node/page/${PAGE_UUID}`])
+    expect(vi.mocked(useNuxtApp().$druxtSchema.import).mock.calls).toEqual([['node--page--default--view', 'spanish']])
+    expect((received.field_body!.props.schema as unknown as { label: { text: string } }).label.text).toBe('Cuerpo')
+    expect(received.field_body!.props.langcode).toBe('es')
   })
 })
 
@@ -1046,6 +1099,36 @@ describe('DruxtEntity, a display it has no schema for', () => {
     expect(warn).not.toHaveBeenCalled()
     await settle()
     expect(entityNotes()).toEqual([])
+  })
+})
+
+// A schema that is there and fails to load, such as one Drupal refuses, is a failure. It is not a missing display.
+describe('DruxtEntity, a display whose schema fails to load', () => {
+  const refuse = () => vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockImplementation(async (id: string) => {
+    imported.push(id)
+    throw new Error('Request failed with status code 403')
+  })
+
+  it('renders the failure in development, and neither the entity nor its fields', async () => {
+    refuse()
+    const wrapper = await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID } })
+    await settle(() => expect(wrapper.find('.druxt-debug').exists()).toBe(true))
+    expect(wrapper.find('summary').text()).toContain('Request failed with status code 403')
+    expect(wrapper.find('.field-stub').exists()).toBe(false)
+    // The entity is not read for a display that failed.
+    expect(resourceCalls(calls)).toEqual([])
+  })
+
+  it('renders the failure, and not the display it had, when a change of mode loads a schema that fails', async () => {
+    const wrapper = await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID } })
+    await settle(() => expect(wrapper.find('.field-stub').exists()).toBe(true))
+
+    refuse()
+    await wrapper.setProps({ mode: 'teaser' })
+    await settle(() => expect(wrapper.find('.druxt-debug').exists()).toBe(true))
+    expect(imported).toContain('node--page--teaser--view')
+    expect(wrapper.find('summary').text()).toContain('Request failed with status code 403')
+    expect(wrapper.find('.field-stub').exists()).toBe(false)
   })
 })
 

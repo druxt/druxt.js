@@ -71,7 +71,8 @@ const withoutDenied = (value: unknown, denied: (type: string, id: string) => boo
  * A field is a relationship when its storage names a target type, or else when the model has a relationship under its
  * id.
  *
- * A map can keep nothing under `__proto__` or `hasOwnProperty`, so a field with either as its id is left out.
+ * A map can keep nothing under `__proto__`, `hasOwnProperty` or a key Vue keeps for itself, such as `__v_raw`, so a
+ * field with such an id is left out.
  *
  * @param context - The entity, its schema, schema type, errors, language and denied resources.
  * @returns The fields, or `undefined` without a schema.

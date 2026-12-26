@@ -1,12 +1,12 @@
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadNuxt } from 'nuxt/kit'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { catchAllPrefix, dropSitePages, routerPages } from '../../packages/router/src/utils/pages'
-import { druxtProxyRoutes } from '../../packages/core/src/kit'
+import { druxtDefaults, druxtProxyRoutes } from '../../packages/core/src/kit'
 import { index, json } from './fake-drupal'
+import { loadNuxt } from './offline-nuxt'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -65,6 +65,26 @@ describe('routerPages', () => {
     expect(routeFor('/recipes/borscht')).toEqual(['druxt-router', undefined])
   })
 
+  // Vue Router builds a path again from a route's name and params, as a change to the query alone does. A parameter
+  // that does not repeat would write each slash of the path as `%2F`.
+  it('keeps the slashes of a path built again from its route\'s name and params', () => {
+    const pages = routerPages([{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'spanish' }], '/page.vue', meta)
+    const router = createRouter({ history: createMemoryHistory(), routes: pages.map(({ name, path, meta }) => ({ name, path, meta, component: {} })) })
+    for (const path of ['/spanish', '/spanish/article', '/spanish/recipes/a-recipe', '/recipes/a-recipe']) {
+      const { name, params } = router.resolve(path)
+      expect(router.resolve({ name: name!, params, query: { page: '2' } }).fullPath).toBe(`${path}?page=2`)
+    }
+  })
+
+  // 1.x's wildcard gave the path as one string. Vue Router gives a parameter that repeats as an array.
+  it('gives the path below a route as an array of its segments, in params.pathMatch', () => {
+    const pages = routerPages([{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'spanish' }], '/page.vue', meta)
+    const router = createRouter({ history: createMemoryHistory(), routes: pages.map(({ name, path, meta }) => ({ name, path, meta, component: {} })) })
+    expect(router.resolve('/recipes/a-recipe').params.pathMatch).toEqual(['recipes', 'a-recipe'])
+    expect(router.resolve('/spanish/recetas/una-receta').params.pathMatch).toEqual(['recetas', 'una-receta'])
+    expect(router.resolve('/recipes/a-recipe').path).toBe('/recipes/a-recipe')
+  })
+
   // A browser percent-encodes a prefix outside ASCII, and Vue Router matches a path as it is written. 0.x gave such
   // a prefix its other spellings as aliases (#1054).
   it('matches a prefix outside ASCII as written and as the browser sends it', () => {
@@ -80,6 +100,37 @@ describe('routerPages', () => {
     const { routeFor } = matcher([{ langcode: 'fr', prefix: 'français-%C3%A9' }])
     for (const path of ['/français-%C3%A9', '/français-é', '/fran%C3%A7ais-%C3%A9', '/fran%C3%A7ais-%C3%A9/article']) {
       expect(routeFor(path)).toEqual(['druxt-router__fr', 'fr'])
+    }
+  })
+
+  // Vue Router builds the path again from the route's name and params for a navigation that gives either, as a
+  // change to the query can be: a view writes its page and filters to the URL that way. The path has to survive it,
+  // or the page leaves its language.
+  it('keeps a path under a language\'s prefix when the query changes', async () => {
+    const pages = routerPages([{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'spanish' }], '/page.vue', meta)
+    const router = createRouter({ history: createMemoryHistory(), routes: pages.map(({ name, path, alias, meta }) => ({ name, path, ...(alias ? { alias } : {}), meta, component: {} })) })
+    for (const path of ['/spanish', '/spanish/article', '/spanish/recipes/a-recipe', '/recipes/a-recipe']) {
+      await router.push(path)
+      const current = router.currentRoute.value
+      expect(router.resolve({ query: { page: '2' } }).fullPath, path).toBe(`${path}?page=2`)
+      expect(router.resolve({ params: {}, query: { page: '2' } }).fullPath, path).toBe(`${path}?page=2`)
+      expect(router.resolve({ name: current.name, params: current.params, query: { page: '2' } }).fullPath, path).toBe(`${path}?page=2`)
+    }
+  })
+
+  // A prefix outside ASCII has a route in each of its spellings. A change to the query keeps the page on its
+  // language's route, whichever spelling the browser's URL has.
+  it('keeps a path under a prefix outside ASCII on its language\'s route when the query changes', async () => {
+    const pages = routerPages([{ langcode: 'en', prefix: '' }, { langcode: 'fr', prefix: 'français' }], '/page.vue', meta)
+    const router = createRouter({ history: createMemoryHistory(), routes: pages.map(({ name, path, alias, meta }) => ({ name, path, ...(alias ? { alias } : {}), meta, component: {} })) })
+    for (const path of ['/fran%C3%A7ais', '/fran%C3%A7ais/articles/un-article', '/français/articles/un-article']) {
+      await router.push(path)
+      const current = router.currentRoute.value
+      for (const next of [router.resolve({ query: { page: '2' } }), router.resolve({ name: current.name, params: current.params, query: { page: '2' } })]) {
+        expect([next.name, next.meta.langcode, next.query], path).toEqual(['druxt-router__fr', 'fr', { page: '2' }])
+        // The path is the same page, in one spelling or the other.
+        expect(decodeURI(next.path), path).toBe(decodeURI(path))
+      }
     }
   })
 
@@ -232,6 +283,96 @@ describe('the router module\'s proxy routes', () => {
   }, 120_000)
 })
 
+// 0.26.0's router read the same languages as the core module: Drupal's, with the `prefixes` option over them, and the
+// option's alone when Drupal did not answer. The client has that map, so the routes and the lookup's proxy need it.
+describe('the router module, with druxt.prefixes', () => {
+  const loaded: Nuxt[] = []
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+  afterAll(async () => {
+    for (const nuxt of loaded) await nuxt.close()
+  })
+
+  const type = 'configurable_language--configurable_language'
+  /** A Drupal that serves these languages under their prefixes, the first one the default. `publish` has it publish them. */
+  const stubDrupal = (baseUrl: string, served: Record<string, string>, publish = false) => {
+    const langcodes = Object.keys(served)
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const path = decodeURI(new URL(input).pathname)
+      if (path === '/jsonapi') return json({ links: { self: { href: `${baseUrl}/jsonapi` }, [type]: { href: `${baseUrl}/jsonapi/configurable_language/configurable_language` } } }, 200, { 'content-language': langcodes[0]! })
+      if (path === '/jsonapi/configurable_language/configurable_language') return json({ data: langcodes.map((id) => ({ type, id, attributes: { drupal_internal__id: id } })), links: {} })
+      if (publish && path === '/jsonapi/decoupled/settings') return json({ data: { attributes: { settings: { 'language.negotiation': { url: { prefixes: served } } } } } })
+      const langcode = langcodes.find((id) => served[id] && path === `/${served[id]}/jsonapi`)
+      return langcode ? json({ links: { self: { href: `${baseUrl}${path}` } } }, 200, { 'content-language': langcode }) : json({}, 404)
+    }))
+  }
+  const load = async (druxt: Record<string, unknown>) => {
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/prebundle/router'),
+      ready: true,
+      overrides: { druxt: { router: { wildcard: true }, ...druxt } } as Record<string, unknown>,
+    })
+    loaded.push(nuxt)
+    return nuxt
+  }
+  const routes = async (nuxt: Nuxt) => {
+    const pages: NuxtPage[] = []
+    await nuxt.callHook('pages:extend', pages)
+    return pages.filter((page) => page.name?.startsWith('druxt-router')).map((page) => [page.name, page.path])
+  }
+  const prefixes = async (nuxt: Nuxt) => {
+    const template = nuxt.options.build.templates.find(({ filename }) => filename === 'druxt/router-prefixes.mjs')
+    return template!.getContents!({ nuxt, app: {} as never, options: {} })
+  }
+  const lookups = (nuxt: Nuxt) => druxtProxyRoutes(nuxt).filter((route) => route.includes('translate-path'))
+
+  it('builds a language\'s route under the prefix the option gives, and the others under the prefixes read from Drupal', async () => {
+    stubDrupal('https://partly-given.test', { en: '', es: 'es', fr: 'fr' })
+    const nuxt = await load({ baseUrl: 'https://partly-given.test', prefixes: { es: 'spanish' } })
+    expect(await routes(nuxt)).toEqual([
+      ['druxt-router__es', '/spanish/:pathMatch(.*)*'],
+      ['druxt-router__fr', '/fr/:pathMatch(.*)*'],
+      ['druxt-router', '/:pathMatch(.*)*'],
+    ])
+  }, 120_000)
+
+  it('builds the routes, the lookup\'s proxy and the home paths from the option alone when Drupal does not answer', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed') }))
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    try {
+      const nuxt = await load({ baseUrl: 'https://away-given.test', prefixes: { en: '', es: 'spanish' }, proxy: { api: true } })
+      expect(await routes(nuxt)).toEqual([['druxt-router__es', '/spanish/:pathMatch(.*)*'], ['druxt-router', '/:pathMatch(.*)*']])
+      expect(lookups(nuxt)).toEqual(['/router/translate-path', '/spanish/router/translate-path'])
+      expect(await prefixes(nuxt)).toBe('export default {"en":"","es":"spanish"}\n')
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+
+  // With no map, a route's langcode stands for its prefix. An empty map would say the site has one language.
+  it('leaves the home paths to the langcodes when Drupal does not answer and the option names no language', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed') }))
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    try {
+      const nuxt = await load({ baseUrl: 'https://away-bare.test' })
+      expect(await prefixes(nuxt)).toBe('export default undefined\n')
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+
+  it('proxies the lookup under a prefix outside ASCII as written and as a request writes it', async () => {
+    stubDrupal('https://outside-ascii-router.test', { en: '', fr: 'français' }, true)
+    const nuxt = await load({ baseUrl: 'https://outside-ascii-router.test', proxy: { api: true } })
+    expect(lookups(nuxt)).toEqual(['/router/translate-path', '/français/router/translate-path', '/fran%C3%A7ais/router/translate-path'])
+  }, 120_000)
+})
+
 describe('the router module, without the site\'s own pages', () => {
   // Core leaves its callback out for a site's page at that path, and `router.pages: false` then drops that page.
   it('keeps a callback page for sign-in when the page it drops was at that path', async () => {
@@ -244,6 +385,110 @@ describe('the router module, without the site\'s own pages', () => {
       const pages: NuxtPage[] = ['callback', 'about'].map((name) => ({ name, path: `/${name}`, file: join(nuxt.options.srcDir, 'pages', `${name}.vue`) }))
       await nuxt.callHook('pages:extend', pages)
       expect(pages.map((page) => page.name)).toEqual(['druxt-auth-login', 'druxt-auth-callback', 'druxt-router'])
+    } finally {
+      await nuxt.close()
+    }
+  }, 120_000)
+})
+
+describe('the router module\'s pages default', () => {
+  // Each app sets no `router.pages` of its own, and has the wildcard route on.
+  const load = (app: string) => loadNuxt({
+    cwd: join(root, 'test/unit/fixtures', app),
+    ready: true,
+    overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', router: { wildcard: true } } } as Record<string, unknown>,
+  })
+  // The routes left of a page of the site's own, once the module has extended the pages.
+  const routes = async (nuxt: Nuxt) => {
+    const pages: NuxtPage[] = [{ name: 'about-us', path: '/about-us', file: join(nuxt.options.srcDir, nuxt.options.dir.pages, 'about-us.vue') }]
+    await nuxt.callHook('pages:extend', pages)
+    return pages.map((page) => page.name)
+  }
+
+  // 1.x set `router.pages` from whether the site had a pages directory, and so does a site that sets nothing.
+  it('keeps the site\'s pages when it has a pages directory, and drops them when it has none', async () => {
+    const withPages = await load('router-pages')
+    const without = await load('prebundle/router')
+    try {
+      expect(druxtDefaults(withPages).router).toEqual({ pages: true, wildcard: true })
+      expect(await routes(withPages)).toEqual(['about-us', 'druxt-router'])
+      expect(druxtDefaults(without).router).toEqual({ pages: false, wildcard: true })
+      expect(await routes(without)).toEqual(['druxt-router'])
+    } finally {
+      await withPages.close()
+      await without.close()
+    }
+  }, 120_000)
+})
+
+describe('the router module\'s component', () => {
+  // DruxtRouter renders on every routed page, so it is registered sync, as core registers its own components.
+  it('registers DruxtRouter globally and sync', async () => {
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/prebundle/router'),
+      ready: true,
+      overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test' } } as Record<string, unknown>,
+    })
+    try {
+      const components: Array<{ pascalName: string, filePath?: string, global?: boolean | 'sync' }> = []
+      await nuxt.callHook('components:extend', components as never)
+      const mine = components.filter((component) => /packages\/router\//.test(component.filePath || ''))
+      expect(mine.map((component) => [component.pascalName, component.global])).toEqual([['DruxtRouter', 'sync']])
+    } finally {
+      await nuxt.close()
+    }
+  }, 120_000)
+})
+
+// 1.x's core module wrote its options back to the root block, which every other module reads.
+describe('the router module, after core with options in its modules entry', () => {
+  it('reads the base URL and the prefixes given to core', async () => {
+    const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-inline-router'), ready: true, overrides: { _prepare: true } as Record<string, unknown> })
+    try {
+      expect((nuxt.options as unknown as { druxt: Record<string, unknown> }).druxt).toMatchObject({ baseUrl: 'https://inline.test', prefixes: { en: '', es: 'spanish' } })
+    } finally {
+      await nuxt.close()
+    }
+  }, 120_000)
+})
+
+describe('the router module, with options in its modules entry', () => {
+  // The fixture's entry is `['@druxt/router', { baseUrl: 'https://entry.test', wildcard: false, middleware: false }]`.
+  const load = (druxt?: Record<string, unknown>) => loadNuxt({
+    cwd: join(root, 'test/unit/fixtures/router-inline'),
+    ready: true,
+    overrides: { _prepare: true, ...(druxt ? { druxt } : {}) } as Record<string, unknown>,
+  })
+  const routes = async (nuxt: Nuxt) => {
+    const pages: NuxtPage[] = []
+    await nuxt.callHook('pages:extend', pages)
+    return pages.map((page) => page.name).filter((name) => name?.startsWith('druxt-router'))
+  }
+  const druxt = (nuxt: Nuxt) => (nuxt.options as unknown as { druxt: { baseUrl?: string } }).druxt
+  const runtime = (nuxt: Nuxt) => (nuxt.options.runtimeConfig.public.druxt as { router?: unknown }).router
+
+  // 1.x read the options a site gave the module in its `modules` entry.
+  it('reads an option set there alone, for the build and the runtime', async () => {
+    const nuxt = await load()
+    try {
+      // `wildcard: false` there, and no `druxt.router`: the module adds no route.
+      expect(await routes(nuxt)).toEqual([])
+      // The runtime reads the site's own options from the public config, where `middleware: false` turns the
+      // middleware off.
+      expect(runtime(nuxt)).toEqual({ wildcard: false, middleware: false })
+      // The entry's `baseUrl` is Drupal's, since `druxt.baseUrl` is not set. It is no option of the router's.
+      expect(druxt(nuxt).baseUrl).toBe('https://entry.test')
+    } finally {
+      await nuxt.close()
+    }
+  }, 120_000)
+
+  it('uses the entry\'s option where druxt.router sets one too, and druxt.baseUrl over the entry\'s', async () => {
+    const nuxt = await load({ baseUrl: 'https://drupal.test', router: { wildcard: true, canonical: false } })
+    try {
+      expect(await routes(nuxt)).toEqual([])
+      expect(runtime(nuxt)).toEqual({ wildcard: false, canonical: false, middleware: false })
+      expect(druxt(nuxt).baseUrl).toBe('https://drupal.test')
     } finally {
       await nuxt.close()
     }

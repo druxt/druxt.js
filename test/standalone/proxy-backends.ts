@@ -50,7 +50,8 @@ export const buildBackend = () => backend(({ method, url }, origin) => {
   if (method !== 'GET') return undefined
   const path = url.split('?')[0]
   const type = 'configurable_language--configurable_language'
-  if (path === '/jsonapi') {
+  // Drupal answers an unprefixed request in the default language. It answers at that language's own prefix too.
+  if (path === '/jsonapi' || path === '/english/jsonapi') {
     return {
       headers: { 'content-language': 'en' },
       body: { links: { self: { href: `${origin}/english/jsonapi` }, [type]: { href: `${origin}/english/jsonapi/configurable_language/configurable_language` } } },
@@ -63,3 +64,27 @@ export const buildBackend = () => backend(({ method, url }, origin) => {
   if (path === '/es/jsonapi') return { headers: { 'content-language': 'es' }, body: { links: { self: { href: `${origin}/es/jsonapi` } } } }
   return undefined
 })
+
+/**
+ * A Drupal whose languages are served under these URL prefixes, the first one the default language. It publishes the
+ * prefixes to a visitor, through decoupled settings, and answers every other path under a prefix.
+ *
+ * @param prefixes - Each langcode's URL prefix, as Drupal's settings write it.
+ */
+export const languagesBackend = (prefixes: Record<string, string>) => backend(({ method, url }, origin) => {
+  if (method !== 'GET') return undefined
+  const path = url.split('?')[0]
+  const type = 'configurable_language--configurable_language'
+  const langcodes = Object.keys(prefixes)
+  const index = (prefix: string) => {
+    const at = `${origin}${prefix ? `/${prefix}` : ''}/jsonapi`
+    return { links: { self: { href: at }, [type]: { href: `${at}/configurable_language/configurable_language` } } }
+  }
+  if (path === '/jsonapi') return { headers: { 'content-language': langcodes[0]! }, body: index(prefixes[langcodes[0]!]!) }
+  if (path === '/jsonapi/decoupled/settings') return { body: { data: { attributes: { settings: { 'language.negotiation': { url: { source: 'path_prefix', prefixes } } } } } } }
+  if (path === '/jsonapi/configurable_language/configurable_language') {
+    return { body: { data: langcodes.map((langcode) => ({ type, id: langcode, attributes: { drupal_internal__id: langcode } })), links: {} } }
+  }
+  return { body: { backend: 'languages' } }
+})
+

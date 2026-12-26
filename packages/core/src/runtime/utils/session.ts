@@ -1,6 +1,19 @@
 // This file imports nothing from `#imports`, because the app plugin and the server routes both use it.
 import { AUTH_STORAGE_KEYS } from '@druxt/client'
 import type { AuthStorage } from '@druxt/client'
+import type { DruxtAuthSessionOptions } from '../types'
+
+/**
+ * Whether the site's server opens a Drupal session for the browser, beside the tokens.
+ *
+ * The sign-out route then ends it, so the route is there whoever holds the tokens.
+ *
+ * @param auth - The `druxt.auth` options.
+ *
+ * @example @lang ts
+ * opensDrupalSession({ passwordSession: true }) // true
+ */
+export const opensDrupalSession = (auth: DruxtAuthSessionOptions | undefined): boolean => auth?.passwordSession === true || auth?.credentials === true
 
 /**
  * Whether the session's cookies are `Secure`.

@@ -11,8 +11,11 @@ import type { DruxtStoredRoute } from '../store'
  * Gets the payload key that a prerendered page holds its resolved route under.
  *
  * With the route in the payload, client navigation to the page asks Drupal nothing.
+ *
+ * The key has the path as the store keys it, without a trailing slash. Nuxt loads one payload for `/about` and
+ * `/about/`, so the route in it is under one key for both.
  */
-const routeKey = (path: string): string => `druxt:route:${path}`
+const routeKey = (path: string): string => `druxt:route:${druxtRoutePath(path)}`
 
 /**
  * Creates the 404 that a static build answers for a page it did not generate.
@@ -41,7 +44,8 @@ const notFound = () => createError({ statusCode: 404, statusMessage: REASONS[404
  * - The pages the build generated. A page it did not generate, with Drupal out of reach, is a 404 and not a backend
  *   error.
  *
- * It is off when `druxt.router.middleware` is `false` in `nuxt.config.ts`.
+ * It is off when `druxt.router.middleware` is `false` in `nuxt.config.ts`, or any other value that is set and falsy,
+ * such as `0`.
  *
  * @param to - The route being navigated to.
  *
@@ -56,7 +60,9 @@ const notFound = () => createError({ statusCode: 404, statusMessage: REASONS[404
  */
 const druxtRouterMiddleware = defineNuxtRouteMiddleware(async (to) => {
   const nuxtApp = useNuxtApp()
-  if ((useDruxtSettings().router as { middleware?: boolean } | undefined)?.middleware === false) return
+  // Any value that is set and falsy turns it off, as on 1.x: `false`, or the `0` an environment variable gives.
+  const enabled = (useDruxtSettings().router as { middleware?: unknown } | undefined)?.middleware
+  if (enabled !== undefined && !enabled) return
 
   const store = useDruxtRouterStore(nuxtApp.$pinia)
 
@@ -94,7 +100,7 @@ const druxtRouterMiddleware = defineNuxtRouteMiddleware(async (to) => {
   if (unbuilt && result.error && result.error.statusCode >= 500) result.error = { statusCode: 404, message: REASONS[404]! }
 
   // A prerender keeps the route in the page's payload, for client navigation on the static build. It is keyed by the
-  // path, as a page's payload is. A query string or a hash does not change the page.
+  // path, as a page's payload is. A query string, a hash or a trailing slash does not change the page.
   if (import.meta.prerender && !result.error) nuxtApp.payload.data[routeKey(to.path)] = result.route
 
   if (result.error) {

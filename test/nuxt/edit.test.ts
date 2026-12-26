@@ -252,6 +252,20 @@ describe('the edit store', () => {
       expect(status(clean)).toBe('')
     })
 
+    // Two forms show one entity's draft. The site keeps no draft after its form leaves.
+    it('keeps a shared draft while another form holds it, with persistDrafts: false', async () => {
+      useState(DRUXT_SETTINGS_DRUPAL_KEY('default')).value = { editing: { persistDrafts: false } }
+      const form = () => mountSuspended(defineComponent({ setup: () => () => h(DruxtEntityFormComponent as Component, { type: 'node--page', uuid: PAGE_UUID }) }))
+      const first = await form()
+      const second = await form()
+      await settle(() => expect(titleInput(second).exists()).toBe(true))
+      await titleInput(second).setValue('Shared')
+      first.unmount()
+      expect(useDruxtEditStore().get(KEY)).toMatchObject({ dirty: ['title'] })
+      second.unmount()
+      expect(useDruxtEditStore().get(KEY)).toBeUndefined()
+    })
+
     it('closes an abandoned create form\'s draft, so a batch save never creates it', async () => {
       const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(DruxtEntityFormComponent as Component, { type: 'node--page' }) }))
       await settle(() => expect(titleInput(wrapper).exists()).toBe(true))

@@ -51,6 +51,8 @@ describe('formatPhpDate()', () => {
   it('names months and days in the language, and keeps S, a, A and r in English', () => {
     expect(formatPhpDate(date, 'D l F M', { ...sydney, lang: 'es' })).toBe('lun lunes octubre oct')
     expect(formatPhpDate(date, 'jS a A', { ...sydney, lang: 'es' })).toBe('25th am AM')
+    // A language whose default calendar is another names the Gregorian month, as the day and the year are Gregorian.
+    expect(formatPhpDate(date, 'F M', { ...sydney, lang: 'fa' })).toBe(`${new Intl.DateTimeFormat('fa', { month: 'long', timeZone: 'UTC', calendar: 'gregory' }).format(Date.UTC(2001, 9, 1))} ${new Intl.DateTimeFormat('fa', { month: 'short', timeZone: 'UTC', calendar: 'gregory' }).format(Date.UTC(2001, 9, 1))}`)
     expect(formatPhpDate(date, 'r', { ...sydney, lang: 'es' })).toBe('Mon, 25 Oct 2021 11:48:44 +1100')
   })
 

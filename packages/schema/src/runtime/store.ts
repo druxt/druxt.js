@@ -40,10 +40,14 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
      * A schema loaded across a flush may be stale, so it is loaded again, up to three times. Instances that ask for a
      * schema while it loads share the load.
      *
-     * The state can keep no value under `__proto__` or `hasOwnProperty`. A schema with either as its prefix or its id
-     * is loaded on each call, and is not stored.
+     * The state can keep no value under `__proto__`, `hasOwnProperty` or a key Vue keeps for itself, such as
+     * `__v_raw`. A schema with such a key as its prefix or its id is loaded on each call, and is not stored.
      *
-     * @param context - The resource type, or the entity type and bundle, with the mode and the schema type.
+     * A `langcode` in the context gives that language's schema. The store keeps schemas by URL prefix, so it turns
+     * the langcode into the prefix the site serves the language under. A `prefix` in the context is used as it is.
+     *
+     * @param context - The resource type, or the entity type and bundle, with the mode and the schema type. It can
+     *   name a language, by its `langcode` or by its URL `prefix`.
      * @param options - How to get it.
      * @param options.reload - Loads the schema again when the store has it. The stored one stays until the new one
      *   arrives, and when the load fails.
@@ -57,7 +61,9 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
     async get(context: SchemaContext = {}, { reload = false }: { reload?: boolean } = {}): Promise<Schema | undefined> {
       const id = schemaIdFor(context)
       if (!id) return undefined
-      const prefix = context.prefix || ''
+      // A caller that speaks langcode names the language, and the client knows its prefix. A store with no client
+      // takes the langcode for the prefix.
+      const prefix = context.prefix ?? (context.langcode ? this.$druxt?.urlPrefix?.(context.langcode) ?? context.langcode : '')
       // A prefix and an id are a site's data, and either can be named after a member every object inherits, such as
       // `constructor`. So the state is read by its own keys alone.
       const held = ownValue(ownValue(this.schemas, prefix), id)

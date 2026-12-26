@@ -14,6 +14,11 @@ describe('noSchemasMessage()', () => {
     expect(message).toContain('no content types yet')
   })
 
+  // A pattern that matches no display empties a build too, as a typo in one does.
+  it('names the filter as a cause', () => {
+    expect(noSchemasMessage()).toContain('the `druxt.schema.filter` option may leave every display out')
+  })
+
   it('ends with what the build\'s credentials suggest, when they suggest something', () => {
     expect(noSchemasMessage('Set build credentials.')).toMatch(/rebuild its cache\. Set build credentials\.$/)
     expect(noSchemasMessage('')).toMatch(/rebuild its cache\.$/)

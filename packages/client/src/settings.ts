@@ -48,6 +48,7 @@ export const DRUXT_CLIENT_KEYS = [
   'baseUrl',
   'cache',
   'debug',
+  'defaultLangcode',
   'endpoint',
   'jsonapiResourceConfig',
   'prefixes',

@@ -153,12 +153,22 @@ export default defineComponent({
     // The module's context, from the last read or the last restore. A flush reads again through it.
     let context: DruxtModuleContext | undefined
 
+    // The flushes of the routes this instance has seen. The store keeps no answer that was asked for before a flush,
+    // so a lookup that a flush overtook is made again.
+    let flushes = 0
+    if (import.meta.client) {
+      store.$onAction(({ name }) => {
+        if (name === 'flushRoutes') flushes++
+      })
+    }
+
     const contract: DruxtModuleContract = {
       /**
        * Fetches the decoupled route, unless a v-model value is set.
        *
        * It makes the route the active route when the path is the current Vue route. A lookup that a newer one took over
-       * from, such as after the path changed, sets nothing.
+       * from, such as after the path changed, sets nothing. A lookup that a flush of the routes overtook is made
+       * again.
        */
       async fetchConfig(ctx, run) {
         context = ctx
@@ -168,9 +178,17 @@ export default defineComponent({
           return
         }
 
+        // A flush while the route is looked up, such as a sign-out's, leaves the answer out of the store, and Drupal
+        // may answer the next visitor otherwise. So the route is looked up again once that lookup answers, as 1.x
+        // fetched again after a flush during a fetch. The watcher below sees only a route that was held.
         const requested = path.value
-        const resolved = await store.getRoute(requested)
-        if (!run.current()) return
+        let resolved: DruxtStoredRoute
+        let since: number
+        do {
+          since = flushes
+          resolved = await store.getRoute(requested)
+          if (!run.current()) return
+        } while (since !== flushes)
         fetched = resolved
         route.value = resolved
         ctx.model.value = resolved
