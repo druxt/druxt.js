@@ -16,7 +16,7 @@ import { BASE_URL, drupal, index, individual } from '../unit/fake-drupal'
 import type { FakeResource } from '../unit/fake-drupal'
 import { useDruxtEntity } from '../../packages/entity/src/runtime/composables'
 import { druxtEntityProps } from '../../packages/entity/src/runtime/props'
-import { settle } from './helpers'
+import { matchAnyPath, settle } from './helpers'
 
 // Drupal's defaults with no site code: a bundle with no stored display, and heading ids for on-page navigation.
 
@@ -25,6 +25,9 @@ enableAutoUnmount(afterEach)
 const TERM = 'd0d0d0d0-0000-4000-8000-000000000001'
 const ARTICLE = 'd0d0d0d0-0000-4000-8000-000000000002'
 const SECOND = 'e1e1e1e1-0000-4000-8000-000000000003'
+// An article that is only ever rendered inside another entity. No render of it outside one leaves a heading plan
+// behind for a later test to take.
+const NESTED = 'a3a3a3a3-0000-4000-8000-000000000007'
 
 const textField = (id: string, type = 'text_default') => ({ id, description: null, label: { text: id, position: 'hidden' }, required: false, type, weight: 0, settings: { config: {}, display: {} }, thirdPartySettings: {} })
 const articleView = {
@@ -107,6 +110,7 @@ beforeEach(() => {
     [`GET /jsonapi/taxonomy_term/topics/${TERM}`]: individual(term),
     [`GET /jsonapi/node/article/${ARTICLE}`]: individual(article),
     [`GET /jsonapi/node/article/${SECOND}`]: individual({ ...article, id: SECOND, links: { self: { href: `${BASE_URL}/jsonapi/node/article/${SECOND}` } } }),
+    [`GET /jsonapi/node/article/${NESTED}`]: individual({ ...article, id: NESTED, links: { self: { href: `${BASE_URL}/jsonapi/node/article/${NESTED}` } } }),
     [`GET /jsonapi/node/page/${PAGE}`]: individual(page, sections),
   })
   vi.stubGlobal('fetch', fake.fetch)
@@ -229,6 +233,38 @@ describe('heading ids', () => {
     expect(all.filter((id) => id !== 'tips')).toEqual([...new Set(all.filter((id) => id !== 'tips'))])
   })
 
+  it('knows the route\'s entity given through v-model with no uuid prop, by the model\'s id', async () => {
+    const model = { type: 'node--article', id: ARTICLE, attributes: article.attributes, relationships: {} }
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(DruxtEntityComponent as Component, { type: 'node--article', modelValue: model })]) }))
+    await settle(() => expect(wrapper.findAll('.druxt-field__item--text')).toHaveLength(2))
+    expect(ids(wrapper)).toEqual(['method', 'method-1', 'tips', 'method-2'])
+  })
+
+  it('roots a subtree of its own for an entity asked for heading ids inside an entity that adds none', async () => {
+    useDruxtRouterStore().route = {}
+    // An entity off the route, with no headingIds, that renders another entity which asks for them in its slot.
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('main', [h(DruxtEntityComponent as Component, { type: 'node--article', uuid: ARTICLE }, {
+        default: () => h(DruxtEntityComponent as Component, { type: 'node--article', uuid: SECOND, headingIds: true }),
+      })]),
+    }))
+    await settle(() => expect(wrapper.findAll('.druxt-field__item--text')).toHaveLength(2))
+    expect(ids(wrapper)).toEqual(['e1e1e1e1-method', 'e1e1e1e1-method-1', 'tips', 'e1e1e1e1-method-2'])
+  })
+
+  it('roots a subtree of its own for the route\'s entity inside an entity that adds none', async () => {
+    // The route's entity is one this file renders nowhere else, so its heading plan can only come from this render.
+    useDruxtRouterStore().route = { props: { type: 'node--article', uuid: NESTED } }
+    // An entity off the route, with no headingIds, that renders the route's entity in its slot.
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('main', [h(DruxtEntityComponent as Component, { type: 'node--article', uuid: SECOND }, {
+        default: () => h(DruxtEntityComponent as Component, { type: 'node--article', uuid: NESTED }),
+      })]),
+    }))
+    await settle(() => expect(wrapper.findAll('.druxt-field__item--text')).toHaveLength(2))
+    expect(ids(wrapper)).toEqual(['method', 'method-1', 'tips', 'method-2'])
+  })
+
   it('adds no ids to a list of entities off the route by default', async () => {
     useDruxtRouterStore().route = {}
     const wrapper = await mountSuspended(defineComponent({
@@ -246,6 +282,20 @@ describe('heading ids', () => {
     // The site's DruxtRouterEntity: DruxtEntity bound to the route's props, as druxtjs.org renders it.
     const SiteRouterEntity = defineComponent({ setup: () => () => h(DruxtEntityComponent as Component, { ...route.props, mode: 'full' }) })
     const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(SiteRouterEntity)]) }))
+    await settle(() => expect(wrapper.findAll('.druxt-field__item--text')).toHaveLength(2))
+    expect(ids(wrapper)).toEqual(['method', 'method-1', 'tips', 'method-2'])
+    useDruxtRouterStore().routes = {}
+  })
+
+  // The router store keys a route by its path without a trailing slash, so `/about/` is cached as `/about`.
+  it('knows the route\'s entity cached for a Vue route with a trailing slash', async () => {
+    matchAnyPath()
+    const route = { component: 'druxt-entity', props: { type: 'node--article', uuid: ARTICLE } }
+    useDruxtRouterStore().route = {}
+    useDruxtRouterStore().routes = { '/about': route }
+    const SiteRouterEntity = defineComponent({ setup: () => () => h(DruxtEntityComponent as Component, { ...route.props, mode: 'full' }) })
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(SiteRouterEntity)]) }), { route: '/about/' })
+    expect(useRoute().fullPath).toBe('/about/')
     await settle(() => expect(wrapper.findAll('.druxt-field__item--text')).toHaveLength(2))
     expect(ids(wrapper)).toEqual(['method', 'method-1', 'tips', 'method-2'])
     useDruxtRouterStore().routes = {}

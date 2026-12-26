@@ -759,8 +759,10 @@ export function renderChoices(options: RenderChoicesOptions): VNodeChild {
   if (options.kind === 'buttons') {
     const type = multiple ? 'checkbox' : 'radio'
     const none = multiple || required ? [] : [{ value: '', label: 'N/A' }]
+    // The first button's input has the widget's own id, which the field's label names.
+    const inputIdOf = (index: number) => (index ? `${id}-${index}` : id)
     const button = (value: string, index: number, label: (input: VNode) => VNodeChild) => {
-      const inputId = index ? `${id}-${index}` : id
+      const inputId = inputIdOf(index)
       const checked = value ? selected.includes(value) : !selected.length
       const input = h('input', {
         ...(index ? {} : options.attrs),
@@ -780,8 +782,8 @@ export function renderChoices(options: RenderChoicesOptions): VNodeChild {
     }
     const choices = [...none, ...listed]
     return [
-      ...choices.map((choice, index) => button(choice.value, index, () => h('label', { for: index ? `${id}-${index}` : id }, choice.label))),
-      ...others.map((value, index) => button(value, choices.length + index, () => options.selectedLabel(value, (choice) => h('label', { for: `${id}-${choices.length + index}` }, choice.label)))),
+      ...choices.map((choice, index) => button(choice.value, index, () => h('label', { for: inputIdOf(index) }, choice.label))),
+      ...others.map((value, index) => button(value, choices.length + index, () => options.selectedLabel(value, (choice) => h('label', { for: inputIdOf(choices.length + index) }, choice.label)))),
     ]
   }
 

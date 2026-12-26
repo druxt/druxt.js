@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h, provide, ref } from 'vue'
+import { computed, defineComponent, h, provide, ref } from 'vue'
 import type { Component, Ref } from 'vue'
 import { clearNuxtData, useNuxtApp, useRuntimeConfig } from '#imports'
 import { DRUXT_QUIET } from '@druxt/core/runtime'
@@ -12,6 +12,7 @@ import type { DruxtFieldSchema, Schema } from '@druxt/schema/types'
 import type { DruxtDevtoolsChannel } from '@druxt/devtools'
 import DruxtEntityComponent from '../../packages/entity/src/runtime/components/DruxtEntity'
 import DruxtFieldComponent from '../../packages/entity/src/runtime/components/DruxtField'
+import { DRUXT_FIELD_ENTITY } from '../../packages/entity/src/runtime/contract'
 import { druxtFieldProps } from '../../packages/entity/src/runtime/props'
 import { useDruxtField } from '../../packages/entity/src/runtime/composables'
 import { drupal, FILE_UUID, fileResource, index, individual, PAGE_UUID, requested, umamiPageNode, USER_UUID, userResource } from '../unit/fake-drupal'
@@ -437,6 +438,45 @@ describe('DruxtField', () => {
     expect(updates).toEqual(['123', '{"a":1}'])
   })
 
+  it('fallback - form: a reference\'s textarea writes linkage alone, and blank text leaves a reference with no targets empty', async () => {
+    const file = fieldSchema({ id: 'field_file', type: 'file_generic', settings: { storage: { target_type: 'file' } } }, 'form')
+    const { wrapper, updates } = await mountField({ schema: file, relationship: true, value: { data: null } })
+    await settle(() => expect(wrapper.find('textarea').exists()).toBe(true))
+    // A number, a boolean and a string are JSON, and none is linkage.
+    for (const scalar of ['5', 'true', '"a"']) await wrapper.find('textarea').setValue(scalar)
+    expect(updates).toEqual([])
+    await wrapper.find('textarea').setValue('')
+    expect(updates).toEqual([{ data: null }])
+    await wrapper.find('textarea').setValue('[]')
+    expect(updates).toEqual([{ data: null }, { data: [] }])
+    // With linkage, the textarea is read when it loses focus. A scalar is not written then either.
+    await wrapper.find('textarea').setValue('5')
+    await wrapper.find('textarea').trigger('change')
+    expect(updates).toHaveLength(2)
+  })
+
+  it('fallback - form: a reference with a target keeps it for an emptied textarea or a JSON scalar, and JSON null clears it', async () => {
+    const file = fieldSchema({ id: 'field_file', type: 'file_generic', settings: { storage: { target_type: 'file' } } }, 'form')
+    const target = { type: 'file--file', id: FILE_UUID }
+    const { wrapper, updates } = await mountField({ schema: file, relationship: true, value: { data: target } })
+    await settle(() => expect(wrapper.find('textarea').exists()).toBe(true))
+    expect(JSON.parse((wrapper.find('textarea').element as HTMLTextAreaElement).value)).toEqual(target)
+    // The textarea is read as JSON when it loses focus. The JSON for an empty string is a scalar, as any string is.
+    await wrapper.find('textarea').setValue('""')
+    await wrapper.find('textarea').trigger('change')
+    expect(updates).toEqual([])
+    // Blank text is not JSON, so an emptied textarea is not read. Nor is a scalar written.
+    for (const text of ['', '  ', '"a"', '5', 'true']) {
+      await wrapper.find('textarea').setValue(text)
+      await wrapper.find('textarea').trigger('change')
+      await wrapper.find('textarea').trigger('blur')
+    }
+    expect(updates).toEqual([])
+    await wrapper.find('textarea').setValue('null')
+    await wrapper.find('textarea').trigger('change')
+    expect(updates).toEqual([{ data: null }])
+  })
+
   it('entity_reference_autocomplete - form: the one value as a removable label, and a search box', async () => {
     const author = fieldSchema({ id: 'uid', type: 'entity_reference_autocomplete', cardinality: 1, settings: { config: { handler_settings: {} }, display: {}, storage: { target_type: 'user' } } }, 'form')
     const { wrapper, updates } = await mountField({ schema: author, relationship: true, value: { data: { type: 'user--user', id: USER_UUID } } })
@@ -768,6 +808,45 @@ describe('DruxtField', () => {
     })
     await mountField({ schema: fieldSchema({}), langcode: 'es', value: 'Hola' }, { DruxtFieldDefault: Bare })
     await settle(() => expect(seen.at(-1)).toEqual({ langcode: 'es' }))
+  })
+
+  it('gives a wrapper the label the field shows for its entity\'s language through useDruxtField()', async () => {
+    // A user's name has no label text of its own, and the built-in label is English.
+    const name = { ...fieldSchema({ id: 'name', label: { text: null, position: 'above' } }), config: { entityType: 'user', bundle: 'user', mode: 'default', schemaType: 'view', filter: [], href: '' } } as unknown as DruxtFieldSchema
+    // Each mount reads afresh, as one with the same inputs would share the data of the one before.
+    const inEntity = (langcode: string, components: Record<string, Component> = {}) => clearNuxtData() ?? mountSuspended(defineComponent({
+      setup() {
+        provide(DRUXT_FIELD_ENTITY, computed(() => ({ type: 'user--user', id: USER_UUID, attributes: { langcode, name: 'druxt' }, relationships: {} })))
+        return () => h(nest(defineComponent({ ...DruxtFieldComponent, components }) as Component), { schema: name, modelValue: 'druxt' })
+      },
+    }))
+    const seen: unknown[] = []
+    const Labelled = defineComponent({
+      setup() {
+        const field = useDruxtField()
+        return () => {
+          seen.push(field.label.value)
+          return h('p')
+        }
+      },
+    })
+
+    // A French user's field shows no label, and its wrapper gets none either.
+    const french = await inEntity('fr')
+    await settle(() => expect(french.find('.druxt-field__item').exists()).toBe(true))
+    expect(french.find('.druxt-field__label').exists()).toBe(false)
+    french.unmount()
+    const wrapped = await inEntity('fr', { DruxtFieldDefault: Labelled })
+    await settle(() => expect(seen.length).toBeGreaterThan(0))
+    expect(seen.at(-1)).toEqual({ position: 'hidden' })
+    wrapped.unmount()
+
+    // Positive control: an English user's field and its wrapper both have the built-in label.
+    const english = await inEntity('en')
+    await settle(() => expect(english.find('.druxt-field__label').text()).toBe('Name'))
+    english.unmount()
+    await inEntity('en', { DruxtFieldDefault: Labelled })
+    await settle(() => expect(seen.at(-1)).toEqual({ text: 'Name', position: 'above' }))
   })
 
   it('decodes the entities in a summary rendered as text', async () => {

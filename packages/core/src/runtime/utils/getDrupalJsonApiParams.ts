@@ -1,4 +1,5 @@
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
+import { isMapKey } from '@druxt/client'
 import type { DruxtClientQuery } from '@druxt/client'
 
 /** A list as the comma list JSON:API takes, such as `uid,field_tags`. Any other value is returned as it came. */
@@ -33,7 +34,8 @@ const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
  * fieldset under `fields`, and whatever reads it takes a sparse answer for the whole resource.
  *
  * A flat key joins a nested one of the same name. A key with an empty part, such as `filter[tags][]`, and one that
- * would reach an object's prototype stay as they are.
+ * would reach an object's prototype stay as they are. A key the new object can keep no value under, such as
+ * `__proto__`, is left out: a write to it would name the object's prototype.
  *
  * @param query - The query object.
  * @returns A new query object. The one given is not changed.
@@ -42,6 +44,7 @@ const nestFlatKeys = (query: Record<string, unknown>): Record<string, unknown> =
   if (!Object.keys(query).some((key) => key.includes('['))) return query
   const nested: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(query)) {
+    if (!isMapKey(key)) continue
     const parts = /^[^[\]]+(?:\[[^[\]]+\])+$/.test(key) ? key.replace(/\]/g, '').split('[') : [key]
     if (parts.length === 1 || parts.some((part) => UNSAFE.has(part))) {
       nested[key] = isPlain(nested[key]) && isPlain(value) ? { ...nested[key], ...value } : value

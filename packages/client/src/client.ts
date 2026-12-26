@@ -7,6 +7,7 @@ import type { HttpCacheEntry, HttpCacheHeaders, HttpCacheOptions, HttpCacheRespo
 import { DruxtPermissionsError, isSuperseded } from './errors'
 import type { ErrorLike, RequestError } from './errors'
 import { indexPath, resourceTypeOf, setHeader } from './utils/href'
+import { ownValue } from './keys'
 import { normalEndpoint, trimEndSlashes, trimStartSlashes } from './paths'
 import { listenerUrl, prefixed } from './utils/listener'
 import { omittedResources, warnedOmitted } from './omitted'
@@ -922,7 +923,8 @@ export class DruxtClient {
   async getIndex(resource: string, prefix?: string): Promise<JsonApiIndexEntry | undefined>
   async getIndex(resource?: string | null, prefix = ''): Promise<JsonApiIndex | JsonApiIndexEntry | undefined> {
     const index = await this.indexCache.get(this.urlPrefix(prefix))
-    return resource ? index[resource] : index
+    // A type the index does not list has no entry, one named after a member every object inherits too.
+    return resource ? ownValue(index, resource) : index
   }
 
   /**
@@ -1001,7 +1003,7 @@ export class DruxtClient {
     const documents: object[] = [data]
 
     let resources: JsonApiResource[] = []
-    const resourceConfig = links[this.options.jsonapiResourceConfig]
+    const resourceConfig = ownValue(links, this.options.jsonapiResourceConfig)
     if (resourceConfig) {
       // Reading the resource config needs a permission. Without it the index is used as it is, and the failure is
       // logged as a warning.

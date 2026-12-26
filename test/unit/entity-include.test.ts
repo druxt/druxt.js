@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Schema, SchemaField } from '../../packages/schema/src/runtime/types'
 import { displayInclude as planInclude, labelFields, targetTypes } from '../../packages/entity/src/runtime/utils/include'
+import { INHERITED_KEYS } from '../inherited'
 
 /** The plan, without its list of types, which one test checks on its own. */
 const displayInclude = async (...args: Parameters<typeof planInclude>) => {
@@ -110,6 +111,12 @@ describe('displayInclude()', () => {
     expect(await displayInclude(schema('node--recipe', [contrib, plain, hidden]), { depth: 2, read, rootType: 'node--recipe' })).toEqual({ include: ['field_contrib'], fields: {}, rootFields: [] })
   })
 
+  it('includes a formatter Druxt does not know when its storage names a target type with every bundle open, its targets unknown', async () => {
+    const open = field('field_any', 'contrib_formatter', { target_type: 'node' })
+    const plan = await planInclude(schema('node--recipe', [open]), { depth: 2, read, rootType: 'node--recipe' })
+    expect([plan.include, plan.unknown]).toEqual([['field_any'], true])
+  })
+
   it('leaves out a field the type does not serve, from the includes and the sparse field lists', async () => {
     const tags = field('field_tags', 'entity_reference_label', { target_type: 'taxonomy_term' }, bundles('tags'))
     const hidden = field('field_hidden', 'entity_reference_label', { target_type: 'taxonomy_term' }, bundles('tags'))
@@ -137,5 +144,22 @@ describe('displayInclude() types', () => {
     expect([plan.include, plan.unknown]).toEqual([['uid'], true])
     const known = await planInclude(schema('node--page', [field('field_tags', 'entity_reference_label', { target_type: 'taxonomy_term' }, bundles('tags'))]), { depth: 1, read: async () => undefined, rootType: 'node--page' })
     expect(known.unknown).toBe(false)
+  })
+})
+
+// A resource type is a site's own name. It can be one every object inherits a member for, such as `constructor`.
+describe.each(INHERITED_KEYS)('with the type %s', (name) => {
+  it('labelFields() lists the label and the path of an entity type of that name, and no internal id', () => {
+    expect(labelFields(`${name}--thing`)).toEqual(['label', 'path'])
+    expect(labelFields(name)).toEqual(['label', 'path'])
+  })
+
+  it('displayInclude() plans the references of an entity of that type, with no fields of its own to add', async () => {
+    const display = schema(name, [field('field_tags', 'entity_reference_label', { target_type: 'taxonomy_term' }, bundles('tags'))])
+    expect(await displayInclude(display, { depth: 1, read: async () => undefined, rootType: name })).toEqual({
+      include: ['field_tags'],
+      fields: { 'taxonomy_term--tags': ['name', 'path', 'drupal_internal__tid'] },
+      rootFields: [],
+    })
   })
 })

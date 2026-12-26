@@ -126,6 +126,12 @@ describe('named date formats', () => {
     expect(namedFormats('datetime_custom', { date_format: 'Y' })).toEqual([])
   })
 
+  // A format's machine name can be any word, such as one an object inherits.
+  it('names a format whose name an object inherits, such as constructor', () => {
+    expect(namedFormats('datetime_default', { format_type: 'constructor' })).toEqual(['constructor'])
+    expect(namedFormats('timestamp', { date_format: 'toString' })).toEqual(['toString'])
+  })
+
   /** A store holding resources by type, and a server reader answering with the given formats. */
   const fake = (formats: Array<Record<string, unknown>> | Error) => {
     const held: Record<string, unknown>[] = []

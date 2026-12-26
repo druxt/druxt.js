@@ -104,6 +104,12 @@ describe('formatPhpDate()', () => {
     expect(formatPhpDate(new Date('2021-10-25T12:05:00Z'), 'g h A')).toBe('12 12 PM')
   })
 
+  // PHP's own output for each. A year below 100 is that year, never one of the 1900s.
+  it('formats a year below 100 as that year', () => {
+    expect(formatPhpDate(new Date('0099-01-01T00:00:00Z'), 'Y-m-d H:i O D N z t L W o')).toBe('0099-01-01 00:00 +0000 Thu 4 0 31 0 01 99')
+    expect(formatPhpDate(new Date('0004-02-29T12:00:00Z'), 'Y-m-d D t L z')).toBe('0004-02-29 Sun 29 1 59')
+  })
+
   // T is the offset where Intl's English has no abbreviation, as for Sydney above: PHP's own names (AEDT, IST) are not in Intl.
   it('writes a half-hour offset', () => {
     expect(formatPhpDate(date, 'H:i P O T', { timeZone: 'Asia/Kolkata' })).toBe('06:18 +05:30 +0530 +0530')
@@ -133,6 +139,14 @@ describe('formatNamedDate()', () => {
     expect(formatNamedDate(date, 'long', { ...sydney, lang: 'es' })).toBe(intl('es', { dateStyle: 'full', timeStyle: 'short' }))
     expect(formatNamedDate(date, 'umami_dates', sydney)).toBe(intl('en', { dateStyle: 'medium', timeStyle: 'short' }))
     expect(formatNamedDate(date, 'medium', sydney)).toBe('Oct 25, 2021, 11:48 AM')
+  })
+
+  // A format's machine name can be any word, such as one an object inherits.
+  it('falls back to the medium Intl style for a name an object inherits, such as constructor', () => {
+    const medium = formatNamedDate(date, 'medium', sydney)
+    expect(formatNamedDate(date, 'constructor', sydney)).toBe(medium)
+    expect(formatNamedDate(date, 'toString', { ...sydney, patterns: {} })).toBe(medium)
+    expect(formatNamedDate(date, 'constructor', { ...sydney, patterns: { constructor: 'Y' } })).toBe('2021')
   })
 
   it('formats a date only in UTC, and drops an Intl style\'s time', () => {
@@ -165,6 +179,15 @@ describe('formatInterval() and timeAgo()', () => {
   it('skips no unit, so a gap ends it', () => {
     expect(formatInterval(at('2021-10-25T00:00:00Z'), at('2021-10-25T02:00:30Z'))).toBe('2 hours')
     expect(formatInterval(at('2021-09-01T00:00:00Z'), at('2021-10-04T00:00:00Z'))).toBe('1 month')
+  })
+
+  // PHP's DateTime::diff() for each: 0 months 29 days, 0 months 30 days, 1 month 29 days, and 1 month 0 days.
+  it('borrows from as many months as a short month needs, as PHP does', () => {
+    expect(formatInterval(at('2021-01-31T00:00:00Z'), at('2021-03-01T00:00:00Z'))).toBe('4 weeks 1 day')
+    expect(formatInterval(at('2020-01-31T00:00:00Z'), at('2020-03-01T00:00:00Z'))).toBe('4 weeks 2 days')
+    expect(formatInterval(at('2021-12-31T00:00:00Z'), at('2022-03-01T00:00:00Z'), { granularity: 3 })).toBe('1 month 4 weeks 1 day')
+    expect(formatInterval(at('2021-03-31T00:00:00Z'), at('2021-05-01T00:00:00Z'))).toBe('1 month')
+    expect(timeAgo(at('2021-01-31T00:00:00Z'), Date.parse('2021-03-01T00:00:00Z'))).toBe('4 weeks 1 day ago')
   })
 
   it('writes 0 seconds for no time, and the units in the language', () => {
