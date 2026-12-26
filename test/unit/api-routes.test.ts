@@ -2,7 +2,7 @@ import { globSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import * as client from '@druxt/client'
-import { DRUXT_API_BASE, normalEndpoint, trimEndSlashes, trimStartSlashes } from '../../packages/core/src/routes'
+import { DRUXT_API_BASE, isMapKey, normalEndpoint, ownValue, trimEndSlashes, trimStartSlashes } from '../../packages/core/src/routes'
 import { druxtApiConflict } from '../../packages/core/src/utils/routes'
 
 describe('Druxt\'s own routes', () => {
@@ -61,6 +61,13 @@ describe('trimEndSlashes() and trimStartSlashes()', () => {
         .map((line, index) => (/\/[+*]\$[/|)]/.test(line) ? `${file}:${index + 1}` : ''))
         .filter(Boolean))
     expect(found).toEqual([])
+  })
+})
+
+describe('ownValue() and isMapKey()', () => {
+  it('are the client\'s, so a module that depends on core alone reads a map as the client does', () => {
+    expect(ownValue).toBe(client.ownValue)
+    expect(isMapKey).toBe(client.isMapKey)
   })
 })
 
