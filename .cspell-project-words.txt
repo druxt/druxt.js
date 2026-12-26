@@ -21,6 +21,7 @@ bootstrapvue
 bradlc
 browsable
 bsdtar
+bsol
 buildx
 bundlewatch
 canonicalises
@@ -259,6 +260,7 @@ uids
 umami
 uncacheable
 ungated
+unheld
 unjs
 unlighthouse
 unmock
