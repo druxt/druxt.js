@@ -60,6 +60,16 @@ describe('signedInClient()', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  // The module trims the URL at build, and a runtime override such as NUXT_PUBLIC_DRUXT_BASE_URL replaces that value.
+  it.each(['https://drupal.test/', 'https://drupal.test///'])('signs in at /oauth/token for a base URL set as %s, and keeps the client of the URL without the slash', async (baseUrl) => {
+    const fetchMock = stubTokens(300)
+    const clients = new Map()
+    const client = await signedInClient(clients, baseUrl, {}, credentials)
+    expect(fetchMock.mock.calls.map((call) => String((call as unknown[])[0]))).toEqual(['https://drupal.test/oauth/token'])
+    expect(await signedInClient(clients, 'https://drupal.test', {}, credentials)).toBe(client)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps one client per endpoint, scope and secret, as a client keeps those of its first caller', async () => {
     stubTokens(300)
     const clients = new Map()

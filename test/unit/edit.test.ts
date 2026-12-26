@@ -26,6 +26,7 @@ import {
 } from '../../packages/core/src/edit'
 import type { DruxtDraft } from '../../packages/core/src/edit'
 import { entityAnchors, fieldAnchors } from '../../packages/core/src/anchors'
+import { INHERITED_KEYS, UNKEPT_KEYS } from '../inherited'
 
 const ID = 'b0b0b0b0-0000-4000-8000-000000000010'
 const USER = 'b0b0b0b0-0000-4000-8000-000000000001'
@@ -328,5 +329,57 @@ describe('@druxt/core/edit', () => {
     expect(editPermission({ signedIn: true, links: { self: { href: 'x' } } })).toBe('unknown')
     expect(editPermission({ signedIn: true, links: { update: { href: 'x' } } })).toBe('allowed')
     expect(editPermission({ signedIn: true, links: { 'edit-form': { href: 'x' } } })).toBe('allowed')
+  })
+})
+
+// A Drupal field can have any name, one a plain object inherits a member under too, such as `constructor`.
+describe.each(INHERITED_KEYS)('@druxt/core/edit, with a field named %s', (name) => {
+  it('has no such field until the entity or an edit has one', () => {
+    const draft = draftOf()
+    expect(draftField(draft, name)).toBeUndefined()
+    const edited = editDraft(draft, name, 'Edited')
+    expect(draftField(edited, name)).toEqual({ id: name, relationship: false, pristine: undefined, value: 'Edited', dirty: true, errors: [] })
+    expect(edited.dirty).toEqual([name])
+    expect(Object.getPrototypeOf(edited.edits.attributes)).toBe(Object.prototype)
+  })
+
+  it('reads the field the entity has, as an attribute and as a relationship', () => {
+    // `Object.fromEntries()` makes the field the resource's own, `__proto__` too, as `JSON.parse()` does.
+    const attribute = createDraft({ type: 'node--page', id: ID }, { ...page, attributes: Object.fromEntries([[name, 'Held']]) })
+    expect(draftField(attribute, name)).toMatchObject({ relationship: false, pristine: 'Held', value: 'Held', dirty: false })
+    const relationship = createDraft({ type: 'node--page', id: ID }, { ...page, relationships: Object.fromEntries([[name, { data: { type: 'user--user', id: USER } }]]) })
+    expect(draftField(relationship, name)).toMatchObject({ relationship: true, pristine: { data: { type: 'user--user', id: USER } }, dirty: false })
+  })
+
+  it('leaves the field clean when it is emptied and the entity never had it, as any other field', () => {
+    const draft = draftOf()
+    expect(editDraft(draft, 'field_other', null)).toBe(draft)
+    expect(editDraft(draft, name, null)).toBe(draft)
+    expect(editDraft(draft, name, { data: undefined }, { relationship: true })).toBe(draft)
+  })
+
+  it('has the field left to send when a save of the other fields is staged', () => {
+    const draft = editDraft(editDraft(draftOf(), 'title', 'B'), name, 'Edited')
+    const sent = draftPayload(draft, ['title'])
+    expect(sent.attributes).toEqual({ title: 'B' })
+    expect(applySaved(startSave(draft, 'review', sent), sent, undefined, ['title'])).toMatchObject({ status: 'idle', dirty: ['title', name] })
+  })
+
+  it('keeps the field as an edit when it was set back to its old value while its save ran', () => {
+    const draft = editDraft(draftOf(), name, 'Edited')
+    const sent = draftPayload(draft)
+    const reverted = editDraft(startSave(draft, 'jsonapi', sent), name, null)
+    expect(reverted.dirty).toEqual([])
+    const saved = applySaved(reverted, sent, { ...page, attributes: { ...page.attributes, ...Object.fromEntries([[name, 'Edited']]) } })
+    expect(saved.dirty).toEqual([name])
+    expect(Object.entries(saved.edits.attributes)).toEqual([[name, null]])
+  })
+
+  it('keys an error whose pointer is that name, with the errors of no field when a map keeps nothing under it', () => {
+    const errors = [{ status: '422', detail: 'First.', source: { pointer: name } }, { status: '422', detail: 'Second.', source: { pointer: name } }, { status: '403', detail: 'Forbidden.' }]
+    const keyed = keyErrors(errors)
+    expect(Object.getPrototypeOf(keyed)).toBe(Object.prototype)
+    expect(Object.entries(keyed)).toEqual(UNKEPT_KEYS.includes(name) ? [['', errors]] : [[name, errors.slice(0, 2)], ['', errors.slice(2)]])
+    expect(draftErrors(setDraftErrors(draftOf(), errors))).toHaveLength(3)
   })
 })
