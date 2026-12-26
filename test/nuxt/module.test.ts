@@ -250,6 +250,56 @@ describe('useDruxtModule()', () => {
     await settle(() => expect(wrapper.text()).toBe('none'))
   })
 
+  // As DruxtField does for a field the editor emptied: the module itself writes undefined to its model.
+  it('passes a model the module clears up to the parent, as an update of undefined', async () => {
+    let context: DruxtModuleContext | undefined
+    const Wrapper = defineComponent({
+      props: { modelValue: { type: String, default: undefined } },
+      emits: ['update:modelValue'],
+      setup: (p, { emit }) => () => h('button', { onClick: () => emit('update:modelValue', 'typed') }, p.modelValue ?? 'none'),
+    })
+    const Module = testModule({ ...article, fetchConfig: (ctx) => { context = ctx } }, { DruxtTestDefault: Wrapper })
+    const value = ref<string | undefined>()
+    const heard: unknown[] = []
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(Module, { 'modelValue': value.value, 'onUpdate:modelValue': (next: string | undefined) => { heard.push(next); value.value = next } }),
+    }))
+    await settle(() => expect(wrapper.text()).toBe('none'))
+    await wrapper.find('button').trigger('click')
+    await settle(() => expect(wrapper.text()).toBe('typed'))
+    expect(heard).toEqual(['typed'])
+    context!.model.value = undefined
+    await settle(() => expect(wrapper.text()).toBe('none'))
+    expect(heard).toEqual(['typed', undefined])
+    expect(value.value).toBeUndefined()
+  })
+
+  // A 1.x wrapper edits the model in place and emits it again. Vue's model drops a write of the value it holds.
+  it('passes up each update of its wrapper, though the wrapper emits the object the module already holds', async () => {
+    const Wrapper = defineComponent({
+      props: { modelValue: { type: Object, default: undefined } },
+      emits: ['update:modelValue'],
+      setup: (p, { emit }) => () => h('button', {
+        onClick: () => {
+          const model = p.modelValue as { count: number }
+          model.count += 1
+          emit('update:modelValue', model)
+        },
+      }, String((p.modelValue as { count: number }).count)),
+    })
+    const Module = testModule(article, { DruxtTestDefault: Wrapper })
+    const edited = { count: 0 }
+    const heard: unknown[] = []
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(Module, { 'modelValue': edited, 'onUpdate:modelValue': (next: unknown) => { heard.push(next) } }),
+    }))
+    await settle(() => expect(wrapper.find('button').exists()).toBe(true))
+    for (let click = 0; click < 3; click++) await wrapper.find('button').trigger('click')
+    expect(heard).toHaveLength(3)
+    expect(heard.every((value) => value === edited)).toBe(true)
+    expect(edited.count).toBe(3)
+  })
+
   it('calls restore after restoring state from a payload it did not produce', async () => {
     const resource = ref<unknown>(null)
     const restore = vi.fn((ctx: DruxtModuleContext) => { ctx.model.value = resource.value })
@@ -829,6 +879,67 @@ describe('useDruxtModule()', () => {
     for (const mounted of [first, second, third]) mounted.unmount()
   })
 
+  // Two instances that mount in one render read again for one key. The second read ends first, with a result.
+  it('keeps what one read again brought, when another for the same key fails after it', async () => {
+    const held = new Set<string>()
+    let fail: (error: unknown) => void = () => {}
+    const fetchData = vi.fn(() => {
+      // The first read after the clear waits, then fails. Every other read succeeds at once.
+      if (fetchData.mock.calls.length === 2) return new Promise<void>((_resolve, reject) => { fail = reject })
+      held.add('read')
+    })
+    const contract = { ...article, fetchData, key: () => 'two-read-again', restore: () => held.has('read') }
+    const Probe = testModule(contract, { DruxtTestDefault: defineComponent({ setup: () => () => h('p', 'shown') }) })
+    const first = await mountSuspended(Probe)
+    await settle(() => expect(first.text()).toBe('shown'))
+    useDruxtStore().clearCache()
+    held.clear()
+    const pair = await mountSuspended(defineComponent({ setup: () => () => h('div', [h(Probe), h(Probe)]) }))
+    await settle(() => expect(fetchData).toHaveBeenCalledTimes(3))
+    fail({ response: { status: 500, statusText: 'Internal Server Error' } })
+    await settle()
+    expect(first.text()).toBe('shown')
+    expect(pair.text()).not.toContain('500')
+    expect(pair.findAll('p')).toHaveLength(2)
+    first.unmount()
+    pair.unmount()
+  })
+
+  // Nuxt keeps the error of the read before until the next one ends. 1.x showed its loading state meanwhile.
+  // A failure in `fetchConfig` comes before any wrapper is chosen, and one in `fetchData` after.
+  it.each(['fetchConfig', 'fetchData'] as const)('renders its loading state while it reads again after a failure in %s, not the earlier failure', async (hook) => {
+    let open: () => void = () => {}
+    let context: DruxtModuleContext | undefined
+    let failing = true
+    const fetchData = vi.fn(async (ctx: DruxtModuleContext) => {
+      context = ctx
+      // Every read after the first waits for the test.
+      if (fetchData.mock.calls.length > 1) await new Promise<void>((resolve) => { open = resolve })
+      if (failing) throw { response: { status: 500, statusText: 'Internal Server Error' } }
+    })
+    const Probe = testModule({ ...article, [hook]: fetchData }, { DruxtTestDefault: defineComponent({ setup: () => () => h('p', 'shown') }) })
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(Probe)]) }))
+    const main = () => wrapper.find('main').element.innerHTML
+    await settle(() => expect(wrapper.text()).toContain('500: Internal Server Error'))
+
+    // The read again is out: nothing of the failure before it is on the page.
+    void context!.refresh()
+    await vi.waitFor(() => expect(fetchData).toHaveBeenCalledTimes(2))
+    await settle()
+    expect(main()).toBe('<!--druxt-->')
+    // It fails again, and the failure shows again.
+    open()
+    await settle(() => expect(wrapper.text()).toContain('500: Internal Server Error'))
+
+    void context!.refresh()
+    await vi.waitFor(() => expect(fetchData).toHaveBeenCalledTimes(3))
+    await settle()
+    expect(main()).toBe('<!--druxt-->')
+    failing = false
+    open()
+    await settle(() => expect(main()).toBe('<p>shown</p>'))
+  })
+
   // Nuxt makes an error of what a read throws, and a module can throw a plain object with a status.
   it('gives the error of a read again the shape of a first read\'s, with its status and a message', async () => {
     const held = new Set<string>()
@@ -1235,8 +1346,44 @@ describe('useDruxtLanguages(), from @druxt/core/runtime', () => {
     expect(JSON.parse(wrapper.text())).toEqual({ languages: [{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'es' }], defaultLangcode: 'en' })
   })
 
+  // 0.26.0 read the default language from Drupal, whatever its prefix. A site with every language under a prefix
+  // has one too, and a request without a langcode asks for it.
+  it('gives the default language the build marked, when every language is prefixed', async () => {
+    useState(DRUXT_LANGUAGES_STATE).value = [{ langcode: 'en', prefix: 'en', default: true }, { langcode: 'es', prefix: 'es' }]
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => {
+        const { defaultLangcode } = useDruxtLanguages()
+        return () => h('p', defaultLangcode.value ?? 'none')
+      },
+    }))
+    expect(wrapper.text()).toBe('en')
+  })
+
+  // The client has the site's `prefixes` and `defaultLangcode` options over what the build read. A request and a
+  // link follow the client, so the list a component reads has to agree with it.
+  it('follows the prefixes and the default language the site\'s options give the client', async () => {
+    useState(DRUXT_LANGUAGES_STATE).value = [{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'es' }]
+    const options = useNuxtApp().$druxt.options
+    const before = { prefixes: options.prefixes, defaultLangcode: options.defaultLangcode }
+    Object.assign(options, { prefixes: { en: '', es: 'spanish', fr: 'francais' }, defaultLangcode: 'es' })
+    try {
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => {
+          const { languages, defaultLangcode } = useDruxtLanguages()
+          return () => h('p', JSON.stringify({ languages: languages.value, defaultLangcode: defaultLangcode.value ?? null }))
+        },
+      }))
+      expect(JSON.parse(wrapper.text())).toEqual({
+        languages: [{ langcode: 'en', prefix: '', default: true }, { langcode: 'es', prefix: 'spanish' }, { langcode: 'fr', prefix: 'francais' }],
+        defaultLangcode: 'es',
+      })
+    } finally {
+      Object.assign(options, before)
+    }
+  })
+
   // Auto-imported, as useDruxtClient() and its siblings are: test/nuxt/components/DruxtTestLanguages.vue imports nothing.
-  it('is auto-imported, and gives no default language when every language is prefixed', async () => {
+  it('is auto-imported, and gives no default language when the build marked none and every language is prefixed', async () => {
     useState(DRUXT_LANGUAGES_STATE).value = [{ langcode: 'en', prefix: 'en' }, { langcode: 'es', prefix: 'es' }]
     const wrapper = await mountSuspended(DruxtTestLanguages)
     expect(JSON.parse(wrapper.text())).toEqual({ languages: [{ langcode: 'en', prefix: 'en' }, { langcode: 'es', prefix: 'es' }], defaultLangcode: null })

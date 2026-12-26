@@ -46,6 +46,7 @@ contentacms
 corepack
 coretags
 creds
+Cuerpo
 customisations
 cweagans
 daisyui
@@ -82,6 +83,7 @@ druxtcomponentmixin
 druxtentitycontextmixin
 druxtfield
 druxtjs
+druxtwrapper
 DSCN
 endswith
 esm

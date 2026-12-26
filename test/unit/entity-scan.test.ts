@@ -189,6 +189,8 @@ ${script}
     ['a chain after a block comment', 'const when = useDruxtEntity(props) /* the context */.entity.value.attributes[key]'],
     ['a computed key through a result with a comment before its call', 'const ctx = /* the context */ useDruxtEntity(props)\nconst when = computed(() => ctx.entity.value.attributes[key])'],
     ['an alias of a helper bound with a comment before the call', 'const { related } = /* the helpers */ useDruxtEntity(props)\nconst targets = related'],
+    ['a renamed key with a comment before its colon', 'const { entity /* note */: node } = /* context */ useDruxtEntity(props)\nconst key = \'field_extra\'\nconst when = computed(() => node.value.attributes[key])'],
+    ['a renamed helper with a comment before its colon', 'const { related // the helper\n: pick } = useDruxtEntity(props)\nconst targets = pick(name)'],
     ['a call in a template literal\'s expression', 'const when = `${useDruxtEntity(props).entity.value.attributes[key]}`'],
     ['a computed key through a name that a comment binds', '// const ctx = useDruxtEntity(props)\nconst ctx = inject(key)\nconst when = computed(() => ctx.entity.value.attributes[key])'],
   ])('reads every field for %s', (_case, source) => {

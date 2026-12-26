@@ -383,3 +383,61 @@ describe.each(INHERITED_KEYS)('@druxt/core/edit, with a field named %s', (name) 
     expect(draftErrors(setDraftErrors(draftOf(), errors))).toHaveLength(3)
   })
 })
+
+const NESTED_PARENT = 'b0b0b0b0-0000-4000-8000-0000000000a1'
+const NESTED_CHILD = 'b0b0b0b0-0000-4000-8000-0000000000a2'
+
+// A page whose `field_related` lists two pages. The second is rendered inside item 1, as a list's item holds a
+// referenced entity. The child's own `field_keywords` has a root that names the field, and two items.
+const nestedPage = (): HTMLElement => {
+  const root = document.createElement('article')
+  root.setAttribute('data-druxt-entity', NESTED_PARENT)
+  root.setAttribute('data-druxt-type', 'node--page')
+  root.setAttribute('data-druxt-langcode', 'en')
+  root.innerHTML = `<ul>
+    <li data-druxt-field="field_related" data-druxt-delta="0">First</li>
+    <li data-druxt-field="field_related" data-druxt-delta="1">
+      <div id="child" data-druxt-entity="${NESTED_CHILD}" data-druxt-type="node--page" data-druxt-langcode="en">
+        <h2 id="heading">Second</h2>
+        <div id="keywords" data-druxt-field="field_keywords">
+          <label id="label">Keywords</label>
+          <span data-druxt-field="field_keywords" data-druxt-delta="0">pastry</span>
+          <span id="egg" data-druxt-field="field_keywords" data-druxt-delta="1">egg</span>
+        </div>
+      </div>
+    </li>
+  </ul>`
+  return root
+}
+
+const nestedChild = { type: 'node--page', id: NESTED_CHILD, attributes: { title: 'Second', field_keywords: ['pastry', 'egg'] }, relationships: { field_related: { data: [{ type: 'node--page', id: 'x' }, { type: 'node--page', id: 'y' }] } } }
+const nestedDrafts = () => {
+  const draft = createDraft({ type: 'node--page', id: NESTED_CHILD }, nestedChild)
+  return { [draft.key]: draft }
+}
+
+describe('anchorOf() in an entity rendered inside another entity\'s item', () => {
+  it('names no item for the child\'s field root, which has no delta of its own', () => {
+    const root = nestedPage()
+    // The control: an item of the child's own field names its delta.
+    expect(anchorOf(root.querySelector('#egg'))).toEqual({ entity: NESTED_CHILD, type: 'node--page', langcode: 'en', field: 'field_keywords', delta: 1 })
+    expect(anchorOf(root.querySelector('#label'))).toEqual({ entity: NESTED_CHILD, type: 'node--page', langcode: 'en', field: 'field_keywords' })
+  })
+
+  it('finds the child\'s whole field for that root, and not the keyword at the parent\'s delta', () => {
+    const match = findDraft(nestedDrafts(), anchorOf(nestedPage().querySelector('#label')))
+    expect(match?.field?.id).toBe('field_keywords')
+    expect(match && 'item' in match).toBe(false)
+  })
+
+  it('names no field of the child for an element of the child outside its fields', () => {
+    expect(anchorOf(nestedPage().querySelector('#heading'))).toEqual({ entity: NESTED_CHILD, type: 'node--page', langcode: 'en' })
+  })
+
+  // The child has a field of the same name as the one it is rendered in, as a page that relates to pages does.
+  it('finds the child\'s draft alone for such an element, and none of its fields', () => {
+    const match = findDraft(nestedDrafts(), anchorOf(nestedPage().querySelector('#heading')))
+    expect(match?.draft.id).toBe(NESTED_CHILD)
+    expect(match?.field).toBeUndefined()
+  })
+})

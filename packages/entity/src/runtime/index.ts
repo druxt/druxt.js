@@ -35,6 +35,10 @@ export type { DruxtFieldDisplay } from './formatters'
 export { formatNamedDate, formatPhpDate, timeAgo } from './date-output'
 export type { DateLocale, NamedDateOptions } from './date-output'
 
+// Where a link field's item points, as the default output links it.
+export { linkTarget } from './link'
+export type { DruxtLinkTarget } from './link'
+
 // The default renderers for a field's items, widgets and choices.
 export { renderChoices, renderItem, renderListItem, renderWidget, widgetKindOf } from './render'
 export type { DruxtChoice, DruxtFieldRelationshipItem, RenderChoicesOptions, RenderItemOptions, RenderWidgetOptions } from './render'

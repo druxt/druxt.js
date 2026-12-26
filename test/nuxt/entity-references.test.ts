@@ -611,6 +611,14 @@ describe('query.schema', () => {
     expect(rootFields()).toBeUndefined()
   })
 
+  // `query.fields` names fields to add. When a wrapper's reads are unknown, every field is asked for all the same.
+  it('asks for every field when a wrapper reads fields its source does not name, though query.fields names some', async () => {
+    wrapperFields({ DruxtEntityNodeRecipe: '*' })
+    const wrapper = await mount({ query: { fields: ['title'] } })
+    await settle(() => expect(wrapper.find('.other').text()).toBe('Not asked for.'))
+    expect(rootFields()).toBeUndefined()
+  })
+
   it('asks for the display\'s fields alone with true, and every field with false, as before', async () => {
     wrapperFields({ DruxtEntityNodeRecipe: [HIDDEN] })
     const display = await mount({ query: { schema: true } })

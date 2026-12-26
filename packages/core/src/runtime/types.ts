@@ -54,6 +54,83 @@ declare module 'vue' {
 /** `druxt.auth` as it reaches the browser, with no secret. */
 export type { DruxtPublicAuthOptions }
 
+/**
+ * The `druxt.auth` options for where a sign-in sends the visitor, and where the browser asks for its token and user.
+ *
+ * `home` and `logout` are nuxt/auth's `redirect` keys, and druxt-auth 0.x read them from nuxt.config's top-level
+ * `auth.redirect`. Druxt 2 reads them from there too, when `druxt.auth` does not set them.
+ */
+export interface DruxtAuthAddressOptions {
+  /**
+   * Where a visitor goes after a sign-in with no return address, `/` by default.
+   *
+   * A sign-in has a return address when the call gives one, when `DruxtAuthLogin` has a `redirect` prop, or when the
+   * page has a `redirect` query, as the `druxt-auth` middleware sets it.
+   */
+  home?: string
+  /** Where a visitor goes after `useDruxtAuth().logout()` with no path, `/` by default. */
+  logout?: string
+  /** The token endpoint the browser asks, `/oauth/token` by default. The site's own route replaces it where the server holds the session. */
+  tokenUrl?: string
+  /** The OpenID Connect userinfo endpoint, `/oauth/userinfo` by default. */
+  userInfoUrl?: string
+}
+
+/**
+ * The `druxt.auth` options for a Drupal session beside the tokens. Each is off, or Drupal core's own path, unless
+ * set. The names are druxt-auth 0.x's.
+ *
+ * The session is opened and closed by the site's server. The browser gets Drupal's session cookie, and never the
+ * logout token.
+ */
+export interface DruxtAuthSessionOptions {
+  /**
+   * Opens a Drupal session with the password sign-in, and ends it at the sign-out.
+   *
+   * It is for a site that proxies Drupal's own pages, such as the admin pages or a preview. Those pages read
+   * Drupal's session cookie, and are anonymous under a token alone.
+   */
+  passwordSession?: boolean
+  /**
+   * Signs in with a username and password through Drupal's JSON login and the authorization code grant, with no
+   * password grant and no secret.
+   *
+   * The site's server opens a Drupal session, and the browser then takes Drupal's authorize step on the site's own
+   * origin, through the proxy. It needs `proxy.api`, or a proxy of the site's own for `/oauth/authorize`, and a
+   * Consumer that authorizes automatically.
+   */
+  credentials?: boolean
+  /**
+   * Proxies the five paths druxt-auth 0.x proxied for a Drupal session, with `proxy.api`, for a site whose own code
+   * asks them.
+   *
+   * `/user/login`, `/user/logout` and `/user/password` are proxied for a `POST` alone, so a page at one of them
+   * still renders. `/oauth/authorize` and `/session/token` are proxied for every method.
+   */
+  sessionProxy?: boolean
+  /**
+   * Offers the password reset: the `POST /api/_druxt/auth/password` route, `useDruxtAuth().resetPassword()` and the
+   * button of `DruxtAuthLogin`.
+   *
+   * A string names Drupal's JSON password route, `/user/password?_format=json` by default. A path on Drupal.
+   */
+  passwordReset?: boolean | string
+  /** Drupal's JSON login, `/user/login?_format=json` by default. A path on Drupal. */
+  drupalLogin?: string
+  /** Drupal's JSON logout, `/user/logout?_format=json` by default. A path on Drupal. */
+  drupalLogout?: string
+  /**
+   * A route of the site's own on Drupal that ends a session Druxt did not open. Drupal core has none.
+   *
+   * Without it, a sign-in is refused while another Drupal session is open in the browser.
+   */
+  sessionLogout?: string
+  /** The method `sessionLogout` takes, `post` by default. */
+  sessionLogoutMethod?: string
+  /** The path on Drupal the CSRF token for `sessionLogout` is read from, `/session/token` by default. `false` sends none. */
+  csrfToken?: string | false
+}
+
 /** A failed resource request, as the store's `getResource()` reports it on its result. */
 export interface ResourceError {
   /** The HTTP status, or 500 when no response came back. */
@@ -77,6 +154,10 @@ export interface DruxtPublicConfig extends DruxtSettings {
   proxy?: { api?: boolean, files?: boolean | string }
   /** The origin Drupal's files are served from, when not Drupal's own. */
   filesUrl?: string
+  /** The site's `prefixes` option: URL prefixes by langcode, which go over the ones the build read. */
+  prefixes?: Record<string, string>
+  /** The site's `defaultLangcode` option: the langcode a request without one asks for. Empty for the build's own. */
+  defaultLangcode?: string
   /**
    * Set at build when nothing in the browser uses Drupal's address, so the pages are written without it.
    *
@@ -115,6 +196,8 @@ export interface DruxtPrivateConfig {
   proxy: { trustForwarded: boolean, sessionCookie: string }
   /** The server's own credentials, for routes that regenerate what the build generated. */
   build: { auth: { clientId: string, clientSecret: string, username: string, password: string, scope: string } }
+  /** The headers of a visitor's request that a server render forwards to Drupal, in lower case, from `druxt.forwardHeaders`. */
+  forwardHeaders?: string[]
 }
 
 /** The build credentials as a config holds them. A key that nothing set is `''` or undefined. */

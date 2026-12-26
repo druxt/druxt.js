@@ -5,7 +5,7 @@ import { enableAutoUnmount } from '@vue/test-utils'
 import { computed, defineComponent, h, provide, ref } from 'vue'
 import type { Component, Ref } from 'vue'
 import { clearNuxtData, useNuxtApp, useRuntimeConfig } from '#imports'
-import { DRUXT_QUIET } from '@druxt/core/runtime'
+import { DRUXT_QUIET, useDruxtFileUrl } from '@druxt/core/runtime'
 import { develNotes, missingWrappers } from '@druxt/core/devel'
 import { useDruxtStore } from '@druxt/core/store'
 import type { DruxtFieldSchema, Schema } from '@druxt/schema/types'
@@ -246,6 +246,26 @@ describe('DruxtField', () => {
     expect(wrapper.find('a').text()).toBe('druxt.png')
   })
 
+  // A file's link has no target, as Drupal's own file formatters render it. 0.x opened it in a new tab. A site that
+  // wants that renders the link itself, as the README's wrapper does.
+  it('file - view: a wrapper renders the link itself, with a target, from the file a nested DruxtEntity loads', async () => {
+    const Wrapper = defineComponent({
+      props: druxtFieldProps,
+      setup(props) {
+        const { items } = useDruxtField(props)
+        const fileUrl = useDruxtFileUrl()
+        return () => (items.value as Array<{ type: string, uuid: string }>).map((item) => h(DruxtEntityComponent as Component, { key: item.uuid, type: item.type, uuid: item.uuid }, {
+          default: ({ entity }: { entity: { attributes: { filename: string, uri: { url: string } } } }) =>
+            h('a', { href: fileUrl(entity.attributes.uri.url).url, target: '_blank', rel: 'noopener' }, entity.attributes.filename),
+        }))
+      },
+    })
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'file_default' }), relationship: true, value: { data: { type: 'file--file', id: FILE_UUID } } }, { DruxtFieldFileDefault: Wrapper })
+    await settle(() => expect(wrapper.find('a').exists()).toBe(true))
+    expect(wrapper.find('a').attributes()).toMatchObject({ href: 'https://drupal.test/sites/default/files/druxt.png', target: '_blank', rel: 'noopener' })
+    expect(wrapper.find('a').text()).toBe('druxt.png')
+  })
+
   describe('file URLs', () => {
     const druxt = () => useRuntimeConfig().public.druxt as Record<string, unknown>
     const image = async () => {
@@ -303,10 +323,37 @@ describe('DruxtField', () => {
     })
   })
 
+  // 0.x passed a field's attributes on to the DruxtEntity it nests for a file, an image or a reference. Here the
+  // field's root has them, once, around the item's element that entity renders into.
+  it.each([
+    ['a file', 'file_default', { type: 'file--file', id: FILE_UUID }, 'a'],
+    ['an image', 'image', { type: 'file--file', id: FILE_UUID, meta: { alt: 'The Druxt logo' } }, 'img'],
+    ['a reference', 'entity_reference_entity_view', { type: 'node--page', id: PAGE_UUID }, '.druxt-entity'],
+  ])('puts an attribute on DruxtField once, on its root around the nested DruxtEntity, for %s', async (_kind, type, data, selector) => {
+    const Field = nest(defineComponent({ ...DruxtFieldComponent, components: {} }) as Component)
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(Field, { 'schema': fieldSchema({ type }), 'relationship': true, 'modelValue': { data }, 'data-source': 'site' }),
+    }))
+    await settle(() => expect(wrapper.find(selector).exists()).toBe(true))
+    expect(wrapper.findAll('[data-source="site"]')).toHaveLength(1)
+    expect(wrapper.find(`[data-source="site"] > .druxt-field__item > ${selector}`).exists()).toBe(true)
+  })
+
   it('image - view: the original file with its alt text, through a nested DruxtEntity', async () => {
     const { wrapper } = await mountField({ schema: fieldSchema({ type: 'image' }), relationship: true, value: { data: { type: 'file--file', id: FILE_UUID, meta: { alt: 'The Druxt logo', width: 64, height: 32 } } } })
     await settle(() => expect(wrapper.find('div.druxt-field__item > img').exists()).toBe(true))
     expect(wrapper.find('img').attributes()).toMatchObject({ src: 'https://drupal.test/sites/default/files/druxt.png', alt: 'The Druxt logo', width: '64', height: '32' })
+  })
+
+  it('image - view: an empty alt text is kept, as for a decorative image, and an item with none has no alt attribute', async () => {
+    const image = async (meta: Record<string, unknown>) => {
+      const { wrapper } = await mountField({ schema: fieldSchema({ type: 'image' }), relationship: true, value: { data: { type: 'file--file', id: FILE_UUID, meta } } })
+      await settle(() => expect(wrapper.find('img').exists()).toBe(true))
+      return wrapper.find('img').attributes()
+    }
+    expect((await image({ alt: '', title: '', width: 64, height: 32 })).alt).toBe('')
+    const bare = await image({})
+    expect(Object.keys(bare).filter((name) => ['alt', 'title', 'width', 'height'].includes(name))).toEqual([])
   })
 
   it.each([
@@ -453,6 +500,17 @@ describe('DruxtField', () => {
     await wrapper.find('textarea').setValue('5')
     await wrapper.find('textarea').trigger('change')
     expect(updates).toHaveLength(2)
+  })
+
+  // A member that is not an object would break the field's items on the next render.
+  it('fallback - form: a reference\'s textarea writes no list with a member that is not linkage', async () => {
+    const file = fieldSchema({ id: 'field_file', type: 'file_generic', settings: { storage: { target_type: 'file' } } }, 'form')
+    const { wrapper, updates } = await mountField({ schema: file, relationship: true, value: { data: null } })
+    await settle(() => expect(wrapper.find('textarea').exists()).toBe(true))
+    for (const list of ['[null]', '[5]', '[{"type":"file--file","id":"a"}, null]', '[[]]']) await wrapper.find('textarea').setValue(list)
+    expect(updates).toEqual([])
+    await wrapper.find('textarea').setValue('[{"type":"file--file","id":"a"}]')
+    expect(updates).toEqual([{ data: [{ type: 'file--file', id: 'a' }] }])
   })
 
   it('fallback - form: a reference with a target keeps it for an emptied textarea or a JSON scalar, and JSON null clears it', async () => {
@@ -854,6 +912,13 @@ describe('DruxtField', () => {
     await settle(() => expect(wrapper.find('div.druxt-field__item').exists()).toBe(true))
     expect(wrapper.find('div.druxt-field__item').text()).toBe('Fish & chips! <b>')
     expect(wrapper.find('div.druxt-field__item b').exists()).toBe(false)
+  })
+
+  it('renders nothing, label included, for a text item with no text', async () => {
+    const { wrapper } = await mountField({ schema: fieldSchema({ type: 'text_default' }), value: [{ value: '', processed: '', summary: '' }] })
+    await settle()
+    expect(wrapper.find('.druxt-field__item').exists()).toBe(false)
+    expect(wrapper.find('.druxt-field__label').exists()).toBe(false)
   })
 
   it('renders nothing for a field with no formatter, and names no wrapper', async () => {

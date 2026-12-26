@@ -96,6 +96,20 @@ describe('useDruxtStore().getResource()', () => {
     expect(resources()).toEqual(['GET /jsonapi/node/page/p1?fields[node--page]=title', 'GET /jsonapi/node/page/p1'])
   })
 
+  it('reads a resource with an empty fieldset as a partial copy with no fields, and asks only once', async () => {
+    const { store, resources } = sparseStoreFor()
+    const query = { fields: { 'node--page': '' } }
+    const bare = await store.getResource({ type: 'node--page', id: 'p1', query })
+    expect(resources()).toEqual(['GET /jsonapi/node/page/p1?fields[node--page]='])
+    expect(bare._druxt_partial).toBeDefined()
+    expect(Object.keys({ ...bare.data?.attributes, ...bare.data?.relationships })).toEqual([])
+    // A field the copy lacks is read, and the empty fieldset is then answered from the store.
+    const titled = await store.getResource({ type: 'node--page', id: 'p1', query: { fields: { 'node--page': 'title' } } })
+    expect(titled.data?.attributes).toEqual({ title: 'About' })
+    await store.getResource({ type: 'node--page', id: 'p1', query })
+    expect(resources()).toEqual(['GET /jsonapi/node/page/p1?fields[node--page]=', 'GET /jsonapi/node/page/p1?fields[node--page]=title'])
+  })
+
   it('waits on a sparse request in flight, then asks only for the fields it lacks', async () => {
     const { store, resources } = sparseStoreFor()
     const [, both] = await Promise.all([
@@ -229,6 +243,34 @@ describe('useDruxtStore() merging', () => {
     expect(keys[0]).toBe('vVRjH5QpwekARUuNPy9PHBwxO9fJWTqatv9NvCik2wQ')
     store.flushCollection({ type: 'node--page', query: { filter: { status: '1' } } })
     expect(store.collections['node--page']).toEqual({})
+  })
+
+  it('keeps a collection for each of two queries that differ in a flat key given before a nested one', async () => {
+    const row = (id: string, title: string) => ({ type: 'node--page', id, attributes: { title } })
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', ['node--page']),
+      'GET /jsonapi/node/page': (call) => json({ data: [new URL(call.url).searchParams.get('filter[c][condition][path]') === 'status' ? row('p1', 'Published') : row('p2', 'Promoted')] }),
+    })
+    const pinia = createPinia()
+    pinia.use(() => ({ $druxt: markRaw(new DruxtClient(BASE_URL, { fetch })) }))
+    createApp({}).use(pinia)
+    setActivePinia(pinia)
+    const store = useDruxtStore()
+    const query = (path: string) => ({ 'filter[c][condition][path]': path, 'filter': { c: { condition: { value: '1' } } } })
+    const published = await store.getCollection({ type: 'node--page', query: query('status') })
+    const promoted = await store.getCollection({ type: 'node--page', query: query('promote') })
+    expect({
+      published: published.data.map((item) => item.attributes?.title),
+      promoted: promoted.data.map((item) => item.attributes?.title),
+      requests: requested(calls).filter((request) => !request.endsWith('/jsonapi')).map(decodeURIComponent),
+    }).toEqual({
+      published: ['Published'],
+      promoted: ['Promoted'],
+      requests: [
+        'GET /jsonapi/node/page?filter[c][condition][path]=status&filter[c][condition][value]=1',
+        'GET /jsonapi/node/page?filter[c][condition][path]=promote&filter[c][condition][value]=1',
+      ],
+    })
   })
 })
 
@@ -443,10 +485,29 @@ describe('useDruxtStore() seeding and links', () => {
     createApp({}).use(pinia)
     setActivePinia(pinia)
     const store = useDruxtStore()
-    const fresh = await store.getResource({ type: 'node--page', id: 'p8', query: { include: 'field_tags' } })
-    const stored = await store.getResource({ type: 'node--page', id: 'p8', query: { include: 'field_tags' } })
+    const fresh = await store.getResource({ type: 'node--page', id: 'p8' })
+    const stored = await store.getResource({ type: 'node--page', id: 'p8' })
     expect('included' in fresh).toBe(false)
     expect('included' in stored).toBe(false)
+    expect(JSON.stringify(stored)).toBe(JSON.stringify(fresh))
+  })
+
+  // As in 1.x, a site's `resource.included.map()` holds for a read that asks for an include and gets none.
+  it('answers included as an empty list to a read whose include brings nothing, fresh or stored', async () => {
+    const lone = { type: 'node--page', id: 'p8', attributes: { title: 'Alone' }, relationships: { field_tags: { data: [] } } }
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['node--page', 'taxonomy_term--tags']),
+      'GET /jsonapi/node/page/p8': individual(lone as never, []),
+    })
+    const pinia = createPinia()
+    pinia.use(() => ({ $druxt: markRaw(new DruxtClient(BASE_URL, { fetch })) }))
+    createApp({}).use(pinia)
+    setActivePinia(pinia)
+    const store = useDruxtStore()
+    const fresh = await store.getResource({ type: 'node--page', id: 'p8', query: { include: 'field_tags' } })
+    const stored = await store.getResource({ type: 'node--page', id: 'p8', query: { include: 'field_tags' } })
+    expect(fresh.included).toEqual([])
+    expect(stored.included).toEqual([])
     expect(JSON.stringify(stored)).toBe(JSON.stringify(fresh))
   })
 
@@ -579,6 +640,21 @@ describe('useDruxtStore() bypassCache and the process cache', () => {
     pending[0]!()
     await ordinary
     expect(store.peekResource({ type: 'node--recipe', id: 'r1' })?.attributes?.title).toBe('Fresh')
+  })
+
+  it('an ordinary collection request that resolves after a bypass does not replace its answer', async () => {
+    const pending: Array<() => void> = []
+    const answer = (fresh: boolean) => () => new Promise<Response>((resolve) => pending.push(() => resolve(json({ data: [recipe], meta: { fresh } }))))
+    const { store } = bypassStoreFor([answer(false), answer(true)])
+    const ordinary = store.getCollection({ type: 'node--recipe' })
+    const bypass = store.getCollection({ type: 'node--recipe', bypassCache: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(pending).toHaveLength(2)
+    pending[1]!()
+    expect((await bypass).meta).toEqual({ fresh: true })
+    pending[0]!()
+    await ordinary
+    expect(store.collections['node--recipe']!._default!.undefined!.meta).toEqual({ fresh: true })
   })
 
   // 0.26.0's `druxt/storeResource` (#1019): Drupal's answer to a save is newer than every request already started.
@@ -910,6 +986,59 @@ describe('useDruxtStore() rules carried from 0.25.x', () => {
     const result = await store.getResource({ type: 'node--page', id: 'p1' })
     expect(result.error).toMatchObject({ statusCode: 500, network: true })
     expect(result.data).toBeUndefined()
+  })
+
+  it('keeps the requests in flight of each store to that store, and out of its state', async () => {
+    const first = storeOver({})
+    const list = vi.spyOn(first.client, 'getCollection').mockImplementation(() => new Promise(() => {}) as never)
+    void first.store.getCollection({ type: 'node--page' })
+    // Another store, on a Pinia and a client of its own, as another request to the server has.
+    const second = storeOver({})
+    const otherList = vi.spyOn(second.client, 'getCollection').mockImplementation(() => new Promise(() => {}) as never)
+    void second.store.getCollection({ type: 'node--page' })
+    await tick()
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(otherList).toHaveBeenCalledTimes(1)
+    expect(Object.keys(first.store.$state)).toEqual(['collections', 'resources'])
+  })
+
+  it('keeps no included resource of an earlier answer when the same query is stored again without any', async () => {
+    const { store, sent } = storeOver({})
+    const add = (included?: unknown[]) => store.addCollection({ collection: { data: [row('p1')], ...(included ? { included } : {}) } as never, type: 'node--page', hash: '_default' })
+    add([user])
+    expect(store.collections['node--page']!._default!.undefined!.included).toEqual([{ type: 'user--user', id: 'u1' }])
+    // The key leaves the include out, so an answer to a query with none is stored in the same place.
+    add()
+    expect(store.collections['node--page']!._default!.undefined!.included).toBeUndefined()
+    const held = await store.getCollection({ type: 'node--page' })
+    expect(sent()).toEqual([])
+    expect(held.data.map((item) => item.id)).toEqual(['p1'])
+    expect('included' in held).toBe(false)
+  })
+
+  it('takes an empty query as the default collection alone, and an empty prefix as a prefix of its own, at a collection flush', () => {
+    const { store } = storeOver({})
+    const add = (hash: string, prefix: string) => store.addCollection({ collection: { data: [row('p1')] } as never, type: 'node--page', hash, prefix })
+    add('_default', 'en')
+    add('a', 'en')
+    store.flushCollection({ type: 'node--page', query: '', prefix: 'en' })
+    expect(store.collections['node--page']!._default).not.toHaveProperty('en')
+    expect(store.collections['node--page']!.a).toHaveProperty('en')
+
+    add('a', '')
+    store.flushCollection({ type: 'node--page', hash: 'a', prefix: '' })
+    expect(Object.keys(store.collections['node--page']!.a!)).toEqual(['en'])
+  })
+
+  it('reads a collection again once it is flushed by its query and prefix', async () => {
+    const { store, sent } = storeOver({ 'GET /es/jsonapi/node/page': () => json({ data: [row('p1')] }) })
+    const read = { type: 'node--page', query: 'filter[status]=1', prefix: 'es' }
+    await store.getCollection(read)
+    await store.getCollection(read)
+    expect(sent()).toEqual(['GET /es/jsonapi/node/page?filter[status]=1'])
+    store.flushCollection(read)
+    await store.getCollection(read)
+    expect(sent()).toEqual(['GET /es/jsonapi/node/page?filter[status]=1', 'GET /es/jsonapi/node/page?filter[status]=1'])
   })
 })
 

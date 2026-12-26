@@ -130,6 +130,19 @@ describe('signedInClient()', () => {
     expect(renamed.options.jsonapiResourceConfig).toBe('resource_config--resource_config')
   })
 
+  // A request without a langcode goes under the default language's prefix, so a client is kept for each default.
+  it('keeps a client for each default language', async () => {
+    stubTokens(300)
+    const clients = new Map()
+    const get = (options: Record<string, unknown>) => signedInClient(clients, 'https://drupal.test', options, credentials)
+    const english = await get({ prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'en' })
+    expect(english.options.defaultLangcode).toBe('en')
+    expect(await get({ prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'en' })).toBe(english)
+    const spanish = await get({ prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'es' })
+    expect(spanish).not.toBe(english)
+    expect(spanish.urlPrefix()).toBe('es')
+  })
+
   it('names no secret or password in a client\'s key', async () => {
     stubTokens(300)
     const clients = new Map<string, Promise<unknown>>()
@@ -218,5 +231,39 @@ describe('clearServerClients()', () => {
 
     await clearServerClients(clients)
     expect(await listed()).toEqual(['node--article', 'node--page'])
+  })
+
+  // A token request Drupal does not answer would otherwise hold the cache clear, and the modules' holds with it.
+  it('returns without waiting for a sign-in Drupal has not answered', async () => {
+    const fetch = vi.fn(() => new Promise<Response>(() => {}))
+    const clients = new Map()
+    signedInClient(clients, BASE_URL, { fetch }, { clientId: 'build', clientSecret: 'secret' }).catch(() => {})
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    const cleared = await Promise.race([clearServerClients(clients).then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 100))])
+    expect(cleared).toBe(true)
+  })
+
+  it('empties the index of a client that is signing in again', async () => {
+    let types = ['node--article']
+    let answer: (() => void) | undefined
+    let tokens = 0
+    const { fetch } = drupal({
+      'GET /jsonapi': () => json(index('', types)),
+      // The first token expires at once. The second sign-in waits.
+      'POST /oauth/token': () => (++tokens === 1
+        ? json({ access_token: 'one', expires_in: 0 })
+        : new Promise<Response>((resolve) => { answer = () => resolve(json({ access_token: 'two', expires_in: 300 })) })),
+    })
+    const clients = new Map()
+    const config = { clientId: 'build', clientSecret: 'secret' }
+    const client = await signedInClient(clients, BASE_URL, { fetch }, config)
+    expect(Object.keys(await client.getIndex()).filter((key) => key.startsWith('node--'))).toEqual(['node--article'])
+    const again = signedInClient(clients, BASE_URL, { fetch }, config)
+    await vi.waitFor(() => expect(tokens).toBe(2))
+    types = ['node--article', 'node--page']
+    await clearServerClients(clients)
+    answer!()
+    expect(await again).toBe(client)
+    expect(Object.keys(await client.getIndex()).filter((key) => key.startsWith('node--'))).toEqual(['node--article', 'node--page'])
   })
 })

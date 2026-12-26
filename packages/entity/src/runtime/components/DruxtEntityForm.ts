@@ -7,6 +7,7 @@ import { useDruxtEditStore } from '@druxt/core/edit-store'
 import type { DruxtEditingSettings } from '@druxt/core/edit-store'
 import { isMapKey, ownValue } from '@druxt/core/routes'
 import { useDruxtSettings } from '@druxt/core/settings'
+import { useDruxtStore } from '@druxt/core/store'
 import { druxtModuleEmits, druxtModuleProps, useDruxtAnchors, useDruxtClasses, useDruxtDevtools, useDruxtModule } from '@druxt/core/runtime'
 import type { DruxtModuleContext } from '@druxt/core/runtime'
 import { entityContract, failureText } from '../contract'
@@ -69,6 +70,8 @@ const asJson = (value: unknown): string => JSON.stringify(value ?? null)
  *   reads `Staged`, and it emits `submit` with `undefined`.
  * - A save that fails keeps Drupal's response and emits `error` with it, or with `undefined` when no response came
  *   back. Its JSON:API errors are the form's `v-model:errors`, and each reaches the field it names.
+ * - An empty required field stops the save before anything is sent. The form emits `error` with a document of the
+ *   required fields' errors, as Drupal words them.
  * - A failure that doesn't name a field shows as the form error. That is the status text of the response, such as
  *   `Forbidden`, or `Request failed`.
  *
@@ -98,6 +101,9 @@ const asJson = (value: unknown): string => JSON.stringify(value ?? null)
  *
  * A field that allows several values renders one control per value, and one more while its cardinality allows
  * another. Adding, removing and reordering values come in 2.1.
+ *
+ * A template ref to the form has `dirty`, which says whether its draft holds unsaved edits. It stays `false` for a
+ * form bound with v-model, whose parent holds the data, and for a new entity before its first save.
  *
  * A wrapper component with one root element receives the form's attributes: its classes, `aria-busy` and the `submit`
  * and `reset` listeners. So a wrapper makes its root a `<form>`. A wrapper can call `useDruxtEntityForm()` for the
@@ -145,7 +151,7 @@ export default defineComponent({
     uuid: { type: String, default: undefined },
     /** The Drupal form mode, such as `default`. A mode with no form display uses `default`. */
     mode: { type: String, default: 'default' },
-    /** The Drupal display schema type. `form` when not set. */
+    /** The Drupal display schema type. `form` when not set. `view` previews the unsaved edits in the view display. */
     schemaType: { type: String, default: undefined },
     /** Settings merged over `druxt.entity` and the wrapper's `druxt` settings. */
     settings: { type: Object as PropType<Partial<DruxtEntitySettings>>, default: undefined },
@@ -161,7 +167,7 @@ export default defineComponent({
   // Spread into a new array, because Vue types `emits` as a mutable array.
   emits: [...druxtModuleEmits, 'update:errors', 'submit', 'error', 'reset'],
 
-  setup(props, { emit }) {
+  setup(props, { emit, expose }) {
     const classes = useDruxtClasses()
     const anchors = useDruxtAnchors()
     const devtools = useDruxtDevtools()
@@ -183,6 +189,9 @@ export default defineComponent({
     const origin = `DruxtEntityForm:${local}`
     const key = ref<string>()
     const draft = computed(() => (key.value ? edits.drafts[key.value] : undefined))
+    // What a template ref reads: `dirty`, for a page's unsaved changes notice, as in 1.x. There it stayed `false` for
+    // a form bound with v-model, whose parent holds the data, and for a new entity before its first save.
+    expose({ dirty: computed(() => (props.modelValue === undefined || props.modelValue === null) && !!draft.value?.pristine.id && draft.value.dirty.length > 0) })
     // The form holds the draft it shows, so a batch save knows a new entity's draft is still on the page.
     // The watcher runs at once, so a save-all in the same tick already sees the hold.
     watch(key, (next, before) => {
@@ -190,14 +199,15 @@ export default defineComponent({
       if (next) edits.hold(next, origin)
     }, { flush: 'sync' })
     // A new entity's draft goes with its form. Nothing can find it again, so a batch save never creates it. A saved
-    // entity's draft goes too when the site sets `druxt.editing.persistDrafts: false`.
+    // entity's draft goes too when the site sets `druxt.editing.persistDrafts: false`. Either stays while another
+    // editor, such as a second form, still shows it.
     const druxtSettings = useDruxtSettings()
     onBeforeUnmount(() => {
       const current = draft.value
       if (!key.value) return
-      edits.release(key.value, origin)
+      const shown = edits.release(key.value, origin)
       const persist = (druxtSettings.editing as DruxtEditingSettings | undefined)?.persistDrafts !== false
-      if (current && (!current.pristine.id || !persist)) edits.close(key.value)
+      if (current && !shown && (!current.pristine.id || !persist)) edits.close(key.value)
     })
     // Whether the form runs its own steps before the draft's save, such as creating a picker's new terms.
     const preparing = ref(false)
@@ -223,10 +233,17 @@ export default defineComponent({
     // entity or another translation loads, and the model is still the previous one's.
     let loadedFor: string | undefined
     const identity = () => JSON.stringify([props.type, props.uuid || null, context?.lang.value || null])
+    // What a save is for: the identity, and the id of an entity the parent gives through v-model. A parent can give
+    // another entity of the same type with no uuid prop, and the save of the one before must not land on it. An edit
+    // of the same entity keeps its id.
+    const submission = () => JSON.stringify([identity(), (props.modelValue as { id?: unknown } | null | undefined)?.id ?? null])
     const loading = () => loadedFor !== undefined && loadedFor !== identity()
 
     // A model the form sets itself, when it saves or resets, keeps its status. An edit makes the form idle again.
     let setting = false
+    // Set while the entity is read again after a cache clear. The read's model is the entity as it now is, never an
+    // edit of it.
+    let rereading = false
     const setModel = (entity: DruxtEntityModel) => {
       if (!context) return
       setting = true
@@ -241,7 +258,7 @@ export default defineComponent({
       // An edit goes to the draft. A model of another entity, as when a new uuid loads, is not this draft's. Input
       // typed while another entity loads belongs to neither entity, so it never reaches the draft.
       const current = draft.value
-      if (!setting && !loading() && current && entity.type === current.type && (entity.id || undefined) === current.id) edits.update(current.key, entity, origin)
+      if (!setting && !loading() && !rereading && current && entity.type === current.type && (entity.id || undefined) === current.id) edits.update(current.key, entity, origin)
     }, { flush: 'sync' })
 
     /**
@@ -302,6 +319,45 @@ export default defineComponent({
       setModel(copy(saved.value))
       applyDraft()
     })
+    // The form follows the store, as 1.x's did, by extending DruxtEntity.
+    //
+    // - A newer copy the store gets, such as another reader's, shows while the form has no unsaved edits.
+    // - A cache clear, such as a sign-in's, reads the entity again as the next visitor. Its draft's edits stay on it.
+    // - A form the parent gives a value to is the parent's, and is left alone.
+    //
+    // This runs in the browser only.
+    if (import.meta.client) {
+      const store = useDruxtStore()
+      watch(() => {
+        const entity = saved.value
+        if (!entity?.id || !context || props.modelValue) return undefined
+        return store.peekResource({ type: entity.type || props.type, id: entity.id, prefix: context.lang.value })
+      }, (resource, before) => {
+        if (!before || !context || loading()) return
+        if (!resource) {
+          rereading = true
+          void contract.reread(context)
+          return
+        }
+        if (resource === before || submitting.value || draft.value?.dirty.length) return
+        const current = model.value
+        if (current.id !== resource.id) return
+        // The fields the model has. A copy with fewer, as a collection read with a sparse fieldset stores, is not the
+        // whole entity.
+        const names = (values: Record<string, unknown> | undefined) => Object.keys(values || {})
+        const has = (values: Record<string, unknown> | undefined, list: string[]) => list.every((name) => !!values && Object.hasOwn(values, name))
+        const attributes = names(current.attributes)
+        const relationships = names(current.relationships)
+        if (!has(resource.attributes, attributes) || !has(resource.relationships, relationships)) return
+        const pick = (values: Record<string, unknown> | undefined, list: string[]) => Object.fromEntries(list.map((name) => [name, values![name]]))
+        const next = copy({ ...current, attributes: pick(resource.attributes, attributes), relationships: pick(resource.relationships, relationships) }) as DruxtEntityModel
+        if (asJson([next.attributes, next.relationships]) === asJson([current.attributes, current.relationships])) return
+        saved.value = copy(next)
+        setModel(next)
+        openDraft(context)
+      })
+    }
+
     // A restored form opens its draft once mounted.
     const instance = getCurrentInstance()
     let restored: DruxtModuleContext | undefined
@@ -357,12 +413,15 @@ export default defineComponent({
         return false
       }
       const ctx = context
-      // Required fields are checked first. An empty one is its field's error, and nothing is sent.
+      // Required fields are checked first. An empty one is its field's error, and nothing is sent. The page is told
+      // as it is of a save Drupal refuses, with the errors in a document shaped as Drupal's: 1.x sent the request, and
+      // emitted `error` with the answer.
       const missing = requiredErrors()
       if (missing.length) {
         errors.value = missing
         failure.value = undefined
         status.value = 'error'
+        emit('error', { errors: missing })
         return undefined
       }
       submitting.value = true
@@ -370,13 +429,13 @@ export default defineComponent({
       // Cleared first, so a repeated failure appears again, and is announced and focused again.
       failure.value = undefined
       // The entity and the language the save is for, as the form was submitted.
-      const savedFor = identity()
+      const savedFor = submission()
       try {
         // The fields' own steps, such as creating a picker's new terms. An error stops the save.
         const stepErrors = (await Promise.all([...steps].map((step) => step()))).flat()
         // The form moved to another entity or translation while the steps ran. Its model and draft may still be the
         // submitted entity's, and the language the next one's, so nothing is saved.
-        if (identity() !== savedFor || loading()) return false
+        if (submission() !== savedFor || loading()) return false
         if (stepErrors.length) {
           errors.value = stepErrors
           status.value = 'error'
@@ -392,7 +451,7 @@ export default defineComponent({
         // The form moved to another entity, or to another translation, while the save was out. Its answer is in the
         // store for any reader of the entity it was for. The entity on screen now is left alone: its model, its
         // saved copy, its errors and its status.
-        if (identity() !== savedFor) return outcome.ok && outcome.data ? (outcome.data as JsonApiResource) : undefined
+        if (submission() !== savedFor) return outcome.ok && outcome.data ? (outcome.data as JsonApiResource) : undefined
         if (outcome.ok && outcome.data) {
           key.value = outcome.key
           const data = outcome.data as JsonApiResource
@@ -528,7 +587,11 @@ export default defineComponent({
         const before = model.value
         const previous = loadedFor
         const asked = identity()
-        await contract.fetchData!(ctx, settings, run)
+        try {
+          await contract.fetchData!(ctx, settings, run)
+        } finally {
+          rereading = false
+        }
         if (identity() === asked) loadedFor = asked
         if (model.value !== before || !saved.value) {
           saved.value = copy(model.value)

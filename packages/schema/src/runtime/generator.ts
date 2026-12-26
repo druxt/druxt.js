@@ -9,7 +9,7 @@ import { parseSchemaId } from './utils/schemaId'
 
 /** The DruxtSchema options: the client's options, the schema options and an optional client. */
 export interface DruxtSchemaOptions extends DruxtClientOptions {
-  /** The schema filter, and the entity types with no page of their own. */
+  /** The schema filter, and the entity types with no page of their own. A filter of one pattern is read as a list. */
   schema?: { filter?: Array<string | RegExp>, withoutPages?: string[] }
 
   /**
@@ -59,6 +59,10 @@ interface DisplayParts {
   /** Set for a default display that Drupal does not store. The generator builds it from the bundle's fields. */
   synthesized?: boolean
 }
+
+// Each generator's generators for other languages, by prefix. They are kept apart, so an instance has the same own
+// properties as in 1.x.
+const languageGenerators = new WeakMap<DruxtSchema, Map<string, DruxtSchema>>()
 
 /**
  * The DruxtSchema class.
@@ -119,9 +123,10 @@ class DruxtSchema {
     }
 
     // The server route gets its filter as strings, with a RegExp serialized as `/pattern/flags`. Each is rebuilt here.
+    // An environment variable gives a filter as one string, which is then a list of that pattern.
     this.options.schema = {
       ...this.options.schema,
-      filter: (this.options.schema.filter || []).map((f) => revive(f)),
+      filter: [this.options.schema.filter || []].flat().map((f) => revive(f)),
     }
 
     // Use the client that was given, such as the signed-in build client. 1.x always made its own.
@@ -257,7 +262,7 @@ class DruxtSchema {
       // Drupal can omit a display and name no permission, as an access module's refusal does.
       if (result.some((collection) => !!collection.meta?.omitted)) {
         omitted.add(schemaType)
-        if (!warnedDisplays.has(resourceType)) this.druxt.log?.warn(`DRUXT_E02003: Drupal omitted some of the ${schemaType} displays (${resourceType}) for the build's reader, without naming a permission. A bundle whose default ${schemaType} display was omitted looks like a bundle that stores none, so Druxt doesn't build default ${schemaType} displays. Give the role of the build's credentials (DRUXT_BUILD_AUTH_CLIENT_ID and DRUXT_BUILD_AUTH_CLIENT_SECRET, or druxt.build.auth) access to every display, and rebuild.`)
+        if (!warnedDisplays.has(resourceType)) this.druxt.log?.warn(`DRUXT_E02003: Drupal omitted some of the ${schemaType} displays (${resourceType}) for the build's reader, without naming a permission. A bundle whose default ${schemaType} display was omitted looks like a bundle that stores none, so Druxt doesn't build default ${schemaType} displays. Give the role of the build's credentials (DRUXT_BUILD_CLIENT_ID and DRUXT_BUILD_CLIENT_SECRET, or druxt.build.auth) access to every display, and rebuild.`)
         warnedDisplays.add(resourceType)
       }
 
@@ -316,10 +321,33 @@ class DruxtSchema {
    * - The id's entity type and bundle must be a resource type in the JSON:API index.
    * - Its display must exist and be enabled.
    *
+   * With a `langcode`, the schema is read under the prefix the site serves that language at, as `{ es: 'spanish' }`
+   * gives `spanish`. It then carries Drupal's translation of the labels and settings, as on druxt-schema 0.13.0.
+   *
    * @param id - The schema id, `<entity type>--<bundle>--<mode>--<view|form>`.
+   * @param options - Optional. The language to read the schema in.
+   * @param options.langcode - The langcode. Without one, the generator's own prefix is read.
    * @returns The schema, or undefined when the id or its display is unavailable.
+   *
+   * @example @lang js
+   * const schema = await druxtSchema.getSchemaById('node--recipe--default--view', { langcode: 'es' })
    */
-  async getSchemaById(id: string): Promise<SchemaData | undefined> {
+  async getSchemaById(id: string, options: { langcode?: string } = {}): Promise<SchemaData | undefined> {
+    if (options.langcode) {
+      const prefix = this.druxt.urlPrefix(options.langcode)
+      if (prefix !== this.prefix) {
+        // One generator for each prefix, so its displays are read once.
+        const generators = languageGenerators.get(this) || new Map<string, DruxtSchema>()
+        languageGenerators.set(this, generators)
+        let other = generators.get(prefix)
+        if (!other) {
+          other = new DruxtSchema(this.druxt.options.baseUrl!, { ...this.options, druxtClient: this.druxt, prefix })
+          generators.set(prefix, other)
+        }
+        return other.getSchemaById(id)
+      }
+    }
+
     const parts = parseSchemaId(id)
     if (!parts) return undefined
 

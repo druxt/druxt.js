@@ -403,6 +403,73 @@ describe('entity and form races carried from 1.x', () => {
   })
 })
 
+// 0.x's README: flip `schemaType` between `form` and `view` to preview unsaved edits on the form itself.
+describe('a form whose schema type flips', () => {
+  it('previews its unsaved edit in the view display, with no request, and saves it once it is a form again', async () => {
+    const { wrapper, props } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
+    await settle(() => expect(title(wrapper)).toBe('First page'))
+    await typeTitle(wrapper, 'Draft')
+    const reads = calls.filter((call) => call.method === 'GET').length
+
+    props.value = { type: 'node--page', uuid: PAGE_UUID, schemaType: 'view' }
+    await settle(() => expect(wrapper.find('.druxt-form__widget--string input').exists()).toBe(false))
+    await settle()
+    // The view display has the entity's label, which reads the edit.
+    expect(wrapper.find('form h2').text()).toBe('Draft')
+    expect(calls.filter((call) => call.method === 'GET')).toHaveLength(reads)
+
+    props.value = { type: 'node--page', uuid: PAGE_UUID }
+    await settle(() => expect(wrapper.find('.druxt-form__widget--string input').exists()).toBe(true))
+    expect(title(wrapper)).toBe('Draft')
+    await wrapper.find('form').trigger('submit')
+    await settle(() => expect(writes()).toHaveLength(1))
+    expect(sent(writes()[0]).data.attributes).toEqual({ title: 'Draft' })
+  })
+})
+
+// 0.26.0's `dirty`, read through a template ref, for a page's unsaved changes notice.
+describe('dirty on a form', () => {
+  /** Mounts a form with a template ref a test reads `dirty` from, bound to a v-model when one is given. */
+  const mountRef = async (given: Record<string, unknown>, bound?: Record<string, unknown>) => {
+    const Form = defineComponent({ ...DruxtEntityFormComponent, components: {} }) as Component
+    const form = ref<{ dirty?: boolean }>()
+    const model = ref(bound)
+    const binding = () => (bound ? { 'modelValue': model.value, 'onUpdate:modelValue': (value: Record<string, unknown>) => { model.value = value } } : {})
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(Form, { ...given, ...binding(), ref: form })]) }), { attachTo: document.body })
+    await settle(() => expect(wrapper.find('form [role="status"]').exists()).toBe(true))
+    return { wrapper, form, model }
+  }
+
+  it('is false for a loaded form, true after an edit, and false again after a save and after a reset', async () => {
+    const { wrapper, form } = await mountRef({ type: 'node--page', uuid: PAGE_UUID })
+    await settle(() => expect(title(wrapper)).toBe('First page'))
+    expect(form.value!.dirty).toBe(false)
+
+    await typeTitle(wrapper, 'Edited')
+    expect(form.value!.dirty).toBe(true)
+    await wrapper.find('form').trigger('submit')
+    await settle(() => expect(writes()).toHaveLength(1))
+    await settle(() => expect(form.value!.dirty).toBe(false))
+
+    await typeTitle(wrapper, 'Edited again')
+    expect(form.value!.dirty).toBe(true)
+    await wrapper.find('form').trigger('reset')
+    await settle(() => expect(form.value!.dirty).toBe(false))
+  })
+
+  it('stays false for a new entity before its first save, and for a form bound with v-model', async () => {
+    const created = await mountRef({ type: 'node--page' })
+    await typeTitle(created.wrapper, 'A new page')
+    expect(created.form.value!.dirty).toBe(false)
+
+    const given = await mountRef({ type: 'node--page', uuid: PAGE_UUID }, JSON.parse(JSON.stringify(first)) as Record<string, unknown>)
+    await settle(() => expect(title(given.wrapper)).toBe('First page'))
+    await typeTitle(given.wrapper, 'Edited by the parent')
+    expect((given.model.value as { attributes: { title: string } }).attributes.title).toBe('Edited by the parent')
+    expect(given.form.value!.dirty).toBe(false)
+  })
+})
+
 // The entity's own cases of 0.x's check for a read that is no longer current (#940, #1037).
 describe('an entity whose read was overtaken', () => {
   const shownTitle = (wrapper: VueWrapper) => (JSON.parse(wrapper.find('article').text() || '{}') as { title?: string }).title

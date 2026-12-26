@@ -27,6 +27,9 @@ export interface SchemaServiceOptions {
  * It gives the regenerated schema where there is one, and the built schema otherwise. When Drupal has no display for
  * the mode, it falls back to the `default` mode.
  *
+ * When neither Drupal nor the build has the display, `import()` throws an error with `absent` and the code
+ * `DRUXT_SCHEMA_MISSING`. A load that failed throws its own error, with neither.
+ *
  * A display that the build's filter excluded is not missing. For it, `import()` throws an error with `excluded` and
  * the `id`, and never falls back.
  *
@@ -34,8 +37,8 @@ export interface SchemaServiceOptions {
  * @returns The service.
  */
 export const createSchemaService = ({ chunks, localized = {}, excluded = [], refreshed }: SchemaServiceOptions): DruxtSchemaService => {
-  // The error for a schema that does not exist, as opposed to one that failed to load.
-  const absent = (id: string) => Object.assign(new Error(`No Druxt schema: ${id}`), { absent: true })
+  // The error for a schema that does not exist, as opposed to one that failed to load. It has the code 1.x gave it.
+  const absent = (id: string) => Object.assign(new Error(`No Druxt schema: ${id}`), { absent: true, code: 'DRUXT_SCHEMA_MISSING' })
 
   const filtered = new Set(excluded)
 
@@ -48,11 +51,21 @@ export const createSchemaService = ({ chunks, localized = {}, excluded = [], ref
     if (schema === MISSING) throw absent(id)
     if (schema) return schema
 
-    // Use the language's own schema where Drupal translates its config, and the default language's otherwise.
+    // Use the language's own schema where Drupal translates its config, and the default language's otherwise. A
+    // language's own chunk that fails to load gives the default language's, as 0.26.0 kept the built schema when its
+    // labels failed to load.
     //
     // An id and a prefix are a site's data, and either can be named after a member every object inherits, such as
     // `constructor`. So a chunk is one the build has under that very key.
-    const chunk = (prefix && ownValue(ownValue(localized, prefix), id)) || ownValue(chunks, id)
+    const own = prefix ? ownValue(ownValue(localized, prefix), id) : undefined
+    const chunk = ownValue(chunks, id)
+    if (own) {
+      try {
+        return await own()
+      } catch (error) {
+        if (!chunk) throw error
+      }
+    }
     if (!chunk) throw absent(id)
     return chunk()
   }

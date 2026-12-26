@@ -255,7 +255,12 @@ export async function run(planned) {
 
   if (planned.mock) {
     // Readiness is a good answer at the port, which a service already there could give in the mock's place.
-    const taken = await fetch(`${planned.baseUrl}/jsonapi`, { signal: AbortSignal.timeout(2_000) }).then(() => true, () => false)
+    // Ctrl-C ends the check too, and then nothing is started.
+    const taken = await fetch(`${planned.baseUrl}/jsonapi`, { signal: AbortSignal.any([AbortSignal.timeout(2_000), halt.signal]) }).then(() => true, () => false)
+    if (stopping) {
+      await finish()
+      return 0
+    }
     if (taken) {
       console.error(`dev:example: something already answers at ${planned.baseUrl}. Stop it, or give the mock another port with --mock-port.`)
       return 1

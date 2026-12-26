@@ -13,7 +13,8 @@ import type { DateOutput } from './date-output'
 import { labelFields } from './utils/include'
 import { widgetKindOf } from './field-plugins'
 import type { DruxtWidgetKind } from './field-plugins'
-import { booleanLabel, decodeEntities, DEFAULT_TRIM_LENGTH, entityLabel, entityPath, formatNumber, formatSize, isDateOnly, languageName, linkTarget, listLabel, localPath, numberAffixes, splitOffset, stripTags, toDrupalDate, toNumber, trimHtml, trimText } from './utils/items'
+import { linkTarget } from './link'
+import { booleanLabel, decodeEntities, DEFAULT_TRIM_LENGTH, entityLabel, entityPath, formatNumber, formatSize, isDateOnly, languageName, listLabel, localPath, numberAffixes, splitOffset, stripTags, toDrupalDate, toNumber, trimHtml, trimText } from './utils/items'
 
 /** A relationship's item, as `itemsFor()` maps it. */
 export interface DruxtFieldRelationshipItem {
@@ -31,8 +32,13 @@ export interface RenderItemOptions {
   schemaType: string
   /** The language for formatted text, such as a date. The URL's language when not set. */
   langcode?: string
-  /** The URL's language prefix. Links on the site and nested modules use it. */
+  /** The URL's language. Nested modules use it. */
   lang?: string
+  /**
+   * The URL prefix the site serves the URL's language at, such as `spanish` for `es`. Links on the site go under it.
+   * `lang` is used when it is not set.
+   */
+  prefix?: string
   /**
    * Maps a Drupal file's URL to where it points from the site, as `resolveFileUrl()` from `@druxt/core/files` does.
    * The URL is used as Drupal gives it when this is not set.
@@ -187,7 +193,7 @@ const lines = (value: string): VNodeChild[] => value.split(/\r\n|\r|\n/).flatMap
 /** A link to the field's entity, under the URL's language, when it has a path. */
 const toEntity = (options: Resolved): ReturnType<typeof linkTarget> => {
   const path = entityPath(options.entity)
-  return path ? { to: localPath(path, options.lang) } : undefined
+  return path ? { to: localPath(path, options.prefix ?? options.lang) } : undefined
 }
 
 /** The `rel` of a link: the formatter's, with `noopener` added for a link that opens a new window. */
@@ -330,11 +336,11 @@ const view: Record<DruxtFieldKind, Render> = {
   //
   // The link goes to `resolvable_uri` when Drupal sends one: the path it resolved for the link, which is its alias
   // under the language prefix. A menu link reads the same value, so a field and a menu link to one page agree.
-  // Without it, or when it is empty as for a link to nowhere, the link goes to `uri`.
+  // Without it, the link goes to `uri`. An empty one is Drupal's answer for a link to no URL, so the item is text.
   link: (item, options) => {
     if (!isObject(item)) return undefined
     const settings = display(options)
-    const target = linkTarget(typeof item.resolvable_uri === 'string' && item.resolvable_uri ? item.resolvable_uri : item.uri, options.lang, options.siteLink)
+    const target = linkTarget(typeof item.resolvable_uri === 'string' ? item.resolvable_uri : item.uri, options.prefix ?? options.lang, options.siteLink)
     const url = target ? ('href' in target ? target.href : target.to) : String(item.uri || '')
     const extra = { target: settings.target || undefined, rel: relOf(settings) }
     const title = typeof item.title === 'string' ? item.title : ''
@@ -363,7 +369,7 @@ const view: Record<DruxtFieldKind, Render> = {
       const label = entityLabel(resource) || related.uuid
       // The alias, else core's path, such as `/taxonomy/term/5`.
       const path = entityPath(resource)
-      return display(options).link !== false && path ? anchor(options, { to: localPath(path, options.lang) }, label) : span(options, label)
+      return display(options).link !== false && path ? anchor(options, { to: localPath(path, options.prefix ?? options.lang) }, label) : span(options, label)
     }
     // It asks only for what it renders. The referencing entity's request included that, so the store answers it.
     return quietEntity(related, options, render, { settings: { query: { fields: labelFields(related.type), include: [], schema: false, depth: 0 } } })
@@ -382,8 +388,9 @@ const view: Record<DruxtFieldKind, Render> = {
       const url = (resource?.attributes?.uri as { url?: string } | undefined)?.url
       if (!url) return undefined
       const src = options.fileUrl ? options.fileUrl(url) : url
-      // Drupal sends an empty title for an image with none, and an empty `title` attribute is left out.
-      const image = { src, alt: meta.alt ?? '', title: meta.title || undefined, width: meta.width, height: meta.height, loading }
+      // Drupal sends an empty title for an image with none, and an empty `title` attribute is left out. An empty alt
+      // text is kept, as it marks a decorative image. An item with no alt text has no `alt` attribute, as in 1.x.
+      const image = { src, alt: typeof meta.alt === 'string' ? meta.alt : undefined, title: meta.title || undefined, width: meta.width, height: meta.height, loading }
       const target = settings.image_link === 'file' ? { href: src } : settings.image_link === 'content' ? toEntity(options) : undefined
       return target ? anchor(options, target, h('img', image)) : h('img', own(options, image))
     })

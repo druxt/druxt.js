@@ -2,12 +2,14 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineComponent, h, ref, useModel } from 'vue'
-import type { Component } from 'vue'
-import { injectHead, useNuxtApp, useRequestURL, useRouter, useRuntimeConfig, useState } from '#imports'
+import type { Component, Ref } from 'vue'
+import { injectHead, useHead, useNuxtApp, useRequestURL, useRouter, useRuntimeConfig, useState } from '#imports'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
 import { missingWrappers } from '@druxt/core/devel'
+import { useDruxtStore } from '@druxt/core/store'
 import { DruxtRouterComponent, druxtRouterEntityProps, druxtRouterProps, useDruxtRouter, useDruxtRouterEntity, useDruxtRouterStore } from '@druxt/router/runtime'
-import { BASE_URL, drupal, homeRoute, index, pageRoute, recetaRoute, recipeRoute, requested, SECOND_RECIPE, translatePath } from '../unit/fake-drupal'
+import { BASE_URL, drupal, homeRoute, index, json, pageRoute, recetaRoute, recipeRoute, requested, SECOND_RECIPE, translatePath } from '../unit/fake-drupal'
+import { renderTemplate, validateTemplateRequest } from '../../packages/core/src/runtime/utils/template'
 import { matchAnyPath, nest, payloadKeys, settle } from './helpers'
 
 enableAutoUnmount(afterEach)
@@ -63,6 +65,21 @@ describe('DruxtRouter', () => {
     site()
     await mountSuspended(DruxtRouter, { props: { path: '/', langcode: 'en' } })
     await settle(() => expect(candidates()).toEqual(['DruxtRouterViewFrontEn', 'DruxtRouterViewEn', 'DruxtRouterViewFront', 'DruxtRouterDefaultEn', 'DruxtRouterView', 'DruxtRouterDefault']))
+  })
+
+  // In development, the tools can write a wrapper for a route that has none. It starts from what the router gives.
+  it('gives the development template tool a wrapper that declares druxtRouterProps and shows the path and the route', async () => {
+    site()
+    await mountSuspended(DruxtRouter, { props: { path: '/node/1' } })
+    await settle(() => expect(candidates()).toContain('DruxtRouterEntity'))
+    const { props, slots, template } = [...missingWrappers.values()].find((e) => e.component === 'DruxtRouter')!
+    expect(template).toEqual({ debug: '{ path, route }', from: '@druxt/router/runtime', props: 'druxtRouterProps' })
+    expect(props).toEqual(['langcode', 'path', 'route', 'modelValue'])
+
+    const source = renderTemplate(validateTemplateRequest({ component: 'DruxtRouter', name: 'DruxtRouterEntity', props, slots, template }))
+    expect(source).toContain('import { druxtRouterProps } from \'@druxt/router/runtime\'')
+    expect(source).toContain('defineProps(druxtRouterProps)')
+    expect(source).toContain('<DruxtDebug :json="{ path, route }" />')
   })
 
   it('renders a route error in its default slot', async () => {
@@ -318,6 +335,184 @@ describe('DruxtRouter', () => {
     await settle(() => expect(lookups()).toBe(first + 1))
   })
 
+  // A lookup takes time, and the store or the path can change before Drupal answers.
+  describe('while a lookup is out', () => {
+    // A Drupal that numbers its answers for the recipe's path, so a test can tell which answer is on the page.
+    const numbered = () => {
+      useDruxtRouterStore().flushRoutes()
+      let answers = 0
+      vi.stubGlobal('fetch', drupal({
+        'GET /jsonapi': index(),
+        'GET /router/translate-path?path=/': translatePath(homeRoute),
+        'GET /router/translate-path?path=/node/1': () => json({ ...recipeRoute, label: `Borscht ${++answers}` }),
+        'GET /router/translate-path?path=/es/receta': translatePath({ ...recetaRoute, label: 'Receta' }),
+      }).fetch)
+    }
+
+    // Counts the lookups of a path as they start. A lookup that starts after `hold(path)` waits until it is released.
+    const lookups = () => {
+      const inner = globalThis.fetch
+      const gates = new Map<string, Promise<void>>()
+      const asked = (input: unknown): string => decodeURIComponent(String(input)).split('translate-path?path=')[1] || ''
+      const fetch = vi.fn(async (...args: Parameters<typeof inner>) => {
+        await gates.get(asked(args[0]))
+        return inner(...args)
+      })
+      vi.stubGlobal('fetch', fetch)
+      return {
+        count: (path: string) => fetch.mock.calls.filter(([input]) => asked(input) === path).length,
+        hold: (path: string) => {
+          let release = () => {}
+          gates.set(path, new Promise<void>((resolve) => { release = resolve }))
+          return () => {
+            gates.delete(path)
+            release()
+          }
+        },
+      }
+    }
+
+    // A router whose wrappers render the route's label. It is not awaited, so a test can act while it mounts.
+    const mountAt = (path: Ref<string>) => {
+      const Label = defineComponent({ props: druxtRouterProps, setup: (p) => () => h('i', p.route?.label) })
+      const Router = defineComponent({ ...DruxtRouterComponent, components: { DruxtRouterEntity: Label, DruxtRouterView: Label } }) as Component
+      return mountSuspended(defineComponent({ setup: () => () => h(Router, { path: path.value }) }))
+    }
+
+    // The router is on the page before Drupal answers, as on a client navigation. It has no route to read yet.
+    it('renders with no error before its route arrives, and nothing until it does', async () => {
+      numbered()
+      const { count, hold } = lookups()
+      const release = hold('/node/1')
+      const wrapper = await mountAt(ref('/node/1'))
+      await settle(() => expect(count('/node/1')).toBe(1))
+      await settle()
+      expect(wrapper.find('i').exists()).toBe(false)
+      expect(wrapper.text()).toBe('')
+
+      release()
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 1'))
+    })
+
+    it('keeps its route on the page while it resolves again after a flush', async () => {
+      numbered()
+      const { count, hold } = lookups()
+      const wrapper = await mountAt(ref('/node/1'))
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 1'))
+
+      const release = hold('/node/1')
+      useDruxtRouterStore().flushRoutes()
+      await settle(() => expect(count('/node/1')).toBe(2))
+      await settle()
+      // Drupal has not answered yet, and the page is as it was.
+      expect(wrapper.find('i').text()).toBe('Borscht 1')
+
+      release()
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 2'))
+      expect(useDruxtRouterStore().routes['/node/1']?.label).toBe('Borscht 2')
+    })
+
+    // 1.x noted any flush that happened while a route was fetched, and fetched again once that fetch settled. The
+    // store keeps no answer asked for before a flush, so the router would show a route the store does not hold.
+    it('resolves its route once more when the routes are flushed again while it resolves', async () => {
+      numbered()
+      const { count, hold } = lookups()
+      const store = useDruxtRouterStore()
+      const wrapper = await mountAt(ref('/node/1'))
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 1'))
+
+      const release = hold('/node/1')
+      store.flushRoutes()
+      await settle(() => expect(count('/node/1')).toBe(2))
+      // The held lookup started before this flush, so the store will not keep its answer.
+      store.flushRoutes()
+      release()
+
+      await settle(() => expect(count('/node/1')).toBe(3))
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 3'))
+      expect(store.routes['/node/1']?.label).toBe('Borscht 3')
+
+      // The router still follows the store.
+      store.flushRoutes()
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 4'))
+      expect(count('/node/1')).toBe(4)
+    })
+
+    it('resolves its route again when the routes are flushed during its first lookup', async () => {
+      numbered()
+      const { count, hold } = lookups()
+      const store = useDruxtRouterStore()
+      const release = hold('/node/1')
+      const mounted = mountAt(ref('/node/1'))
+      await settle(() => expect(count('/node/1')).toBe(1))
+      store.flushRoutes()
+      release()
+
+      const wrapper = await mounted
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 2'))
+      expect(count('/node/1')).toBe(2)
+      expect(store.routes['/node/1']?.label).toBe('Borscht 2')
+
+      // The router follows the store from then on.
+      store.flushRoutes()
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 3'))
+    })
+
+    it('shows the route another reader stored while it resolved again', async () => {
+      numbered()
+      const { count, hold } = lookups()
+      const store = useDruxtRouterStore()
+      const wrapper = await mountAt(ref('/node/1'))
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 1'))
+
+      const release = hold('/node/1')
+      store.flushRoutes()
+      // Another component asks for the same path before the router's own read settles.
+      const other = store.getRoute('/node/1')
+      await settle(() => expect(count('/node/1')).toBe(2))
+      release()
+
+      expect((await other).label).toBe('Borscht 2')
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 2'))
+      expect(store.routes['/node/1']?.label).toBe('Borscht 2')
+      // The two shared the one request.
+      await settle()
+      expect(count('/node/1')).toBe(2)
+    })
+
+    // The visitor goes to a slow page, on to another, and back before the second one has loaded.
+    it('shows a path\'s route when the path changes away and back while routes load', async () => {
+      numbered()
+      const { count, hold } = lookups()
+      const store = useDruxtRouterStore()
+      const path = ref('/es/receta')
+      const wrapper = await mountAt(path)
+      await settle(() => expect(wrapper.find('i').text()).toBe('Receta'))
+
+      const answerRecipe = hold('/node/1')
+      path.value = '/node/1'
+      await settle(() => expect(count('/node/1')).toBe(1))
+      const answerHome = hold('/')
+      path.value = '/'
+      await settle(() => expect(count('/')).toBe(1))
+
+      // The recipe's answer arrives while the router is on the front page. The store keeps it, and the page does not
+      // change.
+      answerRecipe()
+      await settle(() => expect(store.routes['/node/1']?.label).toBe('Borscht 1'))
+      expect(wrapper.find('i').text()).toBe('Receta')
+
+      // Back to the recipe, while the front page's lookup is still out.
+      path.value = '/node/1'
+      await settle(() => expect(wrapper.find('i').text()).toBe('Borscht 1'))
+      answerHome()
+      await settle(() => expect(store.routes['/']?.label).toBe('Home'))
+      await settle()
+      expect(wrapper.find('i').text()).toBe('Borscht 1')
+      expect(count('/node/1')).toBe(1)
+    })
+  })
+
   it('sets the page title and a canonical link on this site, not on Drupal', async () => {
     site()
     await useRouter().push('/')
@@ -331,6 +526,27 @@ describe('DruxtRouter', () => {
       expect(href).not.toContain('/node')
       expect(href).not.toContain(BASE_URL)
     })
+  })
+
+  // A wrapper sets its own head. A canonical link it sets takes the place of the router's, and the page has one.
+  it('gives the page one canonical link, which a wrapper\'s own replaces', async () => {
+    site()
+    await useRouter().push('/')
+    // The links in the document, as the browser has them.
+    const canonicals = () => [...document.head.querySelectorAll('link[rel="canonical"]')].map((link) => link.getAttribute('href'))
+
+    const plain = await mountSuspended(DruxtRouter)
+    await settle(() => expect(canonicals()).toEqual([`${useRequestURL().origin}/`]))
+    plain.unmount()
+
+    const Wrapper = defineComponent({
+      setup() {
+        useHead({ link: [{ rel: 'canonical', href: 'https://example.com/the-wrapper-s-own' }] })
+        return () => h('h1', 'Front')
+      },
+    })
+    await mountSuspended(DruxtRouter, { global: { components: { DruxtRouterViewFront: Wrapper } } })
+    await settle(() => expect(canonicals()).toEqual(['https://example.com/the-wrapper-s-own']))
   })
 
   // A router given another path is a part of the page, such as a teaser of another route. The page's head is the
@@ -682,6 +898,22 @@ describe('useDruxtRouterEntity()', () => {
       },
     }))
     await settle(() => expect(wrapper.text()).toBe('Borscht'))
+  })
+
+  // A collection or a view can have put the entity in the Druxt store already. 1.x's mixin then read it from there.
+  it('gives an entity the Druxt store already holds, with no request', async () => {
+    const { fetch, calls } = drupal({ 'GET /jsonapi': index('', ['node--recipe']) })
+    vi.stubGlobal('fetch', fetch)
+    const uuid = '4eb8bcc1-3b2e-4663-89cd-b8ca6d4d0cc9'
+    useDruxtStore().addResource({ resource: { data: { type: 'node--recipe', id: uuid, attributes: { title: 'Held' } } } })
+    const wrapper = await mountSuspended(defineComponent({
+      setup() {
+        const { entity } = useDruxtRouterEntity({ type: 'node--recipe', uuid })
+        return () => h('h1', entity.value ? (entity.value.attributes as { title: string }).title : 'loading')
+      },
+    }))
+    await settle(() => expect(wrapper.text()).toBe('Held'))
+    expect(requested(calls)).toEqual([])
   })
 
   it('gives undefined until the entity loads, so a v-if renders nothing', async () => {

@@ -1,3 +1,4 @@
+// cspell:ignore jsonapix (a path that only starts like a proxied one)
 import { PassThrough } from 'node:stream'
 import { ServerResponse } from 'node:http'
 import { createApp, createEvent, createRouter, toWebHandler } from 'h3'
@@ -20,6 +21,74 @@ const serve = async (route: string, file: string) => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+/**
+ * The proxy for one language prefix, mounted as a build mounts it: the prefix as the site writes it and as a request
+ * writes it, each at the spelling h3 looks up, under the app's base URL.
+ */
+const serveLanguage = async (prefix: string, base = '/') => {
+  const { encodePrefix } = await import('@druxt/client')
+  const { proxyMounts } = await import('../../packages/core/src/utils/routes')
+  const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+  const below = (await import('../../packages/core/src/runtime/server/routes/proxyBelow')).default as EventHandler
+  const written = [...new Set([prefix, encodePrefix(prefix)])].map((spelling) => `/${spelling}/jsonapi/**`)
+  proxied.splice(0, proxied.length, '/jsonapi/**', ...written)
+  const mounts = proxyMounts(proxied.flatMap((route) => [route.slice(0, -3), route]))
+  const router = createRouter()
+  for (const route of mounts.routes) router.use(route, handler)
+  const app = createApp()
+  // As Nitro mounts them: each middleware below its path, then the router, all under the app's base URL.
+  for (const route of mounts.below) app.use(`${base}${route}`.replace(/\/+/g, '/'), below)
+  app.use(base, router.handler)
+  return toWebHandler(app)
+}
+
+// 0.26.0's proxy compared the path as the request wrote it. A browser percent-encodes a prefix outside ASCII, and a
+// prefix can hold a character a URL reserves.
+describe('the proxy route, for a language prefix a URL percent-encodes', () => {
+  afterEach(() => {
+    proxied.splice(0, proxied.length, '/jsonapi/**')
+  })
+
+  /** What Drupal was asked for, and the site's answer, for one request. */
+  const ask = async (prefix: string, path: string, base = '/') => {
+    runtime.config = { app: { baseURL: base }, public: { druxt: { baseUrl: 'http://drupal.test' } }, druxt: {} }
+    const asked: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      asked.push(url)
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/vnd.api+json' } })
+    }))
+    const handle = await serveLanguage(prefix, base)
+    const response = await handle(new Request(`http://site.test${base === '/' ? '' : base.replace(/\/$/, '')}${path}`))
+    return { asked, status: response.status }
+  }
+
+  it.each([
+    ['français', '/fran%C3%A7ais/jsonapi/node/page?page[limit]=1'],
+    ['fran%C3%A7ais', '/fran%C3%A7ais/jsonapi/node/page'],
+    ['français-%C3%A9', '/fran%C3%A7ais-%C3%A9/jsonapi/node/page'],
+    ['a%23b', '/a%23b/jsonapi/node/page'],
+    ['50%', '/50%25/jsonapi/node/page'],
+    ['a%3Fb', '/a%3Fb/jsonapi/node/page?page[limit]=1'],
+    [':es', '/:es/jsonapi/node/page'],
+  ])('sends a request under the prefix %s on to Drupal, with the path it came with', async (prefix, path) => {
+    expect(await ask(prefix, path)).toEqual({ asked: [`http://drupal.test${path}`], status: 200 })
+    // The index itself, which has no path below it.
+    const index = path.split('/jsonapi')[0] + '/jsonapi'
+    expect(await ask(prefix, index)).toEqual({ asked: [`http://drupal.test${index}`], status: 200 })
+  })
+
+  it('does the same on a site below a base path', async () => {
+    expect(await ask('français', '/fran%C3%A7ais/jsonapi/node/page', '/app/')).toEqual({ asked: ['http://drupal.test/fran%C3%A7ais/jsonapi/node/page'], status: 200 })
+    expect(await ask('a%3Fb', '/a%3Fb/jsonapi/node/page', '/app/')).toEqual({ asked: ['http://drupal.test/a%3Fb/jsonapi/node/page'], status: 200 })
+  })
+
+  // Below a path h3's router cannot hold, the proxy is a middleware. It answers what the proxy takes, and no more.
+  it('leaves a request that only starts like such a prefix to the site', async () => {
+    expect(await ask('a%3Fb', '/a%3Fb/jsonapi-more/node/page')).toEqual({ asked: [], status: 404 })
+    expect(await ask(':es', '/:es/jsonapix')).toEqual({ asked: [], status: 404 })
+  })
 })
 
 describe('the proxy route', () => {
@@ -50,6 +119,20 @@ describe('the proxy route', () => {
     expect(response.status).toBe(200)
     expect(sent).toHaveLength(1)
     expect(sent[0]!.has('authorization')).toBe(false)
+  })
+
+  // A server render forwards the visitor's `Accept-Language`. The browser's request through the proxy keeps it too, so
+  // Drupal answers both in the same language.
+  it('sends Drupal the browser\'s Accept-Language as the browser sent it', async () => {
+    runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test' } }, druxt: {} }
+    const sent: Headers[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(new Headers(init.headers))
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/vnd.api+json' } })
+    }))
+    const handle = await serve('/jsonapi/**', '../../packages/core/src/runtime/server/routes/proxy')
+    await handle(new Request('http://site.test/jsonapi/node/page', { headers: { 'accept-language': 'es-ES,es;q=0.9' } }))
+    expect(sent[0]!.get('accept-language')).toBe('es-ES,es;q=0.9')
   })
 
   it('sends Drupal neither the Connection header nor a header it names', async () => {
@@ -155,6 +238,134 @@ describe('the proxy route', () => {
       expect(browser.written).toBe(1)
       expect(drupal.cancelled).toBe(true)
     })
+
+    it('cancels Drupal\'s body when the browser goes away while Drupal has paused', async () => {
+      runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test' } }, druxt: {} }
+      const drupal = { cancelled: false }
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => controller.enqueue(new TextEncoder().encode('first')),
+        // Drupal sends nothing more.
+        pull: () => new Promise<void>(() => {}),
+        cancel: () => { drupal.cancelled = true },
+      })
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })))
+      const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+      const req = Object.assign(new PassThrough(), { method: 'GET', url: '/jsonapi/file/file/download', headers: { host: 'site.test' }, socket: { remoteAddress: '10.0.0.1' } })
+      const res = new ServerResponse(req as never)
+      res.write = (() => true) as never
+      const sent = handler(createEvent(req as never, res)) as Promise<unknown>
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      res.destroy()
+      res.emit('close')
+      const settled = await Promise.race([sent.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), 200))])
+      expect(settled, 'the transfer settled after the browser went away').toBe(true)
+      expect(drupal.cancelled).toBe(true)
+    })
+  })
+
+  // With `auth.credentials`, the visitor takes Drupal's authorize step on the site, with the Drupal session the site's
+  // server opened. Drupal reads that session's cookie. A token there would be read in its place.
+  it('passes Drupal\'s authorize step on with Drupal\'s session cookie and no access token, and its redirect back to the site as it is', async () => {
+    proxied.splice(0, proxied.length, '/oauth/authorize', '/jsonapi/**')
+    try {
+      runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test', auth: { session: true } } }, druxt: {} }
+      const sent: Array<{ url: string, headers: Headers }> = []
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+        sent.push({ url, headers: new Headers(init.headers) })
+        return new Response(null, { status: 302, headers: { location: 'http://site.test/callback?code=the-code&state=the-state' } })
+      }))
+      const handle = await serve('/oauth/authorize', '../../packages/core/src/runtime/server/routes/proxy')
+      const cookie = 'druxt.auth.access_token=access-last; SESSabc=session-one; druxt.auth.logout_token=logout-one'
+      const response = await handle(new Request('http://site.test/oauth/authorize?response_type=code&client_id=site', { headers: { cookie } }))
+      expect(sent.map(({ url }) => url)).toEqual(['http://drupal.test/oauth/authorize?response_type=code&client_id=site'])
+      expect(sent[0]!.headers.get('cookie')).toBe('SESSabc=session-one')
+      expect(sent[0]!.headers.has('authorization')).toBe(false)
+      expect(response.status).toBe(302)
+      expect(response.headers.get('location')).toBe('http://site.test/callback?code=the-code&state=the-state')
+      // Any other proxied path still gets the session's token.
+      const read = await serve('/jsonapi/**', '../../packages/core/src/runtime/server/routes/proxy')
+      await read(new Request('http://site.test/jsonapi/node/page', { headers: { cookie } }))
+      expect(sent[1]!.headers.get('authorization')).toBe('Bearer access-last')
+    } finally {
+      proxied.splice(0, proxied.length, '/jsonapi/**')
+    }
+  })
+
+  // With `auth.sessionProxy`, a site's own code asks Drupal's session routes on the site, as with druxt-auth 0.x.
+  it.each(['/user/login?_format=json', '/user/logout?_format=json&token=logout-one', '/user/password?_format=json', '/session/token'])('passes %s on with Drupal\'s session cookie, and no access token of the session', async (path) => {
+    const route = path.split('?')[0]!
+    proxied.splice(0, proxied.length, route)
+    try {
+      runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test', auth: { session: true } } }, druxt: {} }
+      const sent: Array<{ url: string, method?: string, headers: Headers }> = []
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+        sent.push({ url, method: init.method, headers: new Headers(init.headers) })
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json', 'set-cookie': 'SESSabc=session-two; Domain=.drupal.test; Path=/; HttpOnly' } })
+      }))
+      const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+      const method = route === '/session/token' ? 'GET' : 'POST'
+      const handle = toWebHandler(createApp().use(createRouter().use(route, handler)))
+      const response = await handle(new Request(`http://site.test${path}`, {
+        method,
+        headers: { cookie: 'druxt.auth.access_token=access-last; SESSabc=session-one', host: 'site.test' },
+        ...(method === 'POST' ? { body: '{}', duplex: 'half' } : {}),
+      } as RequestInit))
+      expect(sent.map(({ url, method }) => `${method} ${url}`)).toEqual([`${method} http://drupal.test${path}`])
+      expect(sent[0]!.headers.get('cookie')).toBe('SESSabc=session-one')
+      expect(sent[0]!.headers.has('authorization')).toBe(false)
+      // The session Drupal opens is the browser's, on the site's host.
+      expect(response.headers.get('set-cookie')).toBe('SESSabc=session-two; Domain=site.test; Path=/; HttpOnly')
+    } finally {
+      proxied.splice(0, proxied.length, '/jsonapi/**')
+    }
+  })
+
+  // Druxt's login page is at /user/login, and its form posts there when it is sent before the page's scripts load.
+  // Drupal's JSON routes need a `_format`, so a form's post is never one the session proxy is for.
+  it.each(['/user/login', '/user/logout', '/user/password', '/user/login?destination=/node/1'])('sends a POST to %s with no _format back to the page with a 303, and never to Drupal', async (path) => {
+    const route = path.split('?')[0]!
+    proxied.splice(0, proxied.length, route)
+    try {
+      runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test' } }, druxt: {} }
+      const fetch = vi.fn(async () => new Response('{}', { status: 200 }))
+      vi.stubGlobal('fetch', fetch)
+      const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+      const handle = toWebHandler(createApp().use(createRouter().use(route, handler)))
+      const response = await handle(new Request(`http://site.test${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', 'host': 'site.test' },
+        body: 'name=editor&pass=secret',
+        duplex: 'half',
+      } as RequestInit))
+      expect(fetch).not.toHaveBeenCalled()
+      expect(response.status).toBe(303)
+      expect(response.headers.get('location')).toBe(path)
+    } finally {
+      proxied.splice(0, proxied.length, '/jsonapi/**')
+    }
+  })
+
+  // The route matched by the request's raw path, and Drupal is sent the path with its dot segments resolved.
+  it('decides on the path Drupal is sent, so a dot segment that leads to /oauth/authorize gets no access token', async () => {
+    proxied.splice(0, proxied.length, '/jsonapi/**', '/oauth/authorize')
+    try {
+      runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test', auth: { session: true } } }, druxt: {} }
+      const sent: Array<{ url: string, headers: Headers }> = []
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+        sent.push({ url, headers: new Headers(init.headers) })
+        return new Response(null, { status: 302, headers: { location: 'http://site.test/callback' } })
+      }))
+      const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+      // A hand-made request: a browser resolves the dot segments before it sends, and a `Request` does too.
+      const req = Object.assign(new PassThrough(), { method: 'GET', url: '/jsonapi/../oauth/authorize?response_type=code', headers: { host: 'site.test', cookie: 'druxt.auth.access_token=access-last; SESSabc=one' }, socket: { remoteAddress: '10.0.0.1' } })
+      const res = new ServerResponse(req as never)
+      await handler(createEvent(req as never, res))
+      expect(sent).toHaveLength(1)
+      expect(new URL(sent[0]!.url).pathname).toBe('/oauth/authorize')
+      expect(sent[0]!.headers.has('authorization')).toBe(false)
+    } finally {
+      proxied.splice(0, proxied.length, '/jsonapi/**')
+    }
   })
 
   // A JSON:API Drupal serves at /api: the proxy takes /api/**, and a request a Druxt route does not answer, such as a
@@ -184,8 +395,8 @@ describe('the proxy route', () => {
     const PAGE = '/jsonapi/node/page/00000000-0000-4000-8000-000000000001'
     const TAG = '/jsonapi/taxonomy_term/tags/00000000-0000-4000-8000-000000000002'
 
-    const write = async (status: number) => {
-      runtime.config = { public: { druxt: { baseUrl: 'https://drupal.test', endpoint: '/jsonapi' } }, druxt: {} }
+    const write = async (status: number, endpoint = '/jsonapi') => {
+      runtime.config = { public: { druxt: { baseUrl: 'https://drupal.test', endpoint } }, druxt: {} }
       vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status, headers: { 'content-type': 'application/vnd.api+json' } })))
       const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
       const handle = toWebHandler(createApp().use(createRouter().patch('/jsonapi/**', handler)))
@@ -215,6 +426,20 @@ describe('the proxy route', () => {
       await read(VIEW)
       await read(PAGE)
       expect(reads).toEqual([VIEW, PAGE, VIEW])
+    })
+
+    // `NUXT_PUBLIC_DRUXT_ENDPOINT` replaces the endpoint the build wrote, as it is typed.
+    it.each(['/jsonapi', 'jsonapi', '/jsonapi/', 'jsonapi/', '//jsonapi//'])('reads the written type\'s collection afresh when the endpoint is set at runtime as %s', async (endpoint) => {
+      const TAGS = '/jsonapi/taxonomy_term/tags'
+      const { clearHttpCache } = await import('@druxt/client')
+      clearHttpCache()
+      reads.length = 0
+      await read(TAGS)
+      await read(TAGS)
+      expect(reads).toEqual([TAGS])
+      expect(await write(200, endpoint)).toBe(200)
+      await read(TAGS)
+      expect(reads).toEqual([TAGS, TAGS])
     })
 
     it('drops nothing for a write Drupal refuses', async () => {

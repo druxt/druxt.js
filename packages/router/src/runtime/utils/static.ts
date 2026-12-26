@@ -35,8 +35,10 @@ const manifestFrom = (body: unknown): DruxtPrerenderManifest | null => {
 
   return {
     routes: routes.map(listed),
-    // A redirect that only adds or removes a trailing slash would be one from a path to itself here.
-    redirects: Object.fromEntries(targets.map(([from, to]) => [listed(from), to] as const).filter(([from, to]) => listed(to.split(/[?#]/)[0]!) !== from)),
+    // A redirect to the same page would be one from a path to itself here, as the middleware looks a target up as it
+    // looks up a source: with no trailing slash, and decoded. A target that only adds or removes a slash, or that
+    // spells the source percent-encoded, is such a redirect.
+    redirects: Object.fromEntries(targets.map(([from, to]) => [listed(from), to] as const).filter(([from, to]) => manifestPath(to.split(/[?#]/)[0]!) !== from)),
   }
 }
 

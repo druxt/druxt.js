@@ -9,7 +9,7 @@ import { DruxtClient } from '../../packages/client/src'
 import { schemaResponse } from '../../packages/schema/src/runtime/server/utils/response'
 import { BASE_URL, display, displays, drupal, index } from './fake-drupal'
 
-const runtime = vi.hoisted(() => ({ storage: undefined as unknown, client: undefined as unknown, filter: undefined as unknown, reads: 0, refresh: undefined as boolean | undefined, built: '' }))
+const runtime = vi.hoisted(() => ({ storage: undefined as unknown, client: undefined as unknown, filter: undefined as unknown, reads: 0, refresh: undefined as boolean | number | undefined, built: '' }))
 
 vi.mock('nitropack/runtime', () => ({
   defineNitroPlugin: (plugin: unknown) => plugin,
@@ -88,6 +88,23 @@ describe('the schema route and its Nitro plugin', () => {
     expect(calls.map((c) => new URL(c.url).pathname).every((path) => path.startsWith('/es/jsonapi'))).toBe(true)
   })
 
+  // druxt-schema 0.13.0 read the default language's schemas under its own prefix. The server's client has the build's
+  // languages and default language, so a schema regenerated for the default language is read there too.
+  it('regenerates the default language\'s schema under its own prefix, when it has one', async () => {
+    const { fetch, calls } = drupal({
+      'GET /en/jsonapi': index('/en', ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+      [`GET /en${DISPLAYS.slice(4)}`]: displays('view', [display('node', 'article', 'default')]),
+      'GET /en/jsonapi/entity_view_display/entity_view_display?filter%5Bdrupal_internal__id%5D=node.article.default': displays('view', [display('node', 'article', 'default')]),
+      'GET /en/jsonapi/field_config/field_config?filter%5Bentity_type%5D=node&filter%5Bbundle%5D=article': { data: [] },
+    })
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false, prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'en' })
+    const { useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    await useSchemaHold().clear()
+    const schema = await useSchemaHold().get(ID)
+    expect(schema && typeof schema === 'object' && schema.id).toBe(ID)
+    expect(calls.map((c) => new URL(c.url).pathname).every((path) => path.startsWith('/en/jsonapi'))).toBe(true)
+  })
+
   it('reads the filter from the process settings, once, for the generator the hold keeps', async () => {
     runtime.filter = ['node--article']
     runtime.reads = 0
@@ -100,6 +117,56 @@ describe('the schema route and its Nitro plugin', () => {
     await useSchemaHold().get(ID)
     await useSchemaHold().get('node--article--default--form')
     expect(runtime.reads).toBe(1)
+  })
+
+  // 1.x's hold emptied with the server cache, and its README named `druxt/clearCache` beside the clear route.
+  it('regenerates after a clearCache() made in server code, with no call of the clear route', async () => {
+    const { fetch, calls } = site(displays('view', [display('node', 'article', 'default')]))
+    const client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    runtime.client = client
+    const { clearSchemaHolds, default: route } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    const { default: plugin } = await import('../../packages/schema/src/runtime/server/plugins/schema')
+    const hooks: Record<string, (event: H3Event) => void> = {}
+    await (plugin as unknown as (app: object) => Promise<void>)({ hooks: { hook: (name: string, fn: (event: H3Event) => void) => { hooks[name] = fn } } })
+    const storage = runtime.storage as ReturnType<typeof createStorage>
+    const ask = async () => {
+      const req = new IncomingMessage(new Socket())
+      req.method = 'GET'
+      req.url = `/api/_druxt/schema/${ID}`
+      const event = createEvent(req, new ServerResponse(req))
+      event.context.params = { id: ID }
+      hooks.request!(event)
+      const epoch = await event.context.druxtSchemaEpoch!()
+      await (route as unknown as (event: H3Event) => Promise<string>)(event)
+      return { epoch, status: event.node.res.statusCode, displaysRead: calls.filter((call) => call.url.includes('filter%5Bdrupal_internal__id%5D')).length }
+    }
+
+    // The clear route's hook, then a page: the schema is generated once, and held.
+    await clearSchemaHolds()
+    expect(await ask()).toEqual({ epoch: 1, status: 200, displaysRead: 1 })
+    expect(await ask()).toEqual({ epoch: 1, status: 200, displaysRead: 1 })
+
+    // The site's own server code clears through the client, as the Druxt store's `clearCache()` does.
+    client.clearCache()
+    expect(await ask()).toEqual({ epoch: 2, status: 200, displaysRead: 2 })
+    expect(await storage.getItem('schema:b1:epoch')).toBe(2)
+    // One clear moves the hold on once.
+    expect(await ask()).toEqual({ epoch: 2, status: 200, displaysRead: 2 })
+  })
+
+  // `NUXT_PUBLIC_DRUXT_SCHEMA_FILTER=node--article` gives the settings one string, not a list.
+  it('regenerates with a filter the settings give as one pattern, not a list', async () => {
+    runtime.filter = 'node--article'
+    const { fetch } = site(displays('view', [display('node', 'article', 'default')]))
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    const { useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    try {
+      await useSchemaHold().clear()
+      const schema = await useSchemaHold().get(ID)
+      expect(typeof schema === 'object' && schema.id).toBe(ID)
+    } finally {
+      runtime.filter = undefined
+    }
   })
 
   // A clear moves this build's epoch and removes the schemas other builds hold on the same storage.
@@ -130,6 +197,45 @@ describe('the schema route and its Nitro plugin', () => {
     }
   })
 
+  // One Drupal can be written with a slash at its end in the build's config, and without one in the server's.
+  it('does not clear at start when the base URL differs from the build\'s only by slashes at its end', async () => {
+    const storage = runtime.storage as ReturnType<typeof createStorage>
+    const start = async (built: string, started: string) => {
+      vi.resetModules()
+      runtime.built = built
+      runtime.client = { options: { baseUrl: started } }
+      const { default: plugin } = await import('../../packages/schema/src/runtime/server/plugins/schema')
+      await (plugin as unknown as (app: object) => Promise<void>)({ hooks: { hook: () => {} } })
+    }
+    try {
+      await start('https://drupal.test/', 'https://drupal.test')
+      expect(await storage.getItem('schema:b1:epoch')).toBeNull()
+      await start('https://drupal.test', 'https://drupal.test//')
+      expect(await storage.getItem('schema:b1:epoch')).toBeNull()
+      // Another host is another Drupal.
+      await start('https://drupal.test/', 'https://other.test')
+      expect(await storage.getItem('schema:b1:epoch')).toBe(1)
+    } finally {
+      runtime.built = ''
+    }
+  })
+
+  // The pages read the build's record of the displays its filter left out. A server can be given another filter.
+  it('answers a display that a filter set at runtime leaves out as one Drupal does not have', async () => {
+    runtime.filter = ['node--page']
+    const { fetch } = site(displays('view', [display('node', 'article', 'default')]))
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    const { clearSchemaHolds, useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    try {
+      await clearSchemaHolds()
+      const res = await schemaResponse(ID, (id) => useSchemaHold().get(id))
+      expect(res.status).toBe(404)
+      expect(res.headers['X-Druxt-Schema']).toBe('missing')
+    } finally {
+      runtime.filter = undefined
+    }
+  })
+
   // The build registers the route unless its own config turns refresh off. Drupal's settings can turn it off later.
   it('holds nothing, and reads Drupal for no one, while the settings at runtime turn refresh off', async () => {
     const { fetch, calls } = site(displays('view', [display('node', 'article', 'default')]))
@@ -156,5 +262,35 @@ describe('the schema route and its Nitro plugin', () => {
     const answered = await ask()
     expect(answered.status).toBe(200)
     expect(JSON.parse(answered.body).id).toBe(ID)
+  })
+
+  // `NUXT_PUBLIC_DRUXT_SCHEMA_REFRESH=0` gives the settings the number 0, and 1.x read the option for its truth.
+  it('takes refresh set to 0 as turned off, in the route and at start', async () => {
+    const { fetch, calls } = site(displays('view', [display('node', 'article', 'default')]))
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    runtime.built = 'https://built.test/'
+    const storage = runtime.storage as ReturnType<typeof createStorage>
+    runtime.refresh = 0
+    try {
+      // The server starts with another base URL than its build had, and clears nothing.
+      const { default: plugin } = await import('../../packages/schema/src/runtime/server/plugins/schema')
+      await (plugin as unknown as (app: object) => Promise<void>)({ hooks: { hook: () => {} } })
+      expect(await storage.getItem('schema:b1:epoch')).toBeNull()
+
+      // After a clear, the route still answers as before any clear, and reads Drupal for no one.
+      const { clearSchemaHolds, default: route } = await import('../../packages/schema/src/runtime/server/routes/schema')
+      await clearSchemaHolds()
+      const req = new IncomingMessage(new Socket())
+      req.method = 'GET'
+      req.url = `/api/_druxt/schema/${ID}`
+      const event = createEvent(req, new ServerResponse(req))
+      event.context.params = { id: ID }
+      expect(await (route as unknown as (event: H3Event) => Promise<string>)(event)).toBe('')
+      expect(event.node.res.statusCode).toBe(404)
+      expect(calls).toEqual([])
+    } finally {
+      runtime.refresh = undefined
+      runtime.built = ''
+    }
   })
 })

@@ -129,6 +129,23 @@ describe('useDruxtRouterStore()', () => {
     expect((store.routes['/about'] as { props: { fresh: boolean } }).props.fresh).toBe(true)
   })
 
+  // Two page visits overlap, and the first one's lookup answers last. The active route is the later navigation's.
+  it('get() sets the active route and redirect of the latest call only, and returns each call its own', async () => {
+    const store = useDruxtRouterStore()
+    let answerFirst: () => void = () => {}
+    getRoute.mockImplementation((path: string) => (path === '/first'
+      ? new Promise((resolve) => { answerFirst = () => resolve({ label: path, props: {} }) })
+      : Promise.resolve({ label: path, props: {} })))
+    getRedirect.mockImplementation((path: string) => (path === '/first' ? { to: '/first-target', status: 301 } : undefined))
+    const first = store.get('/first')
+    const second = await store.get('/second')
+    answerFirst()
+    expect((await first).redirect).toEqual({ to: '/first-target', status: 301 })
+    expect(second.route.label).toBe('/second')
+    expect(store.route.label).toBe('/second')
+    expect(store.redirect).toBeUndefined()
+  })
+
   it('get() during a flush still sets the active route', async () => {
     const store = useDruxtRouterStore()
     getRoute.mockImplementation(async (path: string) => { store.flushRoutes(); return { label: path, props: {} } })

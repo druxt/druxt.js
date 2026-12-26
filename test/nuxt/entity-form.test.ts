@@ -376,6 +376,22 @@ describe('DruxtEntityForm', () => {
       expect(data.relationships).toEqual({})
     })
 
+    // Drupal's answer to a save has no included resources. 0.x left the entity's as they were loaded.
+    it('leaves the entity\'s included resources as they were loaded when a save answers', async () => {
+      site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: individual(page, [userResource]) })
+      const { wrapper, model } = await mountForm({ type: 'node--page', uuid: PAGE_UUID, settings: { query: { include: ['uid'] } } }, { bind: true })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      const included = () => ((model.value as { included?: Array<{ id: string }> }).included || []).map((item) => item.id)
+      expect(included()).toEqual([USER_UUID])
+
+      await titleInput(wrapper).setValue('Renamed')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(status(wrapper).text()).toBe('Saved'))
+      expect(writes()).toHaveLength(1)
+      expect((model.value as { attributes: { title: string } }).attributes.title).toBe('Renamed')
+      expect(included()).toEqual([USER_UUID])
+    })
+
     it('keeps an edit made while the save was out over the saved entity, and sends it with the next save', async () => {
       // The first save waits until the test lets it go. The next answers at once.
       let release: ((response: Response) => void) | undefined
@@ -402,6 +418,27 @@ describe('DruxtEntityForm', () => {
       await wrapper.find('form').trigger('submit')
       await settle(() => expect(writes()).toHaveLength(2))
       expect(sent(writes()[1]).data.attributes).toEqual({ title: 'Typed while saving' })
+    })
+
+    // The parent gives the form another entity of the same type through v-model, with no uuid prop, while a save is out.
+    it('leaves another entity the parent gave through v-model alone when the earlier one\'s save answers', async () => {
+      let release: ((response: Response) => void) | undefined
+      site({
+        [`PATCH /jsonapi/node/page/${PAGE_UUID}`]: () => new Promise<Response>((resolve) => { release = resolve }),
+      })
+      const { wrapper, model } = await mountForm({ type: 'node--page' }, { bind: true })
+      model.value = { type: 'node--page', id: PAGE_UUID, attributes: { title: 'Page A' }, relationships: {} }
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Page A'))
+      await titleInput(wrapper).setValue('Page A, edited')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(release).toBeDefined())
+      const other = 'b0b0b0b0-0000-4000-8000-0000000000b2'
+      model.value = { type: 'node--page', id: other, attributes: { title: 'Page B' }, relationships: {} }
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Page B'))
+      release!(json({ data: { ...page, attributes: { ...page.attributes, title: 'Page A, edited' } } }))
+      await settle(() => expect(status(wrapper).text()).not.toBe('Saving…'))
+      expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Page B')
+      expect((model.value as { id?: string }).id).toBe(other)
     })
 
     it('saves as the signed-in user, without the token in the markup or the payload', async () => {
@@ -440,6 +477,19 @@ describe('DruxtEntityForm', () => {
       expect(errors.value).toEqual(fieldError.errors)
       // The status announces the failure.
       expect(status(wrapper).text()).toBe('Not saved')
+    })
+
+    // 0.x sent the request and emitted error with Drupal's answer. The form checks first, and still tells the page.
+    it('emits error with the required fields\' errors as a document when one is empty, and sends nothing', async () => {
+      const { wrapper, errors, events } = await mountForm({ type: 'node--page' }, { bind: true })
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(wrapper.find('.druxt-form__error').exists()).toBe(true))
+
+      const required = [{ status: '422', title: 'Unprocessable Content', detail: 'Title field is required.', source: { pointer: '/data/attributes/title' } }]
+      expect(events.error).toEqual([[{ errors: required }]])
+      expect(events.submit).toEqual([])
+      expect(errors.value).toEqual(required)
+      expect(writes()).toEqual([])
     })
 
     it('sets a new errors array for each failed save', async () => {
@@ -669,6 +719,33 @@ describe('DruxtEntityForm', () => {
         await settle(() => expect(status(wrapper).text()).toBe('Saved'))
         expect(writes().map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual([`PATCH /es/jsonapi/node/page/${PAGE_UUID}`])
         expect((sent(writes()[0]).data.attributes as { title: string }).title).toBe('Acerca de Druxt 2')
+      })
+
+      it('shows the label and the description of the field in the language of its schema', async () => {
+        spanishSite()
+        const title = pageForm.fields[0]!
+        const spanishForm = { ...pageForm, fields: [{ ...title, label: { text: 'Título', position: 'above' }, description: 'El título de la página.' }] } as unknown as Schema
+        vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockImplementation(async (id: string, prefix?: string) => {
+          const schema = prefix === 'es' && id === pageForm.id ? spanishForm : SCHEMAS[id]
+          if (!schema) throw Object.assign(new Error(`No Druxt schema: ${id}`), { absent: true })
+          return schema
+        })
+        const { wrapper } = await mountForm({ type: 'node--page', uuid: PAGE_UUID, langcode: 'es' })
+        await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Acerca de Druxt'))
+        expect(wrapper.find('label').text()).toContain('Título')
+        expect(wrapper.find('[id$="-description"]').text()).toBe('El título de la página.')
+      })
+
+      it('creates a new entity under the language\'s prefix', async () => {
+        site({
+          'GET /es/jsonapi': index('/es', ['node--page', 'node--article', 'user--user']),
+          'POST /es/jsonapi/node/page': (call) => json({ data: { ...sent(call).data, id: NEW_UUID } }, 201),
+        })
+        const { wrapper } = await mountForm({ type: 'node--page', langcode: 'es' })
+        await titleInput(wrapper).setValue('Acerca de Druxt')
+        await wrapper.find('form').trigger('submit')
+        await settle(() => expect(status(wrapper).text()).toBe('Saved'))
+        expect(writes().map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual(['POST /es/jsonapi/node/page'])
       })
 
       it('loads the other translation when the language changes, and writes no edit of one language to another', async () => {
@@ -905,6 +982,26 @@ describe('DruxtEntityFormButtons', () => {
     expect(seen.at(-1)!.slots).toEqual(['submit', 'reset', 'default'])
     expect(seen.at(-1)!.props).toEqual({ schema: pageForm, submitting: true })
     expect(wrapper.findAll('button').map((button) => [button.text(), button.attributes('disabled')])).toEqual([['Submit', ''], ['Reset', '']])
+  })
+
+  // A site's own form layout listens for the buttons' events, and its stylesheet or tests address them by id.
+  it('emits submit and reset with its own model when a button is pressed, and gives each button its action as its id', async () => {
+    const events = { submit: [] as unknown[][], reset: [] as unknown[][] }
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(DruxtEntityFormButtonsComponent as Component, {
+        schema: pageForm,
+        modelValue: { id: 'test' },
+        onSubmit: (...args: unknown[]) => events.submit.push(args),
+        onReset: (...args: unknown[]) => events.reset.push(args),
+      }),
+    }), { attachTo: document.body })
+    await settle(() => expect(wrapper.findAll('button')).toHaveLength(2))
+    await wrapper.find('button[type="submit"]').trigger('click')
+    await wrapper.find('button[type="reset"]').trigger('click')
+    expect(events.submit).toEqual([[{ id: 'test' }]])
+    expect(events.reset).toEqual([[{ id: 'test' }]])
+
+    expect(wrapper.findAll('button').map((button) => [button.attributes('id'), button.text()])).toEqual([['submit', 'Submit'], ['reset', 'Reset']])
   })
 
   it('saves through a wrapper calling useDruxtEntityForm().submit(), outside any form element', async () => {

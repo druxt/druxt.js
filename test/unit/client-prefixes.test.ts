@@ -27,6 +27,31 @@ describe('a client with the languages\' prefixes', () => {
     expect(client.urlPrefix()).toBe('')
   })
 
+  // Drupal's index lists no `views--` type, so a View is read from its conventional URL.
+  it('reads a type the index does not list under its langcode\'s configured prefix too', async () => {
+    const fake = drupal({
+      'GET /jsonapi': index('', ['node--article']),
+      'GET /spanish/jsonapi': index('/spanish', ['node--article']),
+      'GET /spanish/jsonapi/views/recipes/block': { data: [] },
+      'GET /spanish/jsonapi/views/recipes/block/field': { data: [] },
+      'GET /spanish/jsonapi/views/recipes': { data: [] },
+      'GET /jsonapi/views/recipes/block': { data: [] },
+    })
+    const client = new DruxtClient(BASE_URL, { fetch: fake.fetch, prefixes: { en: '', es: 'spanish' } })
+    await client.getResource('views--recipes', 'block', undefined, 'es')
+    await client.getRelated('views--recipes', 'block', 'field', undefined, 'es')
+    await client.getCollection('views--recipes', undefined, 'es')
+    await client.getResource('views--recipes', 'block', undefined, 'en')
+    expect(paths(fake.calls)).toEqual([
+      '/spanish/jsonapi',
+      '/spanish/jsonapi/views/recipes/block',
+      '/spanish/jsonapi/views/recipes/block/field',
+      '/spanish/jsonapi/views/recipes',
+      '/jsonapi',
+      '/jsonapi/views/recipes/block',
+    ])
+  })
+
   it('takes a prefix given as such, and a langcode as the prefix with no map, as before', async () => {
     const fake = site()
     const client = new DruxtClient(BASE_URL, { fetch: fake.fetch })
@@ -34,6 +59,89 @@ describe('a client with the languages\' prefixes', () => {
     expect(paths(fake.calls)).toEqual(['/fr/jsonapi', '/fr/jsonapi/node/article'])
     const mapped = new DruxtClient(BASE_URL, { fetch: fake.fetch, prefixes: { es: 'spanish' } })
     expect(mapped.urlPrefix('spanish')).toBe('spanish')
+  })
+
+  // 0.26.0 sent a request without a langcode under the default language's prefix. On a site with every language
+  // under a prefix, Drupal has no unprefixed JSON:API in a language the site chose.
+  it('sends a request without a langcode to the default language, under its prefix', async () => {
+    const fake = drupal({ 'GET /en/jsonapi': index('/en', ['node--article']) })
+    const client = new DruxtClient(BASE_URL, { fetch: fake.fetch, prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'en' })
+    expect(client.urlPrefix()).toBe('en')
+    expect(client.urlPrefix('es')).toBe('es')
+    expect((await client.getIndex('node--article'))?.href).toBe('/en/jsonapi/node/article')
+    expect(paths(fake.calls)).toEqual(['/en/jsonapi'])
+  })
+
+  it('reaches a default language the map lacks under its langcode, as any langcode the map lacks', () => {
+    const lacking = new DruxtClient(BASE_URL, { prefixes: { es: 'spanish' }, defaultLangcode: 'en' })
+    expect(lacking.urlPrefix('en')).toBe('en')
+    expect(lacking.urlPrefix()).toBe('en')
+    // A default language served with no prefix is asked for unprefixed.
+    expect(new DruxtClient(BASE_URL, { prefixes: { en: '', es: 'spanish' }, defaultLangcode: 'en' }).urlPrefix()).toBe('')
+    // Without the map, a default language changes nothing.
+    expect(new DruxtClient(BASE_URL, { defaultLangcode: 'en' }).urlPrefix()).toBe('')
+  })
+
+  it('sends a request without a langcode unprefixed when the site names no default language', () => {
+    expect(new DruxtClient(BASE_URL, { prefixes: { en: 'en', es: 'es' } }).urlPrefix()).toBe('')
+  })
+
+  it('reads a View, which the index does not list, under the configured prefix too', async () => {
+    const fake = drupal({
+      'GET /jsonapi': index('', ['node--article']),
+      'GET /spanish/jsonapi': index('/spanish', ['node--article']),
+      'GET /spanish/jsonapi/views/recipes/block': json({ data: [] }),
+      'GET /spanish/jsonapi/views/recipes/block/field': json({ data: [] }),
+      'GET /jsonapi/views/recipes/block': json({ data: [] }),
+    })
+    const client = new DruxtClient(BASE_URL, { fetch: fake.fetch, prefixes: { en: '', es: 'spanish' } })
+    await client.getResource('views--recipes', 'block', undefined, 'es')
+    await client.getRelated('views--recipes', 'block', 'field', undefined, 'es')
+    await client.getResource('views--recipes', 'block', undefined, 'en')
+    expect(paths(fake.calls).filter((path) => path.includes('/views/'))).toEqual([
+      '/spanish/jsonapi/views/recipes/block',
+      '/spanish/jsonapi/views/recipes/block/field',
+      '/jsonapi/views/recipes/block',
+    ])
+  })
+
+  // 1.x code passes null for no langcode. It is the default language, and never the text `null` in a URL.
+  it('reads null as no langcode, never as a prefix named null', async () => {
+    const fake = drupal({
+      'GET /jsonapi': index('', ['node--article']),
+      'GET /jsonapi/views/recipes/block': json({ data: [] }),
+    })
+    const client = new DruxtClient(BASE_URL, { fetch: fake.fetch })
+    expect(client.urlPrefix(null)).toBe('')
+    await client.getResource('views--recipes', 'block', undefined, null as unknown as string)
+    expect(paths(fake.calls)).toEqual(['/jsonapi', '/jsonapi/views/recipes/block'])
+  })
+})
+
+// 0.26.0 made a prefix with characters outside ASCII, or with a character a URL reserves, work. A `#` or a `?` written
+// into a URL as it is would end the request's path, and Drupal would be asked for another resource.
+describe('a prefix with a character a URL reserves', () => {
+  const prefixes = { en: '', fr: 'a%23b', de: 'a#b', it: '50%' }
+
+  it('asks for the index under the prefix as one path segment, however the site wrote it', async () => {
+    const fake = drupal({})
+    const client = new DruxtClient(BASE_URL, { fetch: fake.fetch, prefixes })
+    for (const langcode of ['fr', 'de', 'it']) await client.getIndex(undefined, langcode).catch(() => undefined)
+    expect(fake.calls.map((call) => call.url)).toEqual([`${BASE_URL}/a%23b/jsonapi`, `${BASE_URL}/a%23b/jsonapi`, `${BASE_URL}/50%25/jsonapi`])
+  })
+
+  it('reads a type the index does not list under the same segment', async () => {
+    const fake = drupal({ 'GET /a%23b/jsonapi': index('/a%23b', ['node--article']), 'GET /a%23b/jsonapi/views/recipes/block': json({ data: [] }) })
+    const client = new DruxtClient(BASE_URL, { fetch: fake.fetch, prefixes })
+    await client.getResource('views--recipes', 'block', undefined, 'de')
+    expect(fake.calls.map((call) => call.url)).toEqual([`${BASE_URL}/a%23b/jsonapi`, `${BASE_URL}/a%23b/jsonapi/views/recipes/block`])
+  })
+
+  it('puts a link of another language\'s index back under the segment, not under the text', async () => {
+    // The index asked under `a#b`, answered with the unprefixed index's links.
+    const fake = drupal({ 'GET /a%23b/jsonapi': index('', ['node--article']) })
+    const client = new DruxtClient(BASE_URL, { fetch: fake.fetch, prefixes })
+    expect((await client.getIndex('node--article', 'de'))?.href).toBe('/a%23b/jsonapi/node/article')
   })
 })
 
@@ -73,6 +181,16 @@ describe('an index whose links name another language\'s prefix', () => {
     expect(await href({ 'GET /jsonapi': index('/fran%C3%A7ais', ['node--article']) }, prefixes, 'en')).toBe('/jsonapi/node/article')
     // A segment that is no valid encoding is compared as it is, and left alone.
     expect(await href({ 'GET /es/jsonapi': index('/%E0%A4%A', ['node--article']) }, prefixes, 'es')).toBe('/%E0%A4%A/jsonapi/node/article')
+  })
+
+  it('leaves a link under its own encoded prefix as Drupal wrote it, in either spelling of the prefix', async () => {
+    const prefixes = { en: '', es: 'es', fr: 'français' }
+    const french = index('/fran%C3%A7ais', ['node--article'])
+    // Asked by langcode, which the map gives as `français`, and by the prefix itself as written and as encoded. Each
+    // request writes the prefix as one encoded path segment, as a URL sends it.
+    expect(await href({ 'GET /fran%C3%A7ais/jsonapi': french }, prefixes, 'fr')).toBe('/fran%C3%A7ais/jsonapi/node/article')
+    expect(await href({ 'GET /fran%C3%A7ais/jsonapi': french }, prefixes, 'français')).toBe('/fran%C3%A7ais/jsonapi/node/article')
+    expect(await href({ 'GET /fran%C3%A7ais/jsonapi': french }, prefixes, 'fran%C3%A7ais')).toBe('/fran%C3%A7ais/jsonapi/node/article')
   })
 
   it('takes a prefix named like the endpoint, or starting with its name, for a prefix when the endpoint follows it', async () => {
