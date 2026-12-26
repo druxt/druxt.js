@@ -28,17 +28,20 @@ export const ownValue = <T>(map: Readonly<Record<string, T>> | null | undefined,
 /**
  * Whether a map can keep a value under a key, and give it back.
  *
- * It cannot under two keys:
+ * It cannot under these keys:
  *
  * - A write to `__proto__` replaces the map's prototype, and stores no value.
  * - A reactive object answers `hasOwnProperty` with a function of its own, whatever it holds there.
+ * - Vue keeps `__isVue` and every key that starts with `__v_` for itself. A reactive object answers some of them
+ *   itself, records no read of the others, and a map that holds `__v_raw` or `__v_skip` is not made reactive.
  *
  * A caller uses such a value without storing it, or treats the key as one it does not know.
  *
  * @param key - The key.
- * @returns False for `__proto__` and `hasOwnProperty`, and true for any other key.
+ * @returns False for `__proto__`, `hasOwnProperty`, `__isVue` and a key that starts with `__v_`, and true for any
+ *   other key.
  *
  * @example @lang ts
  * if (isMapKey(prefix)) menus[prefix] = links
  */
-export const isMapKey = (key: string): boolean => key !== '__proto__' && key !== 'hasOwnProperty'
+export const isMapKey = (key: string): boolean => key !== '__proto__' && key !== 'hasOwnProperty' && key !== '__isVue' && !key.startsWith('__v_')

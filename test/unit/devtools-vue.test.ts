@@ -76,6 +76,24 @@ describe('the Vue DevTools plugin', () => {
     expect(api.highlightElement).toHaveBeenCalledOnce()
   })
 
+  it('leaves another inspector\'s tree and state alone, and a node that is no module of the page', () => {
+    api.highlightElement.mockClear()
+    const channel = createDruxtDevtools()
+    setupDruxtVueDevtools(app, channel, new Map([['7', instance(7)]]))
+    channel.emit({ type: 'module:missing', module: module('7') })
+    const tree: Record<string, unknown> = { inspectorId: 'pinia', filter: '' }
+    api.handlers.tree!(tree)
+    expect(tree.rootNodes).toBeUndefined()
+    // A node of another inspector, though it has the id of one of the page's modules.
+    const other: Record<string, unknown> = { inspectorId: 'pinia', nodeId: '7' }
+    api.handlers.state!(other)
+    expect(other.state).toBeUndefined()
+    const unknown: Record<string, unknown> = { inspectorId: 'druxt', nodeId: 'other' }
+    api.handlers.state!(unknown)
+    expect(unknown.state).toBeUndefined()
+    expect(api.highlightElement).not.toHaveBeenCalled()
+  })
+
   it('adds the requests reported before it ran, the server render\'s labelled with its own clock', () => {
     const channel = createDruxtDevtools()
     channel.emit({ type: 'request', request: { id: 's1', kind: 'jsonapi', path: '/jsonapi', start: 41.6, duration: 8, source: 'network', side: 'server', status: 200 } })

@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadNuxt } from 'nuxt/kit'
+import { buildNuxt } from 'nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { loadNuxt } from './offline-nuxt'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const loaded: Nuxt[] = []
@@ -108,6 +111,11 @@ describe('the core module', () => {
     }
   }, 120_000)
 
+  it('stops the build for druxt.auth with no clientId, and says which option is missing', async () => {
+    await expect(load({})).rejects.toThrow('[druxt] `druxt.auth` requires a clientId.')
+    await expect(load({ scope: 'editor', password: true })).rejects.toThrow('`druxt.auth` requires a clientId')
+  }, 120_000)
+
   it('derives the password grant from a build secret or a Consumer of its own when unset', async () => {
     expect((await load({ clientId: 'site' })).routes).not.toContain('/api/_druxt/auth/token')
     expect((await load({ clientId: 'site', passwordClientId: 'site-password' })).routes).toContain('/api/_druxt/auth/token')
@@ -146,6 +154,20 @@ describe('the core module\'s cache options', () => {
     loaded.push(nuxt)
     expect((nuxt.options.runtimeConfig.public.druxt as { cache?: unknown }).cache).toEqual({ content: true, maxSize: 1024, ttl: 60 })
     expect((nuxt.options.runtimeConfig.druxt as { cache?: { secret?: string } }).cache?.secret).toBe('shared')
+  }, 120_000)
+
+  it('turns the server cache on in production when the site sets none, and leaves it off when the site sets false', async () => {
+    const cacheOf = async (druxt: Record<string, unknown>) => {
+      const nuxt = await loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: true,
+        overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', ...druxt } } as Record<string, unknown>,
+      })
+      loaded.push(nuxt)
+      return (nuxt.options.runtimeConfig.public.druxt as { cache?: unknown }).cache
+    }
+    expect(await cacheOf({})).toEqual({})
+    expect(await cacheOf({ cache: false })).toBe(false)
   }, 120_000)
 
   it('gives the proxy the session cookie pattern in development, where the cache is off', async () => {
@@ -191,6 +213,29 @@ describe('the core module\'s own routes', () => {
       expect(routes.filter((route) => route?.includes('//')), String(endpoint)).toEqual([])
       expect((nuxt.options.runtimeConfig.public.druxt as { endpoint?: string }).endpoint, String(endpoint)).toBe(served)
     }
+  }, 120_000)
+
+  it('proxies nothing until druxt.proxy turns it on, and then the JSON:API and the files directory it names', async () => {
+    const proxied = (routes: Array<string | undefined>) => routes.filter((route) => route?.startsWith('/jsonapi') || route?.startsWith('/sites/'))
+    expect(proxied(await loadWith({}))).toEqual([])
+    expect(proxied(await loadWith({ proxy: { api: false, files: false } }))).toEqual([])
+    expect(proxied(await loadWith({ proxy: { api: true, files: true } }))).toEqual(['/jsonapi', '/jsonapi/**', '/sites/default/files', '/sites/default/files/**'])
+    expect(proxied(await loadWith({ proxy: { files: 'example.com' } }))).toEqual(['/sites/example.com/files', '/sites/example.com/files/**'])
+  }, 120_000)
+
+  // The template tool writes a wrapper file into the site, so its route is the development server's alone.
+  it('registers the template route on the development server, and on no production server', async () => {
+    const routesOf = async (dev: boolean) => {
+      const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), dev, ready: true, overrides: { _prepare: true } as Record<string, unknown> })
+      loaded.push(nuxt)
+      return { dev: nuxt.options.devServerHandlers.map((handler) => handler.route), server: nuxt.options.serverHandlers.map((handler) => handler.route) }
+    }
+    const development = await routesOf(true)
+    expect(development.dev).toContain('/api/_druxt/template')
+    expect(development.server).not.toContain('/api/_druxt/template')
+    const production = await routesOf(false)
+    expect(production.dev).not.toContain('/api/_druxt/template')
+    expect(production.server).not.toContain('/api/_druxt/template')
   }, 120_000)
 
   it('fails the build with DRUXT_E01006 for a JSON:API endpoint at or under /api/_druxt', async () => {
@@ -295,8 +340,114 @@ describe('the core module\'s proxy, when the site\'s languages cannot be read', 
   }, 120_000)
 })
 
+/**
+ * Stubs a Drupal whose languages are served under these URL prefixes, the first one the default language. It
+ * publishes the prefixes to a visitor, through decoupled settings.
+ */
+const stubLanguages = (baseUrl: string, prefixes: Record<string, string>) => {
+  const type = 'configurable_language--configurable_language'
+  const langcodes = Object.keys(prefixes)
+  const reply = (body: unknown, langcode?: string, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/vnd.api+json', ...(langcode ? { 'content-language': langcode } : {}) } })
+  const indexAt = (prefix: string) => {
+    const at = `${baseUrl}${prefix ? `/${prefix}` : ''}/jsonapi`
+    return { links: { self: { href: at }, [type]: { href: `${at}/configurable_language/configurable_language` } } }
+  }
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    const path = decodeURI(new URL(input instanceof Request ? input.url : String(input)).pathname)
+    // Drupal answers an unprefixed request in the default language, and its index names that language's prefix.
+    if (path === '/jsonapi') return reply(indexAt(prefixes[langcodes[0]!]!), langcodes[0])
+    if (path === '/jsonapi/decoupled/settings') return reply({ data: { attributes: { settings: { 'language.negotiation': { url: { source: 'path_prefix', prefixes } } } } } })
+    for (const langcode of langcodes) {
+      const at = prefixes[langcode] ? `/${prefixes[langcode]}` : ''
+      if (path === `${at}/jsonapi`) return reply(indexAt(prefixes[langcode]!), langcode)
+      if (path === `${at}/jsonapi/configurable_language/configurable_language`) {
+        return reply({ data: langcodes.map((id) => ({ type, id, attributes: { drupal_internal__id: id } })), links: {} }, langcode)
+      }
+    }
+    return reply({}, undefined, 404)
+  }))
+}
+
+/** Reads the languages template a build wrote for the app. */
+// 0.26.0 proxied each language's prefix as the site writes it and as a request writes it. A browser percent-encodes a
+// prefix such as `français`, and so does the client. A prefix written partly percent-encoded is not encoded twice.
+describe('the core module\'s proxy, for a language prefix a URL percent-encodes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** The JSON:API paths a build proxies for a Drupal that serves these prefixes. */
+  const proxied = async (baseUrl: string, prefixes: Record<string, string>) => {
+    stubLanguages(baseUrl, prefixes)
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/core-module'),
+      ready: true,
+      overrides: { druxt: { baseUrl, proxy: { api: true } } } as Record<string, unknown>,
+    })
+    loaded.push(nuxt)
+    return ((nuxt.options as unknown as { _druxtProxy?: string[] })._druxtProxy || []).filter((path) => path.endsWith('/jsonapi/**'))
+  }
+
+  it('proxies a prefix with a character a URL reserves once, as the one path segment it is', async () => {
+    expect(await proxied('https://reserved.test', { en: '', fr: 'a%23b' })).toEqual(['/jsonapi/**', '/a%23b/jsonapi/**'])
+  }, 120_000)
+})
+
 // A site's `nuxt.config.ts` loads the types of the module's entry file, and never the kit's. A hook declared in the
 // kit alone is unknown there, so `hooks: { 'druxt:prerender'(routes) {} }` failed a site's type check.
+describe('the core module\'s components', () => {
+  // A module finds its wrappers by name among the components registered on the app. Nuxt 2 registered every one.
+  it('registers a site\'s Druxt components globally, and leaves any other as the site registered it', async () => {
+    const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), ready: true, overrides: { _prepare: true } as Record<string, unknown> })
+    loaded.push(nuxt)
+    const names = ['DruxtEntityNodePage', 'DruxtRecipesDefault', 'MyCustomModuleDefault', 'PageHeader']
+    const components = names.map((pascalName) => ({ pascalName, global: false as boolean | 'sync' }))
+    await nuxt.callHook('components:extend', components as never)
+    expect(Object.fromEntries(components.filter((component) => names.includes(component.pascalName)).map(({ pascalName, global }) => [pascalName, global]))).toEqual({
+      DruxtEntityNodePage: true,
+      DruxtRecipesDefault: true,
+      // The wrapper of a module not named `Druxt…`: its module lists it in its own `components`.
+      MyCustomModuleDefault: false,
+      PageHeader: false,
+    })
+  }, 120_000)
+})
+
+describe('the core module\'s plugin', () => {
+  // 1.x sorted its plugin to the front of the list. Nuxt 4 orders a plugin by what it declares.
+  it('runs before the site\'s plugins and those of a module installed after core, so each finds $druxt', async () => {
+    const site = await realpath(await mkdtemp(join(tmpdir(), 'druxt-plugin-order-')))
+    try {
+      const plugin = async (name: string) => {
+        const file = join(site, `${name}.ts`)
+        await writeFile(file, 'export default defineNuxtPlugin(() => { void useNuxtApp().$druxt })\n')
+        return file
+      }
+      const [ofSite, ofModule] = [await plugin('of-site'), await plugin('of-module')]
+      const nuxt = await loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: false,
+        overrides: { _prepare: true, buildDir: join(site, '.nuxt'), plugins: [ofSite] } as Record<string, unknown>,
+      })
+      loaded.push(nuxt)
+      // A module installed after core puts its plugin ahead of core's in the list, as `addPlugin()` does.
+      nuxt.hook('modules:done', () => { nuxt.options.plugins.unshift({ src: ofModule }) })
+      await nuxt.ready()
+      await buildNuxt(nuxt)
+      for (const side of ['client', 'server']) {
+        const order = [...nuxt.vfs[join(nuxt.options.buildDir, `plugins.${side}.mjs`)]!.matchAll(/^import \w+ from "([^"]+)"/gm)].map(([, src]) => src!)
+        const at = (match: (src: string) => boolean) => order.findIndex(match)
+        const druxt = at((src) => /runtime\/plugins\/druxt(?:\.\w+)?$/.test(src))
+        expect(druxt, side).toBeGreaterThanOrEqual(0)
+        expect(at((src) => src === ofModule), side).toBeGreaterThan(druxt)
+        expect(at((src) => src === ofSite), side).toBeGreaterThan(druxt)
+      }
+    } finally {
+      await rm(site, { recursive: true, force: true })
+    }
+  }, 120_000)
+})
+
 describe('the hooks a site can use', () => {
   it('are declared in the module\'s entry file', () => {
     const entry = readFileSync(join(root, 'packages/core/src/module.ts'), 'utf8')

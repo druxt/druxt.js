@@ -1,7 +1,8 @@
-import { useRequestURL, useRuntimeConfig } from '#imports'
+import { useRuntimeConfig } from '#imports'
 import { resolveFileUrl, resolveSiteLink } from '@druxt/core/files'
 import type { DruxtFileUrl, DruxtSiteLink } from '@druxt/core/files'
 import type { DruxtPublicConfig } from './types'
+import { siteHosts } from './utils/site-hosts'
 
 /**
  * Gets the function that resolves a Drupal file's URL for the site, as the default output does. An image's
@@ -49,7 +50,9 @@ export function useDruxtFileUrl(): (url: string) => DruxtFileUrl {
  * A link field and a menu link both ask it before their own rules, so the two agree:
  *
  * - A path to a Drupal file is an `href` to where the site serves Drupal's files, as `useDruxtFileUrl()` gives it.
- * - An absolute URL on Drupal's host, or on the host the page is served from, is a route of the site.
+ * - An absolute URL on Drupal's host, or on one of the site's own, is a route of the site. The site's own are the
+ *   host of `druxt.siteUrl` and the host the page was asked for at. Behind a front proxy, the forwarded host counts
+ *   with `druxt.proxy.trustForwarded`, as it does for the router's canonical link.
  * - Any other link is `undefined`.
  *
  * When Drupal's address is left out of the pages, a URL on Drupal's host is not told from any other.
@@ -75,6 +78,6 @@ export function useDruxtSiteLink(): (url: string) => DruxtSiteLink | undefined {
   } catch {
     drupal = undefined
   }
-  const options = { hosts: [drupal?.host, useRequestURL().host], basePath, fileUrl: (url: string) => fileUrl(url).url }
+  const options = { hosts: [drupal?.host, ...siteHosts(!!import.meta.server, config.siteUrl)], basePath, fileUrl: (url: string) => fileUrl(url).url }
   return (url) => resolveSiteLink(url, options)
 }

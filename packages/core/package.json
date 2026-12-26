@@ -89,7 +89,6 @@
     "drupal-jsonapi-params": "^2.3.2",
     "h3": "^1.15.11",
     "ohash": "^2.0.11",
-    "pinia": "^4.0.3",
     "scule": "^1.3.0",
     "unstorage": "^1.17.5"
   },
@@ -97,7 +96,8 @@
     "@druxt/devtools": "workspace:^",
     "@nuxt/devtools-kit": "^3.4.3",
     "@vue/devtools-api": "^8.2.1",
-    "nuxt": "^4.4.4"
+    "nuxt": "^4.4.4",
+    "pinia": "^4.0.3"
   },
   "peerDependenciesMeta": {
     "@druxt/devtools": {
@@ -120,6 +120,7 @@
     "@druxt/devtools": "workspace:^",
     "@nuxt/devtools-kit": "^3.4.3",
     "@nuxt/schema": "^4.4.4",
-    "@vue/devtools-api": "^8.2.1"
+    "@vue/devtools-api": "^8.2.1",
+    "pinia": "^4.0.3"
   }
 }
