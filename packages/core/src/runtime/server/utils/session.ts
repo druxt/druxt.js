@@ -4,7 +4,8 @@ import { parse, serialize } from 'cookie-es'
 import { AUTH_STORAGE_KEYS, byteSize } from '@druxt/client'
 import { useRuntimeConfig } from '#imports'
 import { decodeCookie, secureSite } from '../../utils/session'
-import type { DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
+import type { DruxtPublicAuthOptions } from '@druxt/client'
+import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
 
 /** The cookies that hold a session's tokens. Only the site's server can read them. */
 export const TOKEN_COOKIES = [AUTH_STORAGE_KEYS.accessToken, AUTH_STORAGE_KEYS.refreshToken, AUTH_STORAGE_KEYS.clientId, AUTH_STORAGE_KEYS.expiresAt] as const
@@ -21,6 +22,38 @@ const MAX_AGE = 60 * 60 * 24 * 30
  */
 export const holdsSession = (event: H3Event): boolean =>
   !!((useRuntimeConfig(event).public.druxt as unknown as DruxtPublicConfig | undefined)?.auth as { session?: boolean } | undefined)?.session
+
+/** What a server route reads of the site's config to ask Drupal for the browser, and to set its cookies. */
+export interface DruxtSessionConfig {
+  /** Drupal's base URL, as the runtime config has it. */
+  baseUrl: string
+  /** The public `druxt.auth` options. Empty when the site sets none. */
+  auth: Partial<DruxtPublicAuthOptions> & DruxtAuthSessionOptions
+  /** Whether the forwarding headers of a front proxy are trusted, with `proxy.trustForwarded`. */
+  trustForwarded: boolean
+  /** The site's pattern for Drupal's session cookie, `cache.sessionCookie`. Empty for Drupal's own name. */
+  sessionCookie: string
+  /** The path the site is served below, its `app.baseURL`. */
+  mount: string
+}
+
+/**
+ * Reads the config a server route needs to ask Drupal for the browser.
+ *
+ * @param event - The request.
+ */
+export const sessionConfig = (event: H3Event): DruxtSessionConfig => {
+  const config = useRuntimeConfig(event)
+  const druxt = config.public.druxt as unknown as DruxtPublicConfig
+  const proxy = (config.druxt as Partial<DruxtPrivateConfig> | undefined)?.proxy
+  return {
+    baseUrl: String(druxt.baseUrl || ''),
+    auth: (druxt.auth || {}) as DruxtSessionConfig['auth'],
+    trustForwarded: proxy?.trustForwarded === true,
+    sessionCookie: proxy?.sessionCookie || '',
+    mount: (config.app as { baseURL?: string } | undefined)?.baseURL || '',
+  }
+}
 
 /**
  * A session cookie's options.

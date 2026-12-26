@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { useNuxtApp, useRoute, useState } from '#imports'
+import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
 import { useDruxtSchema, useDruxtSchemaStore } from '@druxt/schema/runtime'
 import { settle } from './helpers'
 
@@ -43,6 +44,29 @@ describe('@druxt/schema', () => {
       expect(useDruxtSchemaStore().schemas.de).toBeUndefined()
     } finally {
       delete useRoute().meta.langcode
+      languages.value = before
+    }
+  })
+
+  // 0.26.0 gave a wrapper the schema with a language's labels for its `langcode`. A site's own component speaks
+  // langcode too, whatever prefix Drupal serves the language under.
+  it('useDruxtSchema() takes a langcode, and reads the schema under the URL prefix of that language', async () => {
+    vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockResolvedValue(schema as never)
+    const languages = useState<Array<{ langcode: string, prefix: string }>>('druxt:languages')
+    const before = languages.value
+    languages.value = [{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'spanish' }]
+    const wrapper = await mountSuspended(defineComponent({
+      setup() {
+        const { schema } = useDruxtSchema({ resourceType: 'node--article', langcode: 'es' })
+        return () => h('p', schema.value ? 'loaded' : 'none')
+      },
+    }))
+    try {
+      await settle(() => expect(wrapper.text()).toBe('loaded'))
+      expect(useNuxtApp().$druxtSchema.import).toHaveBeenCalledWith('node--article--default--view', 'spanish')
+      expect(useDruxtSchemaStore().schemas.spanish?.['node--article--default--view']).toEqual(schema)
+      expect(useDruxtSchemaStore().schemas.es).toBeUndefined()
+    } finally {
       languages.value = before
     }
   })
@@ -157,6 +181,18 @@ describe('@druxt/schema', () => {
     expect(await mountAsking(1)).toEqual(['/api/_druxt/schema/node--article--default--view'])
   })
 
+  // `NUXT_PUBLIC_DRUXT_SCHEMA_REFRESH=0` gives the settings the number 0, and Drupal's settings may publish it too.
+  it('does not ask the schema route while the settings give refresh as 0', async () => {
+    const drupal = useState<Record<string, unknown>>(DRUXT_SETTINGS_DRUPAL_KEY('default'))
+    const before = drupal.value
+    drupal.value = { schema: { refresh: 0 } }
+    try {
+      expect(await mountAsking(1)).toEqual([])
+    } finally {
+      drupal.value = before
+    }
+  })
+
   it('loads a language\'s own schema under the prefix, and asks the route under it once cleared', async () => {
     const spy = vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockImplementation(async (id: string, prefix?: string) => ({ ...schema, id, fields: [{ id: prefix ? `title-${prefix}` : 'title' }] }) as never)
     useDruxtSchemaStore().flushSchemas()
@@ -175,5 +211,67 @@ describe('@druxt/schema', () => {
     useState<number>('druxt:schema:epoch').value = 1
     await useNuxtApp().$druxtSchema.import('node--article--default--view', 'es')
     expect(calls).toEqual(['/api/_druxt/schema/es/node--article--default--view'])
+  })
+
+  // What the plugin does with each answer of the schema route, once the payload carries a clear.
+  describe('the schema route\'s answers', () => {
+    const ID = 'node--article--default--view'
+    const regenerated = { ...schema, fields: [{ id: 'regenerated' }] }
+    const answering = (answer: () => unknown) => {
+      vi.restoreAllMocks()
+      useState<number>('druxt:schema:epoch').value = 1
+      return vi.spyOn($fetch, 'raw').mockImplementation((async () => answer()) as never)
+    }
+
+    it('takes a schema the route answers with', async () => {
+      answering(() => ({ ok: true, status: 200, headers: new Headers(), _data: regenerated }))
+      expect((await useNuxtApp().$druxtSchema.import(ID)).fields.map((field) => field.id)).toEqual(['regenerated'])
+    })
+
+    // 1.x asked with the router's base before the path. Nuxt gives its `$fetch` the app's base URL, and the plugin's
+    // request goes through one made that way here. Only the path under the base answers with a schema.
+    it('asks the route under the app\'s base URL', async () => {
+      let asked = 0
+      const remove = registerEndpoint(`/site/api/_druxt/schema/${ID}`, () => {
+        asked += 1
+        return regenerated
+      })
+      const based = $fetch.create({ baseURL: '/site/' })
+      vi.restoreAllMocks()
+      useState<number>('druxt:schema:epoch').value = 1
+      vi.spyOn($fetch, 'raw').mockImplementation(((request: string, options: object) => based.raw(request, options)) as never)
+      try {
+        expect((await useNuxtApp().$druxtSchema.import(ID)).fields.map((field) => field.id)).toEqual(['regenerated'])
+        expect(asked).toBe(1)
+      } finally {
+        remove()
+      }
+    })
+
+    // A host or a CDN that answers the path itself can give its own page, with a 200.
+    it('uses the built schema when a 200 has something that is not a schema', async () => {
+      for (const body of ['<!doctype html><title>Page not found</title>', '', null, ['<html>'], { message: 'Not found' }]) {
+        answering(() => ({ ok: true, status: 200, headers: new Headers(), _data: body }))
+        expect((await useNuxtApp().$druxtSchema.import(ID)).id, JSON.stringify(body)).toBe(ID)
+      }
+    })
+
+    it('uses the built schema when the request fails', async () => {
+      answering(() => { throw new Error('Failed to fetch') })
+      expect((await useNuxtApp().$druxtSchema.import(ID)).id).toBe(ID)
+    })
+
+    it('uses the built schema when the server could not regenerate, and warns of it in development', async () => {
+      answering(() => ({ ok: false, status: 502, headers: new Headers() }))
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect((await useNuxtApp().$druxtSchema.import(ID)).id).toBe(ID)
+      expect(warn.mock.calls.map(([message]) => String(message))).toEqual([`Druxt schema ${ID} could not be regenerated on the server, so the built schema is used. See the server log.`])
+    })
+
+    // The route marks a display Drupal no longer has. The build's chunk for it is then out of date too.
+    it('has no schema for a display the route marks as missing, though the build has one', async () => {
+      answering(() => ({ ok: false, status: 404, headers: new Headers({ 'X-Druxt-Schema': 'missing' }) }))
+      await expect(useNuxtApp().$druxtSchema.import(ID)).rejects.toMatchObject({ code: 'DRUXT_SCHEMA_MISSING', message: `No Druxt schema: ${ID}` })
+    })
   })
 })

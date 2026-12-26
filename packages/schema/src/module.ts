@@ -1,8 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { addImports, addPlugin, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, useLogger } from '@nuxt/kit'
-import { buildAuth, buildCredentialsHint, createBuildClient, getLanguages } from '@druxt/core'
-import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE } from '@druxt/core/kit'
+import { addImports, addPlugin, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, resolvePath, useLogger } from '@nuxt/kit'
+import { buildAuth, buildCredentialsHint, createBuildClient, defaultLangcodeOf, getLanguages, optionLanguages } from '@druxt/core'
+import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE, installDruxtModule } from '@druxt/core/kit'
 import { isMapKey } from '@druxt/core/routes'
 import type { DruxtLanguage, DruxtOptions } from '@druxt/core'
 import { DruxtSchema } from './runtime/generator'
@@ -21,7 +21,7 @@ const EMPTY = 'export default {}\nexport const localized = {}\nexport const excl
 
 /** The `druxt.schema` options in nuxt.config. */
 export interface DruxtSchemaModuleOptions {
-  /** Patterns a schema id must match for the schema to be generated. */
+  /** Patterns a schema id must match for the schema to be generated. One pattern alone is read as a list of it. */
   filter?: Array<string | RegExp>
 
   /**
@@ -47,6 +47,9 @@ export interface DruxtSchemaModuleOptions {
  *
  * `nuxt start` never runs modules, so a production start does not need Drupal. `nuxt prepare` skips the fetch.
  *
+ * Its options are set under `druxt.schema`. Options given inline, as `['@druxt/schema', { filter }]` in the `modules`
+ * list, go over them.
+ *
  * @see {@link https://druxtjs.org/modules/schema|Schema module guide}
  *
  * @example <caption>nuxt.config.ts</caption> @lang ts
@@ -62,7 +65,7 @@ export default defineNuxtModule({
     name: '@druxt/schema',
   },
 
-  async setup(_options, nuxt) {
+  async setup(inline, nuxt) {
     const { resolve } = createResolver(import.meta.url)
     const logger = useLogger('druxt-schema')
 
@@ -72,9 +75,15 @@ export default defineNuxtModule({
     // Core is installed below, and it requires the `baseUrl`.
     nuxtOptions.druxt = nuxtOptions.druxt || {} as DruxtOptions
 
-    // `own` is the site's own options. At runtime the defaults rank below Drupal's settings. For the build they are
-    // merged here.
-    const own = nuxtOptions.druxt.schema
+    // `own` is the site's own options. Options given inline in the `modules` list go over those under `druxt.schema`,
+    // as in 1.x. At runtime the defaults rank below Drupal's settings. For the build they are merged here.
+    //
+    // A filter that is one pattern, not a list, is read as a list of that pattern.
+    // A `baseUrl` there is Drupal's, as 1.x read it, and is used only when `druxt.baseUrl` is not set.
+    const { baseUrl, ...given } = inline as DruxtSchemaModuleOptions & { baseUrl?: string }
+    if (baseUrl && !nuxtOptions.druxt.baseUrl) nuxtOptions.druxt.baseUrl = baseUrl
+    const merged = Object.keys(given).length ? { ...nuxtOptions.druxt.schema, ...given } : nuxtOptions.druxt.schema
+    const own = merged?.filter === undefined ? merged : { ...merged, filter: [merged.filter].flat() }
     addDruxtDefaults(nuxt, { schema: { refresh: true, filter: [] } })
     nuxtOptions.druxt.schema = { filter: [], refresh: true, ...own }
 
@@ -82,9 +91,7 @@ export default defineNuxtModule({
     // pre-bundled by its nested name. Core's own are chained through this module, for an app that does not list core.
     await addPrebundle(nuxt, ['@druxt/schema > drupal-jsonapi-params', ...corePrebundle('@druxt/schema')])
 
-    if (!hasNuxtModule('@druxt/core')) {
-      await installModule('@druxt/core')
-    }
+    await installDruxtModule(nuxt, '@druxt/core')
 
     // Only the site's own options go into the public runtime config. A RegExp does not serialize, so each filter is
     // written as a string, and the server route rebuilds it.
@@ -99,8 +106,10 @@ export default defineNuxtModule({
     // The site's languages, read once for the build. They give each language's schemas, and the route's prefixes.
     let languages: Promise<DruxtLanguage[]> | undefined
     const readLanguages = (): Promise<DruxtLanguage[]> => (languages ||= getLanguages(nuxtOptions.druxt!).catch((error: Error) => {
-      logger.warn(`The site's languages could not be read, so every language uses the default language's schemas: ${error?.message || error}`)
-      return []
+      // The languages `druxt.prefixes` names are built, as the core module and the client have them.
+      const given = optionLanguages(nuxtOptions.druxt!)
+      logger.warn(`The site's languages could not be read, so ${given.length ? `the schemas are built for the languages druxt.prefixes sets, ${given.map((language) => language.langcode).join(', ')}` : 'every language uses the default language\'s schemas'}: ${error?.message || error}`)
+      return given
     }))
 
     // Why the schemas could not be generated.
@@ -125,8 +134,14 @@ export default defineNuxtModule({
 
         generated = generated || (async () => {
           const options = nuxtOptions.druxt!
+          // The languages are read first, as 0.13.0 read them. The default language's schemas are read under its own
+          // prefix, such as `/en`, so their labels are that language's, whatever Drupal answers an unprefixed request
+          // in. A default language with no prefix is read unprefixed, as a site with one language always is.
+          const read = await readLanguages()
+          const defaultLangcode = defaultLangcodeOf(options, read)
+          const languageOptions = read.length ? { prefixes: Object.fromEntries(read.map((language) => [language.langcode, language.prefix])), defaultLangcode: defaultLangcode || '' } : {}
           // The client reads as the build user when build credentials are set, so restricted displays are read.
-          const druxtClient = await createBuildClient(options)
+          const druxtClient = await createBuildClient({ ...options, ...languageOptions })
           const druxtSchema = new DruxtSchema(options.baseUrl, { ...options, druxtClient })
           const auth = buildAuth(options)
           const { schemas, excluded } = await druxtSchema.get().catch((error: Error) => {
@@ -147,7 +162,7 @@ export default defineNuxtModule({
           // The schemas are kept by prefix, and a map can keep nothing under a prefix such as `__proto__`. A language
           // with one is built as the default language is.
           const localized: Record<string, string[]> = {}
-          for (const { prefix } of (await readLanguages()).filter((language) => language.prefix && !language.default && isMapKey(language.prefix))) {
+          for (const { prefix } of read.filter((language) => language.prefix && language.langcode !== defaultLangcode && isMapKey(language.prefix))) {
             const own = await new DruxtSchema(options.baseUrl, { ...options, druxtClient, prefix }).get().catch((error: Error) => {
               logger.warn(`Druxt schemas for the language prefix ${prefix} could not be generated, so it uses the default language's: ${error.message}`)
               return undefined
@@ -173,7 +188,8 @@ export default defineNuxtModule({
           return EMPTY
         }
         const { ids, localized, excluded } = result
-        const chunk = (path: string) => `() => import('./schemas/${path}.json').then((m) => m.default || m)`
+        // The specifier is written as a string literal whole: a language prefix is a site's text, and can hold a quote.
+        const chunk = (path: string) => `() => import(${JSON.stringify(`./schemas/${path}.json`)}).then((m) => m.default || m)`
         return [
           `export default {\n${ids.map((id) => `  ${JSON.stringify(id)}: ${chunk(id)},`).join('\n')}\n}`,
           `export const localized = {\n${Object.entries(localized).map(([prefix, own]) => `  ${JSON.stringify(prefix)}: {\n${own.map((id) => `    ${JSON.stringify(id)}: ${chunk(`${prefix}/${id}`)},`).join('\n')}\n  },`).join('\n')}\n}`,

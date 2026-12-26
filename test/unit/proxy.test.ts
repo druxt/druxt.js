@@ -1,6 +1,54 @@
-// cspell:ignore cuser fuser jsonapix (encoded paths that try to leave a proxied one)
+// cspell:ignore cuser fuser jsonapix Asonapi Fdruxt (encoded paths that try to leave a proxied one, and paths written percent-encoded)
 import { describe, expect, it } from 'vitest'
-import { forwardedHeaders, hostname, isDruxtRoute, proxyCookie, proxyLocation, proxyTarget } from '../../packages/core/src/runtime/server/utils/proxy'
+import type { Nuxt } from 'nuxt/schema'
+import { addDruxtProxy, druxtProxyMethod, druxtProxyRoutes } from '../../packages/core/src/kit'
+import { authProxyPaths } from '../../packages/core/src/utils/auth'
+import { forwardedHeaders, hostname, isDruxtRoute, proxyCookie, proxyLocation, proxyTarget, requestPath, takesNoToken } from '../../packages/core/src/runtime/server/utils/proxy'
+
+describe('addDruxtProxy()', () => {
+  const build = () => ({ options: {} }) as unknown as Nuxt
+
+  it('proxies a path for every method, or for a POST alone when told so', () => {
+    const nuxt = build()
+    addDruxtProxy(nuxt, '/oauth/authorize')
+    addDruxtProxy(nuxt, '/user/login', 'post')
+    expect(druxtProxyRoutes(nuxt)).toEqual(['/oauth/authorize', '/user/login'])
+    expect(druxtProxyMethod(nuxt, '/oauth/authorize')).toEqual({})
+    expect(druxtProxyMethod(nuxt, '/user/login')).toEqual({ method: 'post' })
+  })
+
+  it('proxies a path two modules add, one for every method, for every method, in either order', () => {
+    const first = build()
+    addDruxtProxy(first, '/user/login', 'post')
+    addDruxtProxy(first, '/user/login')
+    const second = build()
+    addDruxtProxy(second, '/user/login')
+    addDruxtProxy(second, '/user/login', 'post')
+    for (const nuxt of [first, second]) {
+      expect(druxtProxyRoutes(nuxt)).toEqual(['/user/login'])
+      expect(druxtProxyMethod(nuxt, '/user/login')).toEqual({})
+    }
+  })
+})
+
+describe('authProxyPaths()', () => {
+  it('names the token and user paths alone for a site with none of the session options', () => {
+    expect(authProxyPaths({})).toEqual([['/oauth/token'], ['/oauth/userinfo']])
+  })
+
+  it('adds Drupal\'s authorize step for auth.credentials, which sends the browser there', () => {
+    expect(authProxyPaths({ credentials: true })).toEqual([['/oauth/token'], ['/oauth/userinfo'], ['/oauth/authorize']])
+  })
+
+  it('adds the five session paths for auth.sessionProxy, each once, the JSON routes for a POST alone', () => {
+    const paths = authProxyPaths({ sessionProxy: true, credentials: true })
+    expect(paths).toEqual([['/oauth/token'], ['/oauth/userinfo'], ['/oauth/authorize'], ['/user/login', 'post'], ['/user/logout', 'post'], ['/user/password', 'post'], ['/session/token']])
+    // Each of them is a path the proxy sends on with Drupal's cookie alone, and never the session's access token.
+    expect(paths.filter(([path]) => path !== '/oauth/userinfo').every(([path]) => takesNoToken(`${path}?_format=json`))).toBe(true)
+    expect(takesNoToken('/oauth/userinfo')).toBe(false)
+    expect(takesNoToken('/jsonapi/user/user')).toBe(false)
+  })
+})
 
 describe('proxyTarget()', () => {
   const routes = ['/jsonapi/**', '/english/jsonapi/**', '/oauth/token']
@@ -33,6 +81,59 @@ describe('proxyTarget(), for a language prefix a URL encodes', () => {
     for (const path of ['/fran%C3%A7ais/user/login', '/fran%C3%A7ais/jsonapi/%2e%2e/user/login', '/francais/jsonapi/node/page', '/%E6%97%A5%E6%9C%AC/router/translate-path/more']) {
       expect(proxyTarget(path, 'https://drupal.test', routes), path).toBeUndefined()
     }
+  })
+})
+
+// The proxy reads the request's path as the browser wrote it. A route and a request can each write one path in more
+// than one spelling, so the two are compared in one.
+describe('proxyTarget(), for a path as the request wrote it', () => {
+  it('sends on a prefix with a character a URL reserves, with the path it came with', () => {
+    expect(proxyTarget('/a%23b/jsonapi/node/page?page[limit]=1', 'https://drupal.test', ['/a%23b/jsonapi/**'])).toBe('https://drupal.test/a%23b/jsonapi/node/page?page[limit]=1')
+    expect(proxyTarget('/a%3Fb/jsonapi/node/page', 'https://drupal.test', ['/a?b/jsonapi/**', '/a%3Fb/jsonapi/**'])).toBe('https://drupal.test/a%3Fb/jsonapi/node/page')
+    expect(proxyTarget('/50%25/jsonapi/node/page', 'https://drupal.test', ['/50%/jsonapi/**'])).toBe('https://drupal.test/50%25/jsonapi/node/page')
+    expect(proxyTarget('/:es/jsonapi/node/page', 'https://drupal.test', ['/:es/jsonapi/**'])).toBe('https://drupal.test/:es/jsonapi/node/page')
+  })
+
+  // A route is a path alone. A prefix Drupal writes with a `?` in it names no path that ends at the `?`.
+  it('reads a ? or a # in a route as part of its path', () => {
+    const routes = ['/a?b/jsonapi/**', '/c#d/jsonapi/**']
+    expect(proxyTarget('/a%3Fb/jsonapi/node/page', 'https://drupal.test', routes)).toBe('https://drupal.test/a%3Fb/jsonapi/node/page')
+    expect(proxyTarget('/c%23d/jsonapi/node/page', 'https://drupal.test', routes)).toBe('https://drupal.test/c%23d/jsonapi/node/page')
+    for (const path of ['/a', '/a/node/page', '/a?b/jsonapi/node/page', '/c', '/c/node/page']) expect(proxyTarget(path, 'https://drupal.test', routes), path).toBeUndefined()
+  })
+
+  it('knows a path whatever the case of its percent-encoding, and however much of it is encoded', () => {
+    const routes = ['/français/jsonapi/**', '/es/jsonapi/**']
+    expect(proxyTarget('/fran%c3%a7ais/jsonapi/node/page', 'https://drupal.test', routes)).toBe('https://drupal.test/fran%c3%a7ais/jsonapi/node/page')
+    expect(proxyTarget('/%65s/jsonapi/node/page', 'https://drupal.test', routes)).toBe('https://drupal.test/%65s/jsonapi/node/page')
+    expect(proxyTarget('/es/%6Asonapi/node/page', 'https://drupal.test/cms', routes)).toBe('https://drupal.test/cms/es/%6Asonapi/node/page')
+  })
+
+  it('still keeps Druxt\'s own routes, and a path that leaves a proxied one, from Drupal', () => {
+    for (const path of ['/api/%5Fdruxt/auth/token', '/api/_dru%78t', '/%61pi/_druxt/cache/clear']) {
+      expect(isDruxtRoute(path), path).toBe(true)
+      expect(proxyTarget(path, 'https://drupal.test', ['/api/**']), path).toBeUndefined()
+    }
+    for (const path of ['/jsonapi/%2E%2E/user/login', '/jsonapi/%2e%2e%2fuser/login', '/jsonapi/..%5Cuser/login', '/jsonapi\\..\\user/login']) {
+      expect(proxyTarget(path, 'https://drupal.test', ['/jsonapi/**']), path).toBeUndefined()
+    }
+  })
+})
+
+describe('requestPath(), the path and query as the request wrote them', () => {
+  it('takes the app\'s base URL off the request\'s own URL', () => {
+    expect(requestPath('/fran%C3%A7ais/jsonapi/node/page?a=1', '/français/jsonapi/node/page?a=1')).toBe('/fran%C3%A7ais/jsonapi/node/page?a=1')
+    expect(requestPath('/app/a%23b/jsonapi/x', '/a#b/jsonapi/x', '/app/')).toBe('/a%23b/jsonapi/x')
+    expect(requestPath('/app', '/', '/app/')).toBe('/')
+    expect(requestPath('/app?page=2', '/?page=2', '/app/')).toBe('/?page=2')
+    expect(requestPath('/jsonapi/x', '/jsonapi/x', '/')).toBe('/jsonapi/x')
+  })
+
+  it('falls back to the path the server routed by, without a URL of the request\'s own or one outside the base', () => {
+    expect(requestPath(undefined, '/jsonapi/x')).toBe('/jsonapi/x')
+    expect(requestPath('', '/jsonapi/x', '/app/')).toBe('/jsonapi/x')
+    expect(requestPath('/other/jsonapi/x', '/jsonapi/x', '/app/')).toBe('/jsonapi/x')
+    expect(requestPath('/application/jsonapi/x', '/jsonapi/x', '/app/')).toBe('/jsonapi/x')
   })
 })
 

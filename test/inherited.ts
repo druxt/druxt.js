@@ -6,10 +6,10 @@ import { reactive } from 'vue'
 export const INHERITED_KEYS = ['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty', 'valueOf'] as const
 
 /**
- * The keys a map keeps no value under: `__proto__` names its prototype, and a reactive object answers
- * `hasOwnProperty` itself.
+ * The keys a map keeps no value under: `__proto__` names its prototype, a reactive object answers `hasOwnProperty`
+ * itself, and Vue keeps `__isVue` and the keys that start with `__v_` for itself.
  */
-export const UNKEPT_KEYS: readonly string[] = ['__proto__', 'hasOwnProperty']
+export const UNKEPT_KEYS: readonly string[] = ['__proto__', 'hasOwnProperty', '__v_isReactive', '__v_isReadonly', '__v_isShallow', '__v_raw', '__v_skip', '__v_isRef', '__isVue']
 
 /**
  * The built-ins a key can reach from a plain object, or from a reactive one: `Object`, its prototype, the methods
@@ -25,8 +25,8 @@ const builtIns = (): object[] => {
 /**
  * Watches the built-ins from now on.
  *
- * @returns A function that puts each built-in back as it was, and names what had changed: a property it gained, lost
- *   or holds another value for. A test calls it to assert that nothing changed. Called again after each test, it
+ * @returns A function that puts each built-in back as it was where it can, and names what had changed: a property it
+ *   gained, lost, holds another value for, or whose attributes changed. A test calls it to assert that nothing changed. Called again after each test, it
  *   undoes what a failed test left, so the next test starts clean.
  *
  * @example @lang ts
@@ -56,8 +56,10 @@ export const watchBuiltIns = (): (() => string[]) => {
     for (const key of new Set([...held.keys(), ...Reflect.ownKeys(object)])) {
       const now = Object.getOwnPropertyDescriptor(object, key)
       const before = held.get(key)
-      if (now && before && now.value === before.value && now.get === before.get && now.set === before.set) continue
-      if (before) Object.defineProperty(object, key, before)
+      const same = now && before && (['value', 'get', 'set', 'enumerable', 'configurable', 'writable'] as const).every((attribute) => now[attribute] === before[attribute])
+      if (same) continue
+      // A property that became non-configurable cannot be put back. It is named, and the test's own error stays.
+      if (before) Reflect.defineProperty(object, key, before)
       else Reflect.deleteProperty(object, key)
       found.push(`${name}: ${String(key)}${before ? (now ? ' (replaced)' : ' (removed)') : ''}`)
     }

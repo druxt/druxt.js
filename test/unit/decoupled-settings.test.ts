@@ -78,6 +78,22 @@ describe('druxtSettingsFromDecoupled()', () => {
     expect(performance.now() - started).toBeLessThan(250)
   })
 
+  // Drupal served under a path writes that path into the URL of a file it gives from its host's root.
+  it('adds the path of a Drupal served under one to a file\'s URL once, as resolveFileUrl() does', () => {
+    const under = 'https://cms.example/drupal'
+    const settings = document({ settings: { 'system.site': { name: 'Site' }, 'olivero.settings': { logo: { url: '/drupal/themes/custom/site/logo.svg' }, favicon: { url: '/drupal/sites/default/files/favicon.ico' } } } })
+    expect(druxtSettingsFromDecoupled(settings, { baseUrl: under }).assets).toEqual({ logo: 'https://cms.example/drupal/themes/custom/site/logo.svg', favicon: 'https://cms.example/drupal/sites/default/files/favicon.ico' })
+    expect(druxtSettingsFromDecoupled(settings, { baseUrl: `${under}/`, proxyAssets: false }).public.site.logo).toBe('https://cms.example/drupal/themes/custom/site/logo.svg')
+    expect(resolveFileUrl('/drupal/sites/default/files/favicon.ico', { baseUrl: under }).url).toBe('https://cms.example/drupal/sites/default/files/favicon.ico')
+  })
+
+  // A CDN module writes a file's URL with a host and no scheme.
+  it('keeps a file whose URL has a host and no scheme on that host, for the page and the asset route', () => {
+    const settings = document({ settings: { 'olivero.settings': { logo: { url: '//cdn.example/logo.svg' } } } })
+    expect(druxtSettingsFromDecoupled(settings, { baseUrl: BASE, proxyAssets: false }).public.site.logo).toBe('https://cdn.example/logo.svg')
+    expect(druxtSettingsFromDecoupled(settings, { baseUrl: BASE }).assets.logo).toBe('https://cdn.example/logo.svg')
+  })
+
   it('points the files at Drupal with the proxy off, and serves nothing', () => {
     const tiers = druxtSettingsFromDecoupled(document(), { baseUrl: `${BASE}/`, proxyAssets: false })
     expect(tiers.public.site.logo).toBe('https://drupal.test/sites/default/files/logo.svg')
