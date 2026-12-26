@@ -77,6 +77,19 @@ const langOf = (lang?: string): string => {
   }
 }
 
+/**
+ * The time of a UTC date, as `Date.UTC()` gives it, for any year.
+ *
+ * `Date.UTC()` reads a year from 0 to 99 as one of the 1900s. This keeps the year as given.
+ */
+const utcTime = (year: number, month: number, day = 1, hour = 0, minute = 0, second = 0): number => {
+  if (year < 0 || year > 99) return Date.UTC(year, month, day, hour, minute, second)
+  // 400 years later, the calendar repeats, with the same leap years and weekdays. The date then moves back by them.
+  const date = new Date(Date.UTC(year + 400, month, day, hour, minute, second))
+  date.setUTCFullYear(date.getUTCFullYear() - 400)
+  return date.getTime()
+}
+
 const wallClock = (date: Date, timeZone: string): WallClock => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -96,7 +109,7 @@ const wallClock = (date: Date, timeZone: string): WallClock => {
     minute: Number(parts.minute),
     second: Number(parts.second),
   }
-  const utc = Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute, clock.second)
+  const utc = utcTime(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute, clock.second)
   return { ...clock, offset: Math.round((utc - Math.floor(date.getTime() / 1000) * 1000) / 60000) }
 }
 
@@ -113,17 +126,17 @@ const names = (lang: string, kind: 'month' | 'weekday', style: 'long' | 'short',
 }
 
 const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
-const daysIn = (year: number, month: number): number => new Date(Date.UTC(year, month, 0)).getUTCDate()
-const dayOfYear = (year: number, month: number, day: number): number => (Date.UTC(year, month - 1, day) - Date.UTC(year, 0, 1)) / 86400000
-const weekday = (year: number, month: number, day: number): number => new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+const daysIn = (year: number, month: number): number => new Date(utcTime(year, month, 0)).getUTCDate()
+const dayOfYear = (year: number, month: number, day: number): number => (utcTime(year, month - 1, day) - utcTime(year, 0, 1)) / 86400000
+const weekday = (year: number, month: number, day: number): number => new Date(utcTime(year, month - 1, day)).getUTCDay()
 
 /** The ISO 8601 week number and its year. */
 const isoWeek = (year: number, month: number, day: number): { week: number, year: number } => {
-  const date = new Date(Date.UTC(year, month - 1, day))
+  const date = new Date(utcTime(year, month - 1, day))
   // The Thursday of this week decides the year.
   date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7))
   const weekYear = date.getUTCFullYear()
-  return { week: Math.ceil(((date.getTime() - Date.UTC(weekYear, 0, 1)) / 86400000 + 1) / 7), year: weekYear }
+  return { week: Math.ceil(((date.getTime() - utcTime(weekYear, 0, 1)) / 86400000 + 1) / 7), year: weekYear }
 }
 
 /**
@@ -262,10 +275,12 @@ export interface NamedDateOptions extends DateLocale {
  * @returns The formatted date.
  */
 export function formatNamedDate(date: Date, name: string, options: NamedDateOptions = {}): string {
-  const pattern = options.patterns?.[name] || HTML_DATE_FORMATS[name]
+  // Only a name of the table's own: a name such as `constructor` is not one an object inherits.
+  const own = <T>(table: Readonly<Record<string, T>> | undefined): T | undefined => (table && Object.hasOwn(table, name) ? table[name] : undefined)
+  const pattern = own(options.patterns) || own(HTML_DATE_FORMATS)
   // A date only is formatted in UTC, as Drupal formats it, whatever the time zone setting.
   if (pattern) return formatPhpDate(date, pattern, options.dateOnly ? { ...options, timeZone: 'UTC' } : options)
-  const { timeStyle, ...dateOnly } = INTL_DATE_STYLES[name] || INTL_DATE_STYLES.medium!
+  const { timeStyle, ...dateOnly } = own(INTL_DATE_STYLES) || INTL_DATE_STYLES.medium!
   const style = options.dateOnly ? dateOnly : { ...dateOnly, timeStyle }
   return new Intl.DateTimeFormat(langOf(options.lang), { ...style, timeZone: options.dateOnly ? 'UTC' : zoneOf(options.timeZone) }).format(date)
 }
@@ -276,7 +291,8 @@ const UNITS = ['year', 'month', 'week', 'day', 'hour', 'minute', 'second'] as co
 /**
  * Gets the calendar difference between two dates, in UTC, as PHP's `DateTime::diff()` gives it.
  *
- * It is in years, months, days, hours, minutes and seconds. Each borrows from the next larger unit.
+ * It is in years, months, days, hours, minutes and seconds. Each borrows from the next larger unit until it is not
+ * negative.
  *
  * @param from - The earlier date.
  * @param to - The later date.
@@ -287,10 +303,12 @@ const calendarDiff = (from: Date, to: Date) => {
   const diff = b.map((value, i) => value - a[i]!)
   const limits = [0, 12, 0, 24, 60, 60]
   for (let i = 5; i > 0; i--) {
-    if (diff[i]! >= 0) continue
-    // Days borrow the length of the month before the later date's.
-    diff[i]! += i === 2 ? daysIn(b[0]!, b[1]!) : limits[i]!
-    diff[i - 1]! -= 1
+    // Days borrow the length of the month before the later date's, then of the month before that, until they are not
+    // negative, as PHP does. A short month can leave them negative after one borrow.
+    for (let back = 0; diff[i]! < 0; back++) {
+      diff[i]! += i === 2 ? daysIn(b[0]!, b[1]! - back) : limits[i]!
+      diff[i - 1]! -= 1
+    }
   }
   return { year: diff[0]!, month: diff[1]!, day: diff[2]!, hour: diff[3]!, minute: diff[4]!, second: diff[5]! }
 }

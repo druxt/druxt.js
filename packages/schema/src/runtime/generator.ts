@@ -210,12 +210,14 @@ class DruxtSchema {
       await this.druxt.getCollection(resourceType, query(), this.prefix)
     }
 
-    const bundles: Record<string, string[]> = {}
+    // The bundles of each entity type. An entity type is Drupal's own name, and a Map reads none of them as a member
+    // every object inherits.
+    const bundles = new Map<string, string[]>()
     for (const key of Object.keys(index)) {
       const [entityType, bundle] = key.split('--')
-      if (entityType && bundle) (bundles[entityType] ||= []).push(bundle)
+      if (entityType && bundle) bundles.set(entityType, [...(bundles.get(entityType) || []), bundle])
     }
-    return (await Promise.all(Object.entries(bundles).map(async ([entityType, names]) => {
+    return (await Promise.all([...bundles].map(async ([entityType, names]) => {
       const byType = await this.druxt.getCollection(resourceType, query().addFilter('targetEntityType', entityType), this.prefix)
       if (!byType.links?.next?.href) return [byType]
 

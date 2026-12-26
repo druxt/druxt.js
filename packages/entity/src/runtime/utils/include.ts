@@ -1,5 +1,6 @@
 // cspell:ignore fieldsets (JSON:API's sparse fieldsets)
 import type { DruxtFieldSchema, Schema, SchemaField } from '@druxt/schema/types'
+import { ownValue } from '@druxt/core/routes'
 import { kindOf, labelKeyFor } from '../field'
 
 /**
@@ -50,7 +51,7 @@ const WITHOUT_BUNDLES = new Set(['user', 'file'])
  * labelFields('taxonomy_term--tags') // ['name', 'path', 'drupal_internal__tid']
  */
 export function labelFields(type: string): string[] {
-  const internal = INTERNAL_ID[type.split('--')[0]!]
+  const internal = ownValue(INTERNAL_ID, type.split('--')[0]!)
   return [labelKeyFor(type), 'path', ...(internal ? [internal] : [])]
 }
 
@@ -100,7 +101,8 @@ export interface DisplayIncludeOptions {
   /**
    * The fields a resource type does not serve, such as those JSON:API Extras disables.
    *
-   * They are never included, and never in a sparse fieldset, because Drupal answers 400 for either.
+   * They are never included, because Drupal answers 400 for an include of one. They are left out of a sparse fieldset
+   * too. Drupal drops such a field from the answer, and the store would read the resource again for the field it lacks.
    */
   disabled?: (type: string) => Promise<Set<string>> | Set<string>
 }
@@ -151,8 +153,9 @@ export async function displayInclude(schema: Schema | undefined, { depth, read, 
       const kind = kindOf(field)
       const types = targetTypes(field)
       // When the storage says a field is a relationship, a formatter Druxt does not know renders it as a nested
-      // entity.
-      const nested = kind === 'reference' || (kind === 'unknown' && !!types)
+      // entity. Its target types can still be unknown, as for a target type with every bundle open.
+      const storage = field.settings?.storage as Record<string, unknown> | undefined
+      const nested = kind === 'reference' || (kind === 'unknown' && (!!types || typeof storage?.target_type === 'string' || !!storage?.entity_type_ids))
       if (!RELATED_KINDS.has(kind) && !nested) continue
       const path = `${prefix}${field.id}`
       include.add(path)
@@ -192,8 +195,11 @@ export async function displayInclude(schema: Schema | undefined, { depth, read, 
     fields[type] = [...names].filter((name) => !skipped.has(name))
   }
   const types = [...new Set([...whole, ...Object.keys(sparse)])].filter((type) => type !== rootType)
-  // The requested type's own fieldset is filtered as the others are: Drupal answers 400 for a field it does not serve.
+  // The requested type's own fieldset is filtered as the others are. Drupal drops a field it does not serve from the
+  // answer, and the store would read the entity again for it.
   const rootSkipped = await off(rootType)
-  const rootFields = [...(sparse[rootType] || [])].filter((name) => !rootSkipped.has(name))
+  // The requested type is the site's own name, and can be one every object inherits a member for, such as
+  // `constructor`. Its fields are the plan's own.
+  const rootFields = [...(ownValue(sparse, rootType) || [])].filter((name) => !rootSkipped.has(name))
   return { include: [...include], fields, rootFields, types, unknown }
 }

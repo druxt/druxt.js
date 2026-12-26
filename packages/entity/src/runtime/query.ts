@@ -10,7 +10,8 @@ import type { DruxtDisplayInclude } from './utils/include'
  * Includes come from `query.include`.
  *
  * Fields come from `query.fields`. It is a flat list for the root resource, `[type, fields]` maps for included
- * resources, or both. A map is sent only for a type the request can return:
+ * resources, or both. A map for the root's own type joins the flat list. A map is sent only for a type the request
+ * can return:
  *
  * - The root's type.
  * - A type in the include plan.
@@ -47,10 +48,12 @@ export function getQuery(settings: DruxtEntitySettings, schema?: Schema, type?: 
       // A fieldset is sent only for a type the request can return: its own, or its include plan's. Any type can be
       // returned when the plan has a reference of unknown types, or when the settings name includes of their own,
       // whose types are unknown. A fieldset for another type does nothing but mislead.
-      const returns = (target: string) => target === resourceType || !!references?.types?.includes(target) || target in (references?.fields || {})
+      const returns = (target: string) => target === resourceType || !!references?.types?.includes(target) || Object.hasOwn(references?.fields || {}, target)
         || !!references?.unknown || (Array.isArray(settings.query?.include) && settings.query.include.length > 0)
       for (const map of sets.filter((set): set is [string, string[]] => set.length === 2 && typeof set[0] === 'string' && Array.isArray(set[1]))) {
-        if (returns(map[0])) query.addFields(map[0], map[1])
+        // A map for the root's own type is its root fields, so the schema's and the required fields join it.
+        if (map[0] === resourceType) rootFields = [...new Set([...rootFields, ...map[1]])]
+        else if (returns(map[0])) query.addFields(map[0], map[1])
       }
     }
   }
@@ -70,7 +73,7 @@ export function getQuery(settings: DruxtEntitySettings, schema?: Schema, type?: 
   // The settings' own fields for a type win over a reference's.
   const given = (query.getQueryObject() as { fields?: Record<string, unknown> }).fields || {}
   for (const [target, names] of Object.entries(references?.fields || {})) {
-    if (target !== resourceType && !(target in given)) query.addFields(target, names)
+    if (target !== resourceType && !Object.hasOwn(given, target)) query.addFields(target, names)
   }
 
   return query

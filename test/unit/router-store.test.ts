@@ -1,18 +1,24 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { druxtRoutePath, useDruxtRouterStore } from '../../packages/router/src/runtime/store'
+import { INHERITED_KEYS, UNKEPT_KEYS, watchBuiltIns } from '../inherited'
 
 let getRoute: ReturnType<typeof vi.fn>
 let getRedirect: ReturnType<typeof vi.fn>
 
-beforeEach(() => {
+// A new Pinia, as each request to a server has its own.
+const newRequest = (): void => {
   const pinia = createPinia()
-  getRoute = vi.fn(async (path: string) => ({ type: 'entity', label: path, props: {} }))
-  getRedirect = vi.fn(() => undefined)
   pinia.use(() => ({ $druxtRouter: () => ({ getRoute, getRedirect }) as never }))
   createApp({}).use(pinia)
   setActivePinia(pinia)
+}
+
+beforeEach(() => {
+  getRoute = vi.fn(async (path: string) => ({ type: 'entity', label: path, props: {} }))
+  getRedirect = vi.fn(() => undefined)
+  newRequest()
 })
 
 describe('druxtRoutePath()', () => {
@@ -212,5 +218,48 @@ describe('useDruxtRouterStore()', () => {
     await store.getRoute('/')
     expect(getRoute.mock.calls).toEqual([['/a'], ['/']])
     expect(Object.keys(store.routes)).toEqual(['/a', '/'])
+  })
+})
+
+// A path a component or a composable is given can have no leading slash. It is then any text, one named after a
+// member every object inherits too, such as `constructor`.
+describe.each(INHERITED_KEYS)('useDruxtRouterStore() with the path %s', (path) => {
+  // The state cannot keep a value under two of the names. Such a route is used and not stored.
+  const kept = !UNKEPT_KEYS.includes(path)
+  let changed: () => string[]
+  beforeEach(() => { changed = watchBuiltIns() })
+  // What a failed test changed on a built-in is put back, so the next test starts clean.
+  afterEach(() => { changed() })
+
+  it('asks Drupal for the route, and keeps it in its own state', async () => {
+    const store = useDruxtRouterStore()
+    expect(await store.getRoute(path)).toEqual({ type: 'entity', label: path, props: {} })
+    expect(await store.getRoute(`${path}/?page=2`)).toEqual({ type: 'entity', label: path, props: {} })
+    expect(getRoute).toHaveBeenCalledTimes(kept ? 1 : 2)
+    expect(Object.keys(store.routes)).toEqual(kept ? [path] : [])
+    expect(Object.getPrototypeOf(store.routes)).toBe(Object.prototype)
+    expect(changed()).toEqual([])
+
+    // Another request's store asks Drupal itself.
+    newRequest()
+    getRoute.mockClear()
+    expect(await useDruxtRouterStore().getRoute(path)).toEqual({ type: 'entity', label: path, props: {} })
+    expect(getRoute).toHaveBeenCalledTimes(1)
+  })
+
+  it('has no active route to set until the route is stored', async () => {
+    const store = useDruxtRouterStore()
+    store.setRoute(path)
+    expect(store.route).toEqual({})
+    store.addRoute({ path, route: { label: 'Stored' } })
+    expect(Object.getPrototypeOf(store.routes)).toBe(Object.prototype)
+    store.setRoute(path)
+    expect(store.route).toEqual(kept ? { label: 'Stored' } : {})
+    store.flushRoutes({ path })
+    expect(store.routes).toEqual({})
+    // `get()` sets the route it resolved as the active one, stored or not.
+    expect((await store.get(path)).route).toEqual({ type: 'entity', label: path, props: {} })
+    expect(store.route).toEqual({ type: 'entity', label: path, props: {} })
+    expect(changed()).toEqual([])
   })
 })
