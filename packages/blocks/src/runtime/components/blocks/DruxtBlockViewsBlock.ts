@@ -31,6 +31,9 @@ const viewDisplay = (pluginId?: string): { viewId: string, displayId: string } |
  * It has no root element of its own. The block renders its element around it.
  *
  * A site without `@druxt/views` renders nothing (`DRUXT_E08004`).
+ *
+ * @example @lang vue
+ * <DruxtBlock uuid="43d613c6-ab66-453d-bce1-e1dfc990b4a1" />
  */
 export default defineComponent({
   name: 'DruxtBlockViewsBlock',

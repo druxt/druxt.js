@@ -43,6 +43,8 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  *
  * - Of the browser's cookies, only Drupal's session cookie goes to Drupal. It is found by the cache's pattern for
  *   its name, or by the site's `cache.sessionCookie`. No `Cookie` header goes when there is none.
+ * - A request sent with `X-Druxt-Auth: none` goes without that cookie too, so Drupal answers it as an anonymous
+ *   visitor's. `/oauth/token`, `/oauth/authorize` and Drupal's session routes keep it.
  * - When the site's server holds the session, its access token goes as the `Authorization` header. It does not when
  *   the request sent its own, or asked for none with `X-Druxt-Auth: none`. Nor does it to `/oauth/token`,
  *   `/oauth/authorize`, or Drupal's session routes: `/user/login`, `/user/logout`, `/user/password` and
@@ -106,11 +108,16 @@ export const proxyRequest = (event: H3Event, passOn = false) => {
   // step or one of its session routes, which read Drupal's own session cookie.
   // That is decided on the path Drupal is sent, in one spelling, so an encoded spelling of such a route is one too,
   // and so is a path whose dot segments lead to one.
-  const headers = sessionHeaders(forwardedHeaders(getProxyRequestHeaders(event), {
+  const noToken = takesNoToken(sent)
+  const forwarded = forwardedHeaders(getProxyRequestHeaders(event), {
     ip: getRequestIP(event),
     host,
     protocol: getRequestProtocol(event, { xForwardedProto: trust }),
-  }, trust, getRequestHeader(event, 'connection')), holdsSession(event) && !takesNoToken(sent), proxy?.sessionCookie)
+  }, trust, getRequestHeader(event, 'connection'))
+  // Such a route reads Drupal's session cookie whoever asks. A signed-out client asks for no credentials on every
+  // request, and that must not take the cookie off a sign-in or a sign-out.
+  if (noToken) delete forwarded['x-druxt-auth']
+  const headers = sessionHeaders(forwarded, holdsSession(event) && !noToken, proxy?.sessionCookie)
   // The token the proxy added, if it did. A request's own `Authorization` header is one the browser has.
   const added = headers.authorization !== getRequestHeader(event, 'authorization') ? headers.authorization?.replace(/^Bearer /, '') : undefined
   const stream = payloadMethods.has(event.method)
