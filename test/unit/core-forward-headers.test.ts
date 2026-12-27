@@ -225,6 +225,17 @@ describe('forwardRequestHeaders(), on a server render', () => {
     expect(lookup!.headers).not.toHaveProperty('x-visitor')
   })
 
+  // Drupal would read its session cookie as a sign-in, so a server's anonymous read would not be anonymous.
+  it('sends Drupal no cookie of a visitor with a Drupal session, even when the list names it', async () => {
+    served = await site(['accept-language', 'cookie'])
+    await fetch(`${served.origin}/about`, { headers: { 'accept-language': 'es', 'cookie': 'SESSabc=session-one; druxt.auth.access_token=access-one' } })
+    expect(sent.length).toBeGreaterThan(0)
+    for (const { headers } of sent) {
+      expect(headers).not.toHaveProperty('cookie')
+      expect(headers).not.toHaveProperty('authorization')
+    }
+  })
+
   it('answers each visitor with the lookup Drupal made for their own language, and shares one read for the same', async () => {
     served = await site(['accept-language'])
     const label = async (language: string) => (await (await fetch(`${served!.origin}/about`, { headers: { 'accept-language': language } })).json() as { label: string }).label

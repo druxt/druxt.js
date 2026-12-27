@@ -17,8 +17,16 @@ describe('sessionHeaders()', () => {
     expect(sessionHeaders({ cookie, authorization: 'Basic abc' }, true)).toEqual({ cookie: 'SESSabc=drupal', authorization: 'Basic abc' })
   })
 
-  it('adds no credentials to a request that asks for none, and passes the ask no further', () => {
-    expect(sessionHeaders({ cookie, 'x-druxt-auth': 'none' }, true)).toEqual({ cookie: 'SESSabc=drupal' })
+  // Drupal reads its session cookie as a sign-in, so a request with one is not an anonymous visitor's.
+  it('sends a request that asks for no credentials with neither the token nor Drupal\'s session cookie, and passes the ask no further', () => {
+    expect(sessionHeaders({ cookie, 'x-druxt-auth': 'none', accept: 'x' }, true)).toEqual({ accept: 'x' })
+    // The same when the browser holds the tokens, or the site names Drupal's session cookie itself.
+    expect(sessionHeaders({ cookie, 'x-druxt-auth': 'none', accept: 'x' }, false)).toEqual({ accept: 'x' })
+    expect(sessionHeaders({ cookie: 'site_session=one', 'x-druxt-auth': 'none', accept: 'x' }, false, 'site_session')).toEqual({ accept: 'x' })
+  })
+
+  it('keeps the Authorization header of a request that asks for no other credentials', () => {
+    expect(sessionHeaders({ cookie, 'authorization': 'Basic abc', 'x-druxt-auth': 'none' }, true)).toEqual({ authorization: 'Basic abc' })
   })
 
   it('adds no Authorization header unless the server holds the session, and drops the session\'s cookies either way', () => {
