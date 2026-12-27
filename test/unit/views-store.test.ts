@@ -1,234 +1,238 @@
-import { createLocalVue } from '@vue/test-utils'
-import axios from 'axios'
-import { DruxtClient, DruxtStore } from 'druxt'
-import mockAxios from 'jest-mock-axios'
-import Vuex from 'vuex'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp, markRaw } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { useDruxtStore } from '../../packages/core/src/runtime/store'
+import { useDruxtViewsStore } from '../../packages/views/src/runtime/store'
+import { viewQuery } from '../../packages/views/src/runtime/query'
+import { viewResults } from './fake-drupal'
 
-import { DruxtViewsStore } from '../../src'
+let get: ReturnType<typeof vi.fn>
+let clearClientCache: ReturnType<typeof vi.fn>
 
-jest.mock('axios')
+beforeEach(() => {
+  const pinia = createPinia()
+  get = vi.fn(async () => ({ data: viewResults() }))
+  clearClientCache = vi.fn()
+  pinia.use(() => ({
+    $druxt: markRaw<object>({
+      get,
+      clearCache: clearClientCache,
+      options: { endpoint: '/jsonapi' },
+      // The real client's: a langcode the site maps gives its prefix, and anything else is the prefix.
+      urlPrefix: (prefix = '') => ({ es: 'spanish' } as Record<string, string>)[prefix] ?? prefix,
+      // The real client's, narrowed to what the store asks of it.
+      buildQueryUrl: (href: string, query?: Record<string, unknown>) =>
+        query && Object.keys(query).length ? `${href}?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString()}` : href,
+    }) as never,
+  }))
+  createApp({}).use(pinia)
+  setActivePinia(pinia)
+})
 
-// Setup mock data.
-const viewId = 'featured_articles'
-const displayId = 'page_1'
-
-// Setup local vue instance.
-const localVue = createLocalVue()
-localVue.use(Vuex)
-
-let store
-
-describe('DruxtViewsStore', () => {
-  beforeEach(() => {
-    mockAxios.reset()
-
-    // Setup vuex store.
-    store = new Vuex.Store()
-    DruxtStore({ store })
-    DruxtViewsStore({ store })
-
-    store.$druxt = new DruxtClient('https://api.umami.demo.druxtjs.org', {
-      axios,
-    })
-    // Reset the shared JSON:API index cache.
-    Object.keys(store.$druxt.index).forEach(
-      (key) => delete store.$druxt.index[key],
-    )
-
-    store.app = { context: { error: jest.fn() }, store }
+describe('useDruxtViewsStore()', () => {
+  it('starts empty', () => {
+    expect(useDruxtViewsStore().results).toEqual({})
   })
 
-  test('init', () => {
-    expect(() => {
-      DruxtViewsStore({})
-    }).toThrow('Vuex store not found.')
+  it('reads a view from Drupal and stores it', async () => {
+    const store = useDruxtViewsStore()
+    const results = await store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get.mock.calls[0]![0]).toBe('/jsonapi/views/frontpage/page_1')
+    expect(results?.resources).toHaveLength(2)
+    expect(results?.count).toBe(2)
+    expect(results?.included).toHaveLength(1)
+    expect(Object.keys(store.results)).toHaveLength(1)
   })
 
-  test('addResults', async () => {
-    // Ensure that the results state is empty.
-    expect(store.state['druxt/views'].results).toStrictEqual({})
-
-    // Ensure that bad data does not get committed to state.
-    store.commit('druxt/views/addResults', {})
-    expect(store.state['druxt/views'].results).toStrictEqual({})
-
-    // Ensure that good data is committed to state.
-    const results = await store.$druxt.getResource(
-      `views--${viewId}`,
-      displayId,
-    )
-
-    store.commit('druxt/views/addResults', {
-      results,
-      viewId,
-      displayId,
-      hash: '_default',
+  it('puts the language prefix and the query into the URL', async () => {
+    await useDruxtViewsStore().getResults({
+      viewId: 'frontpage',
+      displayId: 'page_1',
+      prefix: '/es',
+      query: viewQuery('frontpage', 'page_1', { page: 2 }),
     })
-    expect(
-      store.state['druxt/views'].results[viewId][displayId][undefined]._default,
-    ).toBe(results)
-    expect(Object.keys(store.state['druxt/views'].results)).toHaveLength(1)
+    expect(get.mock.calls[0]![0]).toBe('/es/jsonapi/views/frontpage/page_1?page=2')
   })
 
-  test('flushResults', async () => {
-    // Ensure that the results state is populated.
-    const results = await store.$druxt.getResource(
-      `views--${viewId}`,
-      displayId,
-    )
-    const prefix = 'en'
-    store.commit('druxt/views/addResults', {
-      results,
-      viewId,
-      displayId,
-      prefix,
-      hash: '_default',
-    })
-    expect(
-      store.state['druxt/views'].results[viewId][displayId][prefix]._default,
-    ).toBe(results)
-
-    store.commit('druxt/views/flushResults', {
-      viewId,
-      displayId,
-      prefix,
-      hash: '_default',
-    })
-    expect(
-      store.state['druxt/views'].results[viewId][displayId][prefix],
-    ).toStrictEqual({})
-
-    store.commit('druxt/views/addResults', {
-      results,
-      viewId,
-      displayId,
-      prefix,
-      hash: '_default',
-    })
-    store.commit('druxt/views/flushResults', { viewId, displayId, prefix })
-    expect(store.state['druxt/views'].results[viewId][displayId]).toStrictEqual(
-      {},
-    )
-
-    // A flush of results that aren't stored doesn't change the store.
-    store.commit('druxt/views/flushResults', {
-      viewId,
-      displayId,
-      prefix,
-      hash: '_default',
-    })
-    store.commit('druxt/views/flushResults', {
-      viewId: 'missing',
-      displayId,
-      prefix,
-    })
-    expect(store.state['druxt/views'].results[viewId][displayId]).toStrictEqual(
-      {},
-    )
-
-    store.commit('druxt/views/flushResults', { viewId, displayId })
-    expect(store.state['druxt/views'].results[viewId][displayId]).toStrictEqual(
-      {},
-    )
-
-    store.commit('druxt/views/flushResults', { viewId })
-    expect(store.state['druxt/views'].results[viewId]).toStrictEqual({})
-
-    store.commit('druxt/views/flushResults', {})
-    expect(store.state['druxt/views'].results).toStrictEqual({})
+  it('asks under the prefix the site serves a language at, which is not always its langcode', async () => {
+    await useDruxtViewsStore().getResults({ viewId: 'frontpage', displayId: 'page_1', prefix: 'es' })
+    expect(get.mock.calls[0]![0]).toBe('/spanish/jsonapi/views/frontpage/page_1')
   })
 
-  test('getResults - a flushed query is fetched again', async () => {
-    store.$druxt.getResource = jest.fn(async () => ({ data: [] }))
-    await store.dispatch('druxt/views/getResults', {
-      viewId,
-      displayId,
-      prefix: 'en',
-    })
-    store.commit('druxt/views/flushResults', {
-      viewId,
-      displayId,
-      prefix: 'en',
-      hash: '_default',
-    })
-
-    expect(
-      await store.dispatch('druxt/views/getResults', {
-        viewId,
-        displayId,
-        prefix: 'en',
-      }),
-    ).toStrictEqual({ data: [] })
-    expect(store.$druxt.getResource).toHaveBeenCalledTimes(2)
+  // As the client writes a prefix into its own requests, so a `#` or a `?` in it cannot end the path.
+  it('writes the prefix as one percent-encoded path segment', async () => {
+    await useDruxtViewsStore().getResults({ viewId: 'frontpage', displayId: 'page_1', prefix: 'a#b' })
+    expect(get.mock.calls[0]![0]).toBe('/a%23b/jsonapi/views/frontpage/page_1')
   })
 
-  test('getResults - a flush during the request drops the results', async () => {
-    const pending = []
-    store.$druxt.getResource = jest.fn(
-      () => new Promise((resolve) => pending.push(resolve)),
-    )
-
-    const before = store.dispatch('druxt/views/getResults', {
-      viewId,
-      displayId,
-    })
-    await Promise.resolve()
-    store.commit('druxt/views/flushResults', {})
-
-    // The caller gets its results, and nothing is stored.
-    pending[0]({ data: [] })
-    expect(await before).toStrictEqual({ data: [] })
-    expect(store.state['druxt/views'].results).toStrictEqual({})
-
-    // A call after the flush fetches and stores.
-    const after = store.dispatch('druxt/views/getResults', {
-      viewId,
-      displayId,
-    })
-    await Promise.resolve()
-    pending[1]({ data: [{ id: 'fresh' }] })
-    await after
-    expect(
-      store.state['druxt/views'].results[viewId][displayId][undefined]._default
-        .data[0].id,
-    ).toBe('fresh')
-    expect(store.$druxt.getResource).toHaveBeenCalledTimes(2)
+  // The request is a path under the client's endpoint, and the client sends it. So it goes where the client's
+  // other requests go: to Drupal, or through the site's own API proxy.
+  it('asks through the client, at a path under the endpoint the client has', async () => {
+    const store = useDruxtViewsStore()
+    ;(store.$druxt.options as { endpoint: string }).endpoint = '/api/jsonapi'
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1', prefix: 'es', query: viewQuery('frontpage', 'page_1', { page: 2 }) })
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get.mock.calls[0]![0]).toBe('/spanish/api/jsonapi/views/frontpage/page_1?page=2')
   })
 
-  test('getResults', async () => {
-    const query = { viewId, displayId, query: {} }
-    const results = await store.dispatch('druxt/views/getResults', query)
+  it('answers a second read from the store without asking Drupal again', async () => {
+    const store = useDruxtViewsStore()
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    expect(get).toHaveBeenCalledTimes(1)
+  })
 
-    expect(results).toHaveProperty('jsonapi')
-    expect(results).toHaveProperty('data')
-    expect(results).toHaveProperty('meta')
-    expect(results).toHaveProperty('links')
+  // Two reads of one result that start together, as a view's filter and page do when they change at once.
+  it('shares one request between reads of the same results that overlap', async () => {
+    const answers: Array<(value: unknown) => void> = []
+    get.mockImplementation(() => new Promise((resolve) => { answers.push(resolve) }))
+    const store = useDruxtViewsStore()
+    const query = viewQuery('frontpage', 'page_1', { filters: { title: 'soup' } })
+    const first = store.getResults({ viewId: 'frontpage', displayId: 'page_1', query })
+    const second = store.getResults({ viewId: 'frontpage', displayId: 'page_1', query })
+    const other = store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    expect(get).toHaveBeenCalledTimes(2)
+    for (const answer of answers) answer({ data: viewResults() })
+    expect(await first).toBe(await second)
+    await other
+    // A read after they end asks the store, not the request that is over.
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1', query })
+    expect(get).toHaveBeenCalledTimes(2)
+  })
 
-    // Ensure additional requests to the same route don't trigger an additional request.
-    expect(mockAxios.get).toHaveBeenCalledTimes(2)
-    await store.dispatch('druxt/views/getResults', query)
-    expect(mockAxios.get).toHaveBeenCalledTimes(2)
+  it('starts a request of its own for a bypass, and for a read after a flush', async () => {
+    const answers: Array<(value: unknown) => void> = []
+    get.mockImplementation(() => new Promise((resolve) => { answers.push(resolve) }))
+    const store = useDruxtViewsStore()
+    const context = { viewId: 'frontpage', displayId: 'page_1' }
+    const plain = store.getResults(context)
+    const bypass = store.getResults({ ...context, bypassCache: true })
+    expect(get).toHaveBeenCalledTimes(2)
+    store.flushResults()
+    const later = store.getResults(context)
+    expect(get).toHaveBeenCalledTimes(3)
+    for (const answer of answers) answer({ data: viewResults() })
+    await Promise.all([plain, bypass, later])
+  })
 
-    // Bypass cache
-    const getResource = jest.spyOn(store.$druxt, 'getResource')
-    const cache = await store.dispatch('druxt/views/getResults', {
-      ...query,
-      bypassCache: true,
-    })
-    expect(mockAxios.get).toHaveBeenCalledTimes(3)
-    // The bypass reaches the client, so the server's process cache is skipped too.
-    expect(getResource.mock.calls[0][4]).toStrictEqual({ bypassCache: true })
-    getResource.mockRestore()
+  it('reads past the store when told to bypass it', async () => {
+    const store = useDruxtViewsStore()
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1', bypassCache: true })
+    expect(get).toHaveBeenCalledTimes(2)
+  })
 
-    // Fallback to cache
-    store.$druxt.getResource = jest.fn(() => {
-      throw new Error()
-    })
-    const fallback = await store.dispatch('druxt/views/getResults', {
-      ...query,
-      bypassCache: true,
-    })
-    expect(mockAxios.get).toHaveBeenCalledTimes(3)
-    expect(fallback).toBe(cache)
+  it('hands a bypass to the client, so the server process cache is skipped too', async () => {
+    const store = useDruxtViewsStore()
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1', bypassCache: true })
+    expect(get.mock.calls[0]![1]).toBeUndefined()
+    expect(get.mock.calls[1]![1]).toEqual({ bypassCache: true })
+  })
+
+  // 1.x's action never rejected for a request that failed: it answered the results it had stored, or `false`.
+  it('answers the stored results when a read past the store fails, and nothing when the store has none', async () => {
+    const store = useDruxtViewsStore()
+    const stored = await store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    get.mockRejectedValue(Object.assign(new Error('Not found'), { response: { status: 404 } }))
+
+    expect(await store.getResults({ viewId: 'frontpage', displayId: 'page_1', bypassCache: true })).toStrictEqual(stored)
+    expect(await store.getResults({ viewId: 'frontpage', displayId: 'page_2' })).toBeUndefined()
+    // Both asked Drupal, and the failed read stored nothing.
+    expect(get).toHaveBeenCalledTimes(3)
+    expect(Object.keys(store.results)).toHaveLength(1)
+  })
+
+  it('answers every caller of a shared request that fails, each with nothing', async () => {
+    let fail: (error: unknown) => void = () => {}
+    get.mockImplementation(() => new Promise((_resolve, reject) => { fail = reject }))
+    const store = useDruxtViewsStore()
+    const first = store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    const second = store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    fail(new Error('Drupal is away'))
+    expect(await Promise.all([first, second])).toEqual([undefined, undefined])
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers undefined when the response carries no rows, and stores nothing', async () => {
+    get.mockResolvedValueOnce({ data: { meta: {} } })
+    const store = useDruxtViewsStore()
+    expect(await store.getResults({ viewId: 'frontpage', displayId: 'page_1' })).toBeUndefined()
+    expect(store.results).toEqual({})
+  })
+
+  it('throws a TypeError naming the argument for an empty id', async () => {
+    const store = useDruxtViewsStore()
+    await expect(store.getResults({ viewId: '', displayId: 'page_1' })).rejects.toThrow(/view id/)
+    await expect(store.getResults({ viewId: 'frontpage', displayId: '' })).rejects.toThrow(/display id/)
+    expect(get).not.toHaveBeenCalled()
+  })
+})
+
+describe('flushResults()', () => {
+  async function filled() {
+    const store = useDruxtViewsStore()
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_2' })
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_1', prefix: '/es' })
+    await store.getResults({ viewId: 'other', displayId: 'page_1' })
+    expect(Object.keys(store.results)).toHaveLength(4)
+    return store
+  }
+
+  it('empties everything when it names nothing', async () => {
+    const store = await filled()
+    store.flushResults({})
+    expect(store.results).toEqual({})
+  })
+
+  it('empties one view, leaving the others', async () => {
+    const store = await filled()
+    store.flushResults({ viewId: 'frontpage' })
+    expect(Object.keys(store.results).every((key) => key.startsWith('other:'))).toBe(true)
+    expect(Object.keys(store.results)).toHaveLength(1)
+  })
+
+  it('empties one display of one view', async () => {
+    const store = await filled()
+    store.flushResults({ viewId: 'frontpage', displayId: 'page_1' })
+    // page_1 in both languages goes; page_2 and the other view stay.
+    expect(Object.keys(store.results)).toHaveLength(2)
+  })
+
+  it('empties one language of one display', async () => {
+    const store = await filled()
+    store.flushResults({ viewId: 'frontpage', displayId: 'page_1', prefix: '/es' })
+    expect(Object.keys(store.results)).toHaveLength(3)
+    expect(Object.keys(store.results).some((key) => key.includes(':/es:'))).toBe(false)
+  })
+
+  it('drops a response that arrives after a flush, rather than storing it stale', async () => {
+    const store = useDruxtViewsStore()
+    let release: (value: unknown) => void = () => {}
+    get.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+
+    const pending = store.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    store.flushResults({})
+    release({ data: viewResults() })
+    const results = await pending
+
+    // The caller still gets its answer; the store does not keep it.
+    expect(results?.resources).toHaveLength(2)
+    expect(store.results).toEqual({})
+  })
+})
+
+describe('the core store clears the views store', () => {
+  it('flushes results through clearCache(), which names druxtViews itself', async () => {
+    const views = useDruxtViewsStore()
+    await views.getResults({ viewId: 'frontpage', displayId: 'page_1' })
+    expect(Object.keys(views.results)).toHaveLength(1)
+
+    useDruxtStore().clearCache()
+
+    expect(views.results).toEqual({})
+    expect(clearClientCache).toHaveBeenCalled()
   })
 })
