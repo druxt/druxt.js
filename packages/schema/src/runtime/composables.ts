@@ -6,6 +6,10 @@ import { schemaIdFor } from './utils/schemaId'
 import { useDruxtSchemaStore } from './store'
 import type { Schema, SchemaContext } from './types'
 
+// How many refreshes have put a schema on the page, for each app and key. A first load that fails after one of them
+// leaves its schema in place.
+const landed = new WeakMap<object, Map<string, number>>()
+
 /**
  * Loads a schema for a component that is not a Druxt module, such as a site's own form.
  *
@@ -35,7 +39,7 @@ export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { sche
   const page = useDruxtPageLangcode()
   const prefix = computed(() => {
     const given = toValue(context).prefix
-    if (given !== undefined) return given
+    if (given !== undefined && given !== null) return given
     const langcode = toValue(context).langcode || page.value || defaultLangcode.value
     if (!langcode) return ''
     return languages.value.find((language) => language.langcode === langcode)?.prefix ?? langcode
@@ -47,7 +51,21 @@ export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { sche
   // The payload holds null when there is no schema, because Nuxt fetches again at hydration when it holds undefined.
   // The returned ref gives undefined.
   const key = () => `druxt:schema:${prefix.value ? `${prefix.value}:` : ''}${id.value}`
-  const asyncData = useAsyncData(key, async () => (id.value ? (await store.get({ id: id.value, prefix: prefix.value })) ?? null : null), { watch: [id, prefix], default: () => undefined })
+  if (!landed.has(nuxtApp)) landed.set(nuxtApp, new Map())
+  const refreshed = landed.get(nuxtApp)!
+  const load = async (): Promise<Schema | null> => {
+    if (!id.value) return null
+    const asked = key()
+    const since = refreshed.get(asked)
+    try {
+      return (await store.get({ id: id.value, prefix: prefix.value })) ?? null
+    } catch (err) {
+      // A cache clear came between this load and a refresh that has answered since. The refresh's answer is newer.
+      if (refreshed.get(asked) !== since) return (nuxtApp.payload.data[asked] as Schema | null | undefined) ?? null
+      throw err
+    }
+  }
+  const asyncData = useAsyncData(key, load, { watch: [id, prefix], default: () => undefined })
 
   // The store loads the schema, and its answer goes to the components that share the key. A failed load therefore
   // never empties their schema, as a failed `asyncData.refresh()` does.
@@ -67,7 +85,10 @@ export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { sche
       // The context may have changed since. The watch loads the new one's schema itself.
       //
       // The payload's copy is set too, as a refresh of the async data sets it.
-      if (key() === asked) nuxtApp.payload.data[asked] = asyncData.data.value = schema ?? null
+      if (key() === asked) {
+        nuxtApp.payload.data[asked] = asyncData.data.value = schema ?? null
+        refreshed.set(asked, (refreshed.get(asked) || 0) + 1)
+      }
     } finally {
       reloads.value -= 1
     }
