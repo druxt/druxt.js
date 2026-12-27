@@ -10,7 +10,7 @@ import type { DruxtFieldSchema, Schema } from '@druxt/schema/types'
 import { isStandalone, linksToEntity, loadFieldSchema, loadFieldValue } from './utils/standalone'
 import type { DruxtStandaloneFieldData } from './utils/standalone'
 import type { DruxtEntityField, DruxtEntityModel, DruxtEntitySettings, DruxtHeading, DruxtStandaloneField } from './types'
-import { classesFor, isMultiple, itemsFor, kindOf, labelFor } from './field'
+import { classesFor, hasBuiltInLabel, isMultiple, itemsFor, kindOf, labelFor } from './field'
 import type { DruxtFieldKind, DruxtFieldLabel } from './field'
 import { applyDisplay, resolveFormatterSettings } from './formatters'
 import { DRUXT_FIELD_ENTITY } from './contract'
@@ -191,7 +191,7 @@ const useStandaloneField = (props: DruxtFieldWrapperProps): UseDruxtField => {
     if (!loaded.schema || loaded.missing) return loaded
     const resolved = resolve(loaded.schema)
     if (!resolved.type) return loaded
-    return loadFieldValue(store, { ...props, schema: loaded.schema, link: linksToEntity(resolved.settings.display) }, lang.value)
+    return loadFieldValue(store, { ...props, schema: loaded.schema, link: linksToEntity(resolved.settings.display), readLangcode: hasBuiltInLabel(resolved) }, lang.value)
   })
   const schema = computed<DruxtFieldSchema | undefined>(() => (data.value?.schema ? resolve(data.value.schema) : undefined))
   const relationship = computed(() => !!data.value?.relationship)
@@ -209,8 +209,7 @@ const useStandaloneField = (props: DruxtFieldWrapperProps): UseDruxtField => {
     // label.
     label: computed(() => {
       if (!schema.value) return { position: 'hidden' }
-      const langcode = data.value?.entity?.attributes?.langcode
-      return labelFor(schema.value, 'view', { entityType: schema.value.config?.entityType, langcode: typeof langcode === 'string' ? langcode : undefined })
+      return labelFor(schema.value, 'view', { entityType: schema.value.config?.entityType, langcode: data.value?.langcode })
     }),
     kind: computed(() => schema.value ? kindOf(schema.value) : 'unknown'),
     isMultiple: computed(() => isMultiple(schema.value, model.value)),

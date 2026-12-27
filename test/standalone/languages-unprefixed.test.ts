@@ -14,12 +14,14 @@ const setPrefixes = (value: Record<string, string>) => {
 // chooses Spanish with `druxt.defaultLangcode`. The build reads the prefixes from Drupal, so the change is made
 // before it, and Drupal's prefixes are put back afterwards.
 describe.skipIf(!hasDrush)('@druxt/entity on the example backend, with defaultLangcode under a prefix and English with none', async () => {
-  let before: Record<string, string>
+  let before: Record<string, string> | undefined
   beforeAll(() => {
     before = prefixes()
     setPrefixes({ ...before, en: '' })
   }, 180_000)
   afterAll(() => {
+    // Nothing was read, so nothing was changed. The backend keeps the prefixes it has.
+    if (!before) return
     setPrefixes(before)
     expect(prefixes()).toEqual(before)
   }, 180_000)

@@ -513,6 +513,50 @@ describe('refresh and retry', () => {
     expect([client.auth.accessToken, client.auth.refreshToken]).toEqual(['access-b', 'refresh-b'])
   })
 
+  // Another caller waits on the same refresh, and stores another account's session as the refresh resolves. The request
+  // goes on only after that caller, so what is held has to be read again before the request is sent again.
+  it.each([
+    ['a write, as another account signs in', 'POST', 401, (client: DruxtClient) => client.auth!.setTokens({ access_token: 'access-b', refresh_token: 'refresh-b', expires_in: 300 }, 'druxt'), ['Bearer access-1']],
+    ['a read, as another account signs in', 'GET', 401, (client: DruxtClient) => client.auth!.setTokens({ access_token: 'access-b', refresh_token: 'refresh-b', expires_in: 300 }, 'druxt'), ['Bearer access-1']],
+    ['a write, as the session ends', 'POST', 401, (client: DruxtClient) => client.auth!.logout(), ['Bearer access-1']],
+    ['a write, as another tab signs in', 'POST', 401, (client: DruxtClient) => client.auth!.storage.set(AUTH_STORAGE_KEYS.accessToken, 'access-tab'), ['Bearer access-1']],
+    // A read is for whoever this browser is signed in as now, as when the other tab signed in before the 401.
+    ['a read, as another tab signs in', 'GET', 200, (client: DruxtClient) => client.auth!.storage.set(AUTH_STORAGE_KEYS.accessToken, 'access-tab'), ['Bearer access-1', 'Bearer access-tab']],
+    ['a write, as nothing else happens', 'POST', 200, () => {}, ['Bearer access-1', 'Bearer access-2']],
+  ] as const)('keeps a request to its own session once its refresh resolves: %s', async (_name, method, status, meanwhile, sentAs) => {
+    let issue = () => {}
+    const answer = (call: Call) => (call.headers.Authorization === 'Bearer access-1' ? json({ errors: [{ title: 'Unauthorized' }] }, 401) : json(article))
+    const { fetch, calls } = drupal({
+      'POST /oauth/token': () => new Promise<Response>((resolve) => { issue = () => resolve(json({ access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 300 })) }),
+      [`GET ${ARTICLE}`]: answer,
+      [`POST ${ARTICLE}`]: answer,
+    })
+    const client = signedIn(fetch)
+    const other = client.auth.refresh().then(() => meanwhile(client))
+    const sent = client.request(ARTICLE, { method, validateStatus: () => true })
+    await vi.waitFor(() => expect(requested(calls)).toContain(`${method} ${ARTICLE}`))
+    // The request got its 401, and waits on the refresh the other caller started.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    issue()
+    await other
+    expect((await sent).status).toBe(status)
+    expect(calls.filter((call) => call.url.endsWith(ARTICLE)).map((call) => call.headers.Authorization)).toEqual(sentAs)
+  })
+
+  it('makes no write again through the proxy as the account that signed in while its refresh resolved', async () => {
+    const { fetch, calls } = drupal({
+      'POST /oauth/token': () => json({ expires_in: 300 }),
+      [`POST ${ARTICLE}`]: () => json({ errors: [{ title: 'Unauthorized' }] }, 401),
+    })
+    const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt', session: true } })
+    client.auth!.setTokens({ expires_in: 300 } as never)
+    const other = client.auth!.refresh().then(() => client.auth!.setTokens({ expires_in: 600 } as never))
+    const write = client.request(ARTICLE, { method: 'POST', body: { data: {} } })
+    await expect(write).rejects.toMatchObject({ response: { status: 401 } })
+    await other
+    expect(requested(calls).filter((call) => call.startsWith('POST /jsonapi'))).toHaveLength(1)
+  })
+
   it('does not send a request that waited on a refresh as a session signed in meanwhile', async () => {
     let issue = () => {}
     const { fetch, calls } = drupal({

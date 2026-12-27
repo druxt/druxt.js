@@ -19,7 +19,7 @@ import type { DruxtEntityField, DruxtEntityModel, DruxtEntityQuerySettings, Drux
 import { DRUXT_LABEL_FORMATTERS, labelKeyFor } from './field'
 import { buildFields } from './fields'
 import { useRouteEntityTest } from './utils/route-entity'
-import { entityHeadings, headingSubtree, treeHeadings } from './utils/headings'
+import { entityHeadings, headingDisplays, headingSubtree, treeHeadings } from './utils/headings'
 import type { DruxtEntityHeadings, DruxtHeadingEntry, DruxtHeadingTree } from './utils/headings'
 import { entityPath, localPath } from './utils/items'
 import { displayInclude } from './utils/include'
@@ -106,6 +106,8 @@ export interface DruxtEntityContract extends DruxtModuleContract {
    * language stay the same. This read replaces the model, and the form puts its draft's edits back on it.
    */
   reread: (ctx: DruxtModuleContext) => Promise<void>
+  /** Whether the model is being set to the entity Drupal answered. A form then knows the change is not an edit. */
+  settingLoaded: () => boolean
   /** What the payload holds: the entity and the schema by reference, the notice, and the heading subtree's order. */
   state: {
     entity: Ref<DruxtEntityHeld | null>
@@ -153,6 +155,8 @@ export interface DruxtHeldHeadings {
   /** The URL prefix the schema store keeps the language's schemas under, when it is not `lang`. */
   prefix?: string
   entries: DruxtHeadingEntry[]
+  /** The nested entities' displays by schema id, on a prerender, whose own payload carries no schema store. */
+  displays?: Record<string, Schema>
 }
 
 /**
@@ -391,20 +395,66 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
    * An entity inside another is walked only when it could be a root as it loads: it has the `headingIds` prop, or it
    * is the route's entity. Any other is a field's target that roots no subtree, such as a tag or an image. It walks
    * nothing, and the payload has no order for it.
+   *
+   * @param ctx - The module context.
+   * @param absent - Gets each target that neither the model nor the store has.
+   * @param displays - The displays of the plan before, for one the schema store can't read.
    */
-  const planHeadings = async (ctx: DruxtModuleContext): Promise<void> => {
-    heldHeadings.value = null
-    if (inherited() || schemaTypeOf() !== 'view' || entitySettingsNow().headingIds === false || !model.value.id) return
-    if (scope && !props.headingIds && !isRouteEntity(props.type, props.uuid || model.value.id)) return
+  const headingPlan = async (ctx: DruxtModuleContext, absent: Array<{ type: string, id: string }> = [], displays?: Record<string, Schema>): Promise<DruxtHeldHeadings | null> => {
+    if (inherited() || schemaTypeOf() !== 'view' || entitySettingsNow().headingIds === false || !model.value.id) return null
+    if (scope && !props.headingIds && !isRouteEntity(props.type, props.uuid || model.value.id)) return null
     // The language as the core store keys it, and the prefix the schema store keeps its schemas under: empty for the
     // default.
     const lang = ctx.lang.value || ''
     const prefix = schemaPrefix(ctx)
     const entries = await headingSubtree(model.value, schema.value, {
-      find: (type, id) => model.value.included?.find((item) => item.type === type && item.id === id) ?? store.peekResource({ type, id, prefix: ctx.lang.value }),
-      read: (resourceType, mode) => schemaStore.get({ resourceType, mode, schemaType: 'view', prefix }).catch(() => undefined),
+      find: (type, id) => {
+        const found = model.value.included?.find((item) => item.type === type && item.id === id) ?? store.peekResource({ type, id, prefix: ctx.lang.value })
+        if (!found) absent.push({ type, id })
+        return found
+      },
+      read: (resourceType, mode) => schemaStore.get({ resourceType, mode, schemaType: 'view', prefix }).catch(() => undefined)
+        .then((display) => display ?? ownValue(displays, `${resourceType}--${mode}--view`)),
     })
-    heldHeadings.value = { lang, ...(prefix !== lang ? { prefix } : {}), entries }
+    const kept = import.meta.prerender ? headingDisplays(entries, (id) => ownValue(ownValue(schemaStore.schemas, prefix || ''), id)) : displays
+    return { lang, ...(prefix !== lang ? { prefix } : {}), entries, ...(kept ? { displays: kept } : {}) }
+  }
+  // The targets that a plan made after the entity changed did not find. The plan is made again once a target's own
+  // component has read it.
+  const awaited = shallowRef<Array<{ type: string, id: string }>>([])
+  // Counts the plans, so a plan that a newer one overtook is dropped.
+  let plans = 0
+  const planHeadings = async (ctx: DruxtModuleContext): Promise<void> => {
+    const turn = ++plans
+    heldHeadings.value = null
+    awaited.value = []
+    const plan = await headingPlan(ctx)
+    if (turn === plans) heldHeadings.value = plan
+  }
+  // The references of the planned entities can change while the page is open, as when an editor saves the page with
+  // another paragraph. The subtree is then planned again. The list stays until the new plan is ready.
+  //
+  // This runs in the browser only.
+  if (import.meta.client) {
+    watch(() => {
+      const held = heldHeadings.value
+      if (!held || inherited()) return undefined
+      const prefix = held.lang || undefined
+      const references = held.entries.map(({ type, id }, index) => {
+        const entity = index === 0 ? model.value : store.peekResource({ type, id, prefix }) ?? model.value.included?.find((item) => item.type === type && item.id === id)
+        return Object.entries(entity?.relationships || {}).map(([name, value]) => [name, (value as { data?: unknown } | undefined)?.data])
+      })
+      return JSON.stringify([references, awaited.value.map(({ type, id }) => !!store.peekResource({ type, id, prefix }))])
+    }, async (next, before) => {
+      const held = heldHeadings.value
+      if (next === undefined || before === undefined || !held || !lastContext) return
+      const turn = ++plans
+      const absent: Array<{ type: string, id: string }> = []
+      const plan = await headingPlan(lastContext, absent, held.displays)
+      if (turn !== plans) return
+      awaited.value = absent
+      if (JSON.stringify(plan?.entries) !== JSON.stringify(held.entries)) heldHeadings.value = plan
+    })
   }
   const tree = computed<DruxtHeadingTree | undefined>(() => {
     if (inherited()) return scope!.value
@@ -417,7 +467,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     const byPrefix = ownValue(schemaStore.schemas, held.prefix ?? held.lang)
     const entries = held.entries.flatMap((entry, index) => {
       const entity = index === 0 ? model.value : store.peekResource({ type: entry.type, id: entry.id, prefix: held.lang || undefined }) ?? model.value.included?.find((item) => item.type === entry.type && item.id === entry.id)
-      const display = index === 0 ? schema.value : ownValue(byPrefix, entry.schema)
+      const display = index === 0 ? schema.value : ownValue(byPrefix, entry.schema) ?? ownValue(held.displays, entry.schema)
       return entity && display ? [{ type: entry.type, id: entry.id, parent: entry.parent, field: entry.field, model: entity, schema: display }] : []
     })
     return treeHeadings(entries, { prefix, formatters: entitySettingsNow().formatters })
@@ -471,6 +521,9 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
       // The parent stopped giving an entity. The module loads its own by the uuid, as 1.x did with `null` or
       // `undefined`, and follows the store from then on.
       owned.value = false
+      // What is on screen is the parent's, not an edit of this module's entity, so the next load replaces it.
+      loadedFor = undefined
+      pristine.value = undefined
       given.value++
     }
   })
@@ -589,7 +642,8 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
   }
   const fields = (ctx: DruxtModuleContext): Record<string, DruxtEntityField> | undefined => {
     const values = [model.value.attributes, model.value.relationships].flatMap((group) => group ? Object.entries(group).flatMap(([id, value]) => [id, ...contents(value)]) : [undefined])
-    const inputs = [model.value, schema.value, schemaTypeOf(), errors?.(), ctx.lang.value, ...values]
+    // Read on every call, so a render follows the denials also when the fields come from the memo.
+    const inputs = [model.value, schema.value, schemaTypeOf(), errors?.(), ctx.lang.value, omittedText.value, ...values]
     if (memo && inputs.length === memo.inputs.length && inputs.every((input, i) => input === memo!.inputs[i])) return memo.fields
     const [entity, display, schemaType, matched, langcode] = inputs as [DruxtEntityModel, Schema | undefined, string, JsonApiError[] | undefined, string | undefined]
     omittedLang = langcode
@@ -605,10 +659,10 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
   //
   // It is read at render from the settings, not from the pipeline's, so a hydrated page decides as the server did.
   const full = () => props.mode === 'full'
-  // A full view's h1 is the page's title, which the page title block may hold. The owner is named by the entity, so
-  // the server and the browser agree on it.
+  // A full view's h1 is the page's title, which the page title block may hold. The owner is named by the entity and by
+  // this instance, so an entity rendered twice has one h1. The server and the browser agree on both.
   const pageTitle = useDruxtPageTitle()
-  const titleOwner = () => `druxt-entity:${props.type}:${props.uuid || id}`
+  const titleOwner = () => `druxt-entity:${props.type}:${props.uuid || ''}:${id}`
   // Which entity claims the page's title:
   //
   // - When the route names an entity, only that entity claims it. So a listing in the full mode never takes the h1.
@@ -830,6 +884,8 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
 
   // Whether the next load reads the entity although a form keeps its model, as `reread()` asks after a cache clear.
   let rereading = false
+  // Whether the model is being set to the entity Drupal answered.
+  let settingLoaded = false
 
   /** Loads the entity, unless a v-model value gives it. A form with neither starts a new entity. */
   const load = async (ctx: DruxtModuleContext, settings: DruxtModuleSettings, run: DruxtModuleRun): Promise<void> => {
@@ -940,7 +996,12 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     refused = !!result.error
     if (result.error) throw resourceError(result.error)
     // A copy is committed, so editing a field never writes into the store.
-    commit(ctx, JSON.parse(JSON.stringify({ ...result.data, included: result.included })))
+    settingLoaded = true
+    try {
+      commit(ctx, JSON.parse(JSON.stringify({ ...result.data, included: result.included })))
+    } finally {
+      settingLoaded = false
+    }
     fromStore = true
     loadedFor = identity()
   }
@@ -985,8 +1046,12 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
       // A copy is set, so editing a field never writes into the store.
       model.value = JSON.parse(JSON.stringify({ ...narrow(resource, entity!.fields), included }))
       pristine.value = fieldsJson(model.value)
-    } else if (entity?.copy && !kept) model.value = entity.copy
-    else if (!kept) missed = !!(entity?.type && entity.id)
+    } else if (entity?.copy && !kept) {
+      model.value = entity.copy
+      // A loaded entity's copy is what Drupal answered, so an edit is told from it. A given one, or a form's, has no
+      // type here, and is not followed.
+      if (entity.type) pristine.value = fieldsJson(entity.copy)
+    } else if (!kept) missed = !!(entity?.type && entity.id)
     const ref = display.value
     if (!ref) {
       schema.value = undefined
@@ -1235,5 +1300,6 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
       rereading = true
       return ctx.refresh()
     },
+    settingLoaded: () => settingLoaded,
   }
 }

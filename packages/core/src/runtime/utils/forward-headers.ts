@@ -162,8 +162,8 @@ export const withVary = (vary: string | string[] | number | undefined, names: re
  * The rendered page then says with `Vary` that it depends on each listed header, so a cache in front of the site
  * keeps one page for each value.
  *
- * Nothing is forwarded for one of Nitro's prerenders, which marks its requests with `X-Nitro-Prerender`. A prerendered
- * page is served to every visitor.
+ * The caller leaves a prerender out, by the build's own `import.meta.prerender`, as a prerendered page is served to
+ * every visitor. `X-Nitro-Prerender` is not read, as any visitor can send it.
  *
  * @param event - The visitor's request.
  * @param client - The client the server render reads Drupal with.
@@ -172,7 +172,6 @@ export const withVary = (vary: string | string[] | number | undefined, names: re
 export const forwardRequestHeaders = (event: H3Event, client: DruxtClient, names: readonly string[]): void => {
   if (!names.length) return
   const headers = getRequestHeaders(event)
-  if (headers['x-nitro-prerender'] !== undefined) return
   const forwarded = visitorHeaders(headers, names)
   if (Object.keys(forwarded).length) client.forwardHeaders(forwarded)
   setResponseHeader(event, 'vary', withVary(getResponseHeader(event, 'vary'), names))

@@ -4,7 +4,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineComponent, h, reactive, ref, useModel } from 'vue'
 import type { Component, ComponentObjectPropsOptions, PropType } from 'vue'
-import { useNuxtApp, useRuntimeConfig, useState } from '#imports'
+import { clearNuxtData, useNuxtApp, useRuntimeConfig, useState } from '#imports'
 import { DRUXT_PAGE_TITLE_STATE, useDruxtModuleContext, useDruxtPageTitle } from '@druxt/core/runtime'
 import { missingWrappers } from '@druxt/core/devel'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
@@ -294,6 +294,16 @@ describe('DruxtEntity', () => {
     expect(resourceCalls(calls)).toEqual([])
   })
 
+  // The parent's entity replaced one the module had loaded, so the two differ. That is no unsaved edit to keep.
+  it('loads the uuid\'s entity again once the parent stops giving one, after it had loaded that entity first', async () => {
+    const wrapper = await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID } })
+    await settle(() => expect(received.field_body?.props.modelValue).toEqual(umamiPageNode.attributes!.field_body))
+    await wrapper.setProps({ modelValue: { type: 'node--page', id: PAGE_UUID, attributes: { field_body: 'Given' }, relationships: {} } })
+    await settle(() => expect(received.field_body!.props.modelValue).toBe('Given'))
+    await wrapper.setProps({ modelValue: undefined })
+    await settle(() => expect(received.field_body!.props.modelValue).toEqual(umamiPageNode.attributes!.field_body))
+  })
+
   it('renders a field of a reactive v-model entity the parent changes in place', async () => {
     const model = reactive({ type: 'node--page', attributes: { field_body: 'First' } as Record<string, unknown>, relationships: {} })
     await mountSuspended(entity(), { props: { type: 'node--page', modelValue: model } })
@@ -581,6 +591,27 @@ describe('DruxtEntity', () => {
     expect(payloadKeys().filter((k) => k.startsWith('druxt:DruxtEntity:'))).toEqual([key])
     expect(calls).toHaveLength(0)
     expect(received.field_body!.props.modelValue).toEqual({ value: 'Hydrated' })
+  })
+
+  it('keeps an edit of an entity a prerendered page holds a copy of when the entity is read again', async () => {
+    const key = `druxt:DruxtEntity:${JSON.stringify(['node--page', PAGE_UUID, 'default', undefined, undefined, 0])}:wrapper`
+    const nuxtApp = useNuxtApp()
+    const copy = { type: 'node--page', id: PAGE_UUID, attributes: { field_body: { value: 'Prerendered' } }, relationships: {} }
+    nuxtApp.static.data[key] = {
+      is: 'DruxtWrapper', options: [], settings: { query: {} }, wrapperProps: [], listens: false,
+      state: { entity: { type: 'node--page', id: PAGE_UUID, included: [], copy }, display: { id: 'node--page--default--view', prefix: '', copy: pageView }, notice: null },
+    }
+    onTestFinished(() => { delete nuxtApp.static.data[key]; clearNuxtData() })
+    const Entity = defineComponent({ ...DruxtEntityComponent }) as Component
+    const settings = ref<{ label?: boolean }>()
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(Entity, { type: 'node--page', uuid: PAGE_UUID, settings: settings.value }) }))
+    await settle(() => expect(received.field_body?.props.modelValue).toEqual({ value: 'Prerendered' }))
+    wrapper.findComponent({ name: 'DruxtField' }).vm.$emit('update:modelValue', { value: 'Edited' })
+    await settle(() => expect(received.field_body!.props.modelValue).toEqual({ value: 'Edited' }))
+    settings.value = { label: false }
+    await settle()
+    await settle()
+    expect(received.field_body!.props.modelValue).toEqual({ value: 'Edited' })
   })
 
   it('still loads a new uuid for a bound parent after rendering an entity another entry already held', async () => {
@@ -873,7 +904,20 @@ describe('DruxtEntity, the label of a full page', () => {
   it('claims the page\'s title for its h1', async () => {
     const wrapper = await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID, mode: 'full' } })
     await settle(() => expect(wrapper.find('h1').exists()).toBe(true))
-    expect(useDruxtPageTitle().owner.value).toBe(`druxt-entity:node--page:${PAGE_UUID}`)
+    expect(useDruxtPageTitle().owner.value).toMatch(new RegExp(`^druxt-entity:node--page:${PAGE_UUID}:.+`))
+  })
+
+  it('renders one h1 for a page that renders its entity twice in the full view mode', async () => {
+    const Entity = entity()
+    const first = ref(true)
+    const page = await mountSuspended(defineComponent({
+      setup: () => () => h('main', [first.value ? h(Entity, { type: 'node--page', uuid: PAGE_UUID, mode: 'full' }) : undefined, h(Entity, { key: 'second', type: 'node--page', uuid: PAGE_UUID, mode: 'full' })]),
+    }))
+    await settle(() => expect(page.findAll('.field-stub')).toHaveLength(2))
+    expect(outline(page)).toEqual(['h1:About Druxt', 'div:field_body', 'div:field_body'])
+    // The other one has the title once the first is gone.
+    first.value = false
+    await settle(() => expect(outline(page)).toEqual(['h1:About Druxt', 'div:field_body']))
   })
 
   it('renders no h1 while another component holds the page\'s title', async () => {

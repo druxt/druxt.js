@@ -170,6 +170,14 @@ describe('failureSummary()', () => {
     expect(failureSummary({ response: { status: 499 } })).toBe('499')
   })
 
+  // A 1.x response names its URL in the request's config, as Axios wrote it.
+  it('gives the URL of a response that names it in its config, as error() does', async () => {
+    const response = { status: 503, statusText: 'Service Unavailable', config: { url: `${BASE_URL}/jsonapi` } }
+    expect(failureSummary({ response })).toBe(`503: Service Unavailable (${BASE_URL}/jsonapi)`)
+    const error = await rejection((async () => new DruxtClient(BASE_URL).error({ message: 'Failed', response } as never))())
+    expect(failureSummary(error)).toBe(`503: Service Unavailable (${BASE_URL}/jsonapi)`)
+  })
+
   it('gives the message of an error with no response, and anything else as text', () => {
     expect(failureSummary(new Error('fetch failed'))).toBe('fetch failed')
     expect(failureSummary('stopped')).toBe('stopped')

@@ -32,14 +32,15 @@ describe('the date format hold after a failed sign-in', () => {
     runtime.signIn.mockRejectedValueOnce(new Error('invalid_client')).mockResolvedValue(signedIn)
     const { SIGN_IN_RETRY, useDateFormatHold } = await import('../../packages/entity/src/runtime/server/utils/dateFormats')
 
-    expect(await useDateFormatHold().get('')).toEqual(LABELS.data.map((resource) => expect.objectContaining(resource)))
+    // The hold keeps a format's machine name and its pattern, and a visitor's read has neither.
+    expect(await useDateFormatHold().get('')).toEqual([{ type: 'date_format--date_format', id: 'f1', attributes: {} }])
     expect(visitor.getCollectionAll).toHaveBeenCalledTimes(1)
     vi.setSystemTime(new Date(Date.parse('2026-10-18T00:00:00Z') + (SIGN_IN_RETRY - 1) * 1000))
     await useDateFormatHold().get('')
     expect(runtime.signIn).toHaveBeenCalledTimes(1)
 
     vi.setSystemTime(new Date(Date.parse('2026-10-18T00:00:00Z') + (SIGN_IN_RETRY + 1) * 1000))
-    expect(await useDateFormatHold().get('')).toEqual(PATTERNS)
+    expect(await useDateFormatHold().get('')).toEqual([{ type: 'date_format--date_format', id: 'f1', attributes: { drupal_internal__id: 'medium', pattern: 'D, m/d/Y - H:i' } }])
     expect(runtime.signIn).toHaveBeenCalledTimes(2)
     // A signed-in read is held until a clear.
     vi.setSystemTime(new Date('2026-10-19T00:00:00Z'))

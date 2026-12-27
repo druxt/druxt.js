@@ -9,7 +9,7 @@ import { useDruxtServerClient } from '../client'
 import { serverAuthConfig } from '../signIn'
 import type { DruxtPrivateConfig } from '../../types'
 import { DRUXT_SETTINGS_ASSETS_KEY, readDecoupledSettings, settingsConsumerId } from '../utils/decoupledSettings'
-import { storeDrupalSettings } from '../storage'
+import { dropDrupalSettings, storeDrupalSettings } from '../storage'
 
 /**
  * Reads Drupal's decoupled settings into Druxt's settings.
@@ -23,6 +23,11 @@ import { storeDrupalSettings } from '../storage'
  * When a later read finds no settings, or is refused, what an earlier read stored is dropped. When Drupal does not
  * answer, the last values stay. A logo or favicon stored on the asset route goes back to its URL on Drupal first when
  * this build serves no asset route, so a storage that outlives a restart never links a route that is gone.
+ *
+ * An object an earlier run published that `public` no longer names is taken out of the public tier as the server starts,
+ * whether or not Drupal answers.
+ *
+ * With `decoupledSettings` set to `false` as the server starts, it reads nothing, and drops what an earlier run stored.
  */
 export default defineNitroPlugin(async (nitroApp) => {
   const config = useRuntimeConfig()
@@ -39,11 +44,14 @@ export default defineNitroPlugin(async (nitroApp) => {
 
   // Drops what an earlier read stored: both tiers, then the files' URLs. Every read that stored set the files' key.
   // Without that key nothing in the tiers is this plugin's, and another fetcher's settings are left alone.
-  const forget = async (): Promise<void> => {
-    const storage = useStorage('druxt')
-    if ((await storage.getItem(DRUXT_SETTINGS_ASSETS_KEY)) === null) return
-    await storeDrupalSettings('default', { public: {}, server: {} })
-    await storage.removeItem(DRUXT_SETTINGS_ASSETS_KEY)
+  const forget = (): Promise<void> => dropDrupalSettings('default', DRUXT_SETTINGS_ASSETS_KEY)
+
+  // A build that sets the option can be started with the read off, as `NUXT_PUBLIC_DRUXT_DECOUPLED_SETTINGS=false` does.
+  if (druxt?.decoupledSettings === false) {
+    await forget().catch((error: unknown) => {
+      log('warn', `The stored decoupled settings could not be dropped: ${(error as Error)?.message || error}`)
+    })
+    return
   }
 
   // A static build has no server for the asset route. With `static.files` the build copies the two files to the
@@ -71,6 +79,19 @@ export default defineNitroPlugin(async (nitroApp) => {
     }
     // The key stays, so the tiers are still known to be this plugin's.
     await storage.setItem(DRUXT_SETTINGS_ASSETS_KEY, {})
+  }
+
+  // Takes out of the public tier each object an earlier run published that `public` no longer names. The first read
+  // would do it too, and Drupal may not answer that one.
+  const dropWithdrawn = async (): Promise<void> => {
+    const storage = useStorage('druxt')
+    if ((await storage.getItem(DRUXT_SETTINGS_ASSETS_KEY)) === null) return
+    const stored = await storage.getItem<DrupalSettingsTiers>(drupalSettingsStorageKey('default'))
+    const { decoupled, ...rest } = (stored?.public || {}) as { decoupled?: { settings?: Record<string, unknown> } }
+    const published = Object.entries(decoupled?.settings || {})
+    const kept = published.filter(([object]) => options.public?.includes(object))
+    if (kept.length === published.length) return
+    await storeDrupalSettings('default', { public: { ...rest, ...(kept.length ? { decoupled: { settings: Object.fromEntries(kept) } } : {}) } })
   }
 
   const read = async (): Promise<void> => {
@@ -107,11 +128,12 @@ export default defineNitroPlugin(async (nitroApp) => {
   // stored is what the last read to ask Drupal found.
   let running: Promise<void> | undefined
   let next: Promise<void> | undefined
+  const run = (job: () => Promise<void>): Promise<void> => {
+    running = job().finally(() => { running = undefined })
+    return running
+  }
   const refresh = (): Promise<void> => {
-    if (!running) {
-      running = read().finally(() => { running = undefined })
-      return running
-    }
+    if (!running) return run(read)
     next ||= running.then(() => {
       next = undefined
       return refresh()
@@ -119,12 +141,19 @@ export default defineNitroPlugin(async (nitroApp) => {
     return next
   }
 
-  if (!proxyAssets) {
-    await pointAssetsAtDrupal().catch((error: unknown) => {
-      log('warn', `The stored logo and favicon could not be pointed back at Drupal: ${(error as Error)?.message || error}`)
+  const started = run(async () => {
+    await dropWithdrawn().catch((error: unknown) => {
+      log('warn', `The stored settings that are no longer published could not be dropped: ${(error as Error)?.message || error}`)
     })
-  }
-  await refresh()
-  // A Druxt cache clear reads them again, so a change in Drupal reaches the site without a restart.
+    if (!proxyAssets) {
+      await pointAssetsAtDrupal().catch((error: unknown) => {
+        log('warn', `The stored logo and favicon could not be pointed back at Drupal: ${(error as Error)?.message || error}`)
+      })
+    }
+    await read()
+  })
+  // A Druxt cache clear reads them again, so a change in Drupal reaches the site without a restart. Nitro takes
+  // requests while a plugin runs, so the hook is there before the first read ends.
   nitroApp.hooks.hook('druxt:cache:clear', refresh)
+  await started
 })

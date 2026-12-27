@@ -528,6 +528,29 @@ describe('useDruxtAuth()', () => {
     expect(auth.user.value).toMatchObject({ name: 'Second' })
   })
 
+  // Another tab signs in as someone else on the shared cookies. This client's epoch does not move.
+  it('leaves the state alone when another client stored another session while the user was read', async () => {
+    const answers: Array<(response: Response) => void> = []
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index(),
+      'GET /oauth/userinfo': () => new Promise<Response>((resolve) => { answers.push(resolve) }),
+    }).fetch)
+    signInAs('First')
+    const auth = await composable()
+    const late = auth.fetchUser()
+    await vi.waitFor(() => expect(answers).toHaveLength(1))
+
+    useNuxtApp().$druxt.auth!.storage.set('druxt.auth.access_token', 'other-tab-access')
+    const current = auth.fetchUser()
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    answers[1]!(json({ sub: '2', name: 'Second' }))
+    expect(await current).toMatchObject({ name: 'Second' })
+
+    answers[0]!(json({ sub: '1', name: 'First' }))
+    expect(await late).toBeUndefined()
+    expect(auth.user.value).toMatchObject({ name: 'Second' })
+  })
+
   it('never gives the last session\'s user under a new sign-in, though the new user can\'t be read', async () => {
     vi.stubGlobal('fetch', drupal({
       'GET /jsonapi': index(),
