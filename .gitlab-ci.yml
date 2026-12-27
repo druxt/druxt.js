@@ -3,11 +3,11 @@
 # with collapsible section helpers and a per-file JSON/shell/YAML sweep.
 #
 # On 2.0.x GitHub runs .github/workflows/ci.yml, which mirrors the lint, unit
-# test and release jobs here, and codeql-analysis.yml, which reads the tree.
-# The other GitHub workflows are 1.x's; release.yml is kept off 2.0.x until
-# the 2.x release flow returns.
+# test, docs and release jobs here, and codeql-analysis.yml, which reads the
+# tree. release.yml and perf-audit.yml hold the 1.x line's steps, and every
+# job in them is off until the 2.x release flow returns.
 # Of test:release only the release script tests run there; the rehearsal half
-# (snapshot version, build, release:check) returns with the packages. The 1.x
+# (snapshot version, build, release:check) runs here. The 1.x
 # example, end-to-end, performance and preview jobs return as 2.x versions
 # once the examples are ported.
 
@@ -292,6 +292,26 @@ lint:dependency-audit:
     - yarn lint:audit
     - section_end "audit-production"
 
+# The 2.x API documentation against 1.x's, from the pinned llms-full.txt (see
+# scripts/docs-parity/README.md). --strict fails on any 1.x entry lost or less
+# documented without a decision in decisions.json. Packages not yet ported
+# (`notPorted`) are reported apart, not failed.
+lint:docs-parity:
+  extends: .node
+  stage: lint
+  interruptible: true
+  script:
+    - section_start "docs-parity" "API documentation against 1.x"
+    - corepack enable
+    - yarn install --immutable
+    - yarn docs:parity --out docs-parity.md --strict
+    - section_end "docs-parity"
+  artifacts:
+    when: always
+    paths:
+      - docs-parity.md
+    expire_in: 4 weeks
+
 lint:knip:
   extends: .node
   stage: lint
@@ -496,6 +516,27 @@ test:nuxt-floor:
     - yarn vitest run --project unit --project nuxt
     - section_end "floor"
 
+# Generates the API reference and checks it: every package page, the module
+# pages and no dead link. The generated content is kept for the site build.
+test:docs:
+  extends: .node
+  stage: test
+  interruptible: true
+  needs: []
+  script:
+    - section_start "docs" "Building the API reference"
+    - corepack enable
+    - yarn install --immutable
+    - yarn build
+    - yarn prepare:types
+    - yarn build:docs
+    - yarn test:docs
+    - section_end "docs"
+  artifacts:
+    paths:
+      - docs/nuxt/content
+    expire_in: 1 week
+
 # Rehearses a release up to the publish: cut a snapshot, build it, and run
 # the pre-publish gate against npm.
 test:release:
@@ -609,10 +650,8 @@ test:typecheck:
     - yarn typecheck:dist
     - section_end "typecheck"
 
-# The standalone suite against the provisioned backend. For now it holds one
-# check, that the backend answers /jsonapi as JSON:API. The module ports add
-# each module alone in a real Nuxt 4 app, built and served, rendering the
-# backend's content with nothing of Nuxt stubbed.
+# Each module alone in a real Nuxt 4 app, built and served, rendering the
+# provisioned backend's content. Nothing of Nuxt is stubbed.
 test:standalone:
   extends: .drupal-backend
   stage: test

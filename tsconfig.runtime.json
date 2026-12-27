@@ -12,7 +12,8 @@
     "./packages/client/src/**/*.ts",
     "./packages/*/src/runtime/**/*",
     // The framework-free subpaths, @druxt/core/classes, @druxt/core/anchors, @druxt/core/markup,
-    // @druxt/core/files, @druxt/core/fields, @druxt/core/routes and @druxt/core/edit.
+    // @druxt/core/files, @druxt/core/fields, @druxt/core/routes and @druxt/core/edit. The API reference reads these directory patterns
+    // too (scripts/docs/typedoc.mjs), so a new subpath is added here only.
     "./packages/core/src/anchors/**/*",
     "./packages/core/src/classes/**/*",
     "./packages/core/src/markup/**/*",

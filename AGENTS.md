@@ -75,11 +75,12 @@ yarn lint && yarn build && yarn typecheck && yarn test
 ```
 
 - `yarn build`: every `@druxt/*` workspace, topologically
-- `yarn typecheck`: vue-tsc over the sources and the unit and component
-  tests (`test/unit` and `test/nuxt`), strict
+- `yarn typecheck`: vue-tsc over the sources and the unit, component and docs
+  tests (`test/unit`, `test/nuxt` and `test/docs`), strict
 - `yarn test`: vitest's unit and component tests. It doesn't need a backend
-- `yarn test:standalone`: the standalone tests, against a Drupal at
-  `DRUXT_BASE_URL`, such as `examples/drupal`
+- `yarn test:standalone`: a real Nuxt 4 app per module, built against a
+  Drupal at `DRUXT_BASE_URL`, such as `examples/drupal`
+- `yarn test:docs`: the API reference checks, after `yarn build:docs`
 - `yarn lint`: eslint, `@nuxt/eslint-config`
 - `yarn lint:md` / `yarn lint:cspell` / `yarn lint:format`: markdownlint / cspell / prettier
 - `yarn lint:renovate`: validate `renovate.json`
@@ -98,8 +99,8 @@ commit that added a file.
 
 ## Inline documentation (JSDoc) → API docs
 
-Every TypeScript and Vue source file's JSDoc is rendered by the docs generator (TypeDoc and
-vue-component-meta, not on this line yet) into Markdown. The API reference on
+Every TypeScript and Vue source file's JSDoc is rendered by `scripts/docs` (TypeDoc and
+vue-component-meta) into Markdown. The API reference on
 [druxtjs.org](https://druxtjs.org) renders that Markdown. The site itself is
 now in [druxt/druxtjs.org](https://github.com/druxt/druxtjs.org), and this
 repo provides the generators. **The JSDoc you write is the public
@@ -134,8 +135,18 @@ one - it looks intentional and finished when it isn't.
 If a param is legitimately hard to give a real one-line description, prefer a
 type alias or interface over a half-documented inline breakdown. See
 `DruxtModuleSettings` and siblings in
-`packages/core/src/runtime/types.ts`. Consistency matters here more than most repos: the docs
+`packages/core/src/runtime/types.ts`, or the `DruxtBlockVisibilityContext` that
+`packages/blocks/src/runtime/components/DruxtBlockRegion.ts` builds.
+Consistency matters here more than most repos: the docs
 site is the entire public-facing reference for the framework.
+
+### Deprecating something
+
+A deprecation has one record, in the deprecations file of its package's
+source. The console warning and the generated deprecations page both come
+from it.
+`scripts/docs/README.md` says how the page is written, and
+`test/unit/docs-deprecations.test.ts` checks it.
 
 ## Skills
 
@@ -187,10 +198,6 @@ for their port are Vue 2.7 and Nuxt 2 with the Options API: don't copy theirs.
 
 On 2.0.x every package is `@druxt/*`. The unscoped 1.x names stay with
 the 1.x line, so the two never share an npm package.
-
-The table is the layout once every package is ported. Until a package is
-ported, its directory has the 1.x package under its `druxt-*` name, or does
-not exist yet.
 
 | Path                  | npm name            | Role                                                                  |
 | --------------------- | ------------------- | --------------------------------------------------------------------- |
@@ -269,28 +276,50 @@ stays as this repo's convention.) This is unrelated to commit-message
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x and on every pull request, whatever its base. Its jobs are `lint`, `lint-skills`, `lint-markdown`, `lint-cspell`, `lint-knip`, `lint-audit`, `lint-changesets`, `lint-commits`, `test`, `nuxt-floor`, `typecheck` and `release-check`:
+GitHub Actions (`.github/workflows/ci.yml`) runs on Node 24. It runs on a push to 2.0.x and on
+every pull request, whatever its base. Its jobs are `lint`, `lint-skills`, `lint-markdown`,
+`lint-cspell`, `lint-knip`, `lint-audit`, `lint-changesets`, `lint-commits`, `test`,
+`nuxt-floor`, `typecheck` and `release-check`:
 
+- `lint-audit` runs the dependency audit, `yarn npm audit`. It is blocking for production
+  dependencies and reporting only for the full tree, for the reason given above
+  `lint:dependency-audit` in `.gitlab-ci.yml`.
 - `test` runs the unit and component tests, after `yarn build`.
 - `nuxt-floor` runs the same tests on the lowest Nuxt the packages declare.
 - `typecheck` checks the sources, then the built packages' declarations with `yarn typecheck:dist`.
-- `lint-audit` runs the dependency audit, `yarn npm audit`. It is blocking for production dependencies and reporting only for the full tree, for the reason given above `lint:dependency-audit` in `.gitlab-ci.yml`.
 - `release-check` runs the release script tests.
+
+`.github/workflows/standalone.yml` runs the standalone tests on every pull request, against the example backend that
+`examples/drupal/.devtools/serve` provisions, as GitLab's `test:standalone` does.
 
 GitLab CI (`.gitlab-ci.yml`) runs the same checks under its own job names. It adds:
 
-- The standalone tests against the example Drupal backend.
-- The JSON, shell, YAML and prose lints.
+- The standalone tests against the example Drupal backend, and the manual `test:standalone:versions` job, which runs
+  them against other versions of Drupal core, Simple OAuth and Decoupled Router.
+- The docs build and its tests.
+- The JSON, shell, YAML, prose and docs parity lints.
 - gitleaks secret detection.
 - The manual `vscode:tunnel` job.
 
-CodeQL (`.github/workflows/codeql-analysis.yml`) scans each release line on push and pull request, and weekly. The performance audit and release workflows are 1.x's and are kept off 2.0.x.
+CodeQL (`.github/workflows/codeql-analysis.yml`)
+scans each release line on push and pull request, and weekly. The performance audit and release
+workflows are 1.x's and are kept off 2.0.x.
 
 ## examples/drupal local dev
 
-`examples/drupal` is the minimal Umami dev backend (D11, demo_umami, the Druxt stack, `/en`+`/es`, the examples' OAuth consumer). Its local/CI workflow is Docker-free: PHP's built-in server plus a throwaway SQLite database (`examples/drupal/.devtools/`, `make build`). A `examples/drupal/.ddev/config.yaml` provides the DDEV alternative locally. In CI the `test:standalone` job provisions it the Docker-free way, pinned to PHP 8.3.
+`examples/drupal` is the minimal Umami dev backend (D11, demo_umami, the
+Druxt stack, `/en`+`/es`, the examples' OAuth consumer). Its local/CI
+workflow is Docker-free: PHP's built-in server plus a throwaway SQLite
+database (`examples/drupal/.devtools/`, `make build`); a
+`examples/drupal/.ddev/config.yaml` provides the DDEV alternative locally. In CI the
+`test:standalone` job provisions it the Docker-free way, pinned to PHP 8.3.
 
-The demo content that `demo_umami` provisions is in English and Spanish. A standalone test of the compat example, which comes with the examples' port, renders the druxt-site example's English and Spanish front pages against this backend. Provision checks that the translations landed (a note locally, fatal under CI, `REQUIRE_TRANSLATIONS` overrides either). The provisioned database is per-checkout, override with `DB_FILE`. See `examples/drupal/.devtools/README.md` for how the SQLite path works.
+The demo content that `demo_umami` provisions is in English and Spanish. In CI,
+`test/standalone/compat-example.test.ts` renders the druxt-site example's
+English and Spanish front pages against this backend. Provision checks that the translations landed
+(a note locally, fatal under CI, `REQUIRE_TRANSLATIONS` overrides either);
+the provisioned database is per-checkout, override with `DB_FILE`. See `examples/drupal/.devtools/README.md` for how the SQLite
+path works.
 
 The full druxtjs.org backend (Tome, curated translations)
 lives in [druxt/druxtjs.org](https://github.com/druxt/druxtjs.org);

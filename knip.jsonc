@@ -1,8 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": [
-    // 1.x packages not yet ported: each leaves this list in its port's merge request.
-    "packages/docgen/**",
     // 1.x examples, run on the 1.x line. The druxt-entity example is 2.x code, and is checked.
     "examples/**",
     "!examples/druxt-entity/**",
@@ -41,12 +39,6 @@
       // The types of http-cache-semantics, which the cache imports as a type only and loads on first use.
       "ignoreDependencies": ["@types/http-cache-semantics"],
     },
-    "packages/compat": {
-      // build.config.ts: unbuild's, read by nuxt-module-build for the transform entry.
-      "entry": ["src/module.ts", "src/runtime/**/*.{ts,vue}", "build.config.ts"],
-      // nitropack: Nuxt's own server runtime, imported for defineNitroPlugin().
-      "ignoreDependencies": ["nitropack"]
-    },
     "packages/site": {
       "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
       // The modules the site module installs by name, through installModule(), which no import names.
@@ -59,12 +51,12 @@
         "@druxt/views",
       ],
     },
-    "packages/blocks": {
+    "packages/entity": {
       "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
       // nitropack: Nuxt's own server runtime, imported for defineNitroPlugin() and useStorage().
       "ignoreDependencies": ["nitropack"],
     },
-    "packages/entity": {
+    "packages/blocks": {
       "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
       // nitropack: Nuxt's own server runtime, imported for defineNitroPlugin() and useStorage().
       "ignoreDependencies": ["nitropack"],
@@ -76,6 +68,16 @@
         "build.config.ts",
       ],
       // nitropack: Nuxt's own server runtime, imported for defineNitroPlugin() and useStorage().
+      "ignoreDependencies": ["nitropack"],
+    },
+    "packages/compat": {
+      // build.config.ts: unbuild's, read by nuxt-module-build for the transform entry.
+      "entry": [
+        "src/module.ts",
+        "src/runtime/**/*.{ts,vue}",
+        "build.config.ts",
+      ],
+      // nitropack: Nuxt's own server runtime, imported for defineNitroPlugin().
       "ignoreDependencies": ["nitropack"],
     },
     "packages/core": {
@@ -94,7 +96,7 @@
   "ignoreUnresolved": ["#app", "#imports", "#build/.*", "#druxt/.*"],
   // A helper a script exports and also calls itself, for its tests' sake.
   "ignoreExportsUsedInFile": true,
-  // Off: every script the workflows run is reached from package.json or a test.
+  // The workflows are 1.x's; 2.0.x runs on GitLab CI alone for now.
   "github-actions": false,
   // `npx promptfoo eval -c promptfooconfig.yaml`, read as two binaries.
   "ignoreBinaries": ["promptfooconfig.yaml"],
