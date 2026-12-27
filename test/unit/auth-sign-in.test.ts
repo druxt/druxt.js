@@ -56,6 +56,21 @@ describe('readSignedInUser()', () => {
       expect(user.value, then).toBeNull()
     }
   })
+
+  // Another tab on the same storage signs in as another account. This client's epoch does not move.
+  it('drops the answer when another client stored another session while Drupal was asked', async () => {
+    let answer!: () => void
+    const asked = new Promise<void>((resolve) => { answer = resolve })
+    const { auth, user } = browser(async () => { await asked; return json(editor) })
+    const reading = readSignedInUser(auth, user)
+    const epoch = auth.epoch
+    auth.storage.set('druxt.auth.access_token', 'access-other-tab')
+    auth.storage.set('druxt.auth.refresh_token', 'refresh-other-tab')
+    expect(auth.epoch).toBe(epoch)
+    answer()
+    expect(await reading).toBeUndefined()
+    expect(user.value).toBeNull()
+  })
 })
 
 describe('isSiteCallback()', () => {

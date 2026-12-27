@@ -1,0 +1,67 @@
+# The built-site tests against a real Drupal, on GitHub.
+#
+# The GitLab job test:standalone in .gitlab-ci.yml, on GitHub: each module in a
+# real Nuxt 4 app, built and served, against the example backend in
+# examples/drupal. That backend is SQLite and PHP's built-in server, so the job
+# needs no service, no Docker and no secret, and a fork's pull request runs it
+# as the repository's own does. Both jobs provision it with the same script,
+# examples/drupal/.devtools/serve.
+#
+# In a file of its own, away from ci.yml: a workflow's triggers and its
+# concurrency group apply to every job in it, and this job takes far longer
+# than the checks there.
+#
+# No branch filter, as in ci.yml: pull requests on this line are stacked on
+# feature branches of any name, and a filter on the base would leave a stacked
+# one untested.
+
+name: Standalone
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standalone-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  standalone:
+    name: Test (standalone, real Drupal)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      WEBSERVER_HOST: 127.0.0.1
+      WEBSERVER_PORT: '8888'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # PHP 8.3 and the extensions of the GitLab job's image.
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo_sqlite, intl, gd, xml, zip, opcache
+          tools: composer:2.10.2
+      - uses: actions/cache@v4
+        with:
+          path: examples/drupal/vendor
+          key: ${{ runner.os }}-php83-${{ hashFiles('examples/drupal/composer.lock') }}
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: yarn.lock
+      - name: Provision and start the example backend
+        run: examples/drupal/.devtools/serve
+      - run: yarn install --immutable
+      - run: yarn build
+      - name: Each module installed alone
+        run: yarn test:standalone
+        env:
+          DRUXT_BASE_URL: http://127.0.0.1:8888
