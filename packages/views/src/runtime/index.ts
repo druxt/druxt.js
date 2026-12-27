@@ -1,38 +1,25 @@
-import { DruxtViewsNuxtModule } from './nuxt'
-DruxtViewsNuxtModule.meta = require('../package.json')
+// The component, its module contract, and the props a wrapper declares.
+export { default as DruxtView } from './components/DruxtView'
+export { default as DruxtViewFilters } from './components/DruxtViewFilters'
+export { default as DruxtViewSorts } from './components/DruxtViewSorts'
+export { default as DruxtViewPager } from './components/DruxtViewPager'
+export { viewsContract } from './contract'
+export { druxtViewProps } from './props'
 
-/**
- * The Nuxt.js module function.
- *
- * Installs the module functionality in a Nuxt application.
- *
- * @type {Function}
- * @exports default
- * @name DruxtViewsNuxtModule
- * @see {@link ./nuxt|DruxtViewsNuxtModule}
- */
-export default DruxtViewsNuxtModule
+// The store, and the query and the key of a results read.
+export { useDruxtViewsStore } from './store'
+export type { DruxtViewsState, FlushResultsContext, GetResultsContext } from './store'
+export { viewQuery } from './query'
+export { resultsKey } from './resultsKey'
 
-/**
- * Vuex store module.
- *
- * @type {object}
- * @exports DruxtViewsStore
- * @name DruxtViewsStore
- * @see {@link ./stores/views|DruxtViewsStore}
- */
-export { DruxtViewsStore } from './stores/views'
+// The view's configuration: a display's options, and the rows a display renders by default.
+export { displayOption } from './display'
+export { exposedFilters, exposedSorts, pagerLabels } from './exposed'
+export { registeredComponent, renderRows, viewFieldRows, viewRow } from './rows'
+export type { DruxtViewRowsContext } from './rows'
 
-/**
- * Vue.js mixins.
- *
- * @type {object}
- * @exports DruxtViewsMixins
- * @see {@link ./mixins|DruxtViewsMixins}
- * @see {@link ./mixins/filter|DruxtViewsFilterMixin}
- * @see {@link ./mixins/filters|DruxtViewsFiltersMixin}
- * @see {@link ./mixins/pager|DruxtViewsPagerMixin}
- * @see {@link ./mixins/sorts|DruxtViewsSortsMixin}
- * @see {@link ./mixins/view|DruxtViewsViewMixin}
- */
-export * from './mixins'
+// A view page's state, read from its route and written back to it.
+export { viewPageQuery, viewPageState } from './page-state'
+
+// Types: the view's configuration, its results, and the exposed state.
+export type * from './types'

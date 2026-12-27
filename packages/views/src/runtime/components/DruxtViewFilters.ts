@@ -1,214 +1,77 @@
-<script>
-import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+import { computed, defineComponent, h, ref, watch } from 'vue'
+import type { PropType } from 'vue'
+import { isMapKey, ownValue } from '@druxt/core/routes'
+import type { DruxtViewExposedFilter, DruxtViewFilterValue } from '../types'
 
 /**
- * Used by the DruxtView component to render a collection of Druxt Wrapper
- * themeable filters.
+ * The form of a view's exposed filters.
+ *
+ * DruxtView renders it above the rows of a display that exposes a filter. It has one text input for each filter, named
+ * by the filter's identifier, and sends the values when the form is submitted, not as they are typed.
+ *
+ * A filter with `__proto__`, `hasOwnProperty` or a key Vue keeps for itself, such as `__v_raw`, as its identifier
+ * has no input, because the form can hold no text under such a key.
+ *
+ * It is the default. A wrapper that wants other controls renders its own, and binds `v-model:filters` on DruxtView.
+ *
+ * @example @lang vue
+ * <DruxtViewFilters v-model="filters" :filters="[{ id: 'title', identifier: 'title', label: 'Title' }]" />
  */
-export default {
-  name: 'DruxtViewsFilters',
+export default defineComponent({
+  name: 'DruxtViewFilters',
 
-  extends: DruxtModule,
-
-  /** */
   props: {
-    /**
-     * The Exposed Filter objects.
-     *
-     * @type {object[]}
-     */
-    filters: {
-      type: Array,
-      required: true,
-    },
-
-    /**
-     * The Exposed form options.
-     *
-     * @type {object}
-     */
-    options: {
-      type: Object,
-      default: () => ({}),
-    },
-
-    /**
-     * The Exposed form type.
-     *
-     * @type {string}
-     */
-    type: {
-      type: String,
-      default: 'basic',
-    },
-
-    /**
-     * The DruxtViewFilters model value.
-     *
-     * @type {object}
-     */
-    value: {
-      type: Object,
-      default: () => ({}),
-    },
+    /** The exposed filters, as `exposedFilters()` reads them from the view. */
+    filters: { type: Array as PropType<DruxtViewExposedFilter[]>, default: () => [] },
+    /** The filter values, keyed by identifier. */
+    modelValue: { type: Object as PropType<Record<string, DruxtViewFilterValue>>, default: undefined },
+    /** The submit button's text. */
+    submitLabel: { type: String, default: 'Apply' },
   },
 
-  /** DruxtModule settings */
-  druxt: {
-    /**
-     * Provides the available component naming options for the DruxtWrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {string} context.type - The Exposed form type.
-     * @returns {ComponentOptions}
-     */
-    componentOptions: ({ type }) => [[type], ['default']],
+  emits: ['update:modelValue'],
 
-    /**
-     * Provides propsData for the DruxtWrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {object} context.options - The Exposed form options.
-     * @param {object[]} context.filters - The Exposed Filter objects.
-     * @param {object} context.model - The DruxtViewsFilters model value.
-     * @param {string} context.type - The Exposed form type.
-     * @returns {PropsData}
-     */
-    propsData: ({ options, filters, model, type }) => ({
-      options,
-      filters,
-      type,
-      value: model,
-    }),
+  setup(props, { emit }) {
+    // A value with named parts or several values is not text, and its input stays empty.
+    const text = (value: unknown): string => (value === undefined || value === null || typeof value === 'object' ? '' : String(value))
 
-    /**
-     * Provides the scoped slots object for the Module render function.
-     *
-     * A scoped slot is provided for each filter.
-     *
-     * The `default` slot will render all filters.
-     *
-     * @example <caption>DruxtViewsFilters**Type**.vue</caption> @lang vue
-     * <template>
-     *   <div>
-     *     <slot name="nid" />
-     *   </div>
-     * </template>
-     *
-     * @param {Function} h - The Vue createElement function.
-     * @return {ScopedSlots} The Scoped slots object.
-     */
-    slots(h) {
-      const scopedSlots = {}
+    // The filters the form shows. An identifier is the view's own name in Drupal, and the form can hold no text under
+    // one such as `__proto__`, so such a filter has no input.
+    const shown = computed(() => props.filters.filter(({ identifier }) => isMapKey(identifier)))
 
-      // Build scoped slots for each filter.
-      this.filters.map((filter) => {
-        scopedSlots[filter.expose.identifier] = (attrs) =>
-          h('DruxtViewsFilter', {
-            attrs: { ...attrs, ...this.$attrs },
-            props: {
-              filter,
-              value: this.model[filter.expose.identifier],
-            },
-            ref: filter.expose.identifier,
-            on: {
-              input: (value) => {
-                this.model = {
-                  ...this.model,
-                  [filter.expose.identifier]: value,
-                }
-              },
-            },
-          })
-      })
+    // What is typed, until the form is submitted. A value set from outside, such as from the URL, replaces it.
+    //
+    // A filter has the value the model has for it as its own. Every object inherits a member for an identifier such
+    // as `constructor`.
+    const draft = ref<Record<string, string>>({})
+    watch(() => props.modelValue, (value) => {
+      draft.value = Object.fromEntries(shown.value.map(({ identifier }) => [identifier, text(ownValue(value, identifier))]))
+    }, { immediate: true, deep: true })
 
-      // Build default slot.
-      scopedSlots.default = (attrs) =>
-        this.filters.map((filter) =>
-          scopedSlots[filter.expose.identifier](attrs),
-        )
+    const submit = (event: Event) => {
+      event.preventDefault()
+      // A value the form does not hold, such as one a wrapper set, is kept. An emptied input clears its filter. A
+      // value the input cannot show, such as a range's parts, is kept until text is typed over it.
+      const next: Record<string, DruxtViewFilterValue> = { ...props.modelValue }
+      for (const { identifier } of shown.value) {
+        const value = (draft.value[identifier] || '').trim()
+        if (value) next[identifier] = value
+        else if (typeof ownValue(props.modelValue, identifier) !== 'object') delete next[identifier]
+      }
+      emit('update:modelValue', next)
+    }
 
-      return scopedSlots
-    },
-
-    /**
-     * Druxt development template tool configuration.
-     */
-    template: {
-      debug: '{ options, filters, model, type }',
-      mixins: {
-        DruxtViewsFiltersMixin: 'druxt-views',
-      },
-    },
+    return () => h('form', { class: 'druxt-view-filters', role: 'search', onSubmit: submit }, [
+      ...shown.value.map(({ identifier, label }) => h('label', { key: identifier }, [
+        h('span', label || identifier),
+        h('input', {
+          type: 'text',
+          name: identifier,
+          value: draft.value[identifier] || '',
+          onInput: (event: Event) => { draft.value = { ...draft.value, [identifier]: (event.target as HTMLInputElement).value } },
+        }),
+      ])),
+      h('button', { type: 'submit' }, props.submitLabel),
+    ])
   },
-}
-
-/**
- * Provides the available component naming options for the Druxt Wrapper.
- *
- * @typedef {array[]} ComponentOptions
- *
- * @example @lang js
- * [
- *   'DruxtViewsFilters[Type][Langcode]',
- *   'DruxtViewsFilters[Type]',
- *   'DruxtViewsFilters[Default][Langcode]'
- *   'DruxtViewsFilters[Default]'
- * ]
- *
- * @example @lang js
- * [
- *   'DruxtViewsFiltersBasicEn',
- *   'DruxtViewsFiltersBasic',
- *   'DruxtViewsFiltersDefaultEn'
- *   'DruxtViewsFiltersDefault'
- * ]
- */
-
-/**
- * Provides propsData for the DruxtWrapper.
- *
- * @typedef {object} PropsData
- * @param {object[]} filters - The Exposed Filter objects.
- * @param {object} options - The Exposed form options.
- * @param {string} type - The Exposed form type.
- * @param {object} value - The DruxtViewFilters model value.
- *
- * @example @lang js
- * {
- *   filters: [{
- *     admin_label: '',
- *     expose: {},
- *     exposed: true,
- *     ...
- *   }],
- *   options: {
- *     expose_sort_order: true,
- *     exposed_sorts_label: 'Sort by',
- *     reset_button: false,
- *     ...
- *   },
- *   type: 'basic',
- *   value: undefined,
- * }
- */
-
-/**
- * Provides scoped slots for use in the wrapper component.
- *
- * @typedef {object} ScopedSlots
- * @param {function} [filter.expose.identifier] - Slot per filter.
- * @param {function} default - All filters.
- *
- * @example <caption>DruxtViewsFilters**Type**.vue</caption> @lang vue
- * <template>
- *   <div v-if="default">
- *     <slot />
- *   </div>
- *
- *   <div v-else>
- *     <slot name="type" />
- *   </div>
- * </template>
- */
-</script>
+})

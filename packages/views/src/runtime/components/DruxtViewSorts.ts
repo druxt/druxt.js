@@ -1,249 +1,34 @@
-<script>
-import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+import { defineComponent, h } from 'vue'
+import type { PropType } from 'vue'
+import type { DruxtViewExposedSort } from '../types'
 
 /**
- * Used by the DruxtView component to render a Druxt Wrapper themeable sort.
+ * The list of a view's exposed sorts.
  *
- * @example
- * <DruxtViewsSorts
- *   :options="{}"
- *   :sorts="[{}]"
- *   type="basic"
- * />
+ * DruxtView renders it above the rows of a display that exposes a sort. Each sort is a button, and the one in use is
+ * marked pressed.
+ *
+ * It is the default. A wrapper that wants other controls renders its own, and binds `v-model:sort` on DruxtView.
+ *
+ * @example @lang vue
+ * <DruxtViewSorts v-model="sort" :sorts="[{ id: 'created', value: 'created', label: 'Newest' }]" />
  */
-export default {
-  name: 'DruxtViewsSorts',
+export default defineComponent({
+  name: 'DruxtViewSorts',
 
-  extends: DruxtModule,
-
-  /** */
   props: {
-    /**
-     * The Exposed form options.
-     *
-     * @type {object}
-     */
-    options: {
-      type: Object,
-      default: () => ({}),
-    },
-
-    /**
-     * Whether the sorts' links change the URL. With the view's `route` setting
-     * off, they change the sort without navigating.
-     *
-     * @type {boolean}
-     */
-    route: {
-      type: Boolean,
-      default: true,
-    },
-
-    /**
-     * The Exposed Sort objects.
-     *
-     * @type {object[]}
-     */
-    sorts: {
-      type: Array,
-      default: () => [],
-    },
-
-    /**
-     * The Exposed form type.
-     *
-     * @type {string}
-     */
-    type: {
-      type: String,
-      default: 'basic',
-    },
+    /** The exposed sorts, as `exposedSorts()` reads them from the view. */
+    sorts: { type: Array as PropType<DruxtViewExposedSort[]>, default: () => [] },
+    /** The sort in use: an exposed sort's value. */
+    modelValue: { type: String, default: undefined },
+    /** The list's label, for a reader who cannot see it. */
+    label: { type: String, default: 'Sort by' },
   },
 
-  watch: {
-    // A link's click changes the URL and doesn't set the sort. Inside a view
-    // the view passes the URL's sort down. Sorts used alone read it here.
-    '$route.query.sort'(to) {
-      if (!this.route || to === this.model) return
-      // A URL without a sort clears it. A sort this component doesn't have is
-      // another view's, and leaves the value as it is.
-      if (to === undefined || to === null || to === '') {
-        if (this.model) this.model = null
-      } else if ((this.sorts || []).some((sort) => sort.id === to))
-        this.model = to
-    },
+  emits: ['update:modelValue'],
 
-    model(to, from) {
-      if (to !== from) {
-        /**
-         * Emitted with the selected sort ID when the reader picks a sort, so
-         * `v-model` stays in step.
-         *
-         * @type {string}
-         */
-        this.$emit('input', this.model)
-      }
-    },
-  },
-
-  methods: {
-    /**
-     * Returns a merged Route object with the provided sort.
-     *
-     * @param {string} sort - The sort ID.
-     * @returns {object}
-     */
-    sortBy(sort) {
-      return { query: { ...this.$route.query, ...{ sort: sort.id } } }
-    },
-  },
-
-  /** DruxtModule settings */
-  druxt: {
-    /**
-     * Provides the available component naming options for the DruxtWrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {string} context.type - The Exposed form type.
-     * @returns {ComponentOptions}
-     */
-    componentOptions: ({ type }) => [[type], ['default']],
-
-    /**
-     * Provides propsData for the DruxtWrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {string} context.model - The selected sort ID.
-     * @param {object} context.options - The Exposed form options.
-     * @param {boolean} context.route - Whether the sorts' links change the URL.
-     * @param {object[]} context.sorts - The Exposed Sort objects.
-     * @param {string} context.type - The Exposed form type.
-     * @returns {PropsData}
-     */
-    propsData: ({ model, options, route, sorts, type }) => ({
-      options,
-      route,
-      sorts,
-      type,
-      value: model,
-    }),
-
-    /**
-     * Provides the scoped slots object for the Module render function.
-     *
-     * The `default` slot will render a list of sorts.
-     *
-     * @param {Function} h - The Vue createElement function.
-     * @return {ScopedSlots} The Scoped slots object.
-     */
-    slots(h) {
-      const self = this
-      return {
-        default: () =>
-          h('div', [
-            h('strong', [this.options.exposed_sorts_label]),
-            h(
-              'ul',
-              this.sorts.map((sort) =>
-                h('li', [
-                  // A link to the sort, or a button for sorts kept out of the
-                  // URL. The view follows the URL the link opens, and the link
-                  // doesn't set the sort itself.
-                  self.route
-                    ? h(
-                        'NuxtLink',
-                        {
-                          props: { to: this.sortBy(sort) },
-                        },
-                        [sort.expose.label],
-                      )
-                    : h(
-                        'button',
-                        {
-                          attrs: { type: 'button' },
-                          on: {
-                            click() {
-                              self.model = sort.id
-                            },
-                          },
-                        },
-                        [sort.expose.label],
-                      ),
-                ]),
-              ),
-            ),
-          ]),
-      }
-    },
-
-    /**
-     * Druxt development template tool configuration.
-     */
-    template: {
-      debug: '{ model, options, sorts, type }',
-      mixins: {
-        DruxtViewsSortsMixin: 'druxt-views',
-      },
-    },
-  },
-}
-
-/**
- * Provides the available component naming options for the Druxt Wrapper.
- *
- * @typedef {array[]} ComponentOptions
- *
- * @example @lang js
- * [
- *   'DruxtViewsSorts[Type][Langcode]',
- *   'DruxtViewsSorts[Type]',
- *   'DruxtViewsSorts[Default][Langcode]',
- *   'DruxtViewsSorts[Default]'
- * ]
- *
- * @example @lang js
- * [
- *   'DruxtViewsSortsBasicEn',
- *   'DruxtViewsSortsBasic',
- *   'DruxtViewsSortsDefaultEn',
- *   'DruxtViewsSortsDefault'
- * ]
- */
-
-/**
- * Provides propsData for the DruxtWrapper.
- *
- * @typedef {object} PropsData
- * @param {object} options - The Exposed form options.
- * @param {boolean} route - Whether the sorts' links change the URL.
- * @param {object[]} sorts - The Exposed Sort objects.
- * @param {string} type - The Exposed form type.
- * @param {string} value - The selected sort ID.
- *
- * @example @lang js
- * {
- *   options: {
- *     expose_sort_order: true,
- *     expose_sorts_label: 'Sort by',
- *     reset_button: false,
- *     ...
- *   },
- *   sorts: [{
- *     admin_label: '',
- *     expose: {},
- *     exposed: true,
- *     ...
- *   }],
- *   route: true,
- *   type: 'basic',
- *   value: undefined,
- * }
- */
-
-/**
- * Provides scoped slots for use in the wrapper component.
- *
- * @typedef {object} ScopedSlots
- * @param {function} default - A list of sort links.
- */
-</script>
+  setup: (props, { emit }) => () => h('ul', { 'class': 'druxt-view-sorts', 'aria-label': props.label }, props.sorts.map(({ value, label }) =>
+    h('li', { key: value }, [
+      h('button', { 'type': 'button', 'aria-pressed': props.modelValue === value ? 'true' : 'false', 'onClick': () => emit('update:modelValue', value) }, label),
+    ]))),
+})
