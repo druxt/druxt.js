@@ -9,7 +9,7 @@ import { isMapKey, ownValue } from '@druxt/core/routes'
 import { useDruxtSettings } from '@druxt/core/settings'
 import { useDruxtStore } from '@druxt/core/store'
 import { druxtModuleEmits, druxtModuleProps, useDruxtAnchors, useDruxtClasses, useDruxtDevtools, useDruxtModule } from '@druxt/core/runtime'
-import type { DruxtModuleContext } from '@druxt/core/runtime'
+import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
 import { entityContract, failureText } from '../contract'
 import { DRUXT_ENTITY_FORM } from '../form'
 import type { DruxtEntityFormStatus } from '../form'
@@ -138,6 +138,7 @@ const asJson = (value: unknown): string => JSON.stringify(value ?? null)
 export default defineComponent({
   name: 'DruxtEntityForm',
 
+  /** The entity to edit, and the errors of the last save. Core's module props are here too. */
   props: {
     ...druxtModuleProps,
     /**
@@ -560,7 +561,11 @@ export default defineComponent({
       reset()
     }
 
-    return useDruxtModule(props, {
+    /**
+     * The hooks DruxtEntityForm gives `useDruxtModule()`: `entityContract()`'s, with the draft, the buttons, the form
+     * error and the status.
+     */
+    const module: DruxtModuleContract = {
       ...contract,
 
       async fetchConfig(ctx, run) {
@@ -676,6 +681,8 @@ export default defineComponent({
         if (instance?.isMounted) openDraft(ctx)
         else restored = ctx
       },
-    })
+    }
+
+    return useDruxtModule(props, module)
   },
 })

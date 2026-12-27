@@ -6,6 +6,11 @@ import type { DruxtViewConfig, DruxtViewPager, DruxtViewResults } from './types'
  *
  * They replace 1.x's `DruxtViewsViewMixin`. A wrapper declares these props where a 1.x wrapper extended the mixin.
  * The module's own inputs are not here, because a wrapper does not set them.
+ *
+ * @example @lang vue
+ * <script setup lang="ts">
+ * const props = defineProps(druxtViewProps)
+ * </script>
  */
 export const druxtViewProps = {
   /** The view's configuration entity. */

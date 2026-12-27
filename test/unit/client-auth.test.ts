@@ -37,6 +37,39 @@ const signedIn = (fetch: DruxtFetch, options: Partial<DruxtAuthOptions> = {}): D
 
 const expire = (client: DruxtClient) => client.auth!.storage.set(AUTH_STORAGE_KEYS.expiresAt, String(Date.now() - 1000))
 
+// With the tokens in the browser, the browser still sends Drupal's session cookie to its own origin.
+describe('a request meant to be anonymous, from a client that holds its tokens', () => {
+  const asks = (calls: Call[]) => calls.map((call) => call.headers['X-Druxt-Auth'])
+
+  it('asks the proxy for no credentials when it goes to the page\'s origin', async () => {
+    vi.stubGlobal('location', { origin: BASE_URL })
+    const { fetch, calls } = simpleOauth(() => true)
+    const client = signedIn(fetch)
+    await client.request(ARTICLE, { auth: false })
+    await client.request(ARTICLE)
+    expect(asks(calls)).toEqual(['none', undefined])
+    expect(calls[0]?.headers.Authorization).toBeUndefined()
+  })
+
+  it('asks the same on the read it repeats after a refused refresh', async () => {
+    vi.stubGlobal('location', { origin: BASE_URL })
+    const { fetch, calls } = simpleOauth((authorization) => !authorization, 400)
+    expect((await signedIn(fetch).request(ARTICLE)).status).toBe(200)
+    expect(requested(calls)).toEqual([`GET ${ARTICLE}`, 'POST /oauth/token', `GET ${ARTICLE}`])
+    expect(asks(calls)).toEqual([undefined, 'none', 'none'])
+    expect(calls[2]?.headers.Authorization).toBeUndefined()
+  })
+
+  // A browser sends another origin none of its cookies. A header of Druxt's own would need Drupal's CORS to allow it.
+  it('adds no header to a request for another origin, or on a server', async () => {
+    const { fetch, calls } = simpleOauth(() => true)
+    await signedIn(fetch).request(ARTICLE, { auth: false })
+    vi.stubGlobal('location', { origin: 'https://site.test' })
+    await signedIn(fetch).request(ARTICLE, { auth: false })
+    expect(asks(calls)).toEqual([undefined, undefined])
+  })
+})
+
 describe('the access token', () => {
   it('is sent as a bearer token', async () => {
     const { fetch, calls } = simpleOauth(() => true)

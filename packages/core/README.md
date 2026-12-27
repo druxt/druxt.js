@@ -345,8 +345,9 @@ The request to Drupal:
 - `Host`, `Accept` and `Accept-Encoding` are not forwarded, so Drupal sees its own host. Nor is `Connection`, a header it names, or another header for one hop only, such as `TE` and `Proxy-Authorization`.
 - `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` are set from the site's own view of the request. Every other forwarding header the browser sent is dropped: `Forwarded`, `X-Real-IP`, and any `X-Forwarded-*` such as `X-Forwarded-Port` and `X-Forwarded-Prefix`.
 - Of the browser's cookies, Drupal gets only its own session cookie: `SESS` or `SSESS` and a hash. A `cache.sessionCookie` pattern replaces that name, and Drupal then gets every cookie whose name the pattern matches. Keep it to Drupal's cookie. A pattern as wide as `.*` also sends another module's cookie, such as nuxt-auth-utils' `nuxt-session`. Drupal never gets Druxt's `druxt.auth.*` cookies, whatever the pattern. A request with none of Drupal's goes to Drupal without a `Cookie` header.
-- When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add that token to a request that sends `X-Druxt-Auth: none`, or to `/oauth/token`, `/oauth/authorize` and Drupal's session paths. A token cookie that does not decode, such as a bare `%`, counts as none. Either way, the request keeps an `Authorization` header of its own and Drupal's session cookie.
-- A request the proxy adds the access token to goes without Drupal's session cookie, since the token says who asks. Drupal asks a write that brings its session cookie for a CSRF token, so with both a signed-in visitor's every save would be refused. A request that keeps its own `Authorization` header, or sends `X-Druxt-Auth: none`, keeps the session cookie.
+- When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add that token to `/oauth/token`, `/oauth/authorize` and Drupal's session paths, which keep Drupal's session cookie. A token cookie that does not decode, such as a bare `%`, counts as none, and the request then keeps that cookie too.
+- A request that sends `X-Druxt-Auth: none` gets neither the token nor Drupal's session cookie, so Drupal answers it as an anonymous visitor's. The client sends that header with `auth: false`, and on every request while the site's server has the sign-in and the visitor is signed out. `/oauth/token`, `/oauth/authorize` and Drupal's session paths keep the cookie with it. To read as a Drupal session with no sign-in of the site's beside it, send the request without that header, such as with Nuxt's `$fetch`.
+- A request the proxy adds the access token to goes without Drupal's session cookie, since the token says who asks. Drupal asks a write that brings its session cookie for a CSRF token, so with both a signed-in visitor's every save would be refused. A request that keeps its own `Authorization` header keeps the session cookie.
 
 The response to the browser:
 
@@ -742,18 +743,31 @@ A callback page of the site's own still finishes the sign-in. The core plugin ex
 ```vue
 <script setup lang="ts">
 // app/pages/callback.vue
+import { DRUXT_AUTH_SIGN_IN_REFUSED } from '@druxt/core/runtime'
+
 const failed = ref('')
 onMounted(() =>
   useDruxtAuth()
     .handleCallback(useRoute().query)
     .catch((error) => {
-      failed.value = error.message
+      failed.value =
+        error.name === DRUXT_AUTH_SIGN_IN_REFUSED
+          ? 'Drupal refused the sign-in.'
+          : 'Sign in failed. Try again.'
     }),
 )
 </script>
 ```
 
-`handleCallback()` rejects with an error whose `name` is `DRUXT_AUTH_CALLBACK_REFUSED` for a callback this browser did not start, or already took. Drupal can send the visitor back with an `error` in place of a code, as it does when their role may not grant codes. `handleCallback()` then rejects with an error that says Drupal refused the sign-in, and has Drupal's `error`. A Drupal session the sign-in opened is closed again. The build auto-imports `useDruxtAuth()`, and `@druxt/core/runtime` exports it with that constant.
+The `name` of the error `handleCallback()` rejects with says what failed:
+
+| `name`                        | When                                                                                                                                   |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `DRUXT_AUTH_CALLBACK_REFUSED` | This browser did not start the callback, or already took it.                                                                           |
+| `DRUXT_AUTH_SIGN_IN_REFUSED`  | Drupal sent the visitor back with an `error` in place of a code, as it does when their role may not grant codes. `error.error` has it. |
+| Any other                     | The sign-in failed another way, such as when Drupal refused the code.                                                                  |
+
+Druxt's own callback page has a message for each. The message of a `DRUXT_AUTH_SIGN_IN_REFUSED` error ends with Drupal's reason, which can say that the user denied the request when their role was refused. Show the visitor a message of your own instead. A Drupal session the sign-in opened is closed again after either failure at Drupal. The build auto-imports `useDruxtAuth()`, and `@druxt/core/runtime` exports it with both constants.
 
 A page that only a signed-in visitor may see names the `druxt-auth` route middleware:
 
@@ -850,6 +864,23 @@ A page proxy of the site's own must send Drupal the same: `Host` left as Drupal'
 
 - When TLS ends at a front proxy in front of the site's server, set `proxy.trustForwarded`. Without it, Druxt tells Drupal the request came over http, and a page proxy that passes on the visitor's https names another cookie. The site's server warns once when it opens a Drupal session for a request that names https this way.
 - A page proxy that sends the visitor's host in `Host` names another cookie too. It finds the session only when Drupal lists the site's server as a reverse proxy, and so reads that same host from Druxt's `X-Forwarded-Host`.
+
+A page proxy must also pass Drupal's redirects back to the browser. Nitro's `proxy` route rule follows them on the server. After a save, the browser then shows the saved page's HTML while its address stays at the edit form. Set `redirect: 'manual'` on the rule, or on the fetch of a server route of the site's own:
+
+```ts
+export default defineNuxtConfig({
+  routeRules: {
+    '/node/*/edit': {
+      proxy: {
+        to: 'https://drupal.example/**',
+        fetchOptions: { redirect: 'manual' },
+      },
+    },
+  },
+})
+```
+
+The rule passes the `Location` on as Drupal wrote it. When it names Drupal's own host, the browser goes there, so a server route of the site's own has to rewrite it.
 
 A Drupal session that is already open in the browser is never reused. On a shared browser it may be another person's:
 
