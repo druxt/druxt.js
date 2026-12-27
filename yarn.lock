@@ -1339,6 +1339,20 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@druxt/blocks@workspace:packages/blocks":
+  version: 0.0.0-use.local
+  resolution: "@druxt/blocks@workspace:packages/blocks"
+  dependencies:
+    "@druxt/client": "workspace:^"
+    "@druxt/core": "workspace:^"
+    "@nuxt/kit": "npm:^4.4.4"
+    drupal-jsonapi-params: "npm:^2.3.2"
+    h3: "npm:^1.15.11"
+  peerDependencies:
+    nuxt: ^4.4.4
+  languageName: unknown
+  linkType: soft
+
 "@druxt/breadcrumb@workspace:packages/breadcrumb":
   version: 0.0.0-use.local
   resolution: "@druxt/breadcrumb@workspace:packages/breadcrumb"

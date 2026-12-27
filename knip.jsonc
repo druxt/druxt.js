@@ -2,7 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": [
     // 1.x packages not yet ported: each leaves this list in its port's merge request.
-    "packages/blocks/**",
     "packages/docgen/**",
     "packages/site/**",
     "test/mixins.test.js",
@@ -45,6 +44,11 @@
     "packages/client": {
       // The types of http-cache-semantics, which the cache imports as a type only and loads on first use.
       "ignoreDependencies": ["@types/http-cache-semantics"],
+    },
+    "packages/blocks": {
+      "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
+      // nitropack: Nuxt's own server runtime, imported for defineNitroPlugin() and useStorage().
+      "ignoreDependencies": ["nitropack"],
     },
     "packages/entity": {
       "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
