@@ -14,7 +14,8 @@
 # Variables:
 #
 # - WEBSERVER_HOST, WEBSERVER_PORT: where Drupal is served, 127.0.0.1:8888 by
-#   default. The start script refuses a port something else holds.
+#   default. A `.env` file here can set them too, and the environment goes over
+#   it. The start script refuses a port something else holds.
 # - DB_FILE: the SQLite database, per checkout under the system temp directory
 #   by default.
 # - DRUPAL_CORE_VERSION, SIMPLE_OAUTH_VERSION, DECOUPLED_ROUTER_VERSION:
@@ -28,8 +29,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-export WEBSERVER_HOST="${WEBSERVER_HOST:-127.0.0.1}"
-export WEBSERVER_PORT="${WEBSERVER_PORT:-8888}"
+# The environment, then `.env`, then the default, as the start script reads them. They are exported, so the server and
+# the checks below use one address. The start script refuses a port that is none.
+address="$(php -r 'require ".devtools/helpers.php"; echo implode(" ", array_intersect_key(DruxtjsDevTools\resolve_webserver(validate_port: FALSE), ["host" => 1, "port" => 1]));')"
+export WEBSERVER_HOST="${address% *}"
+export WEBSERVER_PORT="${address#* }"
 
 .devtools/assemble
 

@@ -178,8 +178,10 @@ export default defineEventHandler(async (event) => {
   if (session && body.grant_type !== 'refresh_token') clearSession(event)
 
   // A sign-in with no user name or no password is a sign-in too, and one Drupal is not asked about. It comes after
-  // the line above, so it ends the session before it as any other refused sign-in does.
+  // the line above, so it ends the session before it as any other refused sign-in does. That takes the Drupal session
+  // the site opened with it, which the browser would go on sending.
   if (body.grant_type === 'password' && (!body.username || !body.password)) {
+    if (drupalSession) await closeDrupalSession(event).catch(() => false)
     throw createError({ statusCode: 400, statusMessage: 'Invalid username or password' })
   }
 
