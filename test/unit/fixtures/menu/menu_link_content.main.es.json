@@ -1,0 +1,223 @@
+{
+  "jsonapi": {
+    "version": "1.1",
+    "meta": {
+      "links": {
+        "self": {
+          "href": "https://jsonapi.org/format/1.1/"
+        }
+      }
+    }
+  },
+  "data": [
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "b64bcebf-7d46-4337-8d2c-dcee8a49d1ef",
+      "links": {
+        "self": {
+          "href": "/es/jsonapi/menu_link_content/menu_link_content/b64bcebf-7d46-4337-8d2c-dcee8a49d1ef?resourceVersion=id%3A1"
+        },
+        "working-copy": {
+          "href": "/es/jsonapi/menu_link_content/menu_link_content/b64bcebf-7d46-4337-8d2c-dcee8a49d1ef?resourceVersion=rel%3Aworking-copy"
+        }
+      },
+      "attributes": {
+        "drupal_internal__id": 1,
+        "drupal_internal__revision_id": 1,
+        "langcode": "en",
+        "bundle": "menu_link_content",
+        "revision_created": "2026-10-21T00:53:22+00:00",
+        "revision_log_message": null,
+        "enabled": true,
+        "title": "Explore",
+        "description": null,
+        "menu_name": "main",
+        "link": {
+          "uri": "internal:/node",
+          "resolvable_uri": "/es/node",
+          "title": null,
+          "options": []
+        },
+        "external": false,
+        "rediscover": true,
+        "weight": 40,
+        "expanded": true,
+        "parent": null,
+        "changed": "2026-10-21T00:53:22+00:00",
+        "default_langcode": true,
+        "revision_translation_affected": true
+      },
+      "relationships": {
+        "revision_user": {
+          "data": null,
+          "links": {
+            "related": {
+              "href": "/es/jsonapi/menu_link_content/menu_link_content/b64bcebf-7d46-4337-8d2c-dcee8a49d1ef/revision_user?resourceVersion=id%3A1"
+            },
+            "self": {
+              "href": "/es/jsonapi/menu_link_content/menu_link_content/b64bcebf-7d46-4337-8d2c-dcee8a49d1ef/relationships/revision_user?resourceVersion=id%3A1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "59ad97c9-5078-4ace-8450-b137a8dfe7c5",
+      "links": {
+        "self": {
+          "href": "/es/jsonapi/menu_link_content/menu_link_content/59ad97c9-5078-4ace-8450-b137a8dfe7c5?resourceVersion=id%3A2"
+        },
+        "working-copy": {
+          "href": "/es/jsonapi/menu_link_content/menu_link_content/59ad97c9-5078-4ace-8450-b137a8dfe7c5?resourceVersion=rel%3Aworking-copy"
+        }
+      },
+      "attributes": {
+        "drupal_internal__id": 2,
+        "drupal_internal__revision_id": 2,
+        "langcode": "en",
+        "bundle": "menu_link_content",
+        "revision_created": "2026-10-21T00:53:22+00:00",
+        "revision_log_message": null,
+        "enabled": true,
+        "title": "Sign in",
+        "description": null,
+        "menu_name": "main",
+        "link": {
+          "uri": "internal:/user/login",
+          "resolvable_uri": "/es/user/login",
+          "title": null,
+          "options": []
+        },
+        "external": false,
+        "rediscover": true,
+        "weight": 0,
+        "expanded": true,
+        "parent": "menu_link_content:b64bcebf-7d46-4337-8d2c-dcee8a49d1ef",
+        "changed": "2026-10-21T00:53:22+00:00",
+        "default_langcode": true,
+        "revision_translation_affected": true
+      },
+      "relationships": {
+        "revision_user": {
+          "data": null,
+          "links": {
+            "related": {
+              "href": "/es/jsonapi/menu_link_content/menu_link_content/59ad97c9-5078-4ace-8450-b137a8dfe7c5/revision_user?resourceVersion=id%3A2"
+            },
+            "self": {
+              "href": "/es/jsonapi/menu_link_content/menu_link_content/59ad97c9-5078-4ace-8450-b137a8dfe7c5/relationships/revision_user?resourceVersion=id%3A2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "54a47347-76fc-4b38-9dd1-554b46e73db8",
+      "links": {
+        "self": {
+          "href": "/es/jsonapi/menu_link_content/menu_link_content/54a47347-76fc-4b38-9dd1-554b46e73db8?resourceVersion=id%3A3"
+        },
+        "working-copy": {
+          "href": "/es/jsonapi/menu_link_content/menu_link_content/54a47347-76fc-4b38-9dd1-554b46e73db8?resourceVersion=rel%3Aworking-copy"
+        }
+      },
+      "attributes": {
+        "drupal_internal__id": 3,
+        "drupal_internal__revision_id": 3,
+        "langcode": "en",
+        "bundle": "menu_link_content",
+        "revision_created": "2026-10-21T00:53:22+00:00",
+        "revision_log_message": null,
+        "enabled": true,
+        "title": "Reset password",
+        "description": null,
+        "menu_name": "main",
+        "link": {
+          "uri": "internal:/user/password",
+          "resolvable_uri": "/es/user/password",
+          "title": null,
+          "options": []
+        },
+        "external": false,
+        "rediscover": true,
+        "weight": 0,
+        "expanded": false,
+        "parent": "menu_link_content:59ad97c9-5078-4ace-8450-b137a8dfe7c5",
+        "changed": "2026-10-21T00:53:22+00:00",
+        "default_langcode": true,
+        "revision_translation_affected": true
+      },
+      "relationships": {
+        "revision_user": {
+          "data": null,
+          "links": {
+            "related": {
+              "href": "/es/jsonapi/menu_link_content/menu_link_content/54a47347-76fc-4b38-9dd1-554b46e73db8/revision_user?resourceVersion=id%3A3"
+            },
+            "self": {
+              "href": "/es/jsonapi/menu_link_content/menu_link_content/54a47347-76fc-4b38-9dd1-554b46e73db8/relationships/revision_user?resourceVersion=id%3A3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "99b50c36-50c1-447a-839f-4465a91bb4e1",
+      "links": {
+        "self": {
+          "href": "/es/jsonapi/menu_link_content/menu_link_content/99b50c36-50c1-447a-839f-4465a91bb4e1?resourceVersion=id%3A4"
+        },
+        "working-copy": {
+          "href": "/es/jsonapi/menu_link_content/menu_link_content/99b50c36-50c1-447a-839f-4465a91bb4e1?resourceVersion=rel%3Aworking-copy"
+        }
+      },
+      "attributes": {
+        "drupal_internal__id": 4,
+        "drupal_internal__revision_id": 4,
+        "langcode": "en",
+        "bundle": "menu_link_content",
+        "revision_created": "2026-10-21T00:53:22+00:00",
+        "revision_log_message": null,
+        "enabled": true,
+        "title": "Drupal",
+        "description": null,
+        "menu_name": "main",
+        "link": {
+          "uri": "https://www.drupal.org",
+          "resolvable_uri": "https://www.drupal.org",
+          "title": null,
+          "options": []
+        },
+        "external": false,
+        "rediscover": false,
+        "weight": 50,
+        "expanded": false,
+        "parent": null,
+        "changed": "2026-10-21T00:53:22+00:00",
+        "default_langcode": true,
+        "revision_translation_affected": true
+      },
+      "relationships": {
+        "revision_user": {
+          "data": null,
+          "links": {
+            "related": {
+              "href": "/es/jsonapi/menu_link_content/menu_link_content/99b50c36-50c1-447a-839f-4465a91bb4e1/revision_user?resourceVersion=id%3A4"
+            },
+            "self": {
+              "href": "/es/jsonapi/menu_link_content/menu_link_content/99b50c36-50c1-447a-839f-4465a91bb4e1/relationships/revision_user?resourceVersion=id%3A4"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "links": {
+    "self": {
+      "href": "/es/jsonapi/menu_link_content/menu_link_content?filter%5Bmenu_name%5D=main"
+    }
+  }
+}
