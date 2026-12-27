@@ -80,6 +80,14 @@ describe('renderSection', () => {
     expect(section).toContain('### Exposed\n\n| Name | Type |\n| --- | --- |\n| `open` | `boolean` |')
   })
 
+  it('keeps a backslash in every cell, and a pipe after one in its cell', () => {
+    const prop = { name: 'path', type: String.raw`'\n' | '\|'`, default: String.raw`'C:\'`, required: false, description: String.raw`A path, C:\new, or \| as it is, or ${'`\\d|x`'}.` }
+    const section = renderSection({ props: [prop], events: [], exposed: [] }, [{ name: 'default', props: [String.raw`C:\new`], description: String.raw`C:\new` }])
+    // A code span shows a backslash as it is. Outside one, it is escaped.
+    expect(section).toContain(String.raw`| ${'`'}'\n' \| '\\\|'${'`'} | ${'`'}'C:\'${'`'} | No | A path, C:\\new, or \\\| as it is, or ${'`\\d\\|x`'}. |`)
+    expect(section).toContain(String.raw`| ${'`default`'} | C:\\new | C:\\new |`)
+  })
+
   it('leaves out the tables that are empty, and Exposed unless the component declares it', () => {
     const section = renderSection({ ...meta, events: [] }, [])
     expect(section).toContain('### Props')

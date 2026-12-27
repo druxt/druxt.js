@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join, posix, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import GithubSlugger from 'github-slugger'
+import { cell } from './markdown.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -12,8 +13,25 @@ const write = (out, rel, content) => {
   return rel
 }
 
-// Pipes would end a table cell.
-const cell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()
+/**
+ * Renders a package's section of the package list.
+ *
+ * The site reads a module's id from each heading's slug, so `## druxt-core` becomes `core`, as docgen's `## druxt-core` did.
+ *
+ * @param {object} info - The package's `package.json`, with its directory name as `dir`.
+ * @returns {string} The section's Markdown.
+ */
+export const packageSection = (info) => {
+  const changelog = existsSync(join(root, 'packages', info.dir, 'CHANGELOG.md')) ? ` ([release notes](/api/packages/${info.dir}/CHANGELOG))` : ''
+  return `## druxt-${info.dir}
+
+Version: ${cell(info.version)}${changelog}
+
+${cell(info.description)}
+
+[${info.name}](/modules/${info.dir}) | [API reference](/api/packages/${info.dir}/)
+`
+}
 
 /**
  * Writes `api/README.md`, `modules/<pkg>/README.md`, each package's `CHANGELOG.md` and `how-to/contributing.md`.
@@ -30,18 +48,7 @@ export async function renderPages({ out, ref, packages }) {
     .map((dir) => ({ dir, ...JSON.parse(readFileSync(join(root, 'packages', dir, 'package.json'), 'utf8')) }))
     .sort((a, b) => (a.name < b.name ? -1 : 1))
 
-  // The site reads a module's id from each heading's slug, so `## druxt-core` becomes `core`, as docgen's `## druxt-core` did.
-  const sections = infos.map((info) => {
-    const changelog = existsSync(join(root, 'packages', info.dir, 'CHANGELOG.md')) ? ` ([release notes](/api/packages/${info.dir}/CHANGELOG))` : ''
-    return `## druxt-${info.dir}
-
-Version: ${cell(info.version)}${changelog}
-
-${cell(info.description)}
-
-[${info.name}](/modules/${info.dir}) | [API reference](/api/packages/${info.dir}/)
-`
-  })
+  const sections = infos.map(packageSection)
   written.push(write(out, 'api/README.md', `---
 title: Packages
 ---

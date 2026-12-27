@@ -90,31 +90,97 @@ function members(object, resolve, depth = 0) {
 }
 
 /**
- * The contract a component's `setup` passes to `useDruxtModule(props, contract)`:
- * an inline object literal, or a variable holding one.
+ * The declarations directly in a function's body, by name.
+ *
+ * @param {ts.Node} fn - The function.
+ * @returns {Map<string, ts.VariableDeclaration>} Its variables.
+ */
+function locals(fn) {
+  const map = new Map()
+  for (const statement of fn.body && ts.isBlock(fn.body) ? fn.body.statements : []) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declaration of statement.declarationList.declarations) if (ts.isIdentifier(declaration.name)) map.set(declaration.name.text, declaration)
+  }
+  return map
+}
+
+/** What a function returns at its end: an arrow's expression, or its last `return`. */
+function returned(fn) {
+  if (!fn.body) return undefined
+  if (!ts.isBlock(fn.body)) return unwrap(fn.body)
+  return unwrap(fn.body.statements.filter(ts.isReturnStatement).at(-1)?.expression)
+}
+
+/**
+ * The members of a contract, with each `...spread` replaced by the members it adds.
+ *
+ * A contract is an object literal, a name for one, or a call of a function that returns one, such as
+ * `entityContract({ props })`. A function that returns the contract it was given with more hooks is followed too.
+ *
+ * @param {ts.Expression} expression - The contract.
+ * @param {object} scope - Where its names are declared.
+ * @param {Map<string, ts.VariableDeclaration>} scope.declared - The variables of the function it is in.
+ * @param {Map<string, Function>} scope.given - What gives the members of each parameter of that function.
+ * @param {Function} scope.resolve - Finds what a name outside the function stands for.
+ * @param {number} depth - How many contracts deep this is, against cycles.
+ * @returns {{ name: string, node: ts.Node }[]} The members, by name.
+ */
+function contractMembers(expression, scope, depth = 0) {
+  const e = unwrap(expression)
+  if (!e || depth > 9) return []
+  if (ts.isObjectLiteralExpression(e)) {
+    return e.properties.flatMap((property) => {
+      if (ts.isSpreadAssignment(property)) return contractMembers(property.expression, scope, depth + 1)
+      const name = memberName(property)
+      if (!name) return []
+      // `{ componentOptions }`: the JSDoc is on the declaration it is short for.
+      const declaration = ts.isShorthandPropertyAssignment(property) && scope.declared.get(name)
+      return [{ name, node: declaration ? declaration.parent.parent : property }]
+    })
+  }
+  if (ts.isIdentifier(e)) {
+    const given = scope.given.get(e.text)
+    if (given) return given(depth + 1)
+    const initializer = scope.declared.get(e.text)?.initializer
+    return contractMembers(initializer || scope.resolve(e.text), scope, depth + 1)
+  }
+  const found = ts.isCallExpression(e) && ts.isIdentifier(e.expression) && scope.resolve(e.expression.text, 'function')
+  if (!found) return []
+  const { fn, resolve } = found
+  const given = new Map(fn.parameters.flatMap((parameter, i) => (ts.isIdentifier(parameter.name) && e.arguments[i]
+    ? [[parameter.name.text, (deeper) => contractMembers(e.arguments[i], scope, deeper)]]
+    : [])))
+  return contractMembers(returned(fn), { declared: locals(fn), given, resolve }, depth + 1)
+}
+
+/**
+ * The contract a component's `setup` passes to `useDruxtModule(props, contract)`.
  *
  * @param {ts.Node} setup - The `setup` method or property.
- * @param {(name: string) => ts.ObjectLiteralExpression | undefined} resolve - Finds an object outside `setup`.
- * @returns {{ object: ts.ObjectLiteralExpression, owner: ts.Node } | undefined} The contract and the node its JSDoc sits on.
+ * @param {Function} resolve - Finds what a name outside `setup` stands for.
+ * @returns {{ hooks: { name: string, node: ts.Node }[], owner: ts.Node } | undefined} The contract's members, and the node its JSDoc sits on.
  */
 function setupContract(setup, resolve) {
   let call
-  const declarations = new Map()
+  const declared = new Map()
   const visit = (node) => {
     if (ts.isCallExpression(node) && node.expression.getText() === 'useDruxtModule' && node.arguments.length > 1) call ??= node
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isObjectLiteralExpression(unwrap(node.initializer))) declarations.set(node.name.text, node)
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) declared.set(node.name.text, node)
     ts.forEachChild(node, visit)
   }
   visit(setup)
   if (!call) return undefined
   const argument = unwrap(call.arguments[1])
-  if (ts.isObjectLiteralExpression(argument)) return { object: argument, owner: argument }
-  if (!ts.isIdentifier(argument)) return undefined
-  const local = declarations.get(argument.text)
-  // The JSDoc of `const contract = {...}` sits on its statement.
-  if (local) return { object: unwrap(local.initializer), owner: local.parent.parent }
-  const outer = resolve(argument.text)
-  return outer ? { object: outer, owner: outer } : undefined
+  const hooks = contractMembers(argument, { declared, given: new Map(), resolve })
+  if (!hooks.length) return undefined
+  if (ts.isIdentifier(argument)) {
+    // The JSDoc of `const contract = {...}` sits on its statement.
+    const local = declared.get(argument.text)
+    return { hooks, owner: local ? local.parent.parent : resolve(argument.text) || argument }
+  }
+  // The JSDoc of `viewsContract({ props })` is the function's.
+  const made = ts.isCallExpression(argument) && ts.isIdentifier(argument.expression) && resolve(argument.expression.text, 'function')
+  return { hooks, owner: made ? made.owner : argument }
 }
 
 /**
@@ -124,7 +190,7 @@ function setupContract(setup, resolve) {
  * @param {ts.ObjectLiteralExpression} object - Its options.
  * @param {ts.Node} owner - The node its own JSDoc sits on.
  * @param {string} pkg - The package.
- * @param {(name: string) => ts.ObjectLiteralExpression | undefined} resolve - Finds the object an identifier names.
+ * @param {Function} resolve - Finds the object an identifier names, or with `'function'`, the function.
  */
 function componentEntries(name, object, owner, pkg, resolve) {
   // What it inherits from: `extends` and `mixins`, by identifier.
@@ -141,7 +207,9 @@ function componentEntries(name, object, owner, pkg, resolve) {
   for (const property of object.properties) {
     const group = memberName(property)
     if (!group) continue
-    const value = ts.isPropertyAssignment(property) ? property.initializer : undefined
+    const initializer = ts.isPropertyAssignment(property) ? property.initializer : undefined
+    // `props: druxtRouterProps` is the props object it names.
+    const value = initializer && ts.isIdentifier(initializer) ? resolve(initializer.text) : initializer
     if (COMPONENT_GROUPS.includes(group) || group === 'mixins' || group === 'extends') {
       entries.push({ package: pkg, id: `${name}.${group}`, ...doc(property) })
     }
@@ -155,7 +223,7 @@ function componentEntries(name, object, owner, pkg, resolve) {
     const contract = group === 'setup' && setupContract(property, resolve)
     if (contract) {
       entries.push({ package: pkg, id: `${name}.druxt`, ...doc(contract.owner) })
-      for (const member of members(contract.object, resolve)) entries.push({ package: pkg, id: `${name}.druxt.${member.name}`, ...doc(member.node) })
+      for (const member of contract.hooks) entries.push({ package: pkg, id: `${name}.druxt.${member.name}`, ...doc(member.node) })
     }
   }
   return entries
@@ -311,46 +379,79 @@ function objects(source) {
 }
 
 /**
- * Finds the object literal a package declares under a name, in any of its files.
+ * The top-level functions a file declares, by name, each with the node its JSDoc sits on.
+ *
+ * @param {ts.SourceFile} source - The file.
+ * @returns {Map<string, { fn: ts.Node, owner: ts.Node }>} The functions.
+ */
+function functions(source) {
+  const map = new Map()
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) map.set(statement.name.text, { fn: statement, owner: statement })
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declaration of statement.declarationList.declarations) {
+      const fn = unwrap(declaration.initializer)
+      if (ts.isIdentifier(declaration.name) && fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn))) map.set(declaration.name.text, { fn, owner: statement })
+    }
+  }
+  return map
+}
+
+/**
+ * What a file declares under a name: an object literal, or a function with the resolver of its own file.
+ *
+ * @param {ts.SourceFile} source - The file.
+ * @param {string} pkg - Its package.
+ * @param {string} root - The repository root.
+ * @param {string} name - The name.
+ * @param {'object' | 'function'} kind - What to find.
+ */
+function declaredIn(source, pkg, root, name, kind) {
+  if (kind === 'object') return objects(source).get(name)
+  const found = functions(source).get(name)
+  return found && { ...found, resolve: resolver(source, pkg, root) }
+}
+
+/**
+ * Finds what a package declares under a name, in any of its files.
  *
  * @param {string} root - The repository root.
  * @param {string} pkg - The package directory.
  * @param {string} name - The name.
- * @returns {ts.ObjectLiteralExpression | undefined} The object.
+ * @param {'object' | 'function'} kind - What to find.
  */
-function packageObject(root, pkg, name) {
+function packageDeclaration(root, pkg, name, kind) {
   const dir = path.join(root, 'packages', pkg, 'src')
   if (!existsSync(dir)) return undefined
   for (const file of files(dir)) {
-    const object = objects(parse(file).source).get(name)
-    if (object) return object
+    const found = declaredIn(parse(file).source, pkg, root, name, kind)
+    if (found) return found
   }
   return undefined
 }
 
 /**
- * Resolves an identifier in a file to the object literal it names: declared
- * in the file, imported from `@druxt/<package>`, or else in its own package.
+ * Resolves an identifier in a file to the object literal it names, or to the function: declared in the file,
+ * imported from `@druxt/<package>`, or else in its own package.
  *
  * @param {ts.SourceFile} source - The file.
  * @param {string} pkg - Its package.
  * @param {string} [root] - The repository root.
- * @returns {(name: string) => ts.ObjectLiteralExpression | undefined} The resolver.
+ * @returns {Function} The resolver. It takes the name, and `'function'` to find a function in place of an object.
  */
 function resolver(source, pkg, root) {
-  const local = objects(source)
-  return (name) => {
-    if (local.has(name)) return local.get(name)
-    if (!root) return undefined
+  return (name, kind = 'object') => {
+    const local = declaredIn(source, pkg, root, name, kind)
+    if (local || !root) return local
     for (const statement of source.statements) {
       const bindings = ts.isImportDeclaration(statement) && statement.importClause?.namedBindings
       if (!bindings || !ts.isNamedImports(bindings)) continue
       const element = bindings.elements.find((e) => e.name.text === name)
       if (!element) continue
       const from = statement.moduleSpecifier.text.match(/^@druxt\/([\w-]+)/)
-      return packageObject(root, from ? from[1] : pkg, (element.propertyName || element.name).text)
+      return packageDeclaration(root, from ? from[1] : pkg, (element.propertyName || element.name).text, kind)
     }
-    return packageObject(root, pkg, name)
+    return packageDeclaration(root, pkg, name, kind)
   }
 }
 

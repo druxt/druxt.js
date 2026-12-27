@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DRUXT_REMOVED } from '../../packages/compat/src/removed'
-import { readDeprecations, renderDeprecations } from '../../scripts/docs/deprecations.mjs'
+import { readDeprecations, renderDeprecations, renderPage } from '../../scripts/docs/deprecations.mjs'
 
 let out = ''
 let pages: string[] = []
@@ -14,6 +14,14 @@ beforeAll(async () => {
 afterAll(() => rmSync(out, { recursive: true, force: true }))
 
 const data = (pkg: string) => JSON.parse(readFileSync(join(out, 'modules', pkg, '.deprecations.json'), 'utf8'))
+
+describe('a cell of the deprecations page', () => {
+  it('keeps a backslash, and a pipe after one', () => {
+    const entry = { id: 'druxt-d1', code: 'DRUXT_D1', subject: String.raw`C:\old`, since: '2.0.0', removal: null, message: null, replacement: String.raw`use C:\new, \| or ${'`\\d|x`'}`, description: null }
+    const text = renderPage({ package: '@druxt/core', deprecations: [entry], removed: [] })
+    expect(text).toContain(String.raw`| [C:\\old](#druxt-d1) | ${'`2.0.0`'} | Not decided | use C:\\new, \\\| or ${'`\\d\\|x`'} |`)
+  })
+})
 
 // The shape is shared with Druxt 0.x, so druxtjs.org renders both lines with one component.
 describe('the deprecations data', () => {

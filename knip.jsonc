@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": [
-    // 1.x examples, run on the 1.x line. The druxt-entity example is 2.x code, and is checked.
+    // The 1.x examples, and druxt-site, whose theme and pages are 1.x files. The druxt-entity example is checked.
     "examples/**",
     "!examples/druxt-entity/**",
     "test/__fixtures__/**",
@@ -19,8 +19,6 @@
         // The component tests' Nuxt app.
         "test/nuxt/app/app.vue",
         "test/nuxt/setup.ts",
-        // Run by the test:nuxt-floor CI job.
-        "scripts/nuxt-floor.mjs",
         // Run by hand, each as its own header says.
         "scripts/bench/*.mjs",
       ],
@@ -96,8 +94,6 @@
   "ignoreUnresolved": ["#app", "#imports", "#build/.*", "#druxt/.*"],
   // A helper a script exports and also calls itself, for its tests' sake.
   "ignoreExportsUsedInFile": true,
-  // The workflows are 1.x's; 2.0.x runs on GitLab CI alone for now.
-  "github-actions": false,
   // `npx promptfoo eval -c promptfooconfig.yaml`, read as two binaries.
   "ignoreBinaries": ["promptfooconfig.yaml"],
 }

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { parse } from '@vue/compiler-sfc'
 import { createChecker } from 'vue-component-meta'
 import { frontmatter } from './frontmatter.mjs'
+import { cell, codeCell } from './markdown.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -18,10 +19,6 @@ The renderable surface of every Druxt module, one entry per component.
 [Modules](/modules) documents the packages these ship in; the linked
 reference pages carry the full props, slots and examples.
 `
-
-// A table cell: one line, with the pipes escaped.
-const cell = (text) => String(text ?? '').replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim()
-const code = (text) => (text ? `\`${cell(text).replace(/`/g, "'")}\`` : '')
 
 const table = (head, rows) => rows.length
   ? [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((row) => `| ${row.join(' | ')} |`), ''].join('\n')
@@ -98,10 +95,10 @@ export function renderSection(meta, slots, exposes = false) {
   const props = meta.props.filter((prop) => !prop.global)
   const tables = [
       ['Props', table(['Name', 'Type', 'Default', 'Required', 'Description'],
-        props.map((prop) => [code(prop.name), code(prop.type), code(prop.default), prop.required ? 'Yes' : 'No', cell(prop.description)]))],
-      ['Events', table(['Name', 'Payload'], meta.events.map((event) => [code(event.name), code(event.type)]))],
-      ['Slots', table(['Name', 'Slot props', 'Description'], slots.map((slot) => [code(slot.name), cell(slot.props.join(', ')), cell(slot.description)]))],
-      ['Exposed', table(['Name', 'Type'], (exposes ? meta.exposed : []).map((value) => [code(value.name), code(value.type)]))],
+        props.map((prop) => [codeCell(prop.name), codeCell(prop.type), codeCell(prop.default), prop.required ? 'Yes' : 'No', cell(prop.description)]))],
+      ['Events', table(['Name', 'Payload'], meta.events.map((event) => [codeCell(event.name), codeCell(event.type)]))],
+      ['Slots', table(['Name', 'Slot props', 'Description'], slots.map((slot) => [codeCell(slot.name), cell(slot.props.join(', ')), cell(slot.description)]))],
+      ['Exposed', table(['Name', 'Type'], (exposes ? meta.exposed : []).map((value) => [codeCell(value.name), codeCell(value.type)]))],
   ].filter(([, rows]) => rows).map(([heading, rows]) => `### ${heading}\n\n${rows}`)
   return tables.length ? `## Component\n\n${tables.join('\n')}`.trimEnd() + '\n' : ''
 }

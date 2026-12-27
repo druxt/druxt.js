@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createJiti } from 'jiti'
+import { cell } from './markdown.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const jiti = createJiti(import.meta.url)
@@ -26,9 +27,6 @@ const write = (out, rel, content) => {
   writeFileSync(join(out, rel), content)
   return rel
 }
-
-// Pipes would end a table cell.
-const cell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()
 
 // A code as the slug that anchors its entry: lower-case letters, digits and hyphens.
 const idOf = (code) => code.toLowerCase().replace(/[^a-z0-9]+/g, '-')
@@ -88,7 +86,13 @@ export async function readDeprecations(pkg) {
 
 const table = (head, rows) => [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((row) => `| ${row.map(cell).join(' | ')} |`)].join('\n')
 
-const page = (doc) => {
+/**
+ * Renders a package's deprecations page.
+ *
+ * @param {object} doc - The package's document, as `readDeprecations()` gives it.
+ * @returns {string} The page's Markdown.
+ */
+export const renderPage = (doc) => {
   // The title is quoted: a scoped package's name starts with `@`, which YAML reserves.
   const parts = [`---
 title: '${doc.package} deprecations'
@@ -124,7 +128,7 @@ export async function renderDeprecations({ out, packages }) {
   for (const pkg of packages) {
     const doc = await readDeprecations(pkg)
     write(out, `modules/${pkg}/${DEPRECATIONS_FILE}`, `${JSON.stringify(doc, null, 2)}\n`)
-    if (doc.deprecations.length || doc.removed.length) written.push(write(out, `modules/${pkg}/deprecations.md`, page(doc)))
+    if (doc.deprecations.length || doc.removed.length) written.push(write(out, `modules/${pkg}/deprecations.md`, renderPage(doc)))
   }
   return written
 }

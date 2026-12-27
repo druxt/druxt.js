@@ -40,6 +40,21 @@ describe('sourceEntries', () => {
     expect(entry('core', 'DruxtInline.druxt.componentOptions')).toMatchObject({ description: true })
   })
 
+  it('reads a contract another file\'s function returns, with the hooks added to it', () => {
+    expect(entry('core', 'DruxtFactory.druxt')).toMatchObject({ description: true })
+    // From the function, in an object literal and in a constant it returns by its short name.
+    expect(entry('core', 'DruxtFactory.druxt.fetchData')).toMatchObject({ description: true, params: 1, describedParams: 1 })
+    expect(entry('core', 'DruxtFactory.druxt.componentOptions')).toMatchObject({ description: true })
+    // From the function that returns the contract it is given with more hooks.
+    expect(entry('core', 'DruxtFactory.druxt.slots')).toMatchObject({ description: true })
+    // From the component.
+    expect(entry('core', 'DruxtFactory.druxt.wrapperAttrs')).toMatchObject({ description: true })
+  })
+
+  it('reads the props object a component names as its props', () => {
+    expect(entry('core', 'DruxtFactory.props.langcode')).toMatchObject({ description: true })
+  })
+
   it('reads a Pinia store\'s state, getters and actions', () => {
     expect(entry('router', 'useDruxtRouterStore')).toMatchObject({ description: true })
     expect(entry('router', 'useDruxtRouterStore.state')).toMatchObject({ description: true })

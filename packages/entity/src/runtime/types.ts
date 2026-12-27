@@ -65,6 +65,12 @@ export interface DruxtEntityQuerySettings {
  *     },
  *   },
  * })
+ *
+ * @example <caption>A wrapper component's settings</caption> @lang vue
+ * <script setup lang="ts">
+ * defineOptions({ druxt: { query: { fields: ['title', 'path'], include: ['uid'] } } })
+ * defineProps(druxtEntityProps)
+ * </script>
  */
 export interface DruxtEntitySettings {
   /** Entity query settings. */
