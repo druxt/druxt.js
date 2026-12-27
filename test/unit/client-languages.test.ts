@@ -8,6 +8,7 @@ import {
   prefixOf,
   prefixSpellings,
   samePrefix,
+  servedLangcode,
   underPrefix,
   withoutPrefix,
 } from '../../packages/client/src'
@@ -192,3 +193,37 @@ describe('withoutPrefix(), a path without the prefix it starts with', () => {
     expect(withoutPrefix('/recipes')).toBe('/recipes')
   })
 })
+
+// The language of a page is the one served at its URL. A read with no page, and a page in the default language, take
+// no langcode, and go to the default language.
+describe('servedLangcode(), the language served at a path when it is not the default language', () => {
+  const site = { prefixes: { en: '', es: 'spanish', fr: 'fr' }, defaultLangcode: 'es' }
+
+  it('gives the language served with no prefix for an unprefixed path, when the default language has a prefix', () => {
+    expect(servedLangcode('/how-to/troubleshooting', site)).toBe('en')
+    expect(servedLangcode('/', site)).toBe('en')
+    expect(servedLangcode('/fr/node/48', site)).toBe('fr')
+  })
+
+  it('gives none for a path in the default language', () => {
+    expect(servedLangcode('/spanish/node/48', site)).toBeUndefined()
+    expect(servedLangcode('/spanish', site)).toBeUndefined()
+  })
+
+  it('gives none for an unprefixed path when every language has a prefix, which is then the default language\'s', () => {
+    expect(servedLangcode('/how-to', { prefixes: { en: 'english', es: 'spanish' }, defaultLangcode: 'en' })).toBeUndefined()
+    expect(servedLangcode('/english/how-to', { prefixes: { en: 'english', es: 'spanish' }, defaultLangcode: 'en' })).toBeUndefined()
+    expect(servedLangcode('/spanish/how-to', { prefixes: { en: 'english', es: 'spanish' }, defaultLangcode: 'en' })).toBe('es')
+  })
+
+  it('gives none for an unprefixed path when the default language is the one served with no prefix', () => {
+    expect(servedLangcode('/how-to', { prefixes: { en: '', es: 'spanish' }, defaultLangcode: 'en' })).toBeUndefined()
+    expect(servedLangcode('/how-to', { prefixes: { en: '', es: 'spanish' } })).toBeUndefined()
+    expect(servedLangcode('/spanish/how-to', { prefixes: { en: '', es: 'spanish' } })).toBe('es')
+  })
+
+  it('gives none without a map', () => {
+    expect(servedLangcode('/es/how-to', {})).toBeUndefined()
+  })
+})
+

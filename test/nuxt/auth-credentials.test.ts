@@ -213,6 +213,30 @@ describe('useDruxtAuth().handleCallback(), after a sign-in that opened a Drupal 
     expect(reload).not.toHaveBeenCalled()
   })
 
+  // Simple OAuth answers the authorize step this way when the visitor's role may not grant codes, or the visitor denied.
+  it('ends the Drupal session when Drupal sends the visitor back with an error, and says that Drupal refused', async () => {
+    const { asked, calls } = serve()
+    useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL
+    startFlow({ session: true })
+    const auth = await composable()
+    const refused = auth.handleCallback({ state: 'expected-state', error: 'access_denied', error_description: 'The resource owner or authorization server denied the request.' })
+    await expect(refused).rejects.toThrow('Drupal refused the sign-in: The resource owner or authorization server denied the request.')
+    await expect(refused).rejects.toMatchObject({ error: 'access_denied' })
+    await expect(refused).rejects.not.toMatchObject({ name: 'DruxtAuthCallbackRefused' })
+    expect(asked(LOGOUT_URL)).toHaveLength(1)
+    expect(calls.filter((call) => call.url.endsWith('/oauth/token'))).toEqual([])
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('ends no session for an error on a callback this browser did not start', async () => {
+    const { asked } = serve()
+    useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL
+    startFlow({ session: true })
+    const auth = await composable()
+    await expect(auth.handleCallback({ state: 'another-state', error: 'access_denied' })).rejects.toMatchObject({ name: 'DruxtAuthCallbackRefused' })
+    expect(asked(LOGOUT_URL)).toEqual([])
+  })
+
   it('asks the sign-out route nothing for a sign-in made on Drupal\'s own page', async () => {
     const { asked } = serve(undefined, refusing)
     useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL

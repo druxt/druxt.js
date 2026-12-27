@@ -313,6 +313,42 @@ describe('DruxtSchema under a language prefix', () => {
   })
 })
 
+// 1.x's labels.test, "the labels of a language without a prefix, when the default language has one": with Spanish the
+// default under /es, English, served with no prefix, read its own labels unprefixed. The default language read none.
+describe('DruxtSchema.getSchemaById(), for a language served with no prefix that is not the default', () => {
+  it('reads that language unprefixed, and the default language under its own prefix', async () => {
+    const q = (params: Record<string, string>) => new URLSearchParams(params).toString()
+    const field = (label: string, description: string | null) => ({ data: [
+      { type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_preparation_time', label, description, settings: {} } },
+      { type: 'field_config--field_config', id: 'f2', attributes: { field_name: 'field_difficulty', label: 'Difficulty', description: null, settings: {} } },
+    ] })
+    const content = { field_preparation_time: { type: 'number_integer', label: 'above', weight: 0, settings: {} }, field_difficulty: { type: 'string', label: 'above', weight: 1, settings: {} } }
+    const recipe = { ...display('node', 'recipe', 'default', true), attributes: { ...display('node', 'recipe', 'default', true).attributes, content } }
+    const routes = (prefix: string, label: string, description: string | null) => ({
+      [`GET ${prefix}/jsonapi`]: index(prefix, ['node--recipe', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+      [`GET ${prefix}/jsonapi/entity_view_display/entity_view_display?` + q({ sort: 'drupal_internal__id' })]: displays('view', [recipe]),
+      [`GET ${prefix}/jsonapi/entity_view_display/entity_view_display?` + q({ 'filter[drupal_internal__id]': 'node.recipe.default' })]: displays('view', [recipe]),
+      [`GET ${prefix}/jsonapi/field_config/field_config?` + q({ 'filter[entity_type]': 'node', 'filter[bundle]': 'recipe' })]: field(label, description),
+    })
+    const { fetch, calls } = drupal({ ...routes('', 'Preparation time', 'Minutes to prepare'), ...routes('/es', 'Tiempo de preparación', 'Minutes to prepare') })
+    const druxtSchema = new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {}, prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' }) })
+    const label = (schema: unknown, id: string) => (schema as { fields: Array<{ id: string, label: { text: string }, description?: string | null }> }).fields.find((f) => f.id === id)
+    const ID = 'node--recipe--default--view'
+
+    const english = await druxtSchema.getSchemaById(ID, { langcode: 'en' })
+    expect(label(english, 'field_preparation_time')).toMatchObject({ label: { text: 'Preparation time' }, description: 'Minutes to prepare' })
+    expect(label(english, 'field_difficulty')).toMatchObject({ label: { text: 'Difficulty' } })
+    expect(requested(calls).filter((r) => r.startsWith('GET /es/'))).toEqual([])
+
+    // The default language reads under its own prefix, asked by its langcode or with none, and never unprefixed.
+    calls.length = 0
+    expect(label(await druxtSchema.getSchemaById(ID, { langcode: 'es' }), 'field_preparation_time')).toMatchObject({ label: { text: 'Tiempo de preparación' } })
+    expect(label(await druxtSchema.getSchemaById(ID), 'field_preparation_time')).toMatchObject({ label: { text: 'Tiempo de preparación' } })
+    expect(requested(calls).length).toBeGreaterThan(0)
+    expect(requested(calls).filter((r) => !r.startsWith('GET /es/'))).toEqual([])
+  })
+})
+
 describe('revive()', () => {
   it('rebuilds a serialized RegExp, and leaves a plain string alone', () => {
     const round = revive(String(/^node--.*--teaser/i))

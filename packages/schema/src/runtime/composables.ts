@@ -1,7 +1,7 @@
 import { computed, ref, toValue } from 'vue'
 import type { MaybeRefOrGetter, Ref } from 'vue'
-import { useAsyncData, useNuxtApp, useRoute } from '#imports'
-import { useDruxtLanguages } from '@druxt/core/runtime'
+import { useAsyncData, useNuxtApp } from '#imports'
+import { useDruxtLanguages, useDruxtPageLangcode } from '@druxt/core/runtime'
 import { schemaIdFor } from './utils/schemaId'
 import { useDruxtSchemaStore } from './store'
 import type { Schema, SchemaContext } from './types'
@@ -23,18 +23,20 @@ import type { Schema, SchemaContext } from './types'
  * </script>
  */
 export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { schema: Ref<Schema | undefined>, pending: Ref<boolean>, refresh: () => Promise<void> } => {
-  const route = useRoute()
   const id = computed(() => schemaIdFor(toValue(context)) || '')
-  const { languages } = useDruxtLanguages()
+  const { languages, defaultLangcode } = useDruxtLanguages()
 
-  // The schema is the language's own, under the context's prefix, the context's langcode or the URL's.
+  // The schema is the language's own, under the context's prefix, the context's langcode or the URL's. With none, it
+  // is the default language's.
   //
   // Schemas are keyed by URL prefix, and Drupal may set a prefix that is not the langcode. So a langcode, the
-  // context's or the route's, is mapped to its language's prefix.
+  // context's, the route's or the default one, is mapped to its language's prefix. The empty prefix is the language
+  // served with none.
+  const page = useDruxtPageLangcode()
   const prefix = computed(() => {
     const given = toValue(context).prefix
     if (given !== undefined) return given
-    const langcode = toValue(context).langcode || (route.meta.langcode as string | undefined)
+    const langcode = toValue(context).langcode || page.value || defaultLangcode.value
     if (!langcode) return ''
     return languages.value.find((language) => language.langcode === langcode)?.prefix ?? langcode
   })

@@ -334,14 +334,17 @@ class DruxtSchema {
    */
   async getSchemaById(id: string, options: { langcode?: string } = {}): Promise<SchemaData | undefined> {
     if (options.langcode) {
+      // Both are compared as the client reads them. This generator's empty prefix is the default language's, and a
+      // language served with no prefix reads at the empty prefix too, though it is not the default language.
       const prefix = this.druxt.urlPrefix(options.langcode)
-      if (prefix !== this.prefix) {
-        // One generator for each prefix, so its displays are read once.
+      if (prefix !== this.druxt.urlPrefix(this.prefix)) {
+        // One generator for each prefix, so its displays are read once. It is given the langcode, which the client
+        // reads under the language's prefix, the empty one included.
         const generators = languageGenerators.get(this) || new Map<string, DruxtSchema>()
         languageGenerators.set(this, generators)
         let other = generators.get(prefix)
         if (!other) {
-          other = new DruxtSchema(this.druxt.options.baseUrl!, { ...this.options, druxtClient: this.druxt, prefix })
+          other = new DruxtSchema(this.druxt.options.baseUrl!, { ...this.options, druxtClient: this.druxt, prefix: options.langcode })
           generators.set(prefix, other)
         }
         return other.getSchemaById(id)

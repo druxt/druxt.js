@@ -1,8 +1,8 @@
 import { computed, inject, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
-import { useAsyncData, useRoute } from '#imports'
+import { useAsyncData } from '#imports'
 import type { JsonApiError, JsonApiResource, JsonApiResourceIdentifier } from '@druxt/client'
-import { useDruxtModuleContext } from '@druxt/core/runtime'
+import { useDruxtModuleContext, useDruxtPageLangcode } from '@druxt/core/runtime'
 import { useDruxtSettings } from '@druxt/core/settings'
 import { useDruxtStore } from '@druxt/core/store'
 import { useDruxtSchemaStore } from '@druxt/schema/runtime'
@@ -175,11 +175,10 @@ const useStandaloneField = (props: DruxtFieldWrapperProps): UseDruxtField => {
   // These are the checks a standalone DruxtField makes of the same props. A field loaded this way renders in a view
   // only.
   isStandalone(props)
-  const route = useRoute()
   const settings = useDruxtSettings()
   const schemaStore = useDruxtSchemaStore()
   const store = useDruxtStore()
-  const lang = computed(() => props.langcode || (route.meta.langcode as string | undefined))
+  const lang = useDruxtPageLangcode(() => props.langcode)
   // Keyed by every input, so two fields of one entity keep their own data while they share the store.
   const key = () => `druxt:useDruxtField:${lang.value ?? ''}:${JSON.stringify([props.type, props.uuid, props.field, props.mode, props.schemaType, props.display])}`
   const formatters = () => (settings.entity as Partial<DruxtEntitySettings> | undefined)?.formatters

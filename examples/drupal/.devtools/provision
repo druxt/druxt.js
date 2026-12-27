@@ -12,7 +12,8 @@
  * ships its own demo content, and this script only layers on:
  *
  * - the Druxt module stack and everything the frontend examples need
- *   (permissions, the body field on Basic pages, the OAuth consumer) via
+ *   (permissions, the body field on Basic pages, the OAuth consumer with the
+ *   code, password and refresh token grants, an account for tests) via
  *   the druxt_examples recipe — see recipes/druxt_examples/recipe.yml and
  *   modules/druxt_examples/,
  * - the Simple OAuth keypair, generated here rather than committed (the
@@ -115,6 +116,27 @@ else {
 TASK('Applying the druxt_examples recipe.');
 drush('recipe %s --yes', __DIR__ . '/../recipes/druxt_examples');
 PASS('Druxt stack, resource permissions, page body field, image styles and OAuth consumer in place.');
+
+// The sign-in the druxt.js tests run against a real Drupal: Simple OAuth's
+// password grant, the Consumer's grants, the code grant permission and the
+// test account. Read back, so a recipe that stopped applying one of them
+// fails here, not as a refused sign-in in a test.
+TASK('Checking the sign-in setup.');
+$sign_in = json_decode((string) file_get_contents(__DIR__ . '/../modules/druxt_examples/druxt_examples.sign-in.json'), TRUE, 512, JSON_THROW_ON_ERROR);
+$check = trim((string) drush('php-eval %s', sprintf(<<<'PHP'
+$problems = [];
+if (!\Drupal::moduleHandler()->moduleExists('simple_oauth_password_grant')) $problems[] = 'simple_oauth_password_grant is not enabled';
+$consumer = current(\Drupal::entityTypeManager()->getStorage('consumer')->loadByProperties(['client_id' => %s]));
+$grants = $consumer ? array_column($consumer->get('grant_types')->getValue(), 'value') : [];
+foreach (['authorization_code', 'password', 'refresh_token'] as $grant) if (!in_array($grant, $grants, TRUE)) $problems[] = "the Consumer lacks the $grant grant";
+if (!\Drupal\user\Entity\Role::load('authenticated')->hasPermission('grant simple_oauth codes')) $problems[] = 'the authenticated role lacks grant simple_oauth codes';
+if (!\Drupal::service('user.auth')->authenticate(%s, %s)) $problems[] = 'the test account does not sign in';
+print $problems ? implode('; ', $problems) : 'ok';
+PHP, var_export($sign_in['clientId'], TRUE), var_export($sign_in['user']['name'], TRUE), var_export($sign_in['user']['pass'], TRUE))));
+if ($check !== 'ok') {
+  FAIL('The sign-in setup is incomplete: %s.', $check);
+}
+PASS('Password grant on, the Consumer has the code, password and refresh token grants, authenticated may grant codes, and the test account signs in.');
 
 // The examples link derivative paths without an itok token; only a file
 // that already exists is served that way (see image-derivatives.php).
