@@ -39,7 +39,10 @@ export interface CallbackRoute {
 }
 
 /**
- * Whether a page load is Drupal's return to a callback page of the site's own, with a code to exchange.
+ * Whether a page load is Drupal's return to a callback page of the site's own, to finish the sign-in with.
+ *
+ * Drupal comes back with a code to exchange, or with an `error` and the sign-in's `state` when it refused. An `error`
+ * with no `state` is not Drupal's: the page may use the name for itself.
  *
  * Druxt's own callback page exchanges the code itself. A site that has a page of its own at the callback path keeps
  * it, and with druxt-auth 0.x the sign-in still finished there, as nuxt/auth exchanged the code for whatever page
@@ -47,11 +50,12 @@ export interface CallbackRoute {
  *
  * @param route - The route the app started on.
  * @param callback - The callback page's path, as the router resolves it.
- * @returns Whether the page is the site's own, at the callback path, and the query has a code.
+ * @returns Whether the page is the site's own, at the callback path, and the query has Drupal's answer.
  *
  * @example @lang ts
  * isSiteCallback({ path: '/callback', name: 'callback', query: { code: 'abc', state: 'xyz' } }, '/callback') // true
  */
 export const isSiteCallback = (route: CallbackRoute, callback: string): boolean => {
-  return route.name !== 'druxt-auth-callback' && trimEndSlashes(route.path) === trimEndSlashes(callback) && typeof route.query.code === 'string' && !!route.query.code
+  const has = (name: string) => typeof route.query[name] === 'string' && !!route.query[name]
+  return route.name !== 'druxt-auth-callback' && trimEndSlashes(route.path) === trimEndSlashes(callback) && (has('code') || (has('error') && has('state')))
 }

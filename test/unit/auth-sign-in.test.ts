@@ -85,10 +85,14 @@ describe('isSiteCallback()', () => {
     expect(isSiteCallback({ path: '/callback', name: 'druxt-auth-callback', query }, '/callback')).toBe(false)
   })
 
-  it('is false for another page, and for a callback with no code, as when Drupal answers with an error', () => {
+  it('is true for Drupal\'s refusal, an error with the sign-in\'s state, for the sign-in to end', () => {
+    expect(isSiteCallback({ path: '/callback', name: 'callback', query: { state: 'the-state', error: 'access_denied' } }, '/callback')).toBe(true)
+  })
+
+  it('is false for another page, and for a query that is no answer of Drupal\'s', () => {
     expect(isSiteCallback({ path: '/account', name: 'account', query }, '/callback')).toBe(false)
     expect(isSiteCallback({ path: '/callback/more', name: 'more', query }, '/callback')).toBe(false)
-    for (const without of [{}, { state: 'the-state', error: 'access_denied' }, { code: '' }, { code: ['a', 'b'] }]) {
+    for (const without of [{}, { state: 'the-state' }, { error: 'the page\'s own' }, { state: 'the-state', error: '' }, { state: '', error: 'access_denied' }, { code: '' }, { code: ['a', 'b'] }]) {
       expect(isSiteCallback({ path: '/callback', name: 'callback', query: without }, '/callback'), JSON.stringify(without)).toBe(false)
     }
   })
