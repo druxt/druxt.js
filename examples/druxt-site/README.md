@@ -1,24 +1,23 @@
 # DruxtSite Example
 
-The DruxtSite module provides an out-of-the-box decoupled Druxt site experience for Nuxt.js.
+The DruxtSite module provides an out-of-the-box decoupled Druxt site experience for Nuxt.
 
-This example demonstrates a full DruxtSite integration with the Druxt demonstration backend. Its example pages each cover one Druxt feature.
+This example is the 1.x druxt-site example on Nuxt 4, through `@druxt/compat`: its theme under `components/druxt`
+and its example pages are the 1.x files, untouched. It demonstrates a full DruxtSite integration with the Druxt
+demonstration backend, including consolidated example pages that were previously standalone projects. It is
+the proof that a 1.x site runs on 2.x with compat in place.
 
 ## Quick start
 
-From the monorepo root:
+From the monorepo root, with the example backend running (see `examples/drupal`):
 
 ```bash
 yarn install
 yarn build          # build all packages
-yarn example:druxt-site
+cd examples/druxt-site && DRUXT_BASE_URL=http://127.0.0.1:8888 npx nuxt dev
 ```
 
-Or from this directory:
-
-```bash
-yarn && yarn dev
-```
+The four-page check against the 1.x suite is `test/standalone/compat-example.test.ts`.
 
 ## Example pages
 
