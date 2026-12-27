@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Nuxt } from 'nuxt/schema'
 import { addDruxtProxy, druxtProxyMethod, druxtProxyRoutes } from '../../packages/core/src/kit'
 import { authProxyPaths } from '../../packages/core/src/utils/auth'
-import { forwardedHeaders, hostname, isDruxtRoute, proxyCookie, proxyLocation, proxyTarget, requestPath, takesNoToken } from '../../packages/core/src/runtime/server/utils/proxy'
+import { forwardedHeaders, hostname, isDruxtRoute, proxyCookie, proxyLocation, proxyTarget, requestPath, sentPath, takesNoToken } from '../../packages/core/src/runtime/server/utils/proxy'
 
 describe('addDruxtProxy()', () => {
   const build = () => ({ options: {} }) as unknown as Nuxt
@@ -47,6 +47,11 @@ describe('authProxyPaths()', () => {
     expect(paths.filter(([path]) => path !== '/oauth/userinfo').every(([path]) => takesNoToken(`${path}?_format=json`))).toBe(true)
     expect(takesNoToken('/oauth/userinfo')).toBe(false)
     expect(takesNoToken('/jsonapi/user/user')).toBe(false)
+  })
+
+  it('gives a path no token when it is one of those routes or below one, and not when it only starts like one', () => {
+    for (const path of ['/session/token', '/session/token/', '/session/token?_format=json', '/user/logout/confirm', '/oauth/authorize/?response_type=code']) expect(takesNoToken(path), path).toBe(true)
+    for (const path of ['/session/token-data/node/page', '/oauth/tokens', '/user/login-history?a=/user/login']) expect(takesNoToken(path), path).toBe(false)
   })
 })
 
@@ -117,6 +122,47 @@ describe('proxyTarget(), for a path as the request wrote it', () => {
     for (const path of ['/jsonapi/%2E%2E/user/login', '/jsonapi/%2e%2e%2fuser/login', '/jsonapi/..%5Cuser/login', '/jsonapi\\..\\user/login']) {
       expect(proxyTarget(path, 'https://drupal.test', ['/jsonapi/**']), path).toBeUndefined()
     }
+  })
+})
+
+// The URL sent is read by the URL parser. It ends the path at a `#`, and takes out a tab or a line break anywhere and a
+// space or control character at the end. The path checked would then not be the one Drupal is asked for.
+describe('proxyTarget(), for a character the URL parser reads as its own', () => {
+  const routes = ['/jsonapi/**', '/a%23b/jsonapi/**']
+
+  it.each([
+    '/jsonapi/../admin#x/../jsonapi/node/page',
+    '/jsonapi/node/page#x',
+    '/jsonapi/node/page?a=1#x',
+    '/a#b/jsonapi/node/page',
+    '/jsonapi/.\t./admin',
+    '/jsonapi/.\n./admin',
+    '/jsonapi/.\r./admin',
+    '/jsonapi/node/.. ',
+    '/jsonapi/.. ',
+    '/jsonapi/..\u0001',
+  ])('refuses %j', (path) => {
+    expect(proxyTarget(path, 'https://drupal.test', routes)).toBeUndefined()
+    expect(proxyTarget(path, 'https://drupal.test/cms', routes)).toBeUndefined()
+  })
+
+  it('sends on the same characters percent-encoded, as part of the path or the query', () => {
+    for (const path of ['/a%23b/jsonapi/node/page', '/jsonapi/node/page?a=%23x', '/jsonapi/a%20b/c%20', '/jsonapi/%09', '/jsonapi/node/page?a=1?b=2']) {
+      expect(proxyTarget(path, 'https://drupal.test', routes), path).toBe(`https://drupal.test${path}`)
+    }
+  })
+
+  // Every path the proxy takes is one below its route once the URL parser has read it.
+  it('takes no path that the URL parser reads as one outside the routes', () => {
+    const parts = ['/', '\\', '.', '..', '%2e', '%2E%2e', '%2f', '%5c', '%', '?', '#', ' ', '\t', '\n', 'jsonapi', 'admin', 'é', ':', ';', '@']
+    const outside: string[] = []
+    const walk = (path: string, depth: number) => {
+      const target = proxyTarget(path, 'https://drupal.test', ['/jsonapi/**'])
+      if (target && !/^\/jsonapi(?:$|[/?])/.test(sentPath(target, 'https://drupal.test'))) outside.push(path)
+      if (depth) for (const part of parts) walk(path + part, depth - 1)
+    }
+    for (const start of ['/jsonapi/', '/jsonapi/../admin', '/admin/']) walk(start, 3)
+    expect(outside).toEqual([])
   })
 })
 

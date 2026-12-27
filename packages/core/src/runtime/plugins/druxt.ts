@@ -141,7 +141,7 @@ export default defineNuxtPlugin({
 
     if (import.meta.server) {
       const event = useRequestEvent()
-      // The visitor's headers the site forwards, `Accept-Language` by default, go with each of this render's requests.
+      // The visitor's headers the site forwards, none by default, go with each of this render's requests.
       // A prerendered page is served to every visitor, so it forwards none.
       // `NUXT_DRUXT_FORWARD_HEADERS` can set the list at runtime, as a string. A value that cannot be read warns once.
       const forwarded = runtimeForwardHeaderNames((config.druxt as Partial<DruxtPrivateConfig> | undefined)?.forwardHeaders, warnForwardHeaders)
