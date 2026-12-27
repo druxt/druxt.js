@@ -127,7 +127,14 @@ export const signedInClient = (clients: Map<string, Promise<DruxtClient>>, backe
   // The sign-in is chained on the kept promise, so callers that arrive together share one sign-in.
   const next = existing
     ? existing.then(async (client) => {
-        if (auth && needsLogin(client)) await login(client, auth)
+        try {
+          if (auth && needsLogin(client)) await login(client, auth)
+        }
+        catch (error) {
+          // A client whose sign-in again failed is forgotten too. The next call makes another.
+          built.get(clients)?.delete(client)
+          throw error
+        }
         return client
       })
     : (async () => {
