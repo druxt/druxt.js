@@ -157,6 +157,22 @@ describe('useDruxtStore().getResource()', () => {
     expect((await store.getResource({ type: 'node--page', id: 'p1' })).error).toBeUndefined()
   })
 
+  it('gives a failed read the standard reason phrase for its status, in place of the one Drupal sent', async () => {
+    const answer = (status: number, statusText: string) => () => new Response(JSON.stringify({ errors: [{ status: String(status) }] }), { status, statusText, headers: { 'Content-Type': 'application/vnd.api+json' } })
+    const { fetch } = drupal({
+      'GET /jsonapi': index('', ['node--page']),
+      'GET /jsonapi/node/page/denied': answer(403, 'Not allowed for you'),
+      'GET /jsonapi/node/page/odd': answer(499, 'Odd'),
+    })
+    const pinia = createPinia()
+    pinia.use(() => ({ $druxt: markRaw(new DruxtClient(BASE_URL, { fetch })) }))
+    createApp({}).use(pinia)
+    setActivePinia(pinia)
+    const store = useDruxtStore()
+    expect((await store.getResource({ type: 'node--page', id: 'denied' })).error).toEqual({ statusCode: 403, message: 'Forbidden' })
+    expect((await store.getResource({ type: 'node--page', id: 'odd' })).error).toEqual({ statusCode: 499, message: 'Request failed' })
+  })
+
   it('returns data with no error once a later request for the same id succeeds', async () => {
     let allowed = false
     const { fetch } = drupal({

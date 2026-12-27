@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { failureSummary } from '@druxt/client'
 import { buildRouteError } from './utils/errors'
 import type { RouteRequestError } from './utils/errors'
 import { storedRoute } from './router'
@@ -214,9 +215,9 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
         } catch (caught) {
           const { error, answered, hint } = buildRouteError(caught as RouteRequestError, !!import.meta.dev)
 
-          // The client's text names the backend. So a production server logs it and does not serve it. The browser
+          // The failure's URL names the backend. So a production server logs it and does not serve it. The browser
           // logs nothing.
-          if (!answered && !import.meta.dev && import.meta.server) this.$druxtRouter().druxt?.log?.warn((caught as Error).message)
+          if (!answered && !import.meta.dev && import.meta.server) this.$druxtRouter().druxt?.log?.warn(failureSummary(caught))
           // A Drupal without Decoupled Router answers every lookup with a 404. The route error's message does not say
           // why, so the router's hint is logged. It names no backend, and is logged wherever the lookup ran.
           if (hint) this.$druxtRouter().druxt?.log?.warn(hint)

@@ -159,12 +159,12 @@ export interface DruxtHeldHeadings {
  * The URL prefix the schema store keeps a module's language's schemas under.
  *
  * A site can serve a language under a prefix that is not its langcode, such as `spanish` for `es`. A module without a
- * language reads the default language's schemas, under the empty prefix.
+ * language reads the default language's schemas, under its prefix, which is empty on most sites.
  *
  * @param ctx - The module's context, with its language and its client.
- * @returns The prefix, or `''`.
+ * @returns The prefix, or `''` for the language served with none.
  */
-const schemaPrefix = (ctx: DruxtModuleContext): string => (ctx.lang.value ? ctx.client.urlPrefix(ctx.lang.value) : '')
+const schemaPrefix = (ctx: DruxtModuleContext): string => ctx.client.urlPrefix(ctx.lang.value)
 
 /**
  * What Drupal denied in the request an entity's resources arrived in, for the entities nested in it.

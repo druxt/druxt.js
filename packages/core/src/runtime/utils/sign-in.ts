@@ -12,7 +12,8 @@ import { trimEndSlashes } from '@druxt/core/routes'
  *
  * - Nothing is asked when nobody is signed in, or when the page came with its user.
  * - A read that fails leaves no user, and the session as it was.
- * - An answer for a session that has ended, or been replaced, is no one's, and is dropped.
+ * - An answer for a session that has ended, or been replaced, is no one's, and is dropped. So is one read while another
+ *   client on the same storage, such as another tab, stored another session.
  *
  * @param auth - The client's auth, if the site has sign-in.
  * @param user - The state that holds the user, null for none.
@@ -22,8 +23,10 @@ import { trimEndSlashes } from '@druxt/core/routes'
 export const readSignedInUser = async (auth: DruxtAuth | undefined, user: { value: UserInfo | null }): Promise<UserInfo | undefined> => {
   if (!auth?.loggedIn || user.value) return undefined
   const epoch = auth.epoch
+  // Another client on the same storage, such as another tab, can store another session and move no epoch here.
+  const held = auth.held()
   const fetched = await auth.getUser().catch(() => undefined)
-  if (!fetched || auth.epoch !== epoch || !auth.loggedIn || user.value) return undefined
+  if (!fetched || auth.epoch !== epoch || !auth.heldSince(held) || !auth.loggedIn || user.value) return undefined
   user.value = fetched
   return fetched
 }

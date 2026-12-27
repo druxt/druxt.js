@@ -165,6 +165,30 @@ describe('the proxy route', () => {
     expect(response.headers.get('x-kept')).toBe('yes')
   })
 
+  describe('for a request it adds the session\'s access token to', () => {
+    /** The site's answer to a request with the session's cookie, when Drupal answers with these headers. */
+    const answer = async (headers: [string, string][], request: Record<string, string> = {}) => {
+      runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test', auth: { session: true } } }, druxt: {} }
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200, headers: [['content-type', 'application/vnd.api+json'], ...headers] })))
+      const handle = await serve('/jsonapi/**', '../../packages/core/src/runtime/server/routes/proxy')
+      return handle(new Request('http://site.test/jsonapi/node/page', { headers: { cookie: 'druxt.auth.access_token=fake-access-1', ...request } }))
+    }
+
+    it('gives the browser no response header, and no cookie, that has the token in it', async () => {
+      const response = await answer([['x-request', 'authorization: Bearer fake-access-1'], ['x-kept', 'yes'], ['set-cookie', 'seen=fake-access-1; Path=/'], ['set-cookie', 'theme=dark; Path=/']])
+      expect(response.status).toBe(200)
+      expect(response.headers.has('x-request')).toBe(false)
+      expect(response.headers.get('x-kept')).toBe('yes')
+      expect(response.headers.getSetCookie()).toEqual(['theme=dark; Path=/'])
+      expect(await response.text()).toBe('{}')
+    })
+
+    it('passes each header on when the request sent an Authorization header of its own, or asked for no token', async () => {
+      expect((await answer([['x-request', 'Bearer mine']], { authorization: 'Bearer mine' })).headers.get('x-request')).toBe('Bearer mine')
+      expect((await answer([['x-request', 'none']], { 'x-druxt-auth': 'none' })).headers.get('x-request')).toBe('none')
+    })
+  })
+
   it('rewrites a redirect\'s Location, and leaves out one that Drupal\'s Connection header names', async () => {
     runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test' } }, druxt: {} }
     const handle = await serve('/jsonapi/**', '../../packages/core/src/runtime/server/routes/proxy')

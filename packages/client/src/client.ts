@@ -305,10 +305,13 @@ export class DruxtClient {
    * Sends headers of a visitor's request on with every request, as a server render does for the visitor it renders
    * for. `Accept-Language` is one.
    *
-   * - Each is sent as given, and only to the origin Drupal's requests go to.
-   * - The server cache tells answers apart by each one. It compares a value in lower case, with each run of white
+   * - Each is sent as given, and only to the origin Drupal's requests go to. A request that carries one follows its
+   *   redirects itself, and leaves the forwarded and credential headers off a redirect to another origin.
+   * - The server cache tells answers apart by each one. It compares a value as it was given, trimmed. A header whose
+   *   value HTTP reads without case, such as `Accept-Language`, is compared in lower case, with each run of white
    *   space as one space. So a client is never answered with a response read for other values, and clients with the
    *   same values share one read.
+   * - A forwarded `Cookie` tells answers apart too, though `cache.vary` doesn't name it.
    *
    * @param headers - The HTTP headers.
    *
@@ -582,6 +585,40 @@ export class DruxtClient {
   }
 
   /**
+   * Sends a request and follows its redirects, as fetch does, with the client's credential headers and the headers it
+   * forwards left off a redirect to another origin than Drupal's.
+   *
+   * A `303`, or a `301` or `302` to a `POST`, is followed as a `GET` with no body, as fetch follows it. Where fetch
+   * hides a redirect's target, as a browser does, the request is sent again without those headers, and fetch follows
+   * it itself.
+   *
+   * @param href - The URL.
+   * @param init - The request, as fetch takes it.
+   * @returns The response at the end of the redirects.
+   * @throws A `TypeError` after 20 redirects, as fetch throws.
+   */
+  private async followRedirects(href: string, init: RequestInit): Promise<Response> {
+    const kept = (headers: Record<string, string>) => Object.fromEntries(Object.entries(headers)
+      .filter(([name]) => !this.forwarded.has(name.toLowerCase()) && !CREDENTIAL_HEADERS.has(name.toLowerCase())))
+    let url = href
+    let current = init
+    for (let hop = 0; hop <= 20; hop++) {
+      const res = await this.fetch(url, { ...current, redirect: 'manual' })
+      if (res.type === 'opaqueredirect') return this.fetch(url, { ...current, headers: kept(current.headers as Record<string, string>), redirect: 'follow' })
+      const location = res.headers.get('location')
+      if (![301, 302, 303, 307, 308].includes(res.status) || !location) return res
+      const next = new URL(location, url).href
+      const get = res.status === 303 ? current.method !== 'HEAD' : (res.status === 301 || res.status === 302) && current.method === 'POST'
+      let headers = { ...(current.headers as Record<string, string>) }
+      if (get) headers = Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'content-type'))
+      if (!sameOrigin(next, this.url('/'))) headers = kept(headers)
+      url = next
+      current = { ...current, headers, ...(get ? { method: 'GET', body: undefined } : {}) }
+    }
+    throw new TypeError('fetch failed: redirect count exceeded')
+  }
+
+  /**
    * Sends one request, with no refresh and no retry.
    *
    * `request()` calls it. It builds the headers, sends a plain object or an array as JSON:API JSON, tells the request
@@ -641,7 +678,10 @@ export class DruxtClient {
         const init: RequestInit & { duplex?: 'half' } = { method, headers, body, ...(options.redirect ? { redirect: options.redirect } : {}) }
         // Fetch refuses a stream body, or an async iterable one, without `duplex`.
         if (stream) init.duplex = 'half'
-        res = await this.fetch(href, init)
+        // Fetch keeps a header such as a forwarded one on a redirect to another origin. A request that carries one
+        // follows its redirects here, and leaves it off a redirect away from Drupal's origin.
+        const forwarding = own && !options.redirect && !stream && Object.keys(headers).some((name) => this.forwarded.has(name.toLowerCase()))
+        res = forwarding ? await this.followRedirects(href, init) : await this.fetch(href, init)
       } catch (error) {
         if (this.requestListeners.size) this.notify({ type: 'end', ...event, duration: now() - started, failed: true })
         throw error
@@ -909,7 +949,10 @@ export class DruxtClient {
    * col.data        // the resources
    */
   async get<T = JsonApiDocument>(url: string, options?: DruxtRequestOptions): Promise<DruxtResponse<T>> {
-    const { bypassCache, cacheArea, ...request } = options || {}
+    const { bypassCache, cacheArea, ...given } = options || {}
+    // `params` is written into the URL here, as `request()` writes it, so an error names the URL Drupal was asked.
+    const { params, ...request } = given
+    if (params !== undefined) url = this.buildQueryUrl(url, params instanceof URLSearchParams ? params.toString() : params)
 
     // The server cache keeps a response to a request without credentials for as long as its `Cache-Control` allows.
     // The next server request for the same URL is answered from it.

@@ -260,6 +260,12 @@ The router module reads the language prefixes from Drupal at build, and adds a r
 - With `druxt.router.wildcard` off, the module doesn't add routes. It still reads the prefixes, for the proxy and the front page's home path.
 - A language's route, `druxt-router__<langcode>`, takes its front page as well. 1.x added a second route for the front page, `druxt-router__<langcode>__home`. Link to `druxt-router__<langcode>` in its place.
 
+The language of a page is the one served at its URL. `druxt.defaultLangcode` is for a read with no page.
+
+- Decoupled Router doesn't report a langcode for a path with no prefix. Such a route is given the language served with no prefix, when that is not the default language, and its entity is read in it.
+- A langcode Decoupled Router reports stays.
+- This differs from 1.x for a site whose `defaultLangcode` names a language under a prefix while another has none. 1.x asked for an unprefixed page's content in the default language.
+
 A path under a language's prefix is resolved under that prefix: `/es/recipes` asks Drupal at `/es/router/translate-path`. Decoupled Router resolves an unprefixed request in the default language. Asked under the prefix, Drupal answers in the path's own language, which covers its redirects and its labels. `router.pathPrefix(path)` gives the prefix a path starts with.
 
 ### With an i18n module

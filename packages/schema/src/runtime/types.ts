@@ -144,10 +144,11 @@ export interface DruxtSchemaService {
   /**
    * Gets a schema by id.
    *
-   * With a prefix, the schema is in that prefix's language. Without one, it is the default language's.
+   * With a prefix, the schema is in that prefix's language. The empty prefix is the language served with no prefix.
+   * Without one, it is the default language's.
    *
    * @param id - The schema id.
-   * @param prefix - The URL prefix of the language.
+   * @param prefix - The URL prefix of the language, or none for the default language.
    * @throws An error with `code: 'DRUXT_SCHEMA_MISSING'` and `absent` when neither Drupal nor the build has the
    *   display, one with `excluded` when `druxt.schema.filter` left it out, and the load's own error when it failed.
    */

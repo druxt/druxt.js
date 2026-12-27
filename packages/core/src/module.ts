@@ -20,7 +20,7 @@ import { DRUXT_PRERENDER_MANIFEST, copyFiles, fileCollector, prerenderCollector,
 import type { DruxtStaticFile, DruxtStaticState } from './utils/static'
 import type { DruxtAuthAddressOptions, DruxtAuthSessionOptions, DruxtStaticOptions } from './runtime/types'
 import { opensDrupalSession } from './runtime/utils/session'
-import { forwardHeaderNames } from './runtime/utils/forward-headers'
+import { forwardHeaderNames, varyHeaderNames } from './runtime/utils/forward-headers'
 import { DRUXT_SETTINGS_ASSET_NAMES, DRUXT_SETTINGS_ASSETS_PATH, druxtSettingsFromDecoupled } from './runtime/utils/decoupled-settings'
 import { readDecoupledSettings, settingsConsumerId } from './runtime/server/utils/decoupledSettings'
 import type { DecoupledSettingsRead } from './runtime/server/utils/decoupledSettings'
@@ -817,6 +817,8 @@ export default defineNuxtModule<DruxtOptions>({
     // The server cache keeps the JSON:API index between server requests that carry no credentials. It is on in
     // production only. The session cookie's pattern is read first, because the proxy still reads it in development.
     const sessionCookie = (options.cache || undefined)?.sessionCookie
+    // The headers the cache varies by reach Drupal on a server render, in development too, as on 0.26.0.
+    const varied = varyHeaderNames((options.cache || undefined)?.vary, (message) => logger.warn(message))
     if (options.cache !== false) {
       options.cache = nuxt.options.dev ? false : { ...options.cache }
     }
@@ -859,7 +861,7 @@ export default defineNuxtModule<DruxtOptions>({
 
     // The visitor's request headers a server render forwards. Only the server reads them, so they stay out of the
     // public config.
-    const forwardHeaders = forwardHeaderNames(options.forwardHeaders)
+    const forwardHeaders = [...new Set([...forwardHeaderNames(options.forwardHeaders), ...varied])]
     delete options.forwardHeaders
 
     // The options are split once. The secrets go into the private runtime config, on the server only. Everything else
