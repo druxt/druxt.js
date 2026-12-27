@@ -416,8 +416,12 @@ export class DruxtClient {
     // In session mode the site's proxy adds the session's credentials to every request. This header tells it not to,
     // so a request without auth is anonymous. So is every request of a client with no marker: signed out, its cookies
     // may still hold a session that a site's own token route did not clear.
+    // With the tokens in the browser, a request to the page's own origin still carries the browser's cookies, and
+    // Drupal's session cookie can be one of them. So it tells the proxy too. A browser sends another origin none.
+    const page = globalThis.location?.origin
+    const tells = this.auth?.session || (!!page && sameOrigin(this.url(url), page))
     const anonymous = (given: DruxtRequestOptions): DruxtRequestOptions => (
-      this.auth?.session ? { ...given, headers: { ...given.headers, 'X-Druxt-Auth': 'none' } } : given
+      tells ? { ...given, headers: { ...given.headers, 'X-Druxt-Auth': 'none' } } : given
     )
     if (options.auth === false || (this.auth?.session && !this.auth.loggedIn)) options = anonymous(options)
 
