@@ -19,7 +19,12 @@ export default defineComponent({
   props: {
     /** The exposed sorts, as `exposedSorts()` reads them from the view. */
     sorts: { type: Array as PropType<DruxtViewExposedSort[]>, default: () => [] },
-    /** The sort in use: an exposed sort's value. */
+    /**
+     * The sort in use: an exposed sort's value.
+     *
+     * @example @lang vue
+     * <DruxtViewSorts v-model="sort" :sorts="exposedSorts(view, 'page_1')" />
+     */
     modelValue: { type: String, default: undefined },
     /** The list's label, for a reader who cannot see it. */
     label: { type: String, default: 'Sort by' },

@@ -384,6 +384,9 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
      *
      * They are merged deeply, as on 1.x: each source replaces the lists of the one before, and joins its objects. A
      * `query.bypassCache` function is called here, and the settings have its answer.
+     *
+     * @param _ctx - The module context, which the settings do not read.
+     * @param wrapperSettings - The wrapper component's `druxt` settings, such as `{ query: { include: ['uid'] } }`.
      */
     settings: (_ctx: DruxtModuleContext, wrapperSettings: Record<string, unknown>): DruxtModuleSettings => {
       const merged = [wrapperSettings, props.settings].reduce(mergeSettings, { ...(druxtSettings.views as Record<string, unknown> | undefined) })
@@ -392,7 +395,13 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       return typeof bypassCache === 'function' ? { ...merged, query: { ...(merged.query as object), bypassCache: !!bypassCache(nuxtApp) } } : merged
     },
 
-    /** Reads the results, and seeds the rows into the core store. */
+    /**
+     * Reads the results, and seeds the rows into the core store.
+     *
+     * @param ctx - The module context: the language, the client and the model.
+     * @param settings - The merged settings, whose `query` names the includes and fields to ask for.
+     * @param run - This run of the module, which tells whether a newer one has started.
+     */
     async fetchData(ctx: DruxtModuleContext, settings: DruxtModuleSettings, run: DruxtModuleRun) {
       context = ctx
       resolved = settings
@@ -518,7 +527,20 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       }
     },
 
-    /** The props the wrapper receives, beside the language and the model. */
+    /**
+     * The props the wrapper receives, beside the language and the model.
+     *
+     * @example @lang js
+     * {
+     *   view: { id: 'promoted_items', label: 'Promoted items', display: {} },
+     *   resources: [{ type: 'node--article', id: 'd8dfd355-7f2f-4fc3-a149-288e4e293bdd', attributes: {} }],
+     *   included: [],
+     *   count: 8,
+     *   links: { next: { href: '/jsonapi/views/promoted_items/block_1?page=1' } },
+     *   model: {},
+     *   pager: { type: 'mini', itemsPerPage: 4, exposed: false, id: 0 },
+     * }
+     */
     propsData: () => ({
       view: view.value,
       resources: results.value?.resources || [],
@@ -545,6 +567,27 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
      *
      * The rows render through `DruxtEntity` or `DruxtField` when they are registered. So nothing in a consumer's code
      * changes when `@druxt/entity` is installed: see renderRows().
+     *
+     * `filters`, `sorts`, `results` and `pager` each render one part. `default` renders them all, in that order.
+     *
+     * @param ctx - The module context: the language, the client and the model.
+     *
+     * @example <caption>A wrapper with the pager on both sides of the rows</caption> @lang vue
+     * <template>
+     *   <section>
+     *     <slot name="pager" />
+     *     <slot name="results" />
+     *     <slot name="pager" />
+     *   </section>
+     * </template>
+     *
+     * @example <caption>A wrapper with the whole view under a heading</caption> @lang vue
+     * <template>
+     *   <section>
+     *     <h2>Latest</h2>
+     *     <slot />
+     *   </section>
+     * </template>
      */
     slots: (ctx: DruxtModuleContext) => {
       // A display with no rows shows the custom text of its empty area in their place, as Drupal does and 1.x did.
