@@ -1,0 +1,369 @@
+// Reads the 2.x sources into the same inventory as baseline.mjs: each
+// documented symbol and member, with its description, described parameters
+// and examples, named as druxt-docgen named them.
+//
+// The composition shapes are read too: a props object's keys, a component's
+// spread props, the contract a component passes to useDruxtModule() in
+// setup (as `<Component>.druxt.<hook>`), and a Pinia store's state.
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import path from 'node:path'
+import ts from 'typescript'
+
+const COMPONENT_GROUPS = ['props', 'computed', 'methods', 'druxt', 'watch']
+
+/**
+ * Every .ts and .vue file under a directory.
+ *
+ * @param {string} dir - The directory.
+ * @returns {string[]} File paths.
+ */
+function files(dir) {
+  return readdirSync(dir).flatMap((name) => {
+    const file = path.join(dir, name)
+    if (statSync(file).isDirectory()) return files(file)
+    return /\.(ts|vue)$/.test(name) && !name.endsWith('.d.ts') ? [file] : []
+  })
+}
+
+/**
+ * The JSDoc on a node: its description, `@param` tags and `@example` tags.
+ *
+ * @param {ts.Node} node - A declaration.
+ */
+function doc(node) {
+  const docs = ts.getJSDocCommentsAndTags(node).filter(ts.isJSDoc)
+  const text = (comment) => (typeof comment === 'string' ? comment : ts.getTextOfJSDocComment(comment) || '')
+  const description = docs.map((d) => text(d.comment)).join(' ').trim()
+  const tags = docs.flatMap((d) => d.tags || [])
+  const params = tags.filter(ts.isJSDocParameterTag)
+  return {
+    description: description.length > 0,
+    arity: arity(node),
+    params: params.length,
+    describedParams: params.filter((p) => text(p.comment).replace(/^-\s*/, '').trim().length > 0).length,
+    examples: tags.filter((t) => t.tagName.text === 'example').length,
+  }
+}
+
+/**
+ * How many parameters a declaration takes, as 1.x documented them: a
+ * destructured parameter counts once, plus once per field, `context.name`.
+ *
+ * @param {ts.Node} node - A function, method, or property holding one.
+ */
+function arity(node) {
+  let fn = node
+  if (ts.isPropertyAssignment(node)) fn = node.initializer
+  if (ts.isVariableStatement(node)) fn = node.declarationList.declarations[0]?.initializer
+  if (!fn || !('parameters' in fn) || !Array.isArray(fn.parameters)) return 0
+  return fn.parameters.reduce((n, p) => n + 1 + (ts.isObjectBindingPattern(p.name) ? p.name.elements.length : 0), 0)
+}
+
+/** The name a property assignment or method declares. */
+const memberName = (member) => (member.name && (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) ? member.name.text : undefined)
+
+/** An expression without the `as const`, `satisfies` or parentheses around it. */
+function unwrap(expression) {
+  let e = expression
+  while (e && (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e))) e = e.expression
+  return e
+}
+
+/**
+ * The members of an object literal, with each `...spread` of an identifier
+ * replaced by the members of the object it names.
+ *
+ * @param {ts.ObjectLiteralExpression} object - The object.
+ * @param {(name: string) => ts.ObjectLiteralExpression | undefined} resolve - Finds the object an identifier names.
+ * @param {number} depth - How many spreads deep this is, against cycles.
+ * @returns {{ name: string, node: ts.Node }[]} The members, by name.
+ */
+function members(object, resolve, depth = 0) {
+  return object.properties.flatMap((property) => {
+    if (ts.isSpreadAssignment(property)) {
+      const target = depth < 5 && ts.isIdentifier(property.expression) ? resolve(property.expression.text) : undefined
+      return target ? members(target, resolve, depth + 1) : []
+    }
+    const name = memberName(property)
+    return name ? [{ name, node: property }] : []
+  })
+}
+
+/**
+ * The contract a component's `setup` passes to `useDruxtModule(props, contract)`:
+ * an inline object literal, or a variable holding one.
+ *
+ * @param {ts.Node} setup - The `setup` method or property.
+ * @param {(name: string) => ts.ObjectLiteralExpression | undefined} resolve - Finds an object outside `setup`.
+ * @returns {{ object: ts.ObjectLiteralExpression, owner: ts.Node } | undefined} The contract and the node its JSDoc sits on.
+ */
+function setupContract(setup, resolve) {
+  let call
+  const declarations = new Map()
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && node.expression.getText() === 'useDruxtModule' && node.arguments.length > 1) call ??= node
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isObjectLiteralExpression(unwrap(node.initializer))) declarations.set(node.name.text, node)
+    ts.forEachChild(node, visit)
+  }
+  visit(setup)
+  if (!call) return undefined
+  const argument = unwrap(call.arguments[1])
+  if (ts.isObjectLiteralExpression(argument)) return { object: argument, owner: argument }
+  if (!ts.isIdentifier(argument)) return undefined
+  const local = declarations.get(argument.text)
+  // The JSDoc of `const contract = {...}` sits on its statement.
+  if (local) return { object: unwrap(local.initializer), owner: local.parent.parent }
+  const outer = resolve(argument.text)
+  return outer ? { object: outer, owner: outer } : undefined
+}
+
+/**
+ * Entries for a component or mixin options object, as `Name.group.member`.
+ *
+ * @param {string} name - The component or mixin name.
+ * @param {ts.ObjectLiteralExpression} object - Its options.
+ * @param {ts.Node} owner - The node its own JSDoc sits on.
+ * @param {string} pkg - The package.
+ * @param {(name: string) => ts.ObjectLiteralExpression | undefined} resolve - Finds the object an identifier names.
+ */
+function componentEntries(name, object, owner, pkg, resolve) {
+  // What it inherits from: `extends` and `mixins`, by identifier.
+  const bases = []
+  for (const property of object.properties) {
+    if (!ts.isPropertyAssignment(property)) continue
+    const key = memberName(property)
+    if (key === 'extends' && ts.isIdentifier(property.initializer)) bases.push(property.initializer.text)
+    if (key === 'mixins' && ts.isArrayLiteralExpression(property.initializer)) {
+      bases.push(...property.initializer.elements.filter(ts.isIdentifier).map((e) => e.text))
+    }
+  }
+  const entries = [{ package: pkg, id: name, bases, ...doc(owner) }]
+  for (const property of object.properties) {
+    const group = memberName(property)
+    if (!group) continue
+    const value = ts.isPropertyAssignment(property) ? property.initializer : undefined
+    if (COMPONENT_GROUPS.includes(group) || group === 'mixins' || group === 'extends') {
+      entries.push({ package: pkg, id: `${name}.${group}`, ...doc(property) })
+    }
+    if (COMPONENT_GROUPS.includes(group) && value && ts.isObjectLiteralExpression(value)) {
+      // A spread props object, `...druxtModuleProps`, gives its keys.
+      for (const member of members(value, resolve)) entries.push({ package: pkg, id: `${name}.${group}.${member.name}`, ...doc(member.node) })
+    } else if (['data', 'fetch', 'fetchKey', 'head', 'render', 'setup'].includes(group)) {
+      entries.push({ package: pkg, id: `${name}.${group}`, ...doc(property) })
+    }
+    // The contract passed to useDruxtModule() in setup: 1.x's `druxt: {}` hooks.
+    const contract = group === 'setup' && setupContract(property, resolve)
+    if (contract) {
+      entries.push({ package: pkg, id: `${name}.druxt`, ...doc(contract.owner) })
+      for (const member of members(contract.object, resolve)) entries.push({ package: pkg, id: `${name}.druxt.${member.name}`, ...doc(member.node) })
+    }
+  }
+  return entries
+}
+
+/** The options object of `defineComponent({...})` or `defineStore(id, {...})`, if that is what an expression is. */
+function definedObject(expression, callee) {
+  if (!expression || !ts.isCallExpression(expression) || expression.expression.getText() !== callee) return undefined
+  return expression.arguments.find(ts.isObjectLiteralExpression)
+}
+
+/**
+ * The entries of one source file.
+ *
+ * @param {string} file - A .ts or .vue file.
+ * @param {string} pkg - The package it belongs to.
+ * @param {string} [root] - The repository root, to resolve a props object spread from another file or package.
+ * @returns {object[]} One entry per documented symbol or member.
+ */
+export function fileEntries(file, pkg, root) {
+  const parsed = parse(file)
+  if (parsed.setup) {
+    // `<script setup>`: the component, by file name, with its first comment as its doc.
+    const first = parsed.source.statements.find((s) => ts.getJSDocCommentsAndTags(s).length)
+    return [{ package: pkg, id: path.basename(file, '.vue'), ...(first ? doc(first) : { description: false, params: 0, describedParams: 0, examples: 0 }) }]
+  }
+  const { source } = parsed
+  const resolve = resolver(source, pkg, root)
+  const entries = []
+  // Exported inline, or by name in an `export { }` clause or `export default`.
+  const named = new Set()
+  for (const statement of source.statements) {
+    if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+      for (const element of statement.exportClause.elements) named.add((element.propertyName || element.name).text)
+    }
+    if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression)) named.add(statement.expression.text)
+  }
+  const exported = (node) => (ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export) !== 0
+    || (node.name && named.has(node.name.text))
+    || (ts.isVariableStatement(node) && node.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && named.has(d.name.text)))
+
+  for (const statement of source.statements) {
+    // `export { default as X } from './X'`: a re-export with its own JSDoc.
+    if (ts.isExportDeclaration(statement) && statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause) && ts.getJSDocCommentsAndTags(statement).length) {
+      for (const element of statement.exportClause.elements) entries.push({ package: pkg, id: element.name.text, ...doc(statement) })
+      continue
+    }
+    if (ts.isExportAssignment(statement)) {
+      if (definedObject(statement.expression, 'defineNuxtModule')) {
+        entries.push({ package: pkg, id: 'module', ...doc(statement) })
+        continue
+      }
+      const object = definedObject(statement.expression, 'defineComponent')
+      if (object) {
+        const nameProp = object.properties.find((p) => memberName(p) === 'name' && ts.isPropertyAssignment(p))
+        const name = nameProp && ts.isStringLiteral(nameProp.initializer) ? nameProp.initializer.text : path.basename(file).replace(/\.(ts|vue)$/, '')
+        entries.push(...componentEntries(name, object, statement, pkg, resolve))
+      }
+    } else if (ts.isClassDeclaration(statement) && statement.name && exported(statement)) {
+      const name = statement.name.text
+      entries.push({ package: pkg, id: name, ...doc(statement) })
+      for (const member of statement.members) {
+        if (ts.isConstructorDeclaration(member)) entries.push({ package: pkg, id: `${name}.constructor`, ...doc(member) })
+        const id = memberName(member)
+        if (!id || (ts.getCombinedModifierFlags(member) & ts.ModifierFlags.Private)) continue
+        // An overloaded method's JSDoc sits on its first signature, so it counts once.
+        if (entries.some((e) => e.id === `${name}.${id}`)) continue
+        entries.push({ package: pkg, id: `${name}.${id}`, ...doc(member) })
+      }
+    } else if ((ts.isFunctionDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) && statement.name && exported(statement)) {
+      entries.push({ package: pkg, id: statement.name.text, ...doc(statement) })
+      if (ts.isInterfaceDeclaration(statement)) {
+        for (const member of statement.members) {
+          const id = memberName(member)
+          if (id) entries.push({ package: pkg, id: `${statement.name.text}.${id}`, ...doc(member) })
+        }
+      }
+    } else if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        if (!ts.isIdentifier(declaration.name)) continue
+        // A component or store defined locally and exported by name later, such as DruxtModule, counts too.
+        if (!exported(statement) && !definedObject(declaration.initializer, 'defineComponent') && !definedObject(declaration.initializer, 'defineStore')) continue
+        const name = declaration.name.text
+        const component = definedObject(declaration.initializer, 'defineComponent')
+        const store = definedObject(declaration.initializer, 'defineStore')
+        if (component) entries.push(...componentEntries(name, component, statement, pkg, resolve))
+        else if (store) {
+          entries.push({ package: pkg, id: name, ...doc(statement) })
+          for (const group of store.properties) {
+            const groupName = memberName(group)
+            // The state is a function returning it: one entry, for the state type.
+            if (groupName === 'state') entries.push({ package: pkg, id: `${name}.state`, ...doc(group) })
+            if (!groupName || !ts.isPropertyAssignment(group) || !ts.isObjectLiteralExpression(group.initializer)) continue
+            for (const member of group.initializer.properties) {
+              const id = memberName(member)
+              if (id) entries.push({ package: pkg, id: `${name}.${groupName}.${id}`, ...doc(member) })
+            }
+          }
+        } else {
+          entries.push({ package: pkg, id: name, ...doc(statement) })
+          // A props object, `druxtRouterProps`, gives each key with its JSDoc.
+          const object = unwrap(declaration.initializer)
+          if (object && ts.isObjectLiteralExpression(object)) {
+            for (const member of members(object, resolve)) entries.push({ package: pkg, id: `${name}.${member.name}`, ...doc(member.node) })
+          }
+        }
+      }
+    }
+  }
+  return entries
+}
+
+const parsed = new Map()
+
+/**
+ * A source file's script, parsed once: a `.vue` file's `<script>`, or its
+ * `<script setup>` when it has no other.
+ *
+ * @param {string} file - A .ts or .vue file.
+ * @returns {{ source: ts.SourceFile, setup: boolean }} The parsed script.
+ */
+function parse(file) {
+  if (parsed.has(file)) return parsed.get(file)
+  let code = readFileSync(file, 'utf8')
+  let setup = false
+  if (file.endsWith('.vue')) {
+    const script = code.match(/<script(?![^>]*\bsetup\b)[^>]*>([\s\S]*?)<\/script>/)
+    const setupScript = script ? undefined : code.match(/<script[^>]*\bsetup\b[^>]*>([\s\S]*?)<\/script>/)
+    setup = !script
+    code = script ? script[1] : setupScript ? setupScript[1] : ''
+  }
+  const result = { source: ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true), setup }
+  parsed.set(file, result)
+  return result
+}
+
+/**
+ * The top-level object literals a file declares, by name.
+ *
+ * @param {ts.SourceFile} source - The file.
+ * @returns {Map<string, ts.ObjectLiteralExpression>} The objects.
+ */
+function objects(source) {
+  const map = new Map()
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declaration of statement.declarationList.declarations) {
+      const object = unwrap(declaration.initializer)
+      if (ts.isIdentifier(declaration.name) && object && ts.isObjectLiteralExpression(object)) map.set(declaration.name.text, object)
+    }
+  }
+  return map
+}
+
+/**
+ * Finds the object literal a package declares under a name, in any of its files.
+ *
+ * @param {string} root - The repository root.
+ * @param {string} pkg - The package directory.
+ * @param {string} name - The name.
+ * @returns {ts.ObjectLiteralExpression | undefined} The object.
+ */
+function packageObject(root, pkg, name) {
+  const dir = path.join(root, 'packages', pkg, 'src')
+  if (!existsSync(dir)) return undefined
+  for (const file of files(dir)) {
+    const object = objects(parse(file).source).get(name)
+    if (object) return object
+  }
+  return undefined
+}
+
+/**
+ * Resolves an identifier in a file to the object literal it names: declared
+ * in the file, imported from `@druxt/<package>`, or else in its own package.
+ *
+ * @param {ts.SourceFile} source - The file.
+ * @param {string} pkg - Its package.
+ * @param {string} [root] - The repository root.
+ * @returns {(name: string) => ts.ObjectLiteralExpression | undefined} The resolver.
+ */
+function resolver(source, pkg, root) {
+  const local = objects(source)
+  return (name) => {
+    if (local.has(name)) return local.get(name)
+    if (!root) return undefined
+    for (const statement of source.statements) {
+      const bindings = ts.isImportDeclaration(statement) && statement.importClause?.namedBindings
+      if (!bindings || !ts.isNamedImports(bindings)) continue
+      const element = bindings.elements.find((e) => e.name.text === name)
+      if (!element) continue
+      const from = statement.moduleSpecifier.text.match(/^@druxt\/([\w-]+)/)
+      return packageObject(root, from ? from[1] : pkg, (element.propertyName || element.name).text)
+    }
+    return packageObject(root, pkg, name)
+  }
+}
+
+/**
+ * The inventory of every package's sources.
+ *
+ * @param {string} root - The repository root.
+ * @param {string[]} packages - Package directories under packages/.
+ * @returns {object[]} One entry per documented symbol or member.
+ */
+export function sourceEntries(root, packages) {
+  return packages.flatMap((pkg) => {
+    const dir = path.join(root, 'packages', pkg, 'src')
+    return existsSync(dir) ? files(dir).flatMap((file) => fileEntries(file, pkg, root)) : []
+  })
+}
