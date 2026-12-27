@@ -25,6 +25,13 @@ const routeKey = (path: string): string => `druxt:route:${druxtRoutePath(path)}`
  */
 const notFound = () => createError({ statusCode: 404, statusMessage: REASONS[404], message: REASONS[404], fatal: import.meta.client })
 
+// Counts the runs of each app's middleware. A run that a newer navigation overtook sets nothing.
+const started = new WeakMap<object, number>()
+
+// The pages a static build is known to have generated, by store key, for each app: the one the browser opened, and
+// each one whose payload gave its route.
+const generated = new WeakMap<object, Set<string>>()
+
 /**
  * The `druxt-router` route middleware, which is 1.x's DruxtRouter `middleware` option.
  *
@@ -42,7 +49,7 @@ const notFound = () => createError({ statusCode: 404, statusMessage: REASONS[404
  *
  * - The redirect pages the build wrote, such as the front page's alias. They redirect with no backend.
  * - The pages the build generated. A page it did not generate, with Drupal out of reach, is a 404 and not a backend
- *   error.
+ *   error. That holds for a page whose route the store has from Drupal too, unless the build is hybrid.
  *
  * It is off when `druxt.router.middleware` is `false` in `nuxt.config.ts`, or any other value that is set and falsy,
  * such as `0`.
@@ -66,18 +73,39 @@ const druxtRouterMiddleware = defineNuxtRouteMiddleware(async (to) => {
 
   const store = useDruxtRouterStore(nuxtApp.$pinia)
 
+  // The visitor can go on to another page while this one waits for its payload, the manifest or Drupal. The active
+  // route is then the newer page's, and an error of this one is not shown over it.
+  const turn = (started.get(nuxtApp) || 0) + 1
+  started.set(nuxtApp, turn)
+  const overtaken = () => started.get(nuxtApp) !== turn
+
   // Whether the static build generated no page at this path. Drupal out of reach then makes it a 404.
   let unbuilt = false
 
   // In the browser, a route that the store lacks may be in the target page's prerendered payload, as on a static
   // build. The store keys a route by its pathname alone, so a query string or a trailing slash still names the route
   // it holds.
-  if (import.meta.client && store.routes[druxtRoutePath(to.fullPath)] === undefined) {
-    const payload = await loadPayload(to.path).catch(() => null) as { data?: Record<string, unknown> } | null
+  //
+  // A route in the store can also be Drupal's own answer, such as one that a `DruxtRouter` with a path of its own
+  // looked up. On a static build that is not hybrid, it does not add a page to the site, so the manifest still
+  // decides.
+  const { enabled: staticBuild, hybrid } = useDruxtStaticBuild()
+  const key = druxtRoutePath(to.fullPath)
+  const held = store.routes[key] !== undefined
+  if (import.meta.client && !generated.has(nuxtApp)) generated.set(nuxtApp, new Set())
+  const pages = generated.get(nuxtApp)
+  if (held && nuxtApp.isHydrating) pages?.add(key)
+  if (import.meta.client && (!held || (staticBuild && !hybrid && !pages!.has(key)))) {
+    const payload = held ? null : await loadPayload(to.path).catch(() => null) as { data?: Record<string, unknown> } | null
     const route = payload?.data?.[routeKey(to.path)] as DruxtStoredRoute | undefined
-    if (route) store.addRoute({ path: to.fullPath, route })
-    else if (useDruxtStaticBuild().enabled) {
+    if (route) {
+      store.addRoute({ path: to.fullPath, route })
+      pages!.add(key)
+    }
+    if (overtaken()) return
+    if (!route && staticBuild) {
       const manifest = await loadPrerenderManifest(useRuntimeConfig().app.baseURL || '/')
+      if (overtaken()) return
       const path = manifestPath(to.path)
 
       // A redirect page that the build wrote, such as the front page's alias, is followed as the build followed it.
@@ -89,11 +117,12 @@ const druxtRouterMiddleware = defineNuxtRouteMiddleware(async (to) => {
       // The manifest decides. A page the build did not generate is a 404, with no request to Drupal, which a static
       // site's visitors may not reach at all. With `druxt.static.hybrid`, Drupal is asked instead, for a static site
       // beside a live one.
-      if (unbuilt && !useDruxtStaticBuild().hybrid) return abortNavigation(notFound())
+      if (unbuilt && !hybrid) return abortNavigation(notFound())
     }
   }
 
   const result = await store.get(to.fullPath)
+  if (overtaken()) return
 
   // A hybrid static build asked Drupal about a page it did not generate, and Drupal is out of reach. The page does not
   // exist here, so the error becomes a 404.

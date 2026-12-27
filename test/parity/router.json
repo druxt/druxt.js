@@ -1,0 +1,1109 @@
+{
+  "$comment": "Test parity: each case of the 1.x package mapped to the 2.x test that covers it, or the reason it has none. test/unit/test-parity.test.ts checks the file.",
+  "baseline": {
+    "package": "druxt-router",
+    "version": "0.33.0",
+    "release": "2026-12-22",
+    "cases": 82
+  },
+  "cases": [
+    {
+      "file": "test/router.test.js",
+      "name": "constructor",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "needs a base URL, and makes its own client from the options when given none"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "constructor - druxtClient",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "reuses a given client"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "constructor - axiosSettings",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "needs a base URL, and makes its own client from the options when given none"
+        }
+      ],
+      "changed": "The headers go in `headers`, which the router's own client sends. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\"",
+      "see": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "ignores an axios option, 1.x\\'s Axios settings: its headers are not sent"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "addHeaders",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" Use the client's own: `router.druxt.addHeaders()`.",
+      "see": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "adds headers to every later request with addHeaders()"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "buildQueryUrl",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" Use the client's own: `router.druxt.buildQueryUrl()`.",
+      "see": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "leaves the URL alone without a query"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "appends a query string, with or without its question mark"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "appends drupal-jsonapi-params\\' query string"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "checkPermissions",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" Use the client's own: `router.druxt.checkPermissions()`.",
+      "see": [
+        {
+          "file": "test/unit/client-errors.test.ts",
+          "test": "throws each required permission once, in the client\\'s error shape, with Drupal\\'s help link"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "get - entity",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "gives an entity route with its component, type and props, and the redirect to its clean path"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "get - views",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "gives a Views route with its component, type and props, and no redirect from the root"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "get - error",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "rejects with the 404 and Decoupled Router\\'s message for a path Drupal cannot resolve"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getIndex",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" Use the client's own: `router.druxt.getIndex()`.",
+      "see": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "fetches the index once and strips the base URL from its links"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getIndex - resource",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" Use the client's own: `router.druxt.getIndex(resource)`.",
+      "see": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "fetches the index once and strips the base URL from its links"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRedirect",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "redirects to the front page, to a canonical path, and not to itself"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "redirects to the home path and the clean path permanently"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "takes a call with no path: Drupal\\'s redirect is given, and a route with none does not redirect"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "keeps the query and the hash on a redirect to the clean path and to the home path"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "does not redirect a home path for its trailing slash, its query or its hash"
+        }
+      ],
+      "changed": "The same paths redirect to the same targets. .changeset/router-drupal-redirect-sent-status.md: \"The router's own redirects to the home and clean paths are 301. `getRedirect()` and the store's `get()` return `{ to, status }`.\" With no redirect it gives `undefined`, where 1.x gave `false` (.changeset/router-route-error-type-component.md)."
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRoute - asks Decoupled Router under the path's language prefix",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "asks under the prefix a path starts with, and keeps the prefix in the path"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "asks unprefixed for a path with no prefix, or with a segment that only starts like one"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "asks for the language\\'s front page under its prefix with a trailing slash, as with none"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "gives a route its language when the path starts with that language\\'s prefix, which is not always its langcode"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRoute - a prefix with a character a URL reserves is asked as one path segment",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "asks under a prefix with a character a URL reserves as one path segment"
+        }
+      ],
+      "changed": "The prefix is asked under as before. .changeset/router-catch-all-page-language.md: \"The lookup percent-encodes the path it sends to Decoupled Router. An alias with an `&` or a `+` resolves, where 1.x sent the path raw.\""
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRoute - a prefix the URL writes percent-encoded is still the path's prefix",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "percent-encodes the prefix as one segment, whichever way the path writes it"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "finds a prefix percent-encoded in lower case, and none in text that is not valid percent-encoding"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "finds the home path from the path\\'s own prefix for a route with no langcode, and compares prefixes decoded"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "redirects a front page under a prefix outside ASCII to its home path, however the prefix is spelled"
+        }
+      ],
+      "changed": "The prefix is asked under as before. .changeset/router-catch-all-page-language.md: \"The lookup percent-encodes the path it sends to Decoupled Router. An alias with an `&` or a `+` resolves, where 1.x sent the path raw.\""
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRoute - without prefixes, asks Decoupled Router unprefixed",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "asks unprefixed when the site has no prefixes, as a site with one language"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRedirect - the home path under each language's prefix",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "sends the front page\\'s alias to the root its language is served under, by the site\\'s prefixes"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "takes a langcode the site\\'s prefixes lack for its own prefix, for the home path and for a route"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "does not redirect a home path for its trailing slash, its query or its hash"
+        }
+      ],
+      "changed": "The home paths are as before. .changeset/router-drupal-redirect-sent-status.md: \"The router's own redirects to the home and clean paths are 301. `getRedirect()` and the store's `get()` return `{ to, status }`.\" With no redirect it gives `undefined`, where 1.x gave `false` (.changeset/router-route-error-type-component.md)."
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRedirect - the home path under the path's own prefix when the route has no langcode",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "finds the home path from the path\\'s own prefix for a route with no langcode, and compares prefixes decoded"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "redirects to the home path and the clean path permanently"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "does not redirect a home path for its trailing slash, its query or its hash"
+        }
+      ],
+      "changed": "The home paths are as before. .changeset/router-drupal-redirect-sent-status.md: \"The router's own redirects to the home and clean paths are 301. `getRedirect()` and the store's `get()` return `{ to, status }`.\" With no redirect it gives `undefined`, where 1.x gave `false` (.changeset/router-route-error-type-component.md)."
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getResource",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" Use the client's own: `router.druxt.getResource(type, id)`.",
+      "see": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "gets a resource with a query, as the whole document"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "throws on an empty required argument, naming it"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getResources",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" Use the client's own: `router.druxt.getCollection()` and `getCollectionAll()`.",
+      "see": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "gets a collection with a query"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "follows links.next across every page of a collection"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getResourceByRoute",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "getResourceByRoute() fetches the entity, under the route\\'s prefix"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "getResourceByRoute() fetches the entity of Decoupled Router\\'s own data, by the resource name it gives"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getResourceByRoute requests a translated route under its language prefix",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "getResourceByRoute() fetches the entity, under the route\\'s prefix"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getResourceByRoute requests the route getRoute returns under its language",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "gives a route the language its path starts with when the site\\'s prefixes are not known"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "gives a route under a language\\'s prefix that language, which getResourceByRoute() reads it in"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRoute - a path under a prefix that isn't the langcode has its resource requested under that language",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "gives a route its language when the path starts with that language\\'s prefix, which is not always its langcode"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRoute leaves an unprefixed route without a prefix",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "leaves an unprefixed route without a langcode or a prefix when every language has a prefix, or the default has none"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRoute leaves an unprefixed route that names the default langcode without a prefix",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "gives a route the language its path starts with when the site\\'s prefixes are not known"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "gives a route its language when the path starts with that language\\'s prefix, which is not always its langcode"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRoute translates the path without its query or hash",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "asks Drupal for the path alone, without its query or hash"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "asks for the front page for a root with a query"
+        }
+      ]
+    },
+    {
+      "file": "test/router.test.js",
+      "name": "getRoute",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "resolves a Views route and an entity route, with their components and props"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "leaves absent route fields undefined, so optional chaining narrows them"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "throws the client\\'s error for a path Drupal cannot resolve, with Decoupled Router\\'s message"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "says to check the Decoupled Router module when the lookup\\'s 404 is not Decoupled Router\\'s own"
+        }
+      ],
+      "changed": ".changeset/router-route-error-type-component.md: \"a route's `error`, `type`, `component`, `label`, `props` and `redirect` are absent (`undefined`) rather than `false` when the route has none\". The route's `canonical` and `jsonapi` are gone (.changeset/router-stored-route-holds-pathnames.md: \"a stored route holds pathnames only.\")."
+    },
+    {
+      "file": "test/router.contentCache.test.js",
+      "name": "a route lookup is answered from the server cache on the next server request",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "answers a route lookup from the process cache on the next server request, and asks again for a path Drupal cannot resolve"
+        }
+      ]
+    },
+    {
+      "file": "test/router.contentCache.test.js",
+      "name": "a path Drupal cannot resolve is asked again",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "answers a route lookup from the process cache on the next server request, and asks again for a path Drupal cannot resolve"
+        }
+      ]
+    },
+    {
+      "file": "test/router.contentCache.test.js",
+      "name": "off unless cache.content is set",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "asks Drupal for a route on each server request unless cache.content is set"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "init",
+      "removed": "1.x's own machinery: the Vuex module installer and its \"Vuex store not found.\" error. .changeset/router-on-nuxt-4.md puts the module on Nuxt 4, where useDruxtRouterStore() is a Pinia store that needs no store passed in. The compat package takes the 1.x call and does nothing.",
+      "see": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "DruxtRouterStore takes the 1.x call with a Vuex store, and is the Pinia store definition otherwise"
+        },
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "starts empty"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "addEntity",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" The store's `entities` state went with them. The compat `$store` sends the 1.x call to `druxt/addResource`.",
+      "see": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "dispatches to the action of that name, maps a moved call, and refuses a gone one by name"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "addRoute",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "addRoute() and setRoute() by path or by object"
+        },
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "addRoute() and setRoute() leave the state alone for a payload with no path or no route"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "stores pathnames only, from getRoute() and from addRoute() given a whole Decoupled Router route"
+        }
+      ],
+      "changed": "The store keeps a copy of the route with pathnames only, where 1.x kept the object it was given. .changeset/router-stored-route-holds-pathnames.md: \"`getRoute()` and the store's `addRoute()` drop them, and no page's payload contains them.\""
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "setRoute",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "addRoute() and setRoute() by path or by object"
+        },
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "addRoute() and setRoute() leave the state alone for a payload with no path or no route"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "get",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "get() sets the active route and redirect, or returns the error"
+        },
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "getRoute() caches, stores a 4xx, and does not store another failure"
+        }
+      ],
+      "changed": "With no redirect, `redirect` is `undefined` and not `false`. .changeset/router-route-error-type-component.md: \"`getRedirect()` and the store's `redirect` are `undefined` when there is no redirect\"."
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "getEntity",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" The compat `$store` sends the 1.x call to `druxt/getResource`, and gives the entity as 1.x did.",
+      "see": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "dispatches to the action of that name, maps a moved call, and refuses a gone one by name"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "getResources",
+      "removed": ".changeset/router-deprecated-methods-gone.md: \"the methods druxt-router 0.18.0 deprecated are gone.\" The compat `$store` sends the 1.x call to `druxt/getCollection`, and gives the collection's data as 1.x did.",
+      "see": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "dispatches to the action of that name, maps a moved call, and refuses a gone one by name"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "getRoute",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "getRoute() caches, stores a 4xx, and does not store another failure"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "resolves a Views route and an entity route, with their components and props"
+        },
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "leaves absent route fields undefined, so optional chaining narrows them"
+        }
+      ],
+      "changed": ".changeset/router-route-error-type-component.md: \"a route's `error`, `type`, `component`, `label`, `props` and `redirect` are absent (`undefined`) rather than `false` when the route has none\". The route's `canonical` and `jsonapi` are gone (.changeset/router-stored-route-holds-pathnames.md: \"a stored route holds pathnames only.\")."
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "getRoute - a failure without a 4xx is not stored",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "getRoute() caches, stores a 4xx, and does not store another failure"
+        },
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "shares a failed request too, and retries it on the next read"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "getRoute - a 4xx is stored",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "getRoute() caches, stores a 4xx, and does not store another failure"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "getRoute - a flush during the request drops the route, and the next call fetches again",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "a flush during the request drops the route, and the next call fetches again"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "getRoute - identical concurrent calls share one request",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "getRoute() shares one request between readers of one path in the same tick"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "getRoute - a call after a flush does not share a request from before it",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "a read after a flush does not join a request made before it"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "get - a flush during the request still sets the active route",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "get() during a flush still sets the active route"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "setRoute - a route object sets the active route without the cache",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "addRoute() and setRoute() by path or by object"
+        },
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "addRoute() and setRoute() leave the state alone for a payload with no path or no route"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/router.test.js",
+      "name": "flushRoutes",
+      "to": [
+        {
+          "file": "test/unit/router-store.test.ts",
+          "test": "flushRoutes() by path or all"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Middleware - Homepage",
+      "to": [
+        {
+          "file": "test/nuxt/router-middleware.test.ts",
+          "test": "resolves the route by default"
+        },
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "resolves the current route and renders the most specific wrapper"
+        },
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "adds the langcode variants, most specific first"
+        },
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "sets the page title and a canonical link on this site, not on Drupal"
+        }
+      ],
+      "changed": ".changeset/router-canonical-link-gives-page.md: \"the canonical link gives the page's URL on this site, from `druxt.siteUrl` or the request's origin, not Drupal's URL as 1.x did.\""
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Middleware - Page",
+      "to": [
+        {
+          "file": "test/nuxt/router-middleware.test.ts",
+          "test": "resolves the route by default"
+        },
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "builds the entity route\\'s wrapper names, with the not-front variant"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Middleware - Redirect",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "redirects to the front page, to a canonical path, and not to itself"
+        },
+        {
+          "file": "test/nuxt/router-middleware.test.ts",
+          "test": "follows a route\\'s redirect with its status, %i"
+        },
+        {
+          "file": "test/standalone/router.test.ts",
+          "test": "redirects the front page\\'s alias to its language\\'s prefixed root, permanently"
+        }
+      ],
+      "changed": "The target is as before. .changeset/router-drupal-redirect-sent-status.md: \"The router's own redirects to the home and clean paths are 301. `getRedirect()` and the store's `get()` return `{ to, status }`.\""
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Middleware - Redirect status - sends a saved %s with its status",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "keeps the status %s of a redirect saved in Drupal"
+        },
+        {
+          "file": "test/nuxt/router-middleware.test.ts",
+          "test": "follows a route\\'s redirect with its status, %i"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Middleware - Redirect status - sends a saved redirect without a redirect status as a 302",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "keeps the status of a Drupal redirect, and defaults to 302 when it gives none"
+        },
+        {
+          "file": "test/nuxt/router-middleware.test.ts",
+          "test": "follows a route\\'s redirect with its status, %i"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Middleware - Redirect status - keeps the router's own redirects as they were",
+      "to": [
+        {
+          "file": "test/unit/router.test.ts",
+          "test": "redirects to the home path and the clean path permanently"
+        },
+        {
+          "file": "test/nuxt/router-middleware.test.ts",
+          "test": "follows a route\\'s redirect with its status, %i"
+        },
+        {
+          "file": "test/standalone/router.test.ts",
+          "test": "redirects an unclean path to its clean path, permanently"
+        }
+      ],
+      "changed": "They are permanent, where 1.x sent a 302. .changeset/router-drupal-redirect-sent-status.md: \"The router's own redirects to the home and clean paths are 301. `getRedirect()` and the store's `get()` return `{ to, status }`.\""
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Middleware - Error",
+      "to": [
+        {
+          "file": "test/nuxt/router-middleware.test.ts",
+          "test": "shows the error page for a path Drupal cannot resolve, with its status and its message"
+        },
+        {
+          "file": "test/standalone/router.test.ts",
+          "test": "answers an unresolved path with a 404 that keeps Drupal\\'s text out of the status and the backend out of the body"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Middleware - Disabled",
+      "to": [
+        {
+          "file": "test/nuxt/router-middleware.test.ts",
+          "test": "does nothing when druxt.router.middleware is false"
+        },
+        {
+          "file": "test/nuxt/router-middleware.test.ts",
+          "test": "does nothing when druxt.router.middleware is %j, as when it is false"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Empty",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "renders with no error before its route arrives, and nothing until it does"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Slots",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "renders a route error in its default slot"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Slots - no model",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "renders with no error before its route arrives, and nothing until it does"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Metatags",
+      "removed": ".changeset/router-metatags-not-added.md: \"an extending component's `metatags` are no longer added to the head.\" and \"A wrapper sets them with `useSeoMeta()`.\"",
+      "see": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "gives the page one canonical link, which a wrapper\\'s own replaces"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Fetch - Route",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "resolves the current route and renders the most specific wrapper"
+        },
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "sets the page title and a canonical link on this site, not on Drupal"
+        },
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "adds the langcode variants, most specific first"
+        }
+      ],
+      "changed": ".changeset/router-canonical-link-gives-page.md: \"the canonical link gives the page's URL on this site, from `druxt.siteUrl` or the request's origin, not Drupal's URL as 1.x did.\""
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Fetch - Prop",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "fetches again when the path prop changes"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.test.js",
+      "name": "Watch - $route",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "makes a cached route active when the Vue route changes to it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.store.integration.test.js",
+      "name": "clearCache resolves the route again",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "resolves its route again when the routes are flushed, as a cache clear does, and not for a route it was given"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "empties the other Druxt stores in its Pinia, and makes none that was not there"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.store.integration.test.js",
+      "name": "the route stays while it resolves again",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "keeps its route on the page while it resolves again after a flush"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.store.integration.test.js",
+      "name": "a second clearCache while the route resolves again resolves it once more",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "resolves its route once more when the routes are flushed again while it resolves"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.store.integration.test.js",
+      "name": "a new path while the route resolves again resolves the new path",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "leaves the active route alone when a lookup answers after the path changed"
+        },
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "shows a path\\'s route when the path changes away and back while routes load"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.store.integration.test.js",
+      "name": "a fetch for the old path leaves the route shown as it was",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "shows a path\\'s route when the path changes away and back while routes load"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.store.integration.test.js",
+      "name": "a path that changes and changes back while its route loads shows that route",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "shows a path\\'s route when the path changes away and back while routes load"
+        }
+      ],
+      "changed": "The middle of the case turns on Nuxt 2's `fetchDelay`, which held a fetch open after its results arrived. Nuxt 4's useAsyncData has no such hold, so the change and the change back come while the lookups are out."
+    },
+    {
+      "file": "test/components/DruxtRouter.store.integration.test.js",
+      "name": "a route stored again during a running fetch is the one shown",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "shows the route another reader stored while it resolved again"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.store.integration.test.js",
+      "name": "a fetch whose wrapper fails to load is not retried",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "reads its route once when its wrapper fails to load"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtRouter.store.integration.test.js",
+      "name": "a route given by v-model resolves nothing after a flush",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "resolves its route again when the routes are flushed, as a cache clear does, and not for a route it was given"
+        }
+      ]
+    },
+    {
+      "file": "test/components/index.test.js",
+      "name": "druxt-router components index exports the router component",
+      "to": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "export DruxtRouterComponent from the router package\\'s component index, as the 2.x component"
+        },
+        {
+          "file": "test/unit/compat-transform.test.ts",
+          "test": "answers the router package\\'s component index, the one a 1.x package had"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/entity.test.js",
+      "name": "default",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "DruxtRouterEntityMixin: loads the entity through the composable"
+        },
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "loads the entity through the Druxt store"
+        }
+      ],
+      "changed": ".changeset/router-mixins-gone.md: \"a component that loads a route's entity calls `useDruxtRouterEntity()`.\" The compat package keeps the mixin."
+    },
+    {
+      "file": "test/mixins/entity.test.js",
+      "name": "cache",
+      "to": [
+        {
+          "file": "test/nuxt/router.test.ts",
+          "test": "gives an entity the Druxt store already holds, with no request"
+        },
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "DruxtRouterEntityMixin: entities is the Druxt store\\'s resources"
+        }
+      ],
+      "changed": ".changeset/router-mixins-gone.md: \"a component that loads a route's entity calls `useDruxtRouterEntity()`.\" The compat package keeps the mixin."
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Nuxt module",
+      "to": [
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "keeps the site\\'s pages when it has a pages directory, and drops them when it has none"
+        },
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "reads the languages without the wildcard route, for the proxy and the home path, and adds no page"
+        },
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "reads an option set there alone, for the build and the runtime"
+        }
+      ],
+      "changed": "It counted Nuxt 2's templates, plugins and hooks. The `pages` and `wildcard` options do as before. One of the templates was a story: .changeset/router-storybook-gone.md says \"the Storybook integration is gone.\""
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Components register synchronously",
+      "to": [
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "registers DruxtRouter globally and sync"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "the routes are added once every module is in, so a module listed later, such as i18n, can't rewrite them",
+      "to": [
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "are added after a module listed before it has its pages, and are given to one listed after it"
+        }
+      ],
+      "changed": ".changeset/router-language-route-named-langcode.md: \"The routes are added in Nuxt's `pages:extend` hook, where 1.x added them in `modules:done`.\" and \"A module listed after the Druxt modules now receives these routes in its own `pages:extend` handler, so list an i18n module before them.\""
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "a route for a language the options leave out, under the prefix read from Drupal",
+      "to": [
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "builds a language\\'s route under the prefix the option gives, and the others under the prefixes read from Drupal"
+        }
+      ],
+      "changed": ".changeset/router-language-route-named-langcode.md: \"each language Drupal serves under a URL prefix has one route, named `druxt-router__<langcode>`, which takes the language's front page and every path below it.\""
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "a route for each language under its prefix",
+      "to": [
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "builds a route for each language under a prefix, then the wildcard"
+        },
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "gives a path under a language\\'s prefix that language\\'s route"
+        },
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "keeps the slashes of a path built again from its route\\'s name and params"
+        },
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "keeps a path under a language\\'s prefix when the query changes"
+        }
+      ],
+      "changed": ".changeset/router-language-route-named-langcode.md: \"each language Drupal serves under a URL prefix has one route, named `druxt-router__<langcode>`, which takes the language's front page and every path below it.\""
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "a prefix outside ASCII is matched as written and as a browser percent-encodes it",
+      "to": [
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "matches a prefix outside ASCII as written and as the browser sends it"
+        }
+      ],
+      "changed": ".changeset/router-language-route-named-langcode.md: \"each language Drupal serves under a URL prefix has one route, named `druxt-router__<langcode>`, which takes the language's front page and every path below it.\""
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "a prefix written partly percent-encoded is matched in each of its spellings",
+      "to": [
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "matches a prefix Drupal wrote partly percent-encoded, in each spelling"
+        }
+      ],
+      "changed": ".changeset/router-language-route-named-langcode.md: \"each language Drupal serves under a URL prefix has one route, named `druxt-router__<langcode>`, which takes the language's front page and every path below it.\""
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "a prefix with a character Vue Router reads as syntax matches only itself",
+      "to": [
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "reads a prefix as text, never as route syntax"
+        },
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "reads a prefix with a percent-encoded colon, or brackets and a plus, as text too"
+        }
+      ],
+      "changed": ".changeset/router-language-route-named-langcode.md: \"each language Drupal serves under a URL prefix has one route, named `druxt-router__<langcode>`, which takes the language's front page and every path below it.\""
+    }
+  ]
+}

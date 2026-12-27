@@ -77,6 +77,17 @@ describe('getDrupalJsonApiParams()', () => {
     expect(getDrupalJsonApiParams({ 'include[0]': 'uid' }).getQueryString()).toBe(getDrupalJsonApiParams({ include: 'uid' }).getQueryString())
   })
 
+  it('joins an indexed flat key to a list of the same name, whichever comes first', () => {
+    for (const name of ['include', 'sort']) {
+      expect(getDrupalJsonApiParams({ [name]: ['a', 'b'], [`${name}[2]`]: 'c' }).getQueryObject()).toMatchObject({ [name]: 'a,b,c' })
+      expect(getDrupalJsonApiParams({ [`${name}[2]`]: 'c', [name]: ['a', 'b'] }).getQueryObject()).toMatchObject({ [name]: 'a,b,c' })
+    }
+    // A list with no such key beside it stays a list, and the one given is not changed.
+    const query = { 'include': ['a', 'b'], 'include[2]': 'c', 'filter[x][value]': ['1', '2'] }
+    expect(getDrupalJsonApiParams(query).getQueryObject()).toMatchObject({ filter: { x: { value: ['1', '2'] } } })
+    expect(query.include).toEqual(['a', 'b'])
+  })
+
   it('joins a flat key and a nested one under one branch, whichever comes first', () => {
     const both = { filter: { c: { condition: { path: 'status', value: '1' } } } }
     expect(getDrupalJsonApiParams({ 'filter': { c: { condition: { value: '1' } } }, 'filter[c][condition][path]': 'status' }).getQueryObject()).toMatchObject(both)

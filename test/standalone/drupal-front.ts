@@ -1,5 +1,7 @@
 import { createServer, request as httpRequest } from 'node:http'
 import type { IncomingHttpHeaders } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { isIP } from 'node:net'
 import type { AddressInfo } from 'node:net'
 
 const BASE_URL = process.env.DRUXT_BASE_URL || 'http://127.0.0.1:8888'
@@ -23,6 +25,9 @@ export type FrontAnswer = { status: number, body?: unknown, headers?: Record<str
 export const drupalFront = async (answer: (request: FrontRequest) => Promise<FrontAnswer> | FrontAnswer = () => undefined) => {
   const received: FrontRequest[] = []
   const backend = new URL(BASE_URL)
+  const send = backend.protocol === 'https:' ? httpsRequest : httpRequest
+  // The forwarded `Host` is the front's, and Node would take the name it asks TLS for from it. An address has none.
+  const servername = isIP(backend.hostname) ? '' : backend.hostname
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(chunk as Buffer)
@@ -35,7 +40,7 @@ export const drupalFront = async (answer: (request: FrontRequest) => Promise<Fro
       response.end(JSON.stringify(own.body ?? {}))
       return
     }
-    const forward = httpRequest({ host: backend.hostname, port: backend.port, method: request.method, path: `${backend.pathname.replace(/\/$/, '')}${request.url}`, headers: request.headers }, (answered) => {
+    const forward = send({ host: backend.hostname, servername, port: backend.port, method: request.method, path: `${backend.pathname.replace(/\/$/, '')}${request.url}`, headers: request.headers }, (answered) => {
       response.writeHead(answered.statusCode!, answered.rawHeaders)
       answered.pipe(response)
     })

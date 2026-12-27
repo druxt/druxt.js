@@ -13,6 +13,19 @@ const warn = (message: string) => {
 /** The last write to each storage key, settled or not. The next write to that key waits for it. */
 const writes = new Map<string, Promise<void>>()
 
+/** Runs a write to a storage key after the write before it, whether that one stored or failed. */
+const inTurn = async (key: string, write: () => Promise<void>): Promise<void> => {
+  const turn = (writes.get(key) || Promise.resolve()).then(write, write)
+  const settled = turn.catch(() => {})
+  writes.set(key, settled)
+  try {
+    await turn
+  }
+  finally {
+    if (writes.get(key) === settled) writes.delete(key)
+  }
+}
+
 /**
  * Stores a connection's settings from Drupal on the server, for every request.
  *
@@ -46,23 +59,33 @@ export const storeDrupalSettings = async (connection: string, tiers: DrupalSetti
   if (event) return writeRequestTiers(event.context, name, tiers)
   const storage = useStorage('druxt')
   const key = drupalSettingsStorageKey(name)
-  const write = async (): Promise<void> => {
+  await inTurn(key, async () => {
     const current = (await storage.getItem<DrupalSettingsTiers>(key)) || {}
     const next: DrupalSettingsTiers = { ...current }
     if (tiers.public) next.public = tiers.public
     if (tiers.server) next.server = tiers.server
     await storage.setItem(key, next)
-  }
-  // This write runs after the write before it, whether that one stored or failed.
-  const turn = (writes.get(key) || Promise.resolve()).then(write, write)
-  const settled = turn.catch(() => {})
-  writes.set(key, settled)
-  try {
-    await turn
-  }
-  finally {
-    if (writes.get(key) === settled) writes.delete(key)
-  }
+  })
+}
+
+/**
+ * Drops both of a connection's stored tiers, when the fetcher that stored them left its own key beside them.
+ *
+ * Without that key the tiers are another fetcher's, and stay. The key goes with them. It is read in the same turn as
+ * the tiers are written, so settings that another fetcher stores after this call stay too.
+ *
+ * @param connection - The connection.
+ * @param owned - The key the fetcher left, in the `druxt` storage.
+ * @internal
+ */
+export const dropDrupalSettings = async (connection: string, owned: string): Promise<void> => {
+  const storage = useStorage('druxt')
+  const key = drupalSettingsStorageKey(connectionName(connection, warn))
+  await inTurn(key, async () => {
+    if ((await storage.getItem(owned)) === null) return
+    await storage.setItem(key, { public: {}, server: {} })
+    await storage.removeItem(owned)
+  })
 }
 
 /**
