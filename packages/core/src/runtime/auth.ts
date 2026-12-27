@@ -18,6 +18,22 @@ const STATE = 'druxt.auth.flow'
 export const DRUXT_AUTH_CALLBACK_REFUSED = 'DruxtAuthCallbackRefused'
 
 /**
+ * The name of the error `handleCallback()` throws when Drupal refused the sign-in at its authorize step.
+ *
+ * Drupal sends the visitor back with an `error` in place of a code, as when their role may not grant codes. The error's
+ * `error` is Drupal's, such as `access_denied`. Its message ends with Drupal's reason, which is for the developer:
+ * Drupal can say that the user denied the request when their role was refused.
+ *
+ * @example @lang ts
+ * try {
+ *   await useDruxtAuth().handleCallback(useRoute().query)
+ * } catch (error) {
+ *   if ((error as Error).name === DRUXT_AUTH_SIGN_IN_REFUSED) failed.value = 'Drupal refused the sign-in.'
+ * }
+ */
+export const DRUXT_AUTH_SIGN_IN_REFUSED = 'DruxtAuthSignInRefused'
+
+/**
  * The name of the error `loginWithPassword()` and `loginWithDrupal()` reject with while the visitor is signed in.
  *
  * Nothing was sent, and the session and `user` are as they were. Sign out first to sign in as someone else.
@@ -113,10 +129,11 @@ export interface DruxtAuthComposable {
    * for the same query is running joins it.
    *
    * Drupal can send the visitor back with an `error` and no code, as when their role may not grant codes. For a sign-in
-   * this browser started, that rejects with an error whose message says Drupal refused and gives Drupal's reason, and
-   * whose `error` is Drupal's. The Drupal session the sign-in opened is ended.
+   * this browser started, that rejects with an error named `DRUXT_AUTH_SIGN_IN_REFUSED`. Its message has Drupal's
+   * reason, and its `error` is Drupal's. The Drupal session the sign-in opened is ended.
    *
    * @throws An error named `DRUXT_AUTH_CALLBACK_REFUSED` for a callback this browser did not start, or already took.
+   * @throws An error named `DRUXT_AUTH_SIGN_IN_REFUSED` when Drupal refused the sign-in at its authorize step.
    *
    * @example @lang ts
    * // app/pages/callback.vue, a callback page of the site's own
@@ -235,7 +252,7 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
     if (typeof error === 'string' && flow.state && flow.state === state) {
       await endSession()
       const reason = typeof description === 'string' && description ? description : error
-      return signedOut(Object.assign(new Error(`Drupal refused the sign-in: ${reason}`), { error }))
+      return signedOut(Object.assign(new Error(`Drupal refused the sign-in: ${reason}`), { name: DRUXT_AUTH_SIGN_IN_REFUSED, error }))
     }
     if (typeof code !== 'string' || !flow.state || flow.state !== state || !flow.verifier || !flow.redirectUri) {
       // The callback page shows this message to the visitor.

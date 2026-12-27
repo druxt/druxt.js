@@ -111,6 +111,30 @@ describe('v-text on a component', () => {
     expect(rewriteVText(script)).toEqual({ code: script, count: 0 })
   })
 
+  it('finds the template block by its own tag, whatever else starts with the name', () => {
+    const rewritten = '<NuxtLink>{{ label }}</NuxtLink>'
+    const link = '<NuxtLink v-text="label" />'
+    expect(rewriteVText(`<template-note>${link}</template-note>\n<template\n  lang="html"\n>${link}</template>`).code)
+      .toBe(`<template-note>${link}</template-note>\n<template\n  lang="html"\n>${rewritten}</template>`)
+    for (const source of [`<template ${link.replace('>', '')}`, '<template', '<template>', `<template-note>${link}</template-note>`]) {
+      expect(rewriteVText(source)).toEqual({ code: source, count: 0 })
+    }
+  })
+
+  // In a time that grows with the square of the length, each would run past the test's timeout.
+  it('takes a time in proportion to the length of an opening tag that never ends', () => {
+    const source = '<template '.repeat(50_000)
+    expect(rewriteVText(source)).toEqual({ code: source, count: 0 })
+  })
+
+  it('takes a time in proportion to the length of the white space in a tag', () => {
+    const space = ' '.repeat(100_000)
+    const source = `<template><NuxtLink${space}to="/x" /><NuxtLink${space}to="/x"></NuxtLink></template>`
+    expect(rewriteVText(source)).toEqual({ code: source, count: 0 })
+    expect(rewriteVText(`<template><NuxtLink to="/x"${space}v-text="label" /></template>`).code)
+      .toBe('<template><NuxtLink to="/x">{{ label }}</NuxtLink></template>')
+  })
+
   it('takes an unquoted attribute value in its stride', () => {
     expect(rewriteVText('<template><NuxtLink to=/x v-text=label /></template>').code).toBe('<template><NuxtLink to=/x>{{ label }}</NuxtLink></template>')
   })

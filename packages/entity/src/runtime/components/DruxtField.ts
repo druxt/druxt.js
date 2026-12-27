@@ -562,6 +562,8 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
     /**
      * The wrapper component's props: the errors, the language, whether the field is a relationship, and the schema.
      *
+     * @param ctx - The module context: the language, the client and the model.
+     *
      * @example @lang js
      * {
      *   errors: [],
@@ -586,6 +588,8 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
      * - `default`, which renders the label, then the items.
      *
      * A field with no formatter or widget, or an empty field in a view, renders nothing.
+     *
+     * @param ctx - The module context: the language, the client and the model.
      *
      * @example <caption>A wrapper rendering the first item only</caption> @lang vue
      * <template>

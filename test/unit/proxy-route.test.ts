@@ -121,6 +121,20 @@ describe('the proxy route', () => {
     expect(sent[0]!.has('authorization')).toBe(false)
   })
 
+  // A signed-in browser can hold a Drupal session beside its token. A read meant to be anonymous carries neither.
+  it.each([true, false])('sends Drupal a read made with X-Druxt-Auth: none as an anonymous visitor\'s, with the session held by the server: %s', async (session) => {
+    runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test', auth: { session } } }, druxt: {} }
+    const sent: Headers[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(new Headers(init.headers))
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/vnd.api+json' } })
+    }))
+    const handle = await serve('/jsonapi/**', '../../packages/core/src/runtime/server/routes/proxy')
+    await handle(new Request('http://site.test/jsonapi/view/view', { headers: { 'cookie': 'druxt.auth.access_token=access-last; SESSabc=session-one', 'x-druxt-auth': 'none' } }))
+    expect(sent).toHaveLength(1)
+    expect(['cookie', 'authorization', 'x-druxt-auth'].filter((name) => sent[0]!.has(name))).toEqual([])
+  })
+
   // A server render forwards the visitor's `Accept-Language`. The browser's request through the proxy keeps it too, so
   // Drupal answers both in the same language.
   it('sends Drupal the browser\'s Accept-Language as the browser sent it', async () => {
@@ -339,6 +353,15 @@ describe('the proxy route', () => {
       expect(sent[0]!.headers.has('authorization')).toBe(false)
       // The session Drupal opens is the browser's, on the site's host.
       expect(response.headers.get('set-cookie')).toBe('SESSabc=session-two; Domain=site.test; Path=/; HttpOnly')
+      // The client asks for no credentials while signed out. These routes are about Drupal's session, so its cookie
+      // still goes.
+      await handle(new Request(`http://site.test${path}`, {
+        method,
+        headers: { 'cookie': 'SESSabc=session-one', 'host': 'site.test', 'x-druxt-auth': 'none' },
+        ...(method === 'POST' ? { body: '{}', duplex: 'half' } : {}),
+      } as RequestInit))
+      expect(sent[1]!.headers.get('cookie')).toBe('SESSabc=session-one')
+      expect(sent[1]!.headers.has('x-druxt-auth')).toBe(false)
     } finally {
       proxied.splice(0, proxied.length, '/jsonapi/**')
     }

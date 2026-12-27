@@ -72,7 +72,7 @@ A few small wrapper components fix real gaps in the plain
 ## Configuration
 
 The backend URL defaults to `http://127.0.0.1:8888`, the port
-`examples/drupal/.devtools/start` serves on. Override with the `BASE_URL`
+`examples/drupal/.devtools/start` serves on. Override with the `DRUXT_BASE_URL`
 environment variable if your backend runs elsewhere:
 
 ```bash
@@ -80,5 +80,5 @@ environment variable if your backend runs elsewhere:
 yarn dev
 
 # Custom backend URL
-BASE_URL=https://cms.example.com yarn dev
+DRUXT_BASE_URL=https://cms.example.com yarn dev
 ```

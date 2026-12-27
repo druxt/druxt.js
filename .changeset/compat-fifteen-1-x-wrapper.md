@@ -2,7 +2,7 @@
 '@druxt/compat': minor
 ---
 
-feat(#984): the fifteen 1.x wrapper mixins are available, each over the 2.x props object that replaced it.
+feat(#984): the sixteen 1.x wrapper mixins are available, each over the 2.x props object that replaced it.
 
 `value`, `model` and `input` are kept, and the 2.x model passes through them. `$fetchState` is on the schema and router entity mixins, which loaded in `fetch()` in 1.x.
 
