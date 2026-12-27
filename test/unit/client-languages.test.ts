@@ -222,6 +222,18 @@ describe('servedLangcode(), the language served at a path when it is not the def
     expect(servedLangcode('/spanish/how-to', { prefixes: { en: '', es: 'spanish' } })).toBe('es')
   })
 
+  // A langcode the map lacks is its own prefix, so a read with no langcode goes under it.
+  it('gives none for a path under the default langcode itself, when the map lacks it', () => {
+    const partial = { prefixes: { fr: '', es: 'spanish' }, defaultLangcode: 'en' }
+    for (const path of ['/en/how-to', '/en', '/en?page=2', '/%65n/how-to']) expect(servedLangcode(path, partial), path).toBeUndefined()
+    // Any other path is read as before.
+    expect(servedLangcode('/how-to', partial)).toBe('fr')
+    expect(servedLangcode('/english/how-to', partial)).toBe('fr')
+    expect(servedLangcode('/spanish/how-to', partial)).toBe('es')
+    // The map's own prefix for the default language is the one it is served under.
+    expect(servedLangcode('/en/how-to', { prefixes: { fr: '', en: 'english' }, defaultLangcode: 'en' })).toBe('fr')
+  })
+
   it('gives none without a map', () => {
     expect(servedLangcode('/es/how-to', {})).toBeUndefined()
   })
