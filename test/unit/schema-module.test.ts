@@ -176,6 +176,7 @@ describe('the schema module\'s options', () => {
   })
 
   // 1.x merged a module's inline options over `druxt.schema`, as `modules: [['druxt-schema', { filter }]]`.
+  // Its own fixture is loaded for the first time here, which a loaded machine can take several seconds over.
   it('takes options given inline in the modules list, over those in druxt.schema', async () => {
     const inline = await load({ baseUrl: `${BASE_URL}/inline` }, 'schema-inline')
     try {
@@ -187,7 +188,7 @@ describe('the schema module\'s options', () => {
     } finally {
       await inline.close()
     }
-  })
+  }, 60_000)
 
   // An environment variable gives a filter as one string, and so can a config written by hand.
   it('takes a filter that is one pattern, not a list, as a list of that pattern', async () => {
@@ -419,6 +420,40 @@ describe('the schema template, on a site with languages', () => {
       expect(paths.filter((path) => path.startsWith('/en/jsonapi/field_config/')).length).toBeGreaterThan(0)
     } finally {
       await own.close()
+    }
+  })
+
+  // With `druxt.defaultLangcode` choosing Spanish under /es, English is served with no prefix. As on druxt-schema
+  // 0.13.0, each language gets its own schemas: the built ones are the default language's, and English has its own.
+  it('builds a language served with no prefix its own chunks when the default language has a prefix', async () => {
+    const at = `${root}/unprefixed-other`
+    const types = ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config', 'configurable_language--configurable_language']
+    const content = { field_tags: { type: 'entity_reference_label', label: 'above', weight: 0, settings: {} } }
+    const article = { data: [{ ...display('node', 'article', 'default'), attributes: { ...display('node', 'article', 'default').attributes, content } }] }
+    const labels: Record<string, string> = { '': 'Tags', '/es': 'Etiquetas' }
+    const { fetch, calls } = drupal({
+      [`GET ${at}/jsonapi/configurable_language/configurable_language`]: () => json({ data: ['en', 'es'].map((langcode) => ({ type: 'configurable_language--configurable_language', id: langcode, attributes: { drupal_internal__id: langcode } })) }),
+      ...Object.fromEntries(Object.entries(labels).flatMap(([prefix, label]) => [
+        [`GET ${at}${prefix}/jsonapi`, () => json(index(`${at}${prefix}`, types), 200, { 'Content-Language': prefix ? 'es' : 'en' })],
+        [`GET ${at}${prefix}/jsonapi/entity_view_display/entity_view_display`, () => json(article)],
+        [`GET ${at}${prefix}/jsonapi/field_config/field_config`, () => json({ data: [{ type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_tags', label, settings: {} } }] })],
+      ])),
+    })
+    const other = await load({ baseUrl: `${BASE_URL}${at}`, prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' })
+    try {
+      vi.stubGlobal('fetch', fetch)
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const contents = await compileOn(other)
+      expect(contents).toContain('"node--article--default--view": () => import("./schemas/node--article--default--view.json")')
+      expect(contents).toContain(`export const localized = {\n  "": {\n    "node--article--default--view": () => import("./schemas-unprefixed/node--article--default--view.json")`)
+      const read = async (file: string) => JSON.parse(await readFile(join(other.options.buildDir, 'druxt', file), 'utf8'))
+      expect((await read('schemas/node--article--default--view.json')).fields[0].label.text).toBe('Etiquetas')
+      expect((await read('schemas-unprefixed/node--article--default--view.json')).fields[0].label.text).toBe('Tags')
+      const config = calls.map((c) => c.url.slice(`${BASE_URL}${at}`.length).split('?')[0]!).filter((path) => path.includes('/field_config/'))
+      expect(config.filter((path) => path.startsWith('/es/')).length).toBeGreaterThan(0)
+      expect(config.filter((path) => path.startsWith('/jsonapi/')).length).toBeGreaterThan(0)
+    } finally {
+      await other.close()
     }
   })
 

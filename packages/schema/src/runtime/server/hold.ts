@@ -22,7 +22,7 @@ export interface SchemaHoldOptions {
   buildId: string
 
   /**
-   * Makes a new generator for a language's URL prefix, which is empty for the default language.
+   * Makes a new generator for a language's URL prefix, which is empty for the language served with none.
    *
    * A generator is made again after each clear.
    */

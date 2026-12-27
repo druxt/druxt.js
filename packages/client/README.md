@@ -29,27 +29,27 @@ for (const recipe of recipes.data) {
 
 Create a client with `new DruxtClient(baseUrl, options)`. The base URL is required.
 
-| Method                                                     | What it does                                                       | Returns                                  |
-| ---------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------- |
-| `getResource(type, id, query?, prefix?, options?)`         | Reads one resource.                                                | The JSON:API document                    |
-| `getCollection(type, query?, prefix?, options?)`           | Reads one page of a collection.                                    | The JSON:API document                    |
-| `getCollectionAll(type, query?, prefix?, options?)`        | Reads every page of a collection.                                  | An array of documents, one for each page |
-| `getRelated(type, id, related, query?, prefix?, options?)` | Reads the resources of one relationship.                           | The JSON:API document                    |
-| `getIndex(type?, prefix?)`                                 | Reads the JSON:API index, or one resource type's entry.            | The index, the entry, or `undefined`     |
-| `createResource(resource, prefix?)`                        | Creates a resource. A resource with an `id` is updated.            | The HTTP response                        |
-| `updateResource(resource, prefix?)`                        | Updates a resource.                                                | The HTTP response                        |
-| `get(url, options?)`                                       | Sends a GET request. It uses the server cache when that is on.     | The HTTP response                        |
-| `request(url, options?)`                                   | Sends any request, as the signed-in user when there is one.        | The HTTP response                        |
-| `buildQueryUrl(url, query?)`                               | Adds a query to a URL.                                             | The URL                                  |
-| `url(path)`                                                | Joins a path to the Drupal base URL, or to the proxy's.            | The absolute URL, or a path on a server  |
-| `urlPrefix(prefix?)`                                       | Gets the URL prefix for a langcode, from the `prefixes` option.    | The prefix                               |
-| `addHeaders(headers)`                                      | Adds headers to every request.                                     | Nothing                                  |
-| `forwardHeaders(headers)`                                  | Sends headers of a visitor's request with every request to Drupal. | Nothing                                  |
-| `onRequest(listener)`                                      | Listens to the start and end of each request.                      | A function that stops listening          |
-| `clearCache()`                                             | Empties the index and the server cache.                            | Nothing                                  |
-| `cacheLifetime(document)`                                  | Tells how long a fetched document may still be cached.             | Seconds, or `0`                          |
-| `checkPermissions(response)`                               | Throws when Drupal omitted resources and named a permission.       | Nothing                                  |
-| `error(error, context?)`                                   | Throws a formatted error for a failed request.                     | Never returns                            |
+| Method                                                     | What it does                                                                                                          | Returns                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `getResource(type, id, query?, prefix?, options?)`         | Reads one resource.                                                                                                   | The JSON:API document                    |
+| `getCollection(type, query?, prefix?, options?)`           | Reads one page of a collection.                                                                                       | The JSON:API document                    |
+| `getCollectionAll(type, query?, prefix?, options?)`        | Reads every page of a collection.                                                                                     | An array of documents, one for each page |
+| `getRelated(type, id, related, query?, prefix?, options?)` | Reads the resources of one relationship.                                                                              | The JSON:API document                    |
+| `getIndex(type?, prefix?)`                                 | Reads the JSON:API index, or one resource type's entry.                                                               | The index, the entry, or `undefined`     |
+| `createResource(resource, prefix?)`                        | Creates a resource. A resource with an `id` is updated.                                                               | The HTTP response                        |
+| `updateResource(resource, prefix?)`                        | Updates a resource.                                                                                                   | The HTTP response                        |
+| `get(url, options?)`                                       | Sends a GET request. It uses the server cache when that is on.                                                        | The HTTP response                        |
+| `request(url, options?)`                                   | Sends any request, as the signed-in user when there is one.                                                           | The HTTP response                        |
+| `buildQueryUrl(url, query?)`                               | Adds a query to a URL.                                                                                                | The URL                                  |
+| `url(path)`                                                | Joins a path to the Drupal base URL, or to the proxy's.                                                               | The absolute URL, or a path on a server  |
+| `urlPrefix(prefix?)`                                       | Gets the URL prefix for a langcode, from the `prefixes` option.                                                       | The prefix                               |
+| `addHeaders(headers)`                                      | Adds headers to every request.                                                                                        | Nothing                                  |
+| `forwardHeaders(headers)`                                  | Sends headers of a visitor's request with every request to Drupal, and with no request or redirect to another origin. | Nothing                                  |
+| `onRequest(listener)`                                      | Listens to the start and end of each request.                                                                         | A function that stops listening          |
+| `clearCache()`                                             | Empties the index and the server cache.                                                                               | Nothing                                  |
+| `cacheLifetime(document)`                                  | Tells how long a fetched document may still be cached.                                                                | Seconds, or `0`                          |
+| `checkPermissions(response)`                               | Throws when Drupal omitted resources and named a permission.                                                          | Nothing                                  |
+| `error(error, context?)`                                   | Throws a formatted error for a failed request.                                                                        | Never returns                            |
 
 The arguments mean the same in every method:
 
@@ -152,7 +152,7 @@ It works at the HTTP layer: it reads each request as it is sent, and Drupal's `C
 - A response is kept for as long as its `Cache-Control` lets a shared cache keep it.
 - With `cache.content`, a `get()` is kept when Drupal answers with a 200 whose body is a JSON object or array. A request with its own headers or body is not kept, because they could change the response.
 - A read with `bypassCache` goes to Drupal. Its answer replaces the entry when it may be kept. Any other answer removes the entry, as a 404 does. A server error, or a request that fails because Drupal can't be reached, leaves the entry.
-- A response is kept once for each value of the request headers it varies by. Those are the headers Drupal's `Vary` names, `X-Consumer-ID`, the headers in `cache.vary`, and every header the client itself is set to send. A header set with `forwardHeaders()` is compared in lower case, with each run of white space as one space. A URL keeps 32 such answers at most. `Cookie` is left out unless `cache.vary` names it, since a request this far has no session. That goes for a `Cookie` header the client is set to send too, so clients whose cookies differ share an answer.
+- A response is kept once for each value of the request headers it varies by. Those are the headers Drupal's `Vary` names, `X-Consumer-ID`, the headers in `cache.vary`, and every header the client itself is set to send. A header set with `forwardHeaders()` is compared as it was given, trimmed. One whose value HTTP reads without case, such as `Accept-Language`, is compared in lower case, with each run of white space as one space. A URL keeps 32 such answers at most. `Cookie` is left out unless `cache.vary` names it, or `forwardHeaders()` sets it, since a request this far has no session. That goes for a `Cookie` header the client is set to send too, so clients whose cookies differ share an answer.
 - A cache area stores one kind of answer, such as the content, the index or a module's menus. Each answer counts its document with its URL and headers, and about a kilobyte for its record. Past `cache.maxSize`, the area's least recently used answers go first.
 - A tenth of each area stores the answers that have been asked for once. An answer moves to the rest of the area the first time it is read again. This way, a run of requests that are never repeated does not push out the pages visitors read.
 

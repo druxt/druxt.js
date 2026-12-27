@@ -23,7 +23,7 @@ if (!$redirect_uri) {
   throw new Exception('CONSUMER_REDIRECT_URI is not set.');
 }
 
-$druxt_client_id = 'c6e3275c-05cb-45f0-a3c3-c037bf730963';
+$druxt_client_id = 'druxt';
 
 $storage = \Drupal::entityTypeManager()->getStorage('consumer');
 $consumers = $storage->loadByProperties(['client_id' => $druxt_client_id]);

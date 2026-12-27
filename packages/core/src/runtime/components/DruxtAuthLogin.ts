@@ -15,6 +15,9 @@ const readError = (error: unknown): string => {
   // A Drupal session is already open, and the sign-in was refused rather than sign the visitor in as whoever left
   // it. It is the one failure the visitor can do something about.
   if ((error as { sessionInUse?: boolean } | undefined)?.sessionInUse) return 'A Drupal session is already open in this browser. Sign out of it first.'
+  // Drupal does not take the grant from this Consumer at all, as without a module for the password grant. No password
+  // the visitor types can work, so it is never read as a wrong one.
+  if (/^(?:unsupported_grant_type|unauthorized_client)$/.test(String(response.data?.error || ''))) return 'Drupal does not take this sign-in from this site, so no password can work here.'
   if (/access_denied/i.test(message) || /denied the request/i.test(message)) return 'This account is not permitted to sign in here.'
   if (response.status) return 'Check the username and password, then try again. Repeated attempts are blocked for a while.'
   return 'Sign in failed. Try again.'

@@ -11,12 +11,12 @@ let importSchema: ReturnType<typeof vi.fn<(id: string, prefix?: string) => Promi
 let changed: () => string[]
 
 // A new Pinia, as each request to a server has its own. `prefixes` gives the store a client with the site's languages.
-const newRequest = (prefixes?: Record<string, string>): void => {
+const newRequest = (prefixes?: Record<string, string>, defaultLangcode?: string): void => {
   pinia = createPinia()
   // The service core's Pinia plugin gives every store, as `this.$druxtSchema`.
   pinia.use(() => ({ $druxtSchema: markRaw({ import: (id: string, prefix?: string) => importSchema(id, prefix) as never }) }))
   // The client, as `this.$druxt`, which knows the URL prefix of each langcode.
-  if (prefixes) pinia.use(() => ({ $druxt: markRaw(new DruxtClient('https://drupal.test', { prefixes })) }))
+  if (prefixes) pinia.use(() => ({ $druxt: markRaw(new DruxtClient('https://drupal.test', { prefixes, defaultLangcode })) }))
   // Plugins wait for an app before they apply.
   createApp({}).use(pinia)
   setActivePinia(pinia)
@@ -77,6 +77,25 @@ describe('useDruxtSchemaStore()', () => {
     expect(await store.get({ resourceType: 'node--recipe', langcode: 'en' })).toEqual({ id: 'node--recipe--default--view', label: 'Preparation time' })
     expect(importSchema).toHaveBeenCalledTimes(2)
     expect(Object.keys(store.schemas).sort()).toEqual(['', 'spanish'])
+  })
+
+  // druxt-schema 0.13.0 gave a language served with no prefix its own labels when the default language had a prefix,
+  // as with `druxt.defaultLangcode: 'es'`. The empty prefix holds the schemas of the language served with no prefix.
+  it('gives a language served with no prefix its own schema, and a read with no langcode the default language\'s', async () => {
+    newRequest({ en: '', es: 'es' }, 'es')
+    importSchema.mockImplementation(async (id: string, prefix?: string) => ({ id, label: prefix === '' ? 'Preparation time' : 'Tiempo de preparación' }))
+    const store = useDruxtSchemaStore()
+    expect(await store.get({ resourceType: 'node--recipe', langcode: 'en' })).toEqual({ id: 'node--recipe--default--view', label: 'Preparation time' })
+    expect(importSchema.mock.calls).toEqual([['node--recipe--default--view', '']])
+    // The default language's schema, asked by its langcode or with none, is the built one, kept under its own prefix.
+    expect(await store.get({ resourceType: 'node--recipe' })).toEqual({ id: 'node--recipe--default--view', label: 'Tiempo de preparación' })
+    expect(await store.get({ resourceType: 'node--recipe', langcode: 'es' })).toEqual({ id: 'node--recipe--default--view', label: 'Tiempo de preparación' })
+    expect(importSchema.mock.calls).toEqual([['node--recipe--default--view', ''], ['node--recipe--default--view', undefined]])
+    // A second read of either language loads nothing more.
+    expect(await store.get({ resourceType: 'node--recipe', langcode: 'en' })).toEqual({ id: 'node--recipe--default--view', label: 'Preparation time' })
+    expect(importSchema).toHaveBeenCalledTimes(2)
+    expect(Object.keys(store.schemas).sort()).toEqual(['', 'es'])
+    expect(store.schemas['']!['node--recipe--default--view']).toEqual({ id: 'node--recipe--default--view', label: 'Preparation time' })
   })
 
   // 1.x's `$druxtSchema.labels(langcode)` gave a language's field labels. Each schema carries them on Druxt 2.

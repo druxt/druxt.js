@@ -101,6 +101,9 @@ export default defineNuxtModule({
     else delete publicDruxt.schema
 
     const dir = join(nuxt.options.buildDir, 'druxt/schemas')
+    // The schemas of a language served with no prefix that is not the default language. A folder under `dir` could be
+    // a language's prefix.
+    const unprefixedDir = join(nuxt.options.buildDir, 'druxt/schemas-unprefixed')
     let generated: Promise<{ ids: string[], localized: Record<string, string[]>, excluded: string[] }> | undefined
 
     // The site's languages, read once for the build. They give each language's schemas, and the route's prefixes.
@@ -161,18 +164,24 @@ export default defineNuxtModule({
           //
           // The schemas are kept by prefix, and a map can keep nothing under a prefix such as `__proto__`. A language
           // with one is built as the default language is.
+          //
+          // A language served with no prefix that is not the default, as when `druxt.defaultLangcode` chooses a language
+          // under a prefix, is kept under the empty prefix, with its chunks in a folder of their own. Its generator is
+          // given the langcode, which the client reads unprefixed.
           const localized: Record<string, string[]> = {}
-          for (const { prefix } of read.filter((language) => language.prefix && language.langcode !== defaultLangcode && isMapKey(language.prefix))) {
-            const own = await new DruxtSchema(options.baseUrl, { ...options, druxtClient, prefix }).get().catch((error: Error) => {
-              logger.warn(`Druxt schemas for the language prefix ${prefix} could not be generated, so it uses the default language's: ${error.message}`)
+          const others = read.filter((language) => language.langcode !== defaultLangcode && (language.prefix ? isMapKey(language.prefix) : true))
+          for (const { langcode, prefix } of others.filter((language, index) => language.prefix || others.findIndex((first) => !first.prefix) === index)) {
+            const own = await new DruxtSchema(options.baseUrl, { ...options, druxtClient, prefix: prefix || langcode }).get().catch((error: Error) => {
+              logger.warn(`Druxt schemas for ${prefix ? `the language prefix ${prefix}` : `the language ${langcode}, served with no prefix,`} could not be generated, so it uses the default language's: ${error.message}`)
               return undefined
             })
             const ids = Object.entries(own?.schemas || {})
               .filter(([id, schema]) => schema && schemas[id] && translatable(schema) !== translatable(schemas[id]!))
               .map(([id]) => id)
             if (!ids.length) continue
-            await mkdir(join(dir, prefix), { recursive: true })
-            await Promise.all(ids.map((id) => writeFile(join(dir, prefix, `${id}.json`), JSON.stringify(own!.schemas[id]))))
+            const folder = prefix ? join(dir, prefix) : unprefixedDir
+            await mkdir(folder, { recursive: true })
+            await Promise.all(ids.map((id) => writeFile(join(folder, `${id}.json`), JSON.stringify(own!.schemas[id]))))
             localized[prefix] = ids
           }
           const translated = Object.values(localized).reduce((count, ids) => count + ids.length, 0)
@@ -189,10 +198,10 @@ export default defineNuxtModule({
         }
         const { ids, localized, excluded } = result
         // The specifier is written as a string literal whole: a language prefix is a site's text, and can hold a quote.
-        const chunk = (path: string) => `() => import(${JSON.stringify(`./schemas/${path}.json`)}).then((m) => m.default || m)`
+        const chunk = (path: string) => `() => import(${JSON.stringify(`${path}.json`)}).then((m) => m.default || m)`
         return [
-          `export default {\n${ids.map((id) => `  ${JSON.stringify(id)}: ${chunk(id)},`).join('\n')}\n}`,
-          `export const localized = {\n${Object.entries(localized).map(([prefix, own]) => `  ${JSON.stringify(prefix)}: {\n${own.map((id) => `    ${JSON.stringify(id)}: ${chunk(`${prefix}/${id}`)},`).join('\n')}\n  },`).join('\n')}\n}`,
+          `export default {\n${ids.map((id) => `  ${JSON.stringify(id)}: ${chunk(`./schemas/${id}`)},`).join('\n')}\n}`,
+          `export const localized = {\n${Object.entries(localized).map(([prefix, own]) => `  ${JSON.stringify(prefix)}: {\n${own.map((id) => `    ${JSON.stringify(id)}: ${chunk(prefix ? `./schemas/${prefix}/${id}` : `./schemas-unprefixed/${id}`)},`).join('\n')}\n  },`).join('\n')}\n}`,
           `export const excluded = ${JSON.stringify(excluded)}`,
           '',
         ].join('\n')

@@ -1,6 +1,8 @@
 import { camelize, cloneVNode, computed, createCommentVNode, createTextVNode, Fragment, getCurrentInstance, h, inject, isVNode, onBeforeUnmount, onBeforeUpdate, onMounted, onScopeDispose, onServerPrefetch, provide, renderSlot, resolveDynamicComponent, shallowRef, toRaw, useAttrs, useId, useModel, watch } from 'vue'
 import type { Component, ComponentInternalInstance, Ref, Slot, VNode } from 'vue'
 import { createError, isNuxtError, useAsyncData, useNuxtApp, useRoute } from '#imports'
+import { reasonPhrase } from '@druxt/client'
+import type { JsonApiError } from '@druxt/client'
 import type { DruxtComponentOptionSets, DruxtModuleSettings, DruxtSlot, DruxtSlots, DruxtTemplateConfig } from './types'
 import { getModuleComponents } from './candidates'
 import { DRUXT_MODULE, DRUXT_QUIET } from './context'
@@ -12,6 +14,7 @@ import { moduleContexts, moduleInstances, moduleTemplates, schemaId, summarise }
 import type { DruxtModuleProps, WrapperOption } from './props'
 import { serializable } from './utils/serializable'
 import { useDruxtClient } from './composables'
+import { useDruxtPageLangcode } from './languages'
 import { useDruxtStore } from './store'
 import { declaresEmit, declaresRootless, pickProps, propsObject, readWrapper } from './utils/wrapper'
 
@@ -191,10 +194,14 @@ export interface DruxtModulePayload {
   state: Record<string, unknown>
 }
 
+/** The members of a JSON:API error that a module's error keeps. */
+const ERROR_MEMBERS = ['status', 'title', 'detail', 'source'] as const
+
 /**
  * A failed request as an error the payload can carry.
  *
- * It has the status, Drupal's error title, and the request URL.
+ * It has the status and its standard reason phrase, the request URL, and the `status`, `title`, `detail` and `source`
+ * of each of Drupal's errors.
  *
  * @param err - The error.
  */
@@ -202,13 +209,17 @@ const toError = (err: unknown) => {
   // A module can throw its own `createError()`. It is passed through untouched. Reshaping it into a generic 500
   // would drop its `statusCode`, its `data` and its `fatal` flag.
   if (isNuxtError(err) || typeof (err as { statusCode?: unknown } | undefined)?.statusCode === 'number') return err
-  const failure = err as { message?: string, druxt?: { url?: string }, response?: { status?: number, statusText?: string, data?: { errors?: { title?: string }[] } } } | undefined
+  const failure = err as { message?: string, druxt?: { url?: string }, response?: { status?: number, data?: { errors?: JsonApiError[] } } } | undefined
   const response = failure?.response || {}
-  const title = response.statusText || response.data?.errors?.[0]?.title
+  // The payload takes these to the browser, so they are the members a page shows and no others.
+  const errors = Array.isArray(response.data?.errors)
+    ? response.data.errors.map((error) => Object.fromEntries(ERROR_MEMBERS.filter((name) => error?.[name] !== undefined).map((name) => [name, error[name]])) as JsonApiError)
+    : undefined
+  const title = reasonPhrase(response.status) || errors?.[0]?.title
   return createError({
     statusCode: response.status || 500,
     message: response.status ? [response.status, title].filter(Boolean).join(': ') : failure?.message || 'The Druxt module failed.',
-    data: { url: failure?.druxt?.url, errors: response.data?.errors },
+    data: { url: failure?.druxt?.url, errors },
   })
 }
 
@@ -405,7 +416,8 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   if (import.meta.dev) warnMisnamed(instance, name)
 
   const route = useRoute()
-  const lang = computed(() => props.langcode || (route.meta.langcode as string | undefined))
+  // The module's langcode, else the page's: the language served at its URL.
+  const lang = useDruxtPageLangcode(() => props.langcode)
 
   // Vue's model. It is the parent's value when the parent binds `v-model`, or else a local value. Writing it emits
   // `update:modelValue`.

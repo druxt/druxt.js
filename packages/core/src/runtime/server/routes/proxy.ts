@@ -1,11 +1,11 @@
-import { createError, defineEventHandler, getProxyRequestHeaders, getRequestHeader, getRequestHost, getRequestIP, getRequestProtocol, getRequestWebStream, getResponseHeader, removeResponseHeader, sendProxy, sendRedirect, setResponseHeader } from 'h3'
+import { createError, defineEventHandler, getProxyRequestHeaders, getRequestHeader, getRequestHost, getRequestIP, getRequestProtocol, getRequestWebStream, getResponseHeader, getResponseHeaders, removeResponseHeader, sendProxy, sendRedirect, setResponseHeader } from 'h3'
 import type { H3Event } from 'h3'
 import routes from '#druxt/proxy-routes'
 import { useRuntimeConfig } from '#imports'
 import type { DruxtPrivateConfig } from '../../types'
 import { forgetHttpCache, normalEndpoint } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
-import { forwardedHeaders, hostname, isDruxtRoute, isSessionFormPost, proxyCookie, proxyLocation, proxyTarget, requestPath, responseHopHeaders, sendProxyBody, sentPath, sessionHeaders, takesNoToken, writtenResource } from '../utils/proxy'
+import { forwardedHeaders, hostname, isDruxtRoute, isSessionFormPost, proxyCookie, proxyLocation, proxyTarget, requestPath, responseHopHeaders, sendProxyBody, sentPath, sessionHeaders, takesNoToken, withoutToken, writtenResource } from '../utils/proxy'
 import { holdsSession } from '../utils/session'
 
 /** The methods that send a body. Their body is streamed to Drupal. */
@@ -55,7 +55,9 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  * - A cookie for Drupal's host is set for this site's host.
  * - A cookie for a path below Drupal's base path is set for the same path on this site.
  * - Below an `app.baseURL` such as `/app/`, a moved `Location` and a cookie's path are below it too.
- * - The response's encoding and length headers are recomputed. The rest come back as Drupal sent them.
+ * - The response's encoding and length headers are recomputed.
+ * - A header with the access token the proxy added in its value stays out, and so does such a cookie.
+ * - The rest come back as Drupal sent them.
  * - The body is written no faster than the browser takes it. So a large file is not queued in memory for a slow
  *   browser.
  * - A write that Drupal accepts, a `POST`, `PATCH` or `DELETE` to a JSON:API resource, drops entries from the
@@ -109,6 +111,8 @@ export const proxyRequest = (event: H3Event, passOn = false) => {
     host,
     protocol: getRequestProtocol(event, { xForwardedProto: trust }),
   }, trust, getRequestHeader(event, 'connection')), holdsSession(event) && !takesNoToken(sent), proxy?.sessionCookie)
+  // The token the proxy added, if it did. A request's own `Authorization` header is one the browser has.
+  const added = headers.authorization !== getRequestHeader(event, 'authorization') ? headers.authorization?.replace(/^Bearer /, '') : undefined
   const stream = payloadMethods.has(event.method)
   const site = hostname(host)
   return sendProxy(event, target, {
@@ -126,6 +130,13 @@ export const proxyRequest = (event: H3Event, passOn = false) => {
       }
       // A header for the hop from Drupal stops here. h3 has copied each one to the response by now.
       for (const name of responseHopHeaders(response.headers.get('connection'))) removeResponseHeader(event, name)
+      if (added) {
+        for (const [name, value] of Object.entries(getResponseHeaders(event))) {
+          const kept = value === undefined ? undefined : withoutToken(value, added)
+          if (kept === undefined) removeResponseHeader(event, name)
+          else if (kept !== value) setResponseHeader(event, name, kept)
+        }
+      }
       // The `Location` is read from the response as it stands, so one that was just removed stays out.
       const location = getResponseHeader(event, 'location')
       if (location) setResponseHeader(event, 'location', proxyLocation(String(location), baseUrl, mount))

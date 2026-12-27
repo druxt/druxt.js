@@ -1,3 +1,4 @@
+import { consola } from 'consola'
 import { appendResponseHeader, createError, deleteCookie, getRequestHeader, getRequestHeaders, getRequestHost, getRequestIP, getRequestProtocol, setCookie } from 'h3'
 import type { H3Event } from 'h3'
 import { trimEndSlashes } from '@druxt/core/routes'
@@ -10,6 +11,25 @@ import { sessionConfig, sessionCookie, sessionCookieOptions } from './session'
 // beside the tokens, and so does a sign-in that sends the visitor through Drupal's authorize step. druxt-auth 0.x
 // opened the session from the browser, and kept the logout token where a script could read it. Here the server asks
 // Drupal, relays Drupal's cookie to the browser, and keeps the logout token in a cookie of its own.
+
+const logger = consola.withTag('druxt')
+
+// Whether this process has warned of a request that names https while its front proxy is not trusted.
+let warnedScheme = false
+
+/**
+ * Warns once when a Drupal session is opened for a request that names https in `X-Forwarded-Proto`, while
+ * `proxy.trustForwarded` is off. Druxt then tells Drupal http, and Drupal names its session cookie for http. A page
+ * proxy of the site's own that passes on the visitor's https names another cookie, and finds no session.
+ *
+ * @param event - The request.
+ */
+const warnUntrustedScheme = (event: H3Event): void => {
+  if (warnedScheme || sessionConfig(event).trustForwarded) return
+  if (!/^\s*https\s*(?:,|$)/i.test(getRequestHeader(event, 'x-forwarded-proto') || '')) return
+  warnedScheme = true
+  logger.warn('A Drupal session was opened for a request whose X-Forwarded-Proto names https, with druxt.proxy.trustForwarded off, so Drupal was told http. When TLS ends at a front proxy the site trusts, set druxt.proxy.trustForwarded, or a page proxy that passes on https finds no session.')
+}
 
 /** The cookie that keeps Drupal's logout token. It is httpOnly, and the proxy never sends it to Drupal. */
 export const DRUPAL_LOGOUT_COOKIE = 'druxt.auth.logout_token'
@@ -147,7 +167,8 @@ const drupalLogin = async (event: H3Event, { name, pass }: { name: string, pass:
  *
  * Drupal core has no such route: its JSON logout wants the token issued at login. A site that adds one names it
  * with `auth.sessionLogout`. The route is sent Drupal's CSRF token, read as the session it ends, in the header
- * core's own protection requires.
+ * core's own protection requires, and in the `token` query Drupal's JSON logout reads. So with the logout_token
+ * module, whose route gives an open session that logout's token, Drupal's own JSON logout ends it.
  *
  * @param event - The request.
  * @returns Whether the route answered that the session is ended.
@@ -157,12 +178,22 @@ const endForeignSession = async (event: H3Event): Promise<boolean> => {
   if (!sessionLogout) return false
   try {
     const headers = drupalHeaders(event)
+    let url = drupalUrl(event, 'sessionLogout')
     if (csrfToken !== false && csrfToken !== null) {
-      const token = await fetch(drupalUrl(event, 'csrfToken'), { headers, redirect: 'manual' })
-      if (!token.ok) return false
-      headers['x-csrf-token'] = (await token.text()).trim()
+      const answered = await fetch(drupalUrl(event, 'csrfToken'), { headers, redirect: 'manual' })
+      if (!answered.ok) return false
+      const token = (await answered.text()).trim()
+      headers['x-csrf-token'] = token
+      // A route protected as Drupal's JSON logout is reads the token from its `token` query, and one protected as
+      // core's writes reads the header. So it goes in both, unless the path names a `token` of its own.
+      const [path = '', query = ''] = url.split('?')
+      const params = new URLSearchParams(query)
+      if (!params.has('token')) {
+        params.set('token', token)
+        url = `${path}?${params}`
+      }
     }
-    const answer = await fetch(drupalUrl(event, 'sessionLogout'), { method: String(sessionLogoutMethod || 'post').toUpperCase(), headers, redirect: 'manual' })
+    const answer = await fetch(url, { method: String(sessionLogoutMethod || 'post').toUpperCase(), headers, redirect: 'manual' })
     if (!answer.ok) return false
     relayCookies(event, answer.headers.getSetCookie())
     return true
@@ -226,6 +257,7 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession)
  * @returns The session, or why none was opened.
  */
 export const openDrupalSession = async (event: H3Event, credentials: { name: string, pass: string }): Promise<DrupalSession | DrupalSessionRefusal> => {
+  warnUntrustedScheme(event)
   let answer = await drupalLogin(event, credentials)
   if (answer !== 'existing') return answer
   if (!(await closeDrupalSession(event)) && !(await endForeignSession(event))) return inUse()
