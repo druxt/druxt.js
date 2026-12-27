@@ -1,899 +1,547 @@
-<script>
-import { pascalCase, splitByCase } from 'scule'
-import Vue from 'vue'
-
-import DruxtWrapper from './DruxtWrapper.vue'
+import { defineComponent, getCurrentInstance, ref, shallowRef, toRaw, watch } from 'vue'
+import type { Component, ComponentInternalInstance, ComponentPublicInstance, ComputedRef, Ref, ShallowRef, VNode } from 'vue'
+import { useRoute } from '#imports'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import { DRUXT_MODULE, druxtModuleEmits, druxtModuleProps, getModuleComponents, useDruxtModule, useDruxtPageLangcode } from '@druxt/core/runtime'
+import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleProps } from '@druxt/core/runtime'
+import { flushGeneration } from '@druxt/core/store'
+import type { DruxtSlots } from '@druxt/core/types'
+import { createLegacyH } from '../h'
+import type { LegacyCreateElement, LegacyDruxtOptions } from '../types'
+import { readWrapperData } from '../utils/wrapper'
+import type { LegacyWrapperData } from '../utils/wrapper'
 
 /**
- * Whether JSON holds a value well enough to compare two of them.
+ * What a fetch resolved, as 1.x kept it in `this.component`.
  *
- * A function or a symbol writes as `undefined`, a Map or a Set as `{}`, and
- * NaN as `null`, so two different values can write the same text. Anything
- * JSON does not hold exactly is compared by identity instead.
- *
- * `undefined` is comparable. JSON leaves out an undefined property, as a prop
- * does, which makes `{ included: undefined }` the same propsData as `{}`. In
- * an array it writes as `null`, so there it is not.
- *
- * @private
- *
- * @param {*} value - The value to check.
- * @param {WeakSet} [seen] - Objects already visited, so a cycle ends the walk.
- *
- * @returns {boolean} Whether JSON.stringify represents the value exactly.
+ * It is plain data, and is sent in the payload. A hydrating page then has it without a fetch.
  */
-const isComparable = (value, seen = new WeakSet()) => {
-  if (value === null || value === undefined) return true
-
-  const type = typeof value
-  if (type === 'string' || type === 'boolean') return true
-  if (type === 'number') return Number.isFinite(value)
-  if (type !== 'object') return false
-
-  if (seen.has(value)) return false
-  seen.add(value)
-
-  if (Array.isArray(value))
-    return value.every((item) => item !== undefined && isComparable(item, seen))
-
-  // A Map, a Set, a Date or any class instance writes as something other than
-  // itself.
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) return false
-
-  return Object.values(value).every((item) => isComparable(item, seen))
+interface Resolved {
+  /** The wrapper's name. `DruxtWrapper` when no candidate is registered, or the module resolves none. */
+  is: string
+  /** The names of the wrapper candidates, most specific first. */
+  options: string[]
+  /** The module's settings, from the wrapper's `druxt` settings. */
+  settings: Record<string, unknown>
+  /** The names of the module's slots. */
+  slots: string[]
+  /** The names of the props the wrapper declares. */
+  props: string[]
 }
 
 /**
- * Whether rebuilt propsData differs from what the wrapper already has.
+ * What an instance's `useDruxtModule()` call produced.
  *
- * Values that cannot be compared count as changed, so a rebuild is skipped
- * only when the two are known to match.
- *
- * @private
- *
- * @param {object} current - The propsData the wrapper holds.
- * @param {object} next - The propsData the module's callback just produced.
- *
- * @returns {boolean} Whether the wrapper needs the new propsData.
+ * The call is made in `beforeCreate`. The options that the instance inherits read its results from here.
  */
-const hasChanged = (current = {}, next = {}) => {
-  const keys = [...new Set([...Object.keys(current), ...Object.keys(next)])]
-  return keys.some((key) => {
-    if (current[key] === next[key]) return false
-    if (!isComparable(current[key]) || !isComparable(next[key])) return true
-    try {
-      return JSON.stringify(current[key]) !== JSON.stringify(next[key])
-    } catch (err) {
-      return true
-    }
-  })
+interface Held {
+  /** The render function `useDruxtModule()` returned. */
+  render: () => VNode
+
+  /** The current route. */
+  route: RouteLocationNormalizedLoaded
+
+  /** The page's language: the route's langcode, or the language served at its URL. */
+  page: ComputedRef<string | undefined>
+
+  /** The module context `useDruxtModule()` provided. */
+  ctx: DruxtModuleContext
+
+  /** The 1.x `h` for this module. Its names resolve against the module's own components, not the wrapper's. */
+  h: LegacyCreateElement
+
+  /** Resolves in `created()`. The pipeline starts in `beforeCreate`, before `data()` has run, so it waits for this. */
+  ready: Promise<void>
+
+  /** Resolves `ready`. */
+  created: () => void
+
+  /**
+   * Whether `created()` has run.
+   *
+   * It is reactive. Core's `propsData` computed reads the instance before `data()` has run, and this makes it run
+   * again after.
+   */
+  isCreated: Ref<boolean>
+
+  /**
+   * The module's `data()` after `fetchData`.
+   *
+   * It is carried in the payload, so a hydrating page restores it without a fetch.
+   */
+  legacy: ShallowRef<Record<string, unknown> | undefined>
+
+  /** Whether the pipeline ran in this instance. It is false when the payload was restored into the instance. */
+  ranHere: boolean
+
+  /** An error that `this.error()` recorded. The hook it was recorded in throws it. */
+  errored?: unknown
+
+  /** The key `druxt.stored` gave as the newest fetch started. An answer is for the module while the key is the same. */
+  fetchKey?: unknown
+
+  /** Whether `isFetchCurrent()` refused an answer during the newest fetch. The module then fetches again. */
+  staleAnswer: boolean
+
+  /** Whether the store lost what the module shows during the newest fetch. The module then fetches again. */
+  flushed: boolean
+
+  /** The Druxt store's flush generation as the newest fetch started. Another one as it ends means a flush overtook it. */
+  generation: number
+
+  /** Whether the model is being set to the parent's own `value`. No `input` is emitted for it, as in 1.x. */
+  quiet: boolean
+
+  /** The wrapper and the candidates of the newest fetch. Core asks for the candidates only when it resolves one. */
+  run: Pick<Resolved, 'is' | 'options'>
+
+  /** What the newest fetch resolved. It is carried in the payload, beside `legacy`. */
+  resolved: ShallowRef<Resolved | undefined>
+
+  /** A component by its registered name, from the module's own components or the app's. */
+  registered: (name: string) => Component | undefined
+}
+
+const held = new WeakMap<ComponentInternalInstance, Held>()
+
+/** The base component's own data keys. They are left out of the payload, because each instance builds its own. */
+const OWN_DATA = new Set(['model', 'fetchState', 'component'])
+
+/** The 1.x `this.component`: the wrapper that resolved, its candidates and settings, and what it is given. */
+interface LegacyComponent {
+  $attrs: Record<string, unknown>
+  is: string | undefined
+  options: string[]
+  props: Record<string, unknown>
+  propsData: Record<string, unknown>
+  settings: Record<string, unknown>
+  slots: string[]
+}
+
+type Proxy = ComponentPublicInstance & Record<string, unknown> & {
+  $options: { druxt?: LegacyDruxtOptions, name?: string, components?: Record<string, unknown> }
+  model: unknown
+  fetchState: { pending: boolean, error: unknown }
+  component: LegacyComponent
 }
 
 /**
- * The DruxtModule component renders a Druxt module; import and extend the
- * component to build your own module.
+ * Gets the `druxt` option as Vue merged it for the component.
  *
- * The component provides access to the Druxt Wrapper theming and fetch system
- * via the druxt settings object.
+ * It is read at call time, so `extends` has been applied.
+ */
+const options = (vm: Proxy): LegacyDruxtOptions => vm.$options.druxt || {}
+
+/** What `druxt.stored` says now: the key of what the module shows, and whether the store holds it. */
+const storedOf = (vm: Proxy): { key?: unknown, held?: unknown } | undefined => {
+  const { stored } = options(vm)
+  return typeof stored === 'function' ? stored.call(vm, vm) || {} : undefined
+}
+
+/** Gets the result of the 1.x `slots(h)` as the contract's slots. `slots` is called with the 1.x `h`. */
+const legacySlots = (vm: Proxy, h: LegacyCreateElement): DruxtSlots => {
+  const slots = options(vm).slots?.call(vm, h) || {}
+  return Object.fromEntries(Object.entries(slots).map(([name, render]) => [name, (attrs?: Record<string, unknown>) => render(attrs) as never]))
+}
+
+/**
+ * Gets the module's slots as 1.x's `getScopedSlots()` did: those of `slots(h)`, and the default slot the parent
+ * passes, which is given the module's propsData.
+ */
+const scopedSlots = (vm: Proxy, h: LegacyCreateElement): DruxtSlots => {
+  const slots = legacySlots(vm, h)
+  const template = vm.$slots.default
+  if (template) slots.default = (attrs?: Record<string, unknown>) => template({ ...(options(vm).propsData?.call(vm, vm) || {}), ...attrs }) as never
+  return slots
+}
+
+/**
+ * Splits the module's propsData as 1.x's `getModulePropsData()` did.
  *
- * A module that keeps what it fetched in the Vuex store can say so with
- * `stored`, which returns a `key` for what the module shows and whether the
- * store still `held` it. In the browser, a flush that removes it, such as
- * `druxt/clearCache`, makes the module fetch again. Until the answer arrives,
- * the module shows what it has.
+ * `props` has what the wrapper declares. `$attrs` has the rest, beside the attributes set on the module. Vue 2's
+ * `$attrs` had no class, style or listener, so none is in it.
+ */
+const modulePropsData = (vm: Proxy, wrapperProps: Record<string, unknown> = {}): Partial<Pick<LegacyComponent, '$attrs' | 'props' | 'propsData'>> => {
+  const hook = options(vm).propsData
+  if (!hook) return {}
+  const propsData: Record<string, unknown> = { langcode: vm.lang, ...hook.call(vm, vm) }
+  const declared = Object.keys(wrapperProps)
+  const set = Object.entries(vm.$attrs).filter(([key]) => key !== 'class' && key !== 'style' && !/^on[A-Z]/.test(key))
+  return {
+    $attrs: Object.fromEntries([...set, ...Object.entries(propsData).filter(([key]) => !declared.includes(key))]),
+    props: Object.fromEntries(Object.entries(propsData).filter(([key]) => declared.includes(key))),
+    propsData,
+  }
+}
+
+/** Builds the 1.x `this.component` from what a fetch resolved and the module's propsData now. */
+const legacyComponent = (vm: Proxy, resolved: Resolved): LegacyComponent => ({
+  $attrs: {},
+  props: {},
+  propsData: {},
+  is: resolved.is,
+  options: resolved.options,
+  settings: resolved.settings,
+  slots: resolved.slots,
+  ...modulePropsData(vm, Object.fromEntries(resolved.props.map((key) => [key, {}]))),
+})
+
+/** Copies the module's `data()` for the payload: the module's own keys, without their reactivity. */
+const snapshot = (vm: Proxy): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(toRaw(vm.$data) as Record<string, unknown>).filter(([key]) => !OWN_DATA.has(key)))
+
+/**
+ * The 1.x `DruxtModule`, on the 2.x contract.
  *
- * @see {@link https://druxtjs.org/explanation/component-resolution|Component resolution}
+ * A module written as `extends: DruxtModule` with a `druxt` option keeps working.
  *
- * @example @lang js
- * import DruxtModule from 'druxt/components/DruxtModule.vue'
+ * Each `druxt` hook is called with the component as `this`, as 1.x called it. It is translated to the contract that
+ * `useDruxtModule()` runs. The hooks are `componentOptions`, `fetchConfig`, `settings`, `fetchData`, `propsData`,
+ * `slots(h)` with the 1.x `h`, and `template`.
+ *
+ * The module context that core provides is the same. So a 2.x composable works under a 1.x module, and a 1.x mixin
+ * works under a 2.x module.
+ *
+ * It keeps what a 1.x module uses:
+ *
+ * - `value` and `input`, beside `modelValue` and `update:modelValue`.
+ * - `this.model`, `this.lang`, `this.$fetch()` and `this.$fetchState`.
+ * - `this.component`, with the wrapper's name, candidates, settings, props and slots.
+ * - The methods `getModuleComponents()`, `getModulePropsData()`, `getScopedSlots()`, `getWrapperData()`, `error()`
+ *   and `isFetchCurrent()`.
+ * - The `stored` setting, by which a module fetches again when the store loses what it shows.
+ *
+ * What `fetchData` wrote to `data()` is sent in the payload, as Nuxt 2's `fetch()` sent it. So a hydrating page
+ * restores it without a fetch.
+ *
+ * Vue 3 passes the options to `extends`, and not `setup()`. So the contract is wired in `beforeCreate`, which every
+ * module that extends this one inherits.
+ *
+ * @example <caption>A 1.x custom module, unchanged</caption> @lang js
  * export default {
- *   name: 'DruxtCustomModule',
+ *   name: 'DruxtCustom',
  *   extends: DruxtModule,
  *   druxt: {
- *     async fetchConfig() {},
- *     async fetchData(settings) {},
- *     componentOptions: () => ([['Default']]),
- *     propsData: ({ model }) => ({ value: model }),
- *     stored: ({ $store, lang, uuid }) => {
- *       const page = ($store.state.druxt.resources['node--page'] || {})[uuid]
- *       return { key: uuid, held: !!(page || {})[lang] }
- *     },
- *     slots(h) {
- *       return {
- *         default: (attrs) => h('div', { attrs }, [this.model])
- *       }
- *     }
- *   }
+ *     componentOptions: ({ type }) => [[type], ['default']],
+ *     async fetchData() { this.items = await this.$druxt.getCollection('node--page') },
+ *     propsData: ({ items }) => ({ items }),
+ *     slots(h) { return { default: () => h('ul', this.items.map((item) => h('li', item.attributes.title))) } },
+ *   },
  * }
  */
-export default {
-  components: { DruxtWrapper },
+export default defineComponent({
+  name: 'DruxtModule',
 
-  /** */
   props: {
+    ...druxtModuleProps,
     /**
-     * The resource langcode.
+     * The 1.x `v-model` value. The module reads it as `this.model`.
      *
-     * @example @lang vue
-     * <DruxtModule langcode="en" />
-     *
-     * @type {string}
+     * `modelValue` is the 2.x prop, and either works.
      */
-    langcode: {
-      type: String,
-      default: undefined,
-    },
-
-    /**
-     * The Vue.js v-model binding for the module.
-     *
-     * Setting a value provides the module data directly, so the Drupal
-     * JSON:API fetch is skipped.
-     *
-     * @example @lang vue
-     * <template>
-     *   <DruxtModule v-model="model" />
-     * </template>
-     *
-     * <script>
-     * export default {
-     *   data: () => ({ model: { foo: 'bar' } })
-     * }
-     *
-     * @type {*}
-     * @model
-     */
-    value: {
-      // String before Boolean, or Vue reads an empty string as `true`.
-      type: [Array, String, Boolean, Date, Number, Object],
-      default: null,
-    },
-
-    /**
-     * The wrapper component configuration.
-     *
-     * Used to set the wrapper component, class, style and propsData.
-     *
-     * @example
-     * <DruxtModule
-     *   :wrapper="{
-     *     component: 'BCard',
-     *     class: 'article-card',
-     *     propsData: { noBody: true }
-     *   }"
-     * />
-     *
-     * @type {(boolean|object)}
-     */
-    wrapper: {
-      type: [Boolean, Object],
-      default: () => undefined,
-    },
+    // `String` is listed before `Boolean`, or Vue reads an empty string as `true`.
+    value: { type: [Array, String, Boolean, Date, Number, Object], default: undefined },
   },
 
-  /**
-   * @param {object} vm - The component ViewModel.
-   * @param {*} vm.value - The module component model value.
-   * @property {ComponentData} component - The wrapper component and propsData to be rendered.
-   * @property {*} model - The module component model value.
-   */
-  data: ({ value }) => ({
-    component: {
-      $attrs: {},
-      is: 'DruxtWrapper',
-      options: [],
-      props: {},
-      propsData: {},
-      settings: {},
-      slots: [],
-    },
-    model: value,
-  }),
+  // The list is spread, because Vue types `emits` as a mutable array. `input` is the 1.x `v-model` event, and it is
+  // emitted beside `update:modelValue`.
+  emits: [...druxtModuleEmits, 'input'],
 
-  /**
-   * Loads the Druxt module data and applies a wrapper component as required.
-   *
-   * If your component has an existing `fetch` method, you must manually invoke
-   * the `DruxtModule.fetch()` hook.
-   *
-   * @example @lang js <caption>Manually invoking DruxtModule.fetch().</caption>
-   * import DruxtModule from 'druxt/components/DruxtModule.vue'
-   * export default {
-   *   name: 'DruxtCustomModule',
-   *   extends: DruxtModule,
-   *   async fetch() {
-   *     await DruxtModule.fetch.call(this)
-   *   },
-   *   druxt: {
-   *     componentOptions: () => ([['Default']]),
-   *     propsData: ({ model }) => ({ value: model }),
-   *   }
-   * }
-   */
-  async fetch() {
-    if (!(this.$options || {}).druxt) {
-      return false
+  data(vm) {
+    const props = vm.$props as { value?: unknown, modelValue?: unknown }
+    return {
+      /**
+       * The 1.x `this.model`.
+       *
+       * It starts as the `value` prop, or as the `modelValue` prop without one. The module or its wrapper sets it
+       * after.
+       */
+      model: props.value !== undefined ? props.value : props.modelValue,
+      /** The 1.x `this.$fetchState`. */
+      fetchState: { pending: true, error: null as unknown },
+      /** The 1.x `this.component`: the wrapper that resolved, its candidates and settings, and what it is given. */
+      component: { $attrs: {}, is: 'DruxtWrapper', options: [], props: {}, propsData: {}, settings: {}, slots: [] } as LegacyComponent,
     }
-
-    // The key this fetch is for, for a module with `druxt.stored`. Once the
-    // fetch settles, the module fetches again if the key changed, if the fetch
-    // refused its answer for a new key or language, or if a flush happened.
-    const { stored } = this.$options.druxt
-    if (typeof stored === 'function')
-      this._druxtFetchKey = (stored.call(this, this) || {}).key
-    this._druxtStaleAnswer = false
-    if (this._druxtTrackFetch) this._druxtTrackFetch()
-
-    // The language this fetch is for. A switch while it runs, or a new key,
-    // leaves its result unused, as the fetch the switch starts follows this
-    // one.
-    const lang = this.lang
-
-    // Fetch configuration.
-    if ((this.$options.druxt || {}).fetchConfig) {
-      try {
-        await this.$options.druxt.fetchConfig.call(this)
-      } catch (err) {
-        // A request for a language the module has left has no error to show.
-        if (!this.isFetchCurrent(lang)) return
-        return this.error(err)
-      }
-      if (!this.isFetchCurrent(lang)) return
-    }
-
-    // Build wrapper component object.
-    let options = []
-    const hasDefaultTemplate = !!(
-      ((this.$vnode || {}).data || {}).scopedSlots || {}
-    ).default
-    // Load wrapper components if:
-    if (
-      // No default template and wrapper isn't false OR
-      (!hasDefaultTemplate && this.wrapper !== false) ||
-      // Default template and wrapper is set
-      (hasDefaultTemplate && this.wrapper)
-    ) {
-      options = this.getModuleComponents()
-    }
-    let component = {
-      is:
-        ((options.filter((o) => o.global) || [])[0] || {}).name ||
-        'DruxtWrapper',
-      options: options.map((o) => o.name) || [],
-    }
-
-    // Get wrapper data.
-    const wrapperData = await this.getWrapperData(component.is)
-    if (!this.isFetchCurrent(lang)) return
-
-    // Build module settings.
-    component.settings = wrapperData.druxt || {}
-    if ((this.$options.druxt || {}).settings) {
-      component.settings = this.$options.druxt.settings(
-        this,
-        component.settings,
-      )
-    }
-
-    // Fetch resource.
-    if ((this.$options.druxt || {}).fetchData) {
-      try {
-        await this.$options.druxt.fetchData.call(this, component.settings)
-      } catch (err) {
-        if (!this.isFetchCurrent(lang)) return
-        return this.error(err, { component })
-      }
-      if (!this.isFetchCurrent(lang)) return
-    }
-
-    // Get scoped slots.
-    component.slots = Object.keys(this.getScopedSlots())
-
-    // Build wrapper component propsData.
-    component = { ...component, ...this.getModulePropsData(wrapperData.props) }
-
-    // Set component data, and the wrapper's props with it, so a fetch that ends
-    // early leaves both as they were. The props are on the instance rather than
-    // in data(), so they are not copied into the server rendered payload once
-    // per module.
-    this.wrapperProps = wrapperData.props || {}
-    this.component = component
-    // Read again, as a key can include what this fetch just set, such as the
-    // menu's query from its settings. Nothing else has run since the check
-    // above.
-    if (typeof stored === 'function')
-      this._druxtFetchKey = (stored.call(this, this) || {}).key
   },
 
   computed: {
-    /**
-     * The current language code is the `langcode` prop if set, otherwise the
-     * route's langcode metadata.
-     *
-     * Used by Druxt modules to fetch the correct resource translation.
-     *
-     * @param {object} vm - The component ViewModel.
-     * @param {string} vm.langcode - The `langcode` prop.
-     * @param {object} vm.$route - The current route.
-     * @return {string} The current language code.
-     */
-    lang: ({ langcode, $route }) => langcode || ($route.meta || {}).langcode,
-
-    /**
-     * The module's own propsData, tracked so a prop change rebuilds it.
-     *
-     * Reading it here registers whatever the module's `propsData()` callback
-     * reads, so each module declares its own dependencies by using them.
-     *
-     * @type {object}
-     */
-    modulePropsData() {
-      if (!(this.$options.druxt || {}).propsData) return null
-      return {
-        langcode: this.lang,
-        ...this.$options.druxt.propsData.call(this, this),
-      }
+    /** The 1.x `this.lang`: the `langcode` prop, or the page's language without one, as `useDruxtModule()` has it. */
+    lang(): string | undefined {
+      const page = held.get((this as unknown as { $: ComponentInternalInstance }).$)?.page
+      return (this as unknown as { langcode?: string }).langcode || page?.value
+    },
+    /** The 1.x `this.$fetchState`. It is the same object as `fetchState`. */
+    $fetchState(): { pending: boolean, error: unknown } {
+      return (this as unknown as Proxy).fetchState
     },
   },
 
   watch: {
-    // Nuxt 2's $fetch() hands back a running fetch rather than starting one,
-    // and that fetch still has the old language. Wait for it to end, so the
-    // fetch started here is for the new language.
-    async lang(to, from) {
-      if (to === from) return
-      if (this._fetchPromise) await this._fetchPromise
-      return this.$fetch()
+    // A new `value` from the parent becomes the model.
+    value(value: unknown) {
+      const vm = this as unknown as Proxy
+      if (value !== undefined && value !== vm.model) vm.model = value
     },
+    // A change to the module's own model is passed to core's model. From there it reaches the wrapper and the
+    // parent, as 1.x's `input` did. A value the parent set itself is not sent back to it.
+    model(value: unknown) {
+      const vm = this as unknown as Proxy
+      const entry = held.get(vm.$)
+      if (!entry?.ctx || entry.ctx.model.value === value) return
+      entry.quiet = value === (vm.$props as { value?: unknown }).value
+      try {
+        entry.ctx.model.value = value
+      } finally {
+        entry.quiet = false
+      }
+    },
+  },
 
-    // Nuxt 2 doesn't re-run fetch() when a component's own props change, so a
-    // reused instance would keep the propsData its first fetch() built. Rebuild
-    // it in place instead of refetching: the data is unchanged, the props are
-    // not.
-    modulePropsData: {
-      deep: true,
-      handler(to) {
-        // An errored module renders DruxtDebug with its own props; leave them.
-        if (
-          !to ||
-          this.component.is === 'DruxtDebug' ||
-          !Object.keys(this.component.propsData || {}).length
-        ) {
-          return
-        }
-        if (!hasChanged(this.component.propsData, to)) {
-          return
-        }
+  beforeCreate() {
+    const instance = getCurrentInstance()!
+    const vm = this as unknown as Proxy
+    const entry = (): Held => held.get(instance)!
 
-        // After hydration this instance never ran fetch(), so read the resolved
-        // wrapper's props instead of the ones that fetch() put on the instance.
-        const resolved =
-          ((this.$options.components || {})[this.component.is] || {}).options ||
-          {}
-        this.component = {
-          ...this.component,
-          ...this.getModulePropsData(this.wrapperProps || resolved.props || {}),
+    // Runs a hook, and records its outcome as 1.x's `$fetchState` recorded it. A call to `this.error()` or a throw
+    // ends the fetch with the error.
+    const outcome = async (run: () => unknown): Promise<void> => {
+      try {
+        await run()
+        const errored = entry().errored
+        if (errored !== undefined) {
+          entry().errored = undefined
+          throw errored
+        }
+      } catch (error) {
+        vm.fetchState.error = error
+        vm.fetchState.pending = false
+        throw error
+      }
+    }
+
+    const legacy = shallowRef<Record<string, unknown> | undefined>()
+    const resolved = shallowRef<Resolved | undefined>()
+    const registered = (name: string): Component | undefined =>
+      (instance.type as { components?: Record<string, Component> }).components?.[name] || instance.appContext.components[name]
+    const contract: DruxtModuleContract = {
+      async fetchConfig() {
+        entry().ranHere = true
+        entry().run = { is: 'DruxtWrapper', options: [] }
+        await entry().ready
+        vm.fetchState.pending = true
+        vm.fetchState.error = null
+        // What this fetch is for, for a module with `druxt.stored`.
+        entry().fetchKey = storedOf(vm)?.key
+        entry().staleAnswer = false
+        entry().flushed = false
+        entry().generation = flushGeneration(entry().ctx.store)
+        await outcome(() => options(vm).fetchConfig?.call(vm))
+      },
+      componentOptions: () => {
+        const sets = (options(vm).componentOptions?.call(vm, vm) || []) as never
+        // Core asks for the candidates only when the module resolves a wrapper. They are kept for `this.component`.
+        const candidates = getModuleComponents(vm.$options.name || 'DruxtModule', sets, vm.lang as string | undefined, (candidate) => !!registered(candidate))
+        entry().run = { is: candidates.find((candidate) => candidate.global)?.name || 'DruxtWrapper', options: candidates.map((candidate) => candidate.name) }
+        return sets
+      },
+      settings: (_ctx, wrapperSettings) => {
+        const settings = options(vm).settings
+        // 1.x called `settings` with the `druxt` option as `this`, and the component as the first argument.
+        return (settings ? settings.call(options(vm), vm, wrapperSettings) : wrapperSettings) as never
+      },
+      async fetchData(_ctx, settings) {
+        try {
+          await outcome(() => options(vm).fetchData?.call(vm, settings as Record<string, unknown>))
+        } finally {
+          vm.fetchState.pending = false
+        }
+        legacy.value = snapshot(vm)
+        // What 1.x kept in `this.component` once a fetch had ended.
+        const { is, options: candidates } = entry().run
+        const wrapper = await readWrapperData(registered(is))
+        resolved.value = { is, options: candidates, settings: (settings || {}) as Record<string, unknown>, slots: Object.keys(scopedSlots(vm, entry().h)), props: Object.keys(wrapper.props) }
+        // A module with `druxt.stored` fetches again once a fetch settles with an answer that is not for what it
+        // shows now: its key changed, `isFetchCurrent()` refused the answer, or the store was flushed meanwhile and
+        // so kept nothing of it. A failed fetch is not tried again.
+        //
+        // A flush is read from the store itself, as 1.x read it from the store's `flush*` mutations. A cache clear
+        // during a module's first fetch changes nothing `stored` says: the store held nothing before it or after.
+        const now = import.meta.client ? storedOf(vm) : undefined
+        const flushed = entry().flushed || flushGeneration(entry().ctx.store) !== entry().generation
+        if (now && (flushed || entry().staleAnswer || now.key !== entry().fetchKey)) {
+          queueMicrotask(() => {
+            if (!instance.isUnmounted) void entry().ctx.refresh()
+          })
         }
       },
-    },
+      propsData: () => {
+        if (!entry().isCreated.value) return {}
+        return { ...(options(vm).propsData?.call(vm, vm) || {}) }
+      },
+      slots: () => legacySlots(vm, entry().h),
+      template: options(vm).template as DruxtModuleContract['template'],
+      // The 1.x `value` is one of the module's own inputs, as the language is. A change to it runs the pipeline
+      // again.
+      watch: () => [(instance.props as { value?: unknown }).value],
+      state: { legacy, resolved },
+      // A payload with no legacy data was built by something other than this module. It is not restored, so the
+      // module fetches again.
+      restore: () => legacy.value !== undefined,
+    }
 
-    model() {
-      // Whether the wrapper emitted an input is tracked apart from the value it
-      // emitted, because a field clears to `undefined` and that has to stay
-      // distinguishable from having emitted nothing at all.
-      const hadInput = this.hasEmittedInput
-      const emitted = this.emittedInput
-      this.hasEmittedInput = false
-      this.emittedInput = undefined
+    let created = () => {}
+    const ready = new Promise<void>((resolve) => {
+      created = resolve
+    })
 
-      if (this.component.props && this.component.props.value !== this.model) {
-        this.component.props.value = this.model
+    // A name in `slots(h)` resolves as 1.x resolved it: against the module's own components, then the app's.
+    const h = createLegacyH((name) => {
+      const local = (instance.type as { components?: Record<string, Component> }).components?.[name]
+      return local || instance.appContext.components[name] || name
+    })
 
-        // Only emit 'input' if using the default 'DruxtWrapper' component, and
-        // only for a value the parent has not heard yet. Skip a value the
-        // parent set itself, and skip the value the wrapper just emitted: the
-        // handler below sent it already, and the parent may have stored it
-        // changed.
-        if (
-          this.component.is === 'DruxtWrapper' &&
-          this.model !== this.value &&
-          !(hadInput && this.model === emitted)
-        ) {
-          /**
-           * Emitted with the new value when the wrapper component changes it,
-           * so `v-model` stays in step.
-           *
-           * @type {*}
-           */
-          this.$emit('input', this.model)
-        }
-      }
-    },
+    held.set(instance, { render: () => null as never, route: useRoute(), page: useDruxtPageLangcode(), ctx: undefined as never, h, ready, created, isCreated: ref(false), legacy, ranHere: false, staleAnswer: false, flushed: false, generation: 0, quiet: false, run: { is: 'DruxtWrapper', options: [] }, resolved, registered })
+    entry().render = useDruxtModule(instance.props as DruxtModuleProps, contract)
 
-    value() {
-      if (this.value !== this.model) {
-        this.model = this.value
-      }
-    },
+    // `useDruxtModule()` provided the context for this instance's children, so the instance's own `inject()` cannot
+    // see it. It is read from the instance's provides.
+    entry().ctx = (instance as unknown as { provides: Record<symbol, DruxtModuleContext> }).provides[DRUXT_MODULE as symbol]!
+
+    // The 1.x `value` is the model from the first render, for the wrapper and for the parent.
+    const value = (instance.props as { value?: unknown }).value
+    if (value !== undefined) entry().ctx.model.value = value
+
+    // 1.x's `input` goes out with each `update:modelValue` the module emits: one for each update of the wrapper, and
+    // one for a value the module sets itself. Core emits those, so the event is added where the instance emits.
+    const emit = instance.emit
+    instance.emit = ((event: string, ...args: unknown[]) => {
+      emit(event, ...args)
+      if (event === 'update:modelValue' && !entry().quiet) emit('input', ...args)
+    }) as typeof instance.emit
   },
 
   created() {
-    // A module whose `druxt.stored` says the store has lost what it shows
-    // fetches again, such as after `druxt/clearCache` on a sign-out. It
-    // keeps showing what it has until the answer arrives.
-    const { stored } = this.$options.druxt || {}
-    if (this.$isServer || typeof stored !== 'function') return
-    const read = () => stored.call(this, this) || {}
+    const vm = this as unknown as Proxy
+    const entry = held.get(vm.$)!
+    entry.isCreated.value = true
+    entry.created()
 
-    // Called as each fetch starts. Once the fetch settles, the module fetches
-    // again when the key changed, as when the module's own watcher's
-    // `$fetch()` joined the running fetch, or when the fetch refused its answer
-    // for a new key or language, or when a flush happened meanwhile, since the
-    // store then kept nothing from that fetch, or kept another module's
-    // partial copy. Failures are not retried. A fetch doesn't make a request
-    // when the store has what it needs.
-    this._druxtTrackFetch = () => {
-      let flushed = false
-      // The flush mutations of the Druxt stores start with `flush`.
-      const stop =
-        typeof (this.$store || {}).subscribe === 'function'
-          ? this.$store.subscribe(({ type }) => {
-              if (/(^|\/)flush[A-Z]/.test(type)) flushed = true
-            })
-          : () => {}
-      const settled = () => {
-        stop()
-        // Without Nuxt's `$fetch` there is no way to fetch again.
-        if (this._isDestroyed || typeof this.$fetch !== 'function') return
-        if (
-          flushed ||
-          this._druxtStaleAnswer ||
-          read().key !== this._druxtFetchKey
-        )
-          this.$fetch()
-      }
-      // Nuxt sets `_fetchPromise` once the fetch hook has started.
-      Promise.resolve().then(() => {
-        if (this._fetchPromise) this._fetchPromise.then(settled, settled)
-        else settled()
+    const ctx = entry.ctx
+
+    // Core's model comes back as `this.model`. A wrapper that emits `update:modelValue` sets it, and so does the
+    // parent.
+    watch(() => ctx.model.value, (value) => {
+      if (value !== undefined && value !== vm.model) vm.model = value
+    })
+
+    // A resolved wrapper means the fetch has settled, whether it came from a fetch or from the payload.
+    watch(() => ctx.wrapper.value, (is) => {
+      vm.component.is = is
+      if (is) vm.fetchState.pending = false
+    })
+
+    // `this.component` follows what the newest fetch resolved, from this instance or from the payload, and the
+    // module's propsData, as 1.x rebuilt it when a prop changed.
+    watch([entry.resolved, () => ctx.propsData.value], ([record]) => {
+      if (record) vm.component = legacyComponent(vm, record)
+    }, { immediate: true })
+
+    // 0.26.0's `druxt.stored`. A flush that takes what the module shows out of the store, such as the one a sign-out
+    // makes, has the module fetch again. It shows what it has until the answer arrives. A fetch that is running
+    // notes the flush, and the module fetches again once that fetch settles.
+    if (import.meta.client && typeof options(vm).stored === 'function') {
+      watch(() => {
+        const { key, held: has } = storedOf(vm) || {}
+        return [key, !!has] as const
+      }, ([key, has], [from, had]) => {
+        if (key !== from || !had || has) return
+        if (vm.fetchState.pending) entry.flushed = true
+        else void ctx.refresh()
       })
     }
 
-    // A flush with no fetch running. A running fetch sees the flush itself.
-    this.$watch(
-      () => {
-        const { key, held } = read()
-        return [key, !!held]
-      },
-      ([key, held], [from, was]) => {
-        if (key !== from || !was || held || this._fetchPromise) return
-        // Without Nuxt's `$fetch` there is no way to fetch again.
-        if (typeof this.$fetch === 'function') this.$fetch()
-      },
-    )
+    // The data the payload carried, from the server's fetch, is written into this instance's `data()`, as Nuxt 2
+    // restored a `fetch()`. It is skipped when the pipeline ran in this instance.
+    watch(entry.legacy, (data) => {
+      if (!data || entry.ranHere) return
+      for (const [key, value] of Object.entries(data)) {
+        if (key in (vm.$data as Record<string, unknown>)) (vm.$data as Record<string, unknown>)[key] = value
+      }
+      vm.fetchState.pending = false
+    }, { immediate: true })
   },
 
-  /** */
   methods: {
+    /** The 1.x `this.$fetch()`. It runs the module's pipeline again. */
+    $fetch(): Promise<void> {
+      return held.get((this as unknown as Proxy).$)!.ctx.refresh()
+    },
+    /** The 1.x method that gets the wrapper candidates, most specific first. */
+    getModuleComponents() {
+      const vm = this as unknown as Proxy
+      const name = vm.$options.name || 'DruxtModule'
+      const sets = (options(vm).componentOptions?.call(vm, vm) || []) as never
+      return getModuleComponents(name, sets, vm.lang as string | undefined, (candidate) => !!(vm.$options.components?.[candidate] || vm.$.appContext.components[candidate]))
+    },
     /**
-     * Says whether a fetch's answer is still for what the module shows: the
-     * language the fetch started with and, for a module with `druxt.stored`,
-     * the key it started with. A module sets its data from an answer only when
-     * it is. Otherwise it leaves its data as it was, and a module with
-     * `druxt.stored` fetches again once the fetch settles.
+     * The 1.x method that splits the module's propsData for a wrapper.
      *
-     * @param {string} lang - The language the fetch started with.
-     * @return {boolean}
-     *
-     * @example @lang js
-     * const lang = this.lang
-     * const items = await this.getItems(lang)
-     * if (this.isFetchCurrent(lang)) this.items = items
+     * @param wrapperProps - The props the wrapper declares, as `getWrapperData()` gives them.
+     * @returns The `props` the wrapper declares, the `$attrs` it does not, and the whole `propsData`.
      */
-    isFetchCurrent(lang) {
-      const { stored } = this.$options.druxt || {}
-      // Called outside a fetch, such as a module's own method called directly,
-      // there is no key to compare.
-      const current =
-        this.lang === lang &&
-        (typeof stored !== 'function' ||
-          this._druxtFetchKey === undefined ||
-          (stored.call(this, this) || {}).key === this._druxtFetchKey)
-      // A refused answer is fetched again for the module's current key once the
-      // fetch settles.
-      if (!current) this._druxtStaleAnswer = true
+    getModulePropsData(wrapperProps: Record<string, unknown> = {}): Record<string, unknown> {
+      return modulePropsData(this as unknown as Proxy, wrapperProps)
+    },
+    /** The 1.x method that gets the slots, with the default slot the parent passes. Each is rendered with the 1.x `h`. */
+    getScopedSlots(): DruxtSlots {
+      const vm = this as unknown as Proxy
+      return scopedSlots(vm, held.get(vm.$)!.h)
+    },
+    /**
+     * The 1.x method that reads a wrapper's `druxt` settings and declared props.
+     *
+     * @param component - The wrapper's registered name.
+     * @returns The settings and the props. Both are empty for a name with no component.
+     */
+    getWrapperData(component: string): Promise<LegacyWrapperData> {
+      return readWrapperData(held.get((this as unknown as Proxy).$)!.registered(component))
+    },
+    /**
+     * The 1.x method that reports an error, to render as `DruxtDebug`.
+     *
+     * It records the error, as 1.x did. The hook it was called from then ends with the error. So a module that
+     * returns `this.error(err)` from `fetchData` gets the same `DruxtDebug` that a throw gets.
+     *
+     * Outside a hook, the error is recorded in `$fetchState.error`, and the module keeps rendering.
+     */
+    error(error: unknown): void {
+      const vm = this as unknown as Proxy
+      vm.fetchState.error = error
+      held.get(vm.$)!.errored = error
+    },
+    /**
+     * 0.26.0's check for a fetch's answer: whether it is still for what the module shows.
+     *
+     * It is, when the language is the one the fetch started with and, for a module with `druxt.stored`, the key is
+     * the one it started with. A module sets its data from an answer only then. An answer it refuses is fetched for
+     * again once the fetch settles, by a module with `druxt.stored`.
+     *
+     * @param lang - The language the fetch started with.
+     * @returns Whether the answer is the module's to use.
+     */
+    isFetchCurrent(lang?: string): boolean {
+      const vm = this as unknown as Proxy
+      const entry = held.get(vm.$)!
+      const now = storedOf(vm)
+      // Called outside a fetch, such as from a module's own method, there is no key to compare.
+      const current = vm.lang === lang && (!now || entry.fetchKey === undefined || now.key === entry.fetchKey)
+      if (!current) entry.staleAnswer = true
       return current
     },
-
-    /**
-     * Sets the component to render a DruxtDebug error message.
-     *
-     * @param {object} err - The error object.
-     * @param {object} [context] - Error context; carries the wrapper component data where the failure knows it.
-     */
-    error(err, context = {}) {
-      // Build error details.
-      const { url } = err.druxt || {}
-      const title =
-        (err.response || {}).statusText ||
-        ((((err.response || {}).data || {}).errors || [])[0] || {}).title
-      const summary = (err.response || {}).status
-        ? [(err.response || {}).status, title].filter((s) => s).join(': ')
-        : err.message
-
-      // Set the component to a Debug component with error details.
-      this.component = {
-        ...(context.component || {}),
-        is: 'DruxtDebug',
-        props: {
-          json: {
-            url,
-            errors: ((err.response || {}).data || {}).errors,
-          },
-          summary,
-        },
-      }
-    },
-
-    /**
-     * Get list of module wrapper components.
-     *
-     * @returns {Components}
-     */
-    getModuleComponents() {
-      // Ensure that the Druxt module component has `druxt.componentOptions`.
-      if (!(this.$options.druxt || {}).componentOptions) {
-        return []
-      }
-      const options = this.$options.druxt.componentOptions.call(this, this)
-
-      // Ensure that there available component options are returned.
-      if (!(options || []).length) {
-        return []
-      }
-
-      // Build list of available components.
-      let components = []
-      for (const set of options.filter((set) => Array.isArray(set))) {
-        const variants = []
-
-        // Add langcode suffix to all sets.
-        // console.log('SET', set)
-        // set.push(this.lang)
-
-        for (const item of set.filter((o) => o)) {
-          // Build array of name parts.
-          const parts = variants.length ? [...variants[0].parts] : []
-          parts.push(pascalCase(splitByCase(item)))
-
-          // Convert parts into a pascalCase component name.
-          const name = pascalCase([this.$options.name, ...parts])
-
-          // Store the variant, whose parts the next item in the set builds on.
-          variants.unshift({ name, parts })
-
-          // Add langcode suffixed component option.
-          if (this.lang) {
-            const langcodeName = pascalCase([
-              this.$options.name,
-              ...parts,
-              this.lang,
-            ])
-            components.push({
-              global: !!this.$options.components[langcodeName],
-              name: langcodeName,
-              parts: [...parts, this.lang],
-            })
-          }
-
-          // And component option.
-          components.push({
-            global: !!this.$options.components[name],
-            name,
-            parts,
-          })
-        }
-      }
-
-      // Filter unique components.
-      const unique = components.filter(
-        (
-          (s) => (o) =>
-            !s.has(o.name) && s.add(o.name)
-        )(new Set()),
-      )
-
-      // Sort items by parts length.
-      const sorted = unique.sort((a, b) => b.parts.length - a.parts.length)
-
-      return sorted
-    },
-
-    /**
-     * Get module propsData via modules `druxt.propsData()` callback.
-     *
-     * @example @lang js
-     * {
-     *   $attrs: { entity: {}, fields: {}, langcode: 'en', schema: {} },
-     *   props: { value: {} },
-     *   propsData: {
-     *     entity: {},
-     *     fields: {},
-     *     langcode: 'en',
-     *     schema: {},
-     *     value: {},
-     *   },
-     * }
-     *
-     * @param {object} wrapperProps - Props registered by the wrapper component.
-     * @return {object}
-     */
-    getModulePropsData(wrapperProps = {}) {
-      if (!(this.$options.druxt || {}).propsData) {
-        return {}
-      }
-
-      const propsData = {
-        langcode: this.lang,
-        ...this.$options.druxt.propsData.call(this, this),
-      }
-
-      // Props.
-      const props = {}
-      const propsKeys = Object.keys(wrapperProps).filter((i) =>
-        Object.keys(propsData).includes(i),
-      )
-      for (const key of propsKeys) {
-        props[key] = propsData[key]
-      }
-
-      // $attrs.
-      const $attrs = { ...this.$attrs }
-      delete $attrs['data-fetch-key']
-      const $attrsKeys = Object.keys(propsData).filter(
-        (i) => !Object.keys(wrapperProps).includes(i),
-      )
-      for (const key of $attrsKeys) {
-        $attrs[key] = propsData[key]
-      }
-
-      return { $attrs, props, propsData }
-    },
-
-    /**
-     * Gets a Druxt modules scoped slots, and if there's no default slots,
-     * provides a develop mode debug default or passes through to a
-     * default template.
-     *
-     * @return {object}
-     */
-    getScopedSlots() {
-      const h = this.$createElement
-
-      // Get an array of unmet required props.
-      const required = Object.entries(this.$options.props)
-        .filter(([k, o]) => o.required && !this[k])
-        .map(([k]) => k)
-      // Return debug error if any missing props are found.
-      if (required.length) {
-        return {
-          default: () =>
-            h('DruxtDebug', {
-              props: {
-                summary: `Missing required props: ${required.join(', ')}.`,
-              },
-            }),
-        }
-      }
-
-      const scopedSlots =
-        typeof (this.$options.druxt || {}).slots === 'function'
-          ? this.$options.druxt.slots.call(this, h)
-          : {}
-
-      // Pass through default scoped slot if provided.
-      if (typeof this.$scopedSlots.default === 'function') {
-        scopedSlots.default = (attrs) =>
-          this.$scopedSlots.default({
-            ...((this.$options.druxt || {}).propsData || (() => {}))(this),
-            ...attrs,
-          })
-      }
-
-      // Provide debug data if Nuxt is running in dev mode.
-      if (!scopedSlots.default && this.$nuxt.context.isDev) {
-        if (!scopedSlots.debug) {
-          const summary = 'Missing default slot'
-          const description = [
-            h(
-              'p',
-              `The "${this.$options._componentTag}" component does not provide a default slot.`,
-            ),
-            h(
-              'p',
-              'Create a Druxt theme component to render the data as required.',
-            ),
-          ]
-          scopedSlots.debug = () =>
-            h('DruxtDebug', { props: { summary } }, [
-              h('div', description),
-              this.component.is === 'DruxtWrapper' &&
-                !!this.component.options.length &&
-                h('DruxtDevelTemplate', {
-                  props: { options: this.component.options },
-                }),
-              h('details', [
-                h('summary', 'Data'),
-                h('pre', [
-                  h('code', [
-                    JSON.stringify(this.component.propsData, null, '  '),
-                  ]),
-                ]),
-              ]),
-            ])
-        }
-        scopedSlots.default = scopedSlots.debug
-      }
-
-      return scopedSlots
-    },
-
-    /**
-     * Get wrapper component data.
-     *
-     * @param {string} component - The wrapper component name.
-     *
-     * @return {WrapperData}
-     */
-    async getWrapperData(component) {
-      let wrapperData = { druxt: {}, props: {} }
-      if (!this.$options.components[component]) {
-        return wrapperData
-      }
-
-      // Get data from resolved component.
-      if (this.$options.components[component].options) {
-        wrapperData = this.$options.components[component].options
-      }
-
-      // Get data from unresolved component.
-      else if (
-        typeof this.$options.components[component] === 'function' &&
-        this._init
-      ) {
-        wrapperData =
-          (await this.$options.components[component].call(this)) || {}
-      }
-
-      const options = Vue.util.mergeOptions({}, wrapperData)
-      return {
-        druxt: options.druxt || {},
-        props: options.props || {},
-      }
-    },
   },
 
-  render(h) {
-    const self = this
-
-    const wrapperData = {
-      class: (this.wrapper || {}).class || undefined,
-      style: (this.wrapper || {}).style || undefined,
-      props: (this.wrapper || {}).propsData || undefined,
-    }
-
-    // Return only wrapper if fetch state is still pending and no earlier fetch
-    // has resolved component options or slots.
-    if (
-      this.$fetchState.pending &&
-      !(this.component.options || []).length &&
-      !(this.component.slots || []).length
-    ) {
-      return h((this.wrapper || {}).component || 'div', wrapperData)
-    }
-
-    // Prepare attributes.
-    const attrs = { ...this.component.$attrs, ...this.$attrs }
-    delete attrs['data-fetch-key']
-
-    // Unwrap default template based component if required.
-    if (
-      (this.$scopedSlots.default && !this.wrapper) ||
-      this.wrapper === false
-    ) {
-      this.component.is = 'DruxtWrapper'
-    }
-
-    // Return component.
-    return h((this.wrapper || {}).component || 'div', wrapperData, [
-      h(this.component.is, {
-        attrs,
-        on: {
-          input(value) {
-            self.hasEmittedInput = true
-            self.emittedInput = value
-            self.model = value
-            self.$emit('input', value)
-          },
-        },
-        props: this.component.props,
-        ref: 'component',
-        scopedSlots: this.getScopedSlots(),
-      }),
-    ])
+  render(): VNode {
+    const render = held.get(getCurrentInstance()!)?.render
+    return render ? render() : (null as never)
   },
-}
-
-/**
- * The list of candidate Wrapper components, with naming parts and global
- * registration state.
- *
- * @see {@link https://druxtjs.org/explanation/component-resolution|Component resolution}
- *
- * @typedef {object[]} Components
- * @property {boolean} global - Component global registration state.
- * @property {string} name - The component name.
- * @property {string[]} parts - The component naming parts.
- *
- * @example @lang js
- * [{
- *   global: true,
- *   name: 'DruxtEntityNodeArticleDefault',
- *   parts: ['NodeArticle', 'Default'],
- * }]
- */
-
-/* eslint-disable jsdoc/valid-types --
-   the property is Vue's `is`; the namepath parser rejects that word in any
-   spelling */
-/**
- * The wrapper component and propsData to be rendered.
- *
- * @typedef {object} ComponentData
- * @property {object} $attrs - propsData not registered by the wrapper component.
- * @property {string} is=DruxtWrapper - The wrapper component name.
- * @property {string[]} options - The wrapper component options.
- * @property {object} props - propsData registered by the wrapper component.
- * @property {object} propsData - The component propsData object.
- * @property {object} settings - Druxt settings object provided by the wrapper component.
- *
- * @example @lang js
- * {
- *   $attrs: { entity: {}, fields: {}, schema: {} },
- *   is: 'DruxtEntityNodeArticleDefault',
- *   options: [
- *     'DruxtEntityNodeArticleDefault',
- *     'DruxtEntityDefault',
- *   ],
- *   props: { value: {} },
- *   propsData: {
- *     entity: {},
- *     fields: {},
- *     schema: {},
- *     value: {},
- *   },
- *   settings: { query: {} },
- * }
- */
-/* eslint-enable jsdoc/valid-types */
-
-/**
- * Druxt settings and registered props retrieved from the wrapper component.
- *
- * @typedef {object} WrapperData
- * @property {object} druxt - Druxt settings object for use by Druxt module.
- * @property {object} props - Registered props oject.
- *
- * @example @lang js
- * {
- *   druxt: { query: { fields: ['path', 'title'] } },
- *   props: {
- *     value: {
- *       type: Object,
- *       default: () => ({}),
- *     }
- *   }
- * }
- */
-</script>
+})
