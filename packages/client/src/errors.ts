@@ -78,3 +78,58 @@ export interface ErrorLike {
   message?: string
   response?: DruxtError['response'] & { url?: string, config?: { url?: string } }
 }
+
+/** The standard reason phrase of each status Drupal, or a server in front of it, answers a failed request with. */
+const REASON_PHRASES: Readonly<Record<number, string>> = {
+  400: 'Bad Request',
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'Not Found',
+  405: 'Method Not Allowed',
+  406: 'Not Acceptable',
+  408: 'Request Timeout',
+  409: 'Conflict',
+  410: 'Gone',
+  412: 'Precondition Failed',
+  413: 'Content Too Large',
+  415: 'Unsupported Media Type',
+  422: 'Unprocessable Content',
+  429: 'Too Many Requests',
+  500: 'Internal Server Error',
+  501: 'Not Implemented',
+  502: 'Bad Gateway',
+  503: 'Service Unavailable',
+  504: 'Gateway Timeout',
+}
+
+/**
+ * Gets the standard reason phrase for a failed request's status.
+ *
+ * It is the same for every Drupal, where the response's own status text can be anything, or empty over HTTP/2.
+ *
+ * @param status - The response's status.
+ * @returns The phrase, or undefined for a status that is not listed.
+ *
+ * @example @lang ts
+ * reasonPhrase(403) // 'Forbidden'
+ */
+export const reasonPhrase = (status: number | undefined): string | undefined =>
+  status === undefined ? undefined : REASON_PHRASES[status]
+
+/**
+ * Gets a failed request's status line and URL, for a server's log.
+ *
+ * An error with no status, as for a Drupal that could not be reached, gives its own message.
+ *
+ * @param error - The error the client threw.
+ *
+ * @example @lang ts
+ * failureSummary(error) // '503: Service Unavailable (https://drupal.example/jsonapi)'
+ */
+export const failureSummary = (error: unknown): string => {
+  const { message, response, druxt } = (error ?? {}) as { message?: string, response?: { status?: number, url?: string }, druxt?: { url?: string } }
+  if (!response?.status) return message || String(error)
+  const line = [response.status, reasonPhrase(response.status)].filter(Boolean).join(': ')
+  const url = response.url || druxt?.url
+  return url ? `${line} (${url})` : line
+}

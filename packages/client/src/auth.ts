@@ -392,8 +392,9 @@ export class DruxtAuth {
   /**
    * Signs in with a username and password, through Simple OAuth's password grant.
    *
-   * It needs the `simple_oauth_password_grant` module, and usually a confidential Consumer. In a browser, point
-   * `passwordTokenUrl` at a server route that holds the secret.
+   * It needs the `simple_oauth_password_grant` module, and a Consumer that lists the password grant. A public Consumer
+   * needs no secret. For a confidential one in a browser, point `passwordTokenUrl` at a server route that holds the
+   * secret.
    *
    * @param credentials - The user's credentials, and an optional scope.
    * @returns Simple OAuth's token response.

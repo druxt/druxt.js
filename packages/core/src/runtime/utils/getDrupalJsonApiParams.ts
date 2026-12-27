@@ -2,8 +2,17 @@ import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import { isMapKey, mergeDeep } from '@druxt/client'
 import type { DruxtClientQuery } from '@druxt/client'
 
-/** A list as the comma list JSON:API takes, such as `uid,field_tags`. Any other value is returned as it came. */
-const commaList = (value: unknown): unknown => Array.isArray(value) ? value.join(',') : value
+/**
+ * A list as the comma list JSON:API takes, such as `uid,field_tags`. So is an object whose keys are all indexes, as
+ * flat keys such as `include[0]` nest to, in the order of its indexes. Any other value is returned as it came.
+ */
+const commaList = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.join(',')
+  if (value && typeof value === 'object' && Object.keys(value).length && Object.keys(value).every((key) => /^\d+$/.test(key))) {
+    return Object.entries(value).sort(([a], [b]) => Number(a) - Number(b)).map(([, item]) => item).join(',')
+  }
+  return value
+}
 
 /**
  * Params that read `include` and `sort` as a comma list or as a list.

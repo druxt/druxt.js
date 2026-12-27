@@ -11,7 +11,7 @@ export {
 export type { TokenResponse, UserInfo } from './auth'
 
 // Errors, and the resources Drupal omitted from a response.
-export { DruxtPermissionsError, isSuperseded } from './errors'
+export { DruxtPermissionsError, failureSummary, isSuperseded, reasonPhrase } from './errors'
 export type { DruxtSupersededError } from './errors'
 export { omittedResources } from './omitted'
 export type { DruxtOmitted } from './omitted'
@@ -41,6 +41,7 @@ export {
   encodePrefix,
   langcodeOf,
   pathPrefix,
+  servedLangcode,
   prefixOf,
   prefixPath,
   prefixSpellings,

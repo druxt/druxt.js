@@ -54,6 +54,35 @@ describe('DruxtClient.forwardHeaders()', () => {
     expect(sent.at(-1)!.headers).not.toHaveProperty('accept-language')
   })
 
+  // Fetch follows a redirect itself, and keeps a header such as `X-Visitor-Id` on one to another origin.
+  it('sends a forwarded header on a redirect within Drupal\'s origin, and never on one to another origin', async () => {
+    const asked: Sent[] = []
+    const following: DruxtFetch = async (input, init = {}) => {
+      let url = String(input)
+      for (let hop = 0; hop < 5; hop++) {
+        const headers = Object.fromEntries(Object.entries(init.headers as Record<string, string>).map(([name, value]) => [name.toLowerCase(), value]))
+        asked.push({ url, headers })
+        const path = new URL(url).pathname
+        const location = path === '/jsonapi/moved' ? `${BASE_URL}/jsonapi/here` : path === '/jsonapi/away' ? 'https://elsewhere.test/data.json' : undefined
+        if (!location) return json({ data: [] }, 200)
+        // Fetch with `redirect: 'manual'` hands the redirect back. Otherwise it follows it with the same headers.
+        if (init.redirect === 'manual') return new Response(null, { status: 302, headers: { location } })
+        url = location
+      }
+      throw new Error('Too many redirects.')
+    }
+    const client = new DruxtClient(BASE_URL, { fetch: following })
+    client.forwardHeaders({ 'X-Visitor-Id': 'visitor-1' })
+    await client.get('/jsonapi/moved')
+    await client.get('/jsonapi/away')
+    expect(asked.map((request) => [request.url, request.headers['x-visitor-id']])).toEqual([
+      [`${BASE_URL}/jsonapi/moved`, 'visitor-1'],
+      [`${BASE_URL}/jsonapi/here`, 'visitor-1'],
+      [`${BASE_URL}/jsonapi/away`, 'visitor-1'],
+      ['https://elsewhere.test/data.json', undefined],
+    ])
+  })
+
   it('gives each value its own answer in the server cache, and shares one read between clients with the same value', async () => {
     expect(await languageOf(rendering({ 'accept-language': 'es' }))).toBe('es')
     expect(await languageOf(rendering({ 'accept-language': 'en' }))).toBe('en')
@@ -71,6 +100,15 @@ describe('DruxtClient.forwardHeaders()', () => {
     expect(await languageOf(rendering({ 'accept-language': 'en-US, en;q=0.9' }))).toBe('en-US, en;q=0.9')
     expect(await languageOf(rendering({ 'accept-language': 'EN-US,   en;q=0.9' }))).toBe('en-US, en;q=0.9')
     expect(reads()).toHaveLength(2)
+  })
+
+  // Only a header whose value HTTP reads without case, such as Accept-Language, is folded. Another is a value of the
+  // site's own, which Drupal may read in its case.
+  it('keeps two values of another header that differ in case apart', async () => {
+    await rendering({ 'x-site': 'Docs' }).get(page)
+    await rendering({ 'x-site': 'docs' }).get(page)
+    await rendering({ 'x-site': 'Docs' }).get(page)
+    expect(reads().map((request) => request.headers['x-site'])).toEqual(['Docs', 'docs'])
   })
 
   it('keeps a render that forwards a header and one that forwards none apart, both ways', async () => {
