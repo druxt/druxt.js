@@ -70,6 +70,13 @@ describe('getDrupalJsonApiParams()', () => {
     expect(odd['filter[tags][]']).toBe('a')
   })
 
+  // `{ 'include[0]': 'uid' }` nests as an object with numeric keys, as a list written as flat keys is.
+  it('reads an include and a sort written as indexed flat keys as their comma lists', () => {
+    expect(getDrupalJsonApiParams({ 'include[0]': 'uid', 'include[1]': 'field_tags' }).getQueryObject()).toMatchObject({ include: 'uid,field_tags' })
+    expect(getDrupalJsonApiParams({ 'sort[1]': 'title', 'sort[0]': '-created' }).getQueryObject()).toMatchObject({ sort: '-created,title' })
+    expect(getDrupalJsonApiParams({ 'include[0]': 'uid' }).getQueryString()).toBe(getDrupalJsonApiParams({ include: 'uid' }).getQueryString())
+  })
+
   it('joins a flat key and a nested one under one branch, whichever comes first', () => {
     const both = { filter: { c: { condition: { path: 'status', value: '1' } } } }
     expect(getDrupalJsonApiParams({ 'filter': { c: { condition: { value: '1' } } }, 'filter[c][condition][path]': 'status' }).getQueryObject()).toMatchObject(both)

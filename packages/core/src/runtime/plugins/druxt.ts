@@ -9,7 +9,7 @@ import { languages } from '#druxt/languages'
 import { druxtClientOptions, siteLanguages } from '../utils/client-options'
 import { browserBaseUrl } from '../utils/origin'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '../utils/drupal-settings'
-import { forwardRequestHeaders, runtimeForwardHeaderNames } from '../utils/forward-headers'
+import { forwardRequestHeaders, markVisitorRender, runtimeForwardHeaderNames } from '../utils/forward-headers'
 import { shareRefresh } from '../utils/refresh'
 import { decodeStoredCookie, secureSite, sessionMarkerStorage } from '../utils/session'
 import { isSiteCallback, readSignedInUser } from '../utils/sign-in'
@@ -146,6 +146,15 @@ export default defineNuxtPlugin({
       // `NUXT_DRUXT_FORWARD_HEADERS` can set the list at runtime, as a string. A value that cannot be read warns once.
       const forwarded = runtimeForwardHeaderNames((config.druxt as Partial<DruxtPrivateConfig> | undefined)?.forwardHeaders, warnForwardHeaders)
       if (event && !import.meta.prerender) forwardRequestHeaders(event, druxt, forwarded)
+      // A response rendered for one visitor says so from the start, which covers an error and a streamed page. It says
+      // so again as the render ends, over a `Cache-Control` the page set meanwhile.
+      if (event && !import.meta.prerender) {
+        const sessionCookie = (config.druxt as Partial<DruxtPrivateConfig> | undefined)?.proxy?.sessionCookie
+        const mark = () => markVisitorRender(event, !!druxt.auth?.loggedIn, sessionCookie)
+        mark()
+        nuxtApp.hook('app:rendered', mark)
+        nuxtApp.hook('app:redirected', mark)
+      }
 
       // The public tier of settings from Drupal. It is the one set for this request, or else the one stored at
       // server start. It goes into the state `useDruxtSettings()` reads, which the payload carries.

@@ -60,7 +60,8 @@ standalone('schema', '/', ['field_ingredients'], () => {
 
   it('carries the schema in the server payload, so hydration asks for nothing', async () => {
     const html = await $fetch<string>('/')
-    expect(html).toContain(`druxt:schema:${ID}`)
+    // Keyed by the language's prefix. A read with no language is the default language's, English under /en.
+    expect(html).toContain(`druxt:schema:en:${ID}`)
     expect(html).toContain('field_ingredients:')
   })
 

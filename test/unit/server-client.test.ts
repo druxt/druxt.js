@@ -243,6 +243,24 @@ describe('clearServerClients()', () => {
     expect(cleared).toBe(true)
   })
 
+  // A client whose sign-in again fails is forgotten. The next call makes another, and the retired one is let go.
+  it('lets go of a client whose sign-in again failed', async () => {
+    let tokens = 0
+    const { fetch } = drupal({
+      // The first token expires at once. The second sign-in is refused, and the third answers.
+      'POST /oauth/token': () => (++tokens === 2 ? json({ error: 'invalid_client' }, 401) : json({ access_token: `t${tokens}`, expires_in: tokens === 1 ? 0 : 300 })),
+    })
+    const clients = new Map()
+    const config = { clientId: 'build', clientSecret: 'secret' }
+    const retired = await signedInClient(clients, BASE_URL, { fetch }, config)
+    await expect(signedInClient(clients, BASE_URL, { fetch }, config)).rejects.toBeDefined()
+    const live = await signedInClient(clients, BASE_URL, { fetch }, config)
+    expect(live).not.toBe(retired)
+    const cleared = vi.spyOn(retired, 'clearCache')
+    await clearServerClients(clients)
+    expect(cleared).not.toHaveBeenCalled()
+  })
+
   it('empties the index of a client that is signing in again', async () => {
     let types = ['node--article']
     let answer: (() => void) | undefined

@@ -1,6 +1,6 @@
 import { defineEventHandler, getRouterParam, setResponseHeader, setResponseStatus } from 'h3'
 import { consola } from 'consola'
-import { httpCacheGeneration } from '@druxt/client'
+import { failureSummary, httpCacheGeneration, langcodeOf } from '@druxt/client'
 import { useStorage } from 'nitropack/runtime'
 import { useRuntimeConfig } from '#imports'
 import prefixes from '#druxt/schema-prefixes'
@@ -35,12 +35,15 @@ export const useSchemaHold = (): SchemaHold => {
         const druxtClient = await useDruxtServerClient()
         druxtClient.indexCache.clear()
         const settings = await druxtSettingsFrom(config) as { schema?: { filter?: Array<string | RegExp>, withoutPages?: string[] } }
-        return new DruxtSchema(druxtClient.options.baseUrl!, { schema: { filter: settings.schema?.filter || [], withoutPages: settings.schema?.withoutPages || [] }, druxtClient, prefix })
+        // The route with no prefix is the language served with none. The generator is given its langcode, which the
+        // client reads unprefixed, as an empty prefix would read the default language's.
+        const language = prefix || langcodeOf('', druxtClient.options) || ''
+        return new DruxtSchema(druxtClient.options.baseUrl!, { schema: { filter: settings.schema?.filter || [], withoutPages: settings.schema?.withoutPages || [] }, druxtClient, prefix: language })
       },
       // The base URL as the server's anonymous client has it. That client signs nothing in.
       backend: async () => trimEndSlashes((await useDruxtAnonymousClient()).options.baseUrl || ''),
       failureMaxAge: FAILURE_RETRY,
-      onError: (id, error) => logger.error(`Schema ${id} could not be regenerated: ${(error as Error)?.message || error}`),
+      onError: (id, error) => logger.error(`Schema ${id} could not be regenerated: ${failureSummary(error)}`),
     })
   }
   return hold

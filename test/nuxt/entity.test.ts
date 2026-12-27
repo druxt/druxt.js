@@ -640,6 +640,51 @@ describe('DruxtEntity', () => {
     expect(vi.mocked(useNuxtApp().$druxtSchema.import).mock.calls).toEqual([['node--page--default--view', 'es']])
   })
 
+  // A page's language is the one served at its URL. On a site with Spanish the default under /spanish and English
+  // served with no prefix, an entity on an unprefixed page with no langcode of its own is English: its read, its
+  // schema and the language its fields are given.
+  it('reads an entity on an unprefixed page in the language served there, when the default language has a prefix', async () => {
+    const options = useNuxtApp().$druxt.options
+    const before = { prefixes: options.prefixes, defaultLangcode: options.defaultLangcode }
+    Object.assign(options, { prefixes: { en: '', es: 'spanish', fr: 'fr' }, defaultLangcode: 'es' })
+    onTestFinished(() => {
+      Object.assign(options, before)
+    })
+    matchAnyPath()
+    useDruxtSchemaStore().flushSchemas()
+    const labelled = (text: string) => ({ ...pageView, fields: pageView.fields.map((field) => (field.id === 'field_body' ? { ...field, label: { ...field.label, text } } : field)) }) as unknown as Schema
+    vi.mocked(useNuxtApp().$druxtSchema.import).mockImplementation(async (_id: string, prefix?: string) => labelled(prefix === '' ? 'Body' : 'Cuerpo'))
+    site({ 'GET /spanish/jsonapi': index('/spanish', ['node--page']), [`GET /spanish/jsonapi/node/page/${PAGE_UUID}`]: individual(umamiPageNode) })
+    await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID }, route: '/how-to/troubleshooting' })
+    await settle(() => expect(received.field_body).toBeDefined())
+    expect(resourceCalls(calls)).toEqual([`GET /jsonapi/node/page/${PAGE_UUID}`])
+    expect((received.field_body!.props.schema as unknown as { label: { text: string } }).label.text).toBe('Body')
+    expect(received.field_body!.props.langcode).toBe('en')
+  })
+
+  // druxt-entity 0.30.0 on a site whose default language, Spanish, is under /es and English is served with no prefix:
+  // an English page had English labels, and a Spanish page Spanish ones.
+  it('gives an unprefixed page that is not the default language its own labels, and a default-language page the built ones', async () => {
+    const options = useNuxtApp().$druxt.options
+    const before = { prefixes: options.prefixes, defaultLangcode: options.defaultLangcode }
+    Object.assign(options, { prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' })
+    onTestFinished(() => {
+      Object.assign(options, before)
+    })
+    useDruxtSchemaStore().flushSchemas()
+    const labelled = (text: string) => ({ ...pageView, fields: pageView.fields.map((field) => (field.id === 'field_body' ? { ...field, label: { ...field.label, text } } : field)) }) as unknown as Schema
+    vi.mocked(useNuxtApp().$druxtSchema.import).mockImplementation(async (_id: string, prefix?: string) => labelled(prefix === '' ? 'Body' : 'Cuerpo'))
+    site({ 'GET /es/jsonapi': index('/es', ['node--page']), [`GET /es/jsonapi/node/page/${PAGE_UUID}`]: individual(umamiPageNode) })
+    await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID, langcode: 'en' } })
+    await settle(() => expect(received.field_body).toBeDefined())
+    expect((received.field_body!.props.schema as unknown as { label: { text: string } }).label.text).toBe('Body')
+    received = {}
+    await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID, langcode: 'es' } })
+    await settle(() => expect(received.field_body).toBeDefined())
+    expect((received.field_body!.props.schema as unknown as { label: { text: string } }).label.text).toBe('Cuerpo')
+    expect(vi.mocked(useNuxtApp().$druxtSchema.import).mock.calls).toEqual([['node--page--default--view', ''], ['node--page--default--view', undefined]])
+  })
+
   // On druxt-entity 0.30.0 the field labels were the entity's language's, on a site that serves it under a prefix
   // that is not its langcode too. Schemas are kept by that prefix, so the langcode is turned into it.
   it('gives the fields the labels of the entity\'s language, under the prefix the site serves it at', async () => {

@@ -342,14 +342,29 @@ describe('POST /api/_druxt/auth/token, with auth.sessionLogout', () => {
     expect(requested(calls)).toEqual([
       'POST /user/login?_format=json',
       'GET /session/token',
-      'POST /site/end-session',
+      'POST /site/end-session?token=csrf-theirs',
       'POST /user/login?_format=json',
       'POST /oauth/token',
     ])
-    // The token is read as the session it ends, and sent in the header a protected route requires.
+    // The token is read as the session it ends, and sent in the header a protected route requires, and in the URL.
     expect(calls[1]!.headers.cookie).toBe(`${SESSION_COOKIE}=session-theirs`)
     expect(calls[2]!.headers['x-csrf-token']).toBe('csrf-theirs')
     expect(open.has('session-theirs')).toBe(false)
+    expect(jar.get(SESSION_COOKIE)).toBe('session-1')
+  })
+
+  // The logout_token module gives an open session the token Drupal's JSON logout reads from its `token` query.
+  it('ends a session through Drupal\'s own JSON logout, with the token in the URL where that route reads it', async () => {
+    state.config = config({ sessionLogout: '/user/logout?_format=json', csrfToken: '/session/logout/token' })
+    const sessions = backend({
+      'GET /session/logout/token': (call) => new Response(sessions.open.get(String(call.headers.cookie || '').split('=')[1]!)!.logoutToken),
+    })
+    sessions.open.set('session-theirs', { name: 'author', logoutToken: 'logout-theirs', csrfToken: 'csrf-theirs' })
+    const { jar, signIn } = await browser({ [SESSION_COOKIE]: 'session-theirs' })
+    expect((await signIn()).status).toBe(200)
+    expect(requested(sessions.calls).slice(0, 3)).toEqual(['POST /user/login?_format=json', 'GET /session/logout/token', 'POST /user/logout?_format=json&token=logout-theirs'])
+    expect(sessions.calls[2]!.headers['x-csrf-token']).toBe('logout-theirs')
+    expect(sessions.open.has('session-theirs')).toBe(false)
     expect(jar.get(SESSION_COOKIE)).toBe('session-1')
   })
 
@@ -371,7 +386,7 @@ describe('POST /api/_druxt/auth/token, with auth.sessionLogout', () => {
     const { calls } = withRoute({ sessionLogoutMethod: 'delete' }, 'DELETE')
     const { signIn } = await browser({ [SESSION_COOKIE]: 'session-theirs' })
     expect((await signIn()).status).toBe(200)
-    expect(requested(calls)[2]).toBe('DELETE /site/end-session')
+    expect(requested(calls)[2]).toBe('DELETE /site/end-session?token=csrf-theirs')
   })
 
   it('keeps the refusal when the site\'s route refuses, or leaves the session open', async () => {
@@ -380,7 +395,7 @@ describe('POST /api/_druxt/auth/token, with auth.sessionLogout', () => {
     const response = await first.signIn()
     expect(response.status).toBe(409)
     expect(await response.json()).toMatchObject({ error: 'session_in_use' })
-    expect(requested(refusing.calls)).toEqual(['POST /user/login?_format=json', 'GET /session/token', 'POST /site/end-session'])
+    expect(requested(refusing.calls)).toEqual(['POST /user/login?_format=json', 'GET /session/token', 'POST /site/end-session?token=csrf-theirs'])
 
     vi.resetModules()
     const idle = withRoute({}, 'POST', () => new Response(null, { status: 204 }))
@@ -585,5 +600,32 @@ describe('POST /api/_druxt/auth/session, with auth.credentials', () => {
     expect(requested(calls)).toEqual(['POST /user/logout?_format=json&token=logout-1'])
     expect(open.size).toBe(0)
     expect([...jar.keys()]).toEqual([])
+  })
+})
+
+describe('POST /api/_druxt/auth/token, behind a front proxy that ends TLS', () => {
+  const https = { 'x-forwarded-proto': 'https', 'origin': 'https://site.test' }
+
+  // Drupal names its session cookie from the scheme it is told, so a page proxy that passes on https finds none.
+  it('warns once that Drupal is told http, when the request names https and the front proxy is not trusted', async () => {
+    backend()
+    const { post } = await browser()
+    expect((await post('/api/_druxt/auth/token', { grant_type: 'password', username: 'editor', password: accounts.editor.pass }, https)).status).toBe(200)
+    await post('/api/_druxt/auth/logout', {}, https)
+    await post('/api/_druxt/auth/token', { grant_type: 'password', username: 'editor', password: accounts.editor.pass }, https)
+    const warned = state.logged.filter((line) => line.includes('proxy.trustForwarded'))
+    expect(warned).toHaveLength(1)
+    expect(warned[0]).toContain('X-Forwarded-Proto')
+  })
+
+  it('does not warn when the front proxy is trusted, or the request names no https', async () => {
+    state.config = config({}, { trustForwarded: true })
+    backend()
+    const trusted = await browser()
+    expect((await trusted.post('/api/_druxt/auth/token', { grant_type: 'password', username: 'editor', password: accounts.editor.pass }, https)).status).toBe(200)
+    state.config = config()
+    const plain = await browser()
+    expect((await plain.signIn()).status).toBe(200)
+    expect(state.logged.filter((line) => line.includes('proxy.trustForwarded'))).toEqual([])
   })
 })

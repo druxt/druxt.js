@@ -146,6 +146,20 @@ describe('DruxtAuthLogin\'s password form', () => {
     expect(onError).toHaveBeenCalledWith('This account is not permitted to sign in here.')
   })
 
+  // Drupal's answer when it has no module for the password grant, or the Consumer does not allow it.
+  it.each([
+    { error: 'unsupported_grant_type', message: 'The authorization grant type is not supported by the authorization server.' },
+    { error: 'unauthorized_client', message: 'The authenticated client is not authorized to use this authorization grant type.' },
+  ])('reads $error as a sign-in the site does not offer, never as a wrong password', async (body) => {
+    serve(() => json(body, 400))
+    const onError = vi.fn()
+    const wrapper = await mountLogin({ onError })
+    await settle()
+    await submit(wrapper)
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
+    expect(wrapper.find('[role="alert"]').text()).toBe('Drupal does not take this sign-in from this site, so no password can work here.')
+  })
+
   // The `druxt-auth` middleware sends a signed-out visitor to the login page with the page they asked for.
   it('signs in on the page in the redirect query, where the visitor was going', async () => {
     serve()

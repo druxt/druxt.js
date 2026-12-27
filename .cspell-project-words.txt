@@ -102,6 +102,7 @@ getresources
 giget
 gruntfuggly
 homepath
+horno
 hrefs
 httpbundled
 humanises
