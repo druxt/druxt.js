@@ -33,6 +33,9 @@ class ListParams extends DrupalJsonApiParams {
 /** Whether a value is a plain object, which a flat key can be nested into. */
 const isPlain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
+/** A list as an object of its indexes, which an indexed flat key can join. Any other value is returned as it came. */
+const byIndex = (value: unknown): unknown => (Array.isArray(value) ? { ...(value as unknown[]) } : value)
+
 /** The key parts that are never nested, as they would reach an object's prototype. */
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -42,9 +45,10 @@ const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
  * The library keeps a flat key as it was given. The request is still right, but the query object then has no
  * fieldset under `fields`, and whatever reads it takes a sparse answer for the whole resource.
  *
- * A flat key joins a nested one of the same name. A key with an empty part, such as `filter[tags][]`, and one that
- * would reach an object's prototype stay as they are. A key the new object can keep no value under, such as
- * `__proto__`, is left out: a write to it would name the object's prototype.
+ * A flat key joins a nested one of the same name, and an indexed one, such as `include[2]`, joins a list. A key with
+ * an empty part, such as `filter[tags][]`, and one that would reach an object's prototype stay as they are. A key the
+ * new object can keep no value under, such as `__proto__`, is left out: a write to it would name the object's
+ * prototype.
  *
  * @param query - The query object.
  * @returns A new query object. The one given is not changed.
@@ -57,12 +61,14 @@ const nestFlatKeys = (query: Record<string, unknown>): Record<string, unknown> =
     const parts = /^[^[\]]+(?:\[[^[\]]+\])+$/.test(key) ? key.replace(/\]/g, '').split('[') : [key]
     if (parts.length === 1 || parts.some((part) => UNSAFE.has(part))) {
       // Merged level by level, so a flat key nested before it keeps its value whatever the order.
-      nested[key] = isPlain(nested[key]) && isPlain(value) ? mergeDeep(nested[key], value) : value
+      const joined = byIndex(value)
+      nested[key] = isPlain(nested[key]) && isPlain(joined) ? mergeDeep(nested[key], joined) : value
       continue
     }
     let at = nested
     for (const part of parts.slice(0, -1)) {
-      at[part] = isPlain(at[part]) ? { ...at[part] } : {}
+      const held = byIndex(at[part])
+      at[part] = isPlain(held) ? { ...held } : {}
       at = at[part] as Record<string, unknown>
     }
     at[parts[parts.length - 1]!] = value

@@ -638,6 +638,10 @@ test:standalone:
 # release changes how a path with no prefix finds its language, which the
 # language handling reads.
 #
+# Drupal 12 has no cell yet: Consumers, Simple OAuth and its password grant,
+# Decoupled Settings and JSON:API Menu Items declare Drupal 11 at most in the
+# versions the lock file pins, and so does this backend's own module.
+#
 # Run a cell from the pipeline's page, or the job with the variables of your
 # own choice. A failure is a finding, never a red pipeline.
 test:standalone:versions:
@@ -651,7 +655,7 @@ test:standalone:versions:
     DECOUPLED_ROUTER_VERSION: ''
   parallel:
     matrix:
-      - DRUPAL_CORE_VERSION: ['~11.5.0', '~12.0.0']
+      - DRUPAL_CORE_VERSION: ['~11.5.0']
       - SIMPLE_OAUTH_VERSION: ['~6.0.0', '6.1.x-dev']
       - DECOUPLED_ROUTER_VERSION: ['~2.0.7', '2.x-dev']
   # A version the cell requires changes the lock file, so this job reads the

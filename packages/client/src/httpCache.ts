@@ -209,8 +209,12 @@ export const lifetimeOf = (response?: { entry?: HttpCacheEntry } | null): number
   return entry ? Math.max(0, Math.floor((entry.expires - Date.now()) / 1000)) : 0
 }
 
-/** The request headers whose values HTTP reads without case. A forwarded value of one is folded to lower case. */
-const CASE_FREE_HEADERS = new Set(['accept', 'accept-charset', 'accept-encoding', 'accept-language'])
+/**
+ * The request headers whose values HTTP reads without case. A forwarded value of one is folded to lower case.
+ *
+ * `Accept` is not one: the value of a media type's parameter, such as a profile's URL, can depend on its case.
+ */
+const CASE_FREE_HEADERS = new Set(['accept-charset', 'accept-encoding', 'accept-language'])
 
 /**
  * Answers a request from the cache, or sends it and keeps the answer.

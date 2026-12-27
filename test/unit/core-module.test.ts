@@ -205,9 +205,13 @@ describe('the core module\'s login page, beside a site\'s own', () => {
     for (const pages of [
       [{ path: '/:langcode?/user/login', file: 'login.vue' }],
       [{ path: '/:langcode?/User/Login/', file: 'login.vue' }],
-      [{ path: '/:langcode()/user/login', file: 'login.vue' }],
       [{ path: '/:langcode?', file: 'langcode.vue', children: [{ path: 'user/login', file: 'login.vue' }] }],
     ]) expect(await added(pages), JSON.stringify(pages)).toEqual({ 'druxt-auth-callback': '/callback' })
+  }, 120_000)
+
+  // pages/[langcode]/user/login.vue answers no `/user/login`, where the middleware sends a signed-out visitor.
+  it('adds its page beside a login page under a required language prefix', async () => {
+    expect(await added([{ path: '/:langcode()/user/login', file: 'login.vue' }])).toEqual(both)
   }, 120_000)
 
   it('adds its page beside one that only ends in the same segments, and looks for no prefix before the callback', async () => {
@@ -615,8 +619,11 @@ describe('the core module\'s own routes', () => {
       overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', ...druxt } } as Record<string, unknown>,
     })
     loaded.push(nuxt)
+    plugins = nuxt.options.nitro.plugins || []
     return nuxt.options.serverHandlers.map((handler) => handler.route)
   }
+  /** The server plugins of the last site loaded. */
+  let plugins: Array<string | undefined> = []
 
   // The decoupled_settings Drupal module is optional, and the read is on unless the site turns it off.
   it('serves the settings\' logo and favicon unless druxt.decoupledSettings, or its assets, is false', async () => {
@@ -625,6 +632,14 @@ describe('the core module\'s own routes', () => {
     expect(await loadWith({ decoupledSettings: false })).not.toContain('/api/_druxt/settings/assets/:name')
     // With no route, a URL that an earlier run left in a shared storage can't be read through the site.
     expect(await loadWith({ decoupledSettings: { assets: false } })).not.toContain('/api/_druxt/settings/assets/:name')
+  }, 120_000)
+
+  it('reads Drupal\'s settings as the server starts, or drops what an earlier build stored with the read off', async () => {
+    const reads = () => plugins.map((path) => /decoupledSettings\w*/.exec(path || '')?.[0]).filter(Boolean)
+    await loadWith({})
+    expect(reads()).toEqual(['decoupledSettings'])
+    await loadWith({ decoupledSettings: false })
+    expect(reads()).toEqual(['decoupledSettingsOff'])
   }, 120_000)
 
   it('registers them under /api/_druxt, beside a proxy for a JSON:API Drupal serves at /api', async () => {

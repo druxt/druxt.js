@@ -260,7 +260,13 @@ export const openDrupalSession = async (event: H3Event, credentials: { name: str
   warnUntrustedScheme(event)
   let answer = await drupalLogin(event, credentials)
   if (answer !== 'existing') return answer
-  if (!(await closeDrupalSession(event)) && !(await endForeignSession(event))) return inUse()
+  // With a logout token, the session is taken for the site's own first. Drupal answers a token of another session as
+  // it answers a session that has gone, so a session still open after that is not the site's.
+  if (await closeDrupalSession(event)) {
+    answer = await drupalLogin(event, credentials)
+    if (answer !== 'existing') return answer
+  }
+  if (!(await endForeignSession(event))) return inUse()
   answer = await drupalLogin(event, credentials)
   return answer === 'existing' ? inUse() : answer
 }

@@ -204,6 +204,50 @@ Drupal can omit resources from a response without an error, as it does for lack 
 - An `onRequest` listener's `end` event has Drupal's reason as `omitted`.
 - With the `warnOmitted` option, the client logs a warning with the code `DRUXT_E01001`. The warning lists each omitted type and quotes the reason. Each type is warned about once for each site, until `clearCache()`. Druxt's Nuxt module turns it on in development.
 
+## Deprecations
+
+A module built on Druxt warns about its own deprecations with the functions Druxt's packages share. A deprecation is one record, and the warning prints that record's `message`. Declare it with the `DruxtDeprecation` type, and report it with the function `createDeprecator()` returns:
+
+```ts
+import { createDeprecator } from '@druxt/client'
+import type { DruxtDeprecation } from '@druxt/client'
+
+const ITEMS_PROP: DruxtDeprecation = {
+  code: 'DRUXT_D90001',
+  kind: 'prop',
+  subject: 'MyGallery `items` prop',
+  since: '2.1.0',
+  removal: '3.0.0',
+  message:
+    'The MyGallery `items` prop is deprecated in 2.1.0 and is removed from 3.0.0. Use `images`.',
+  replacement: 'Use the `images` prop.',
+}
+
+const deprecate = createDeprecator()
+
+deprecate('druxt-gallery', ITEMS_PROP, 'RecipePage.vue')
+```
+
+It prints one line:
+
+```text
+[druxt-gallery] The MyGallery `items` prop is deprecated in 2.1.0 and is removed from 3.0.0. Use `images`. See https://druxtjs.org/modules/gallery/deprecations#druxt-d90001 Used in RecipePage.vue.
+```
+
+- A deprecator warns once for each code and place, so create one and share it. The place is optional.
+- A code is `DRUXT_D` and five digits. Druxt's packages use the first two digits for the package, [as their error codes do](https://github.com/druxt/druxt.js/blob/2.0.x/packages/core/README.md#error-codes), so choose two that none of them has.
+- A record whose `message` is `null` doesn't print a warning.
+- The link always goes to druxtjs.org, to the page of the package's name without its scope and `druxt-` prefix. Druxt's own docs build writes those pages for Druxt's packages alone. For a module without a page there, put a link of its own in `message`.
+- The warning is printed in production too. Pass `mode: 'off'` to stop it there.
+
+| Function                           | What it does                                                                                                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createDeprecator({ warn, mode })` | Returns the function that reports. `warn` prints the line, `console.warn` by default. `mode` is `warn`, `error` to throw the line as an error, `off`, or a function that returns one. |
+| `deprecationWarning(pkg, entry)`   | Gives the line without printing it, or `undefined` when `message` is `null`.                                                                                                          |
+| `deprecationUrl(pkg, id)`          | Gives the link in the line.                                                                                                                                                           |
+| `deprecationId(code)`              | Gives the link's fragment, such as `druxt-d90001`.                                                                                                                                    |
+| `isDeprecationCode(code)`          | Tells whether a string is `DRUXT_D` and five digits.                                                                                                                                  |
+
 ## Coming from 1.x
 
 - The Axios instance is gone, and the `axios` option with it. Requests go through `fetch`, and the client's `fetch` and `headers` options replace the instance's settings.
