@@ -2,6 +2,7 @@ import { defineComponent } from 'vue'
 import type { PropType } from 'vue'
 import { entityAnchors } from '@druxt/core/anchors'
 import { druxtModuleEmits, druxtModuleProps, useDruxtAnchors, useDruxtClasses, useDruxtModule } from '@druxt/core/runtime'
+import type { DruxtModuleContract } from '@druxt/core/runtime'
 import { entityContract } from '../contract'
 import { withEditControls } from '../utils/editing'
 import type { DruxtEntitySettings } from '../types'
@@ -183,7 +184,11 @@ export default defineComponent({
       },
       module: 'DruxtEntity',
     })
-    return useDruxtModule(props, {
+    /**
+     * The hooks DruxtEntity gives `useDruxtModule()`: `entityContract()`'s, with the edit controls, and the entity's
+     * classes and anchors on the wrapper's root.
+     */
+    const module: DruxtModuleContract = {
       ...editable,
       wrapperAttrs: () => {
         const names = classes({ element: 'entity', type: props.type, mode: props.mode })
@@ -194,6 +199,8 @@ export default defineComponent({
           ...(anchors.enabled ? entityAnchors(entity.type || props.type, entity.id, typeof langcode === 'string' ? langcode : undefined) : {}),
         }
       },
-    })
+    }
+
+    return useDruxtModule(props, module)
   },
 })

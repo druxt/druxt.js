@@ -18,7 +18,12 @@ export default defineComponent({
   name: 'DruxtViewPager',
 
   props: {
-    /** The zero-based page. */
+    /**
+     * The zero-based page.
+     *
+     * @example @lang vue
+     * <DruxtViewPager v-model="page" :has-next="!!links?.next" />
+     */
     modelValue: { type: Number, default: 0 },
     /** Whether there is a page after this one. */
     hasNext: { type: Boolean, default: false },

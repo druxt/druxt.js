@@ -33,7 +33,7 @@ import type { DruxtViewFilterValue } from '../types'
 export default defineComponent({
   name: 'DruxtRouterView',
 
-  // The props DruxtRouter hands a wrapper. They are declared here, so the views module does not depend on the router's.
+  /** The props DruxtRouter hands a wrapper. They are declared here, so the views module does not depend on the router's. */
   props: {
     /** The route's language: the language prefix of its URL. */
     langcode: { type: String, default: undefined },

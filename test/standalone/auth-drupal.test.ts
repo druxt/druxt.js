@@ -115,7 +115,7 @@ describe.skipIf(!hasDrush)('@druxt/core, sign-in with a Drupal session on the ex
   const signIn = (username: string, headers: Record<string, string> = {}) =>
     post('/api/_druxt/auth/token', { grant_type: 'password', username, password: PASS, scope: SCOPE }, headers)
   /** An editor's unpublished page through the proxy, with the given cookies and no token of the site's. */
-  const readPage = (cookie: string) => fetch(`/jsonapi/node/page/${uuid}`, { headers: { cookie, 'x-druxt-auth': 'none' } })
+  const readPage = (cookie: string) => fetch(`/jsonapi/node/page/${uuid}`, { headers: { cookie } })
   /** A Drupal session opened on the backend directly, under the front's host, as another visitor left it. */
   const drupalLogin = async (name: string) => {
     const response = await globalThis.fetch(`${front.origin}/user/login?_format=json`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, pass: PASS }) })
@@ -153,6 +153,9 @@ describe.skipIf(!hasDrush)('@druxt/core, sign-in with a Drupal session on the ex
     const read = await readPage(session)
     expect(read.status).toBe(200)
     expect(((await read.json()) as { data: { attributes: { title: string } } }).data.attributes.title).toBe(TITLE)
+    // A request meant to be anonymous reads as nobody, with every one of those cookies in the browser.
+    const asNobody = await fetch(`/jsonapi/node/page/${uuid}`, { headers: { 'cookie': cookieHeader(cookies), 'x-druxt-auth': 'none' } })
+    expect(asNobody.status).toBe(anonymous.status)
 
     const out = await fetch('/api/_druxt/auth/logout', { method: 'POST', headers: { cookie: cookieHeader(cookies) } })
     expect(out.status).toBe(204)
@@ -255,7 +258,7 @@ describe.skipIf(!hasDrush)('@druxt/core, sign-in with a Drupal session on the ex
       ])
     } finally {
       drush(['config:set', '-y', 'system.mail', 'interface.default', mailer])
-      php(kept === 'null' ? `\\Drupal::state()->delete('${collected}');` : `\\Drupal::state()->set('${collected}', json_decode('${kept.replace(/'/g, "\\'")}', TRUE));`)
+      php(kept === 'null' ? `\\Drupal::state()->delete('${collected}');` : `\\Drupal::state()->set('${collected}', json_decode('${kept.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', TRUE));`)
     }
   })
 

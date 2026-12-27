@@ -103,6 +103,13 @@ export const useDruxtViewsStore = defineStore('druxtViews', {
      * A context with no `viewId` empties everything.
      *
      * @param context - The view, display and language prefix to empty.
+     *
+     * @example @lang js
+     * // Every view's results.
+     * useDruxtViewsStore().flushResults()
+     *
+     * // One display's results.
+     * useDruxtViewsStore().flushResults({ viewId: 'promoted_items', displayId: 'block_1' })
      */
     flushResults(context: FlushResultsContext = {}): void {
       const { viewId, displayId, prefix } = context
@@ -137,6 +144,13 @@ export const useDruxtViewsStore = defineStore('druxtViews', {
      * @param context - The view, display, query and language prefix.
      * @returns The results, or undefined when Drupal's answer has no `data` or its request failed.
      * @throws When `viewId` or `displayId` is empty.
+     *
+     * @example @lang js
+     * const { resources, count } = await useDruxtViewsStore().getResults({
+     *   viewId: 'promoted_items',
+     *   displayId: 'block_1',
+     *   bypassCache: true,
+     * })
      */
     async getResults(context: GetResultsContext): Promise<DruxtViewResults | undefined> {
       const { viewId, displayId, query, prefix = '', bypassCache = false } = context

@@ -261,6 +261,9 @@ export interface DruxtRequestOptions {
   /**
    * Set to false to send the request without the signed-in user's token, and with no refresh or retry.
    *
+   * In session mode, or on the page's own origin, `X-Druxt-Auth: none` goes with it. Druxt's proxy then leaves
+   * Drupal's session cookie off too.
+   *
    * Any other value is ignored, with a warning. 1.x's Axios read Basic credentials here, as `{ username, password }`:
    * send those as an `Authorization` header in `headers`.
    */
