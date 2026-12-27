@@ -85,6 +85,20 @@ describe('loadPrerenderManifest()', () => {
     expect(await loadPrerenderManifest('/')).toEqual({ routes: ['/crème-brûlée'], redirects: { '/old': '/cr%C3%A8me-br%C3%BBl%C3%A9e' } })
   })
 
+  // Nuxt writes a redirect page's target under the app's base URL, and Nitro lists a link it crawled with it. Vue
+  // Router adds the base URL to a path itself.
+  it('gives each page, source and target as a path of the app, without its base URL', async () => {
+    const built = {
+      routes: ['/', '/app/en/about', '/app', '/application'],
+      redirects: { '/old': '/app/en/about?page=2', '/app/older': '/app/', '/app/en/team': '/app/en/team/', '/away': 'https://other.test/app/x', '/beside': '//other.test/app/x' },
+    }
+    fetch.mockImplementation(async () => new Response(JSON.stringify(built), { headers: { 'content-type': 'application/json' } }))
+    expect(await loadPrerenderManifest('/app/')).toEqual({
+      routes: ['/', '/en/about', '/', '/application'],
+      redirects: { '/old': '/en/about?page=2', '/older': '/', '/away': 'https://other.test/app/x', '/beside': '//other.test/app/x' },
+    })
+  })
+
   it('fetches a manifest it found once, however often it is asked for', async () => {
     fetch.mockImplementation(async () => found())
     const [first, second] = await Promise.all([loadPrerenderManifest('/'), loadPrerenderManifest('/')])

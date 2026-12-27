@@ -5,6 +5,7 @@ import { druxtModuleEmits, druxtModuleProps, useDruxtModule } from '@druxt/core/
 import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
 import { useDruxtSettings } from '@druxt/core/settings'
 import type { DruxtSlots } from '@druxt/core/types'
+import { urlPath } from '../router'
 import { druxtRoutePath, useDruxtRouterStore } from '../store'
 import type { DruxtStoredRoute } from '../store'
 import { ownValue, trimEndSlashes } from '@druxt/core/routes'
@@ -94,8 +95,11 @@ export default defineComponent({
       warnedSiteUrl = true
       nuxtApp.$druxt.log.warn('druxt.siteUrl is not set, so the canonical link follows the request host. Set druxt.siteUrl or NUXT_PUBLIC_DRUXT_SITE_URL in production.')
     }
+    // Whether a path is the page's own. A template writes `/café` as text, and the address has it percent-encoded, so
+    // the two are compared in one spelling.
+    const isPage = (given: string): boolean => urlPath(druxtRoutePath(given)) === urlPath(druxtRoutePath(vueRoute.fullPath))
     // The head is the page's. A router given another path is a part of the page, and sets nothing.
-    const own = computed(() => props.path === undefined || druxtRoutePath(props.path) === druxtRoutePath(vueRoute.fullPath))
+    const own = computed(() => props.path === undefined || isPage(props.path))
     useHead(computed(() => {
       if (!own.value) return {}
       // The front page's resolved path redirects to its home path, so the home path is the canonical one.
@@ -196,7 +200,7 @@ export default defineComponent({
         // A flush while the route was fetched keeps it out of the cache. So the active route is set from the route
         // itself, not by path. The two addresses are compared as the key is: one lookup answers for a path whatever
         // its query or fragment, and the address can gain either while the lookup is out.
-        if (druxtRoutePath(requested) === druxtRoutePath(vueRoute.fullPath)) store.setRoute({ path: requested, route: resolved })
+        if (isPage(requested)) store.setRoute({ path: requested, route: resolved })
       },
 
       /**

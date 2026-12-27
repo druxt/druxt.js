@@ -16,8 +16,13 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 /** The example's directory, from the repository root. */
 export const EXAMPLE = 'examples/druxt-entity'
 
-/** The mock backend's package: Umami's content, recorded from a real Drupal. */
-export const MOCK = 'decoupled-drupal-mock-umami@alpha'
+/**
+ * The mock backend's package: Umami's content, recorded from a real Drupal.
+ *
+ * It is the installed one, at the version the repository's package.json pins. The overlay and the extension below are
+ * for that version.
+ */
+export const MOCK = 'decoupled-drupal-mock-umami'
 
 /** The recording of the routing patch the router relies on, which is not released yet. See test/.mock-overlays/README.md. */
 export const OVERLAY = 'test/.mock-overlays/language-routing-patches.json.gz'
@@ -132,9 +137,11 @@ export function plan(argv, env) {
       throw new Error(`${name} is "${shown(runtime)}", and the example reads ${shown(baseUrl)}. Unset it, or set DRUXT_BASE_URL to the same URL.`)
     }
   }
+  // `npx --no` runs the installed package and never downloads one. The `--` keeps the package's name and its flags from
+  // being read as npx's own.
   const mock = real
     ? undefined
-    : { command: 'npx', args: ['--yes', MOCK, '--port', String(mockPort), '--overlay', OVERLAY, '--extension', EXTENSION] }
+    : { command: 'npx', args: ['--no', '--', MOCK, '--port', String(mockPort), '--overlay', OVERLAY, '--extension', EXTENSION] }
   // The module takes a trailing slash off the build's base URL. A runtime name keeps its own, and the example's
   // server would then sign in at //oauth/token.
   const runtimeUrl = baseUrl.replace(/\/+$/, '')
@@ -154,7 +161,7 @@ export function plan(argv, env) {
  *
  * @param {string} baseUrl - The backend's base URL.
  * @param {() => boolean} stopped - Whether to give up early, such as when the backend's process has exited.
- * @param {number} [timeout] - Milliseconds to wait at most. The mock's first run downloads its package.
+ * @param {number} [timeout] - Milliseconds to wait at most.
  * @param {AbortSignal} [signal] - Ends a request in flight, such as when the run stops.
  * @returns {Promise<boolean>} Whether it answered.
  */

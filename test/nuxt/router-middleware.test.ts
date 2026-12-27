@@ -11,6 +11,13 @@ const to = { fullPath: '/node/1' } as Parameters<typeof middleware>[0]
 const { loadPayload } = vi.hoisted(() => ({ loadPayload: vi.fn(async (): Promise<unknown> => null) }))
 mockNuxtImport('loadPayload', () => loadPayload)
 
+// Nuxt's own, watched: the browser's answer to a route middleware's redirect does not name its status.
+const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
+mockNuxtImport('navigateTo', (original) => {
+  navigate.mockImplementation(original)
+  return navigate
+})
+
 describe('the route middleware', () => {
   afterEach(() => {
     useState<Record<string, unknown>>(DRUXT_SETTINGS_DRUPAL_KEY('default')).value = {}
@@ -79,6 +86,49 @@ describe('the route middleware', () => {
     expect(get).toHaveBeenCalledWith('/live/page')
   })
 
+  // The visitor goes on to another page while the first one's payload loads. The later page's route stays active.
+  it('leaves the active route and redirect to the newer navigation when an earlier one is overtaken', async () => {
+    const store = useDruxtRouterStore(useNuxtApp().$pinia)
+    const slow = { component: 'druxt-entity', isHomePath: false, label: 'Slow', resolvedPath: '/overtaken/slow', props: {} }
+    const fast = { component: 'druxt-entity', isHomePath: false, label: 'Fast', resolvedPath: '/overtaken/fast', props: {} }
+    store.addRoute({ path: '/overtaken/fast', route: fast })
+    let finish: ((payload: unknown) => void) | undefined
+    loadPayload.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const page = (path: string) => ({ fullPath: path, path }) as Parameters<typeof middleware>[0]
+    const first = middleware(page('/overtaken/slow'), page('/overtaken/slow'))
+    expect(await middleware(page('/overtaken/fast'), page('/overtaken/fast'))).toBeUndefined()
+    expect(store.route.label).toBe('Fast')
+    finish!({ data: { 'druxt:route:/overtaken/slow': slow } })
+    expect(await first).toBeUndefined()
+    expect(store.route.label).toBe('Fast')
+    // The route the payload gave is kept for the next visit.
+    expect(store.routes['/overtaken/slow']).toMatchObject({ label: 'Slow' })
+  })
+
+  // As Nuxt runs a route middleware: its redirect is returned, and its abort thrown.
+  const run = async (path: string) => {
+    const nuxtApp = useNuxtApp() as unknown as { _processingMiddleware?: boolean }
+    const page = { path, fullPath: path } as Parameters<typeof middleware>[0]
+    nuxtApp._processingMiddleware = true
+    try {
+      return await middleware(page, page)
+    } finally {
+      nuxtApp._processingMiddleware = false
+    }
+  }
+
+  it.each([301, 302, 303, 307, 308])('follows a route\'s redirect with its status, %i', async (status) => {
+    vi.spyOn(useDruxtRouterStore(useNuxtApp().$pinia), 'get').mockResolvedValue({ redirect: { to: '/new', status }, route: {} } as never)
+    navigate.mockClear()
+    expect(await run('/old')).toBe('/new')
+    expect(navigate.mock.calls).toEqual([['/new', { redirectCode: status, external: false }]])
+  })
+
+  it('shows the error page for a path Drupal cannot resolve, with its status and its message', async () => {
+    vi.spyOn(useDruxtRouterStore(useNuxtApp().$pinia), 'getRoute').mockResolvedValue({ error: { statusCode: 404, message: 'Unable to resolve path /missing.' } })
+    await expect(run('/missing')).rejects.toMatchObject({ statusCode: 404, statusMessage: 'Not Found', message: 'Unable to resolve path /missing.', fatal: true })
+  })
+
   it('does nothing when druxt.router.middleware is false', async () => {
     useState<Record<string, unknown>>(DRUXT_SETTINGS_DRUPAL_KEY('default')).value = { router: { middleware: false } }
     const get = vi.spyOn(useDruxtRouterStore(useNuxtApp().$pinia), 'get').mockResolvedValue({} as never)
@@ -122,6 +172,7 @@ describe('the route middleware, on a static build', () => {
     delete druxt().staticBuild
     delete druxt().staticHybrid
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   // As Nuxt runs a route middleware: its redirect is returned, and its abort thrown.
@@ -163,6 +214,53 @@ describe('the route middleware, on a static build', () => {
     await expect(run('/never-built')).rejects.toMatchObject({ statusCode: 404, statusMessage: 'Not Found', fatal: true })
     expect(get).not.toHaveBeenCalled()
     expect(loadPayload).toHaveBeenCalledWith('/never-built')
+  })
+
+  it('shows no 404 for a navigation that a newer one overtook while its payload loaded', async () => {
+    let finish: ((payload: unknown) => void) | undefined
+    loadPayload.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const first = run('/never-built')
+    vi.spyOn(store(), 'get').mockResolvedValue({ route: {} } as never)
+    await run('/en/about')
+    finish!(null)
+    expect(await first).toBeUndefined()
+  })
+
+  // A component can look a path up while the page is on screen, such as a `DruxtRouter` with a path of its own. Its
+  // answer in the store does not add a page to the site.
+  it('answers a page the build did not write with a 404 also when the store holds Drupal\'s answer for it', async () => {
+    const live = { component: 'druxt-entity', isHomePath: false, label: 'Live', resolvedPath: '/en/unbuilt', props: {} }
+    store().addRoute({ path: '/en/unbuilt', route: live })
+    await expect(run('/en/unbuilt')).rejects.toMatchObject({ statusCode: 404, fatal: true })
+    expect(store().route.label).not.toBe('Live')
+    // A page the build wrote is answered from the store, with no payload read.
+    store().addRoute({ path: '/en/about', route: { ...live, label: 'Built', resolvedPath: '/en/about' } })
+    expect(await run('/en/about')).toBeUndefined()
+    expect(store().route.label).toBe('Built')
+    expect(loadPayload).not.toHaveBeenCalled()
+    // With `hybrid`, Drupal decides, and its answer is in the store already.
+    druxt().staticHybrid = true
+    expect(await run('/en/unbuilt')).toBeUndefined()
+    expect(store().route.label).toBe('Live')
+  })
+
+  it('checks no list for a page whose route came from its payload, or that the server rendered', async () => {
+    const route = (label: string, resolvedPath: string) => ({ component: 'druxt-entity', isHomePath: false, label, resolvedPath, props: {} })
+    loadPayload.mockResolvedValueOnce({ data: { 'druxt:route:/en/late': route('From the payload', '/en/late') } })
+    expect(await run('/en/late')).toBeUndefined()
+    expect(await run('/en/late')).toBeUndefined()
+    expect(store().route.label).toBe('From the payload')
+    // The page the browser opens has its route in the store the payload carries.
+    const nuxtApp = useNuxtApp()
+    store().addRoute({ path: '/en/opened', route: route('Opened', '/en/opened') })
+    nuxtApp.isHydrating = true
+    try {
+      expect(await run('/en/opened')).toBeUndefined()
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+    expect(await run('/en/opened')).toBeUndefined()
+    expect(store().route.label).toBe('Opened')
   })
 
   it('resolves a page the build wrote whose payload held no route through Drupal, and keeps Drupal\'s error for it', async () => {
