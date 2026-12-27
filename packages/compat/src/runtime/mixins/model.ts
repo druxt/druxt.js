@@ -1,82 +1,46 @@
-import { DruxtClass } from 'druxt'
-import DruxtWrapper from 'druxt/dist/components/DruxtWrapper.vue'
-import { deprecated } from '../deprecate'
+import type { ComponentOptionsMixin, PropType } from 'vue'
+
+type ModelHost = { value?: unknown, modelValue?: unknown, model: unknown, $emit: (event: string, ...args: unknown[]) => void }
 
 /**
- * @name DruxtComponentMixin
- * @deprecated in druxt:0.17.0 and is removed from druxt:2.0.0.
- *   Use DruxtModule instead.
- * @see https://druxtjs.org/modules/druxt/deprecations#druxtcomponentmixin
- * @private
+ * Creates the mixin for the 1.x wrapper model.
+ *
+ * A 1.x wrapper has a `value` prop, a `model` in its data that it binds, and an `input` event on each change.
+ *
+ * The mixin adds the 2.x pair that the module uses: the `modelValue` prop and the `update:modelValue` event. So the
+ * module's model reaches the wrapper, and the wrapper's changes reach the module. The 1.x wrapper needs no change.
+ *
+ * @param type - The type of the 1.x `value` prop.
+ * @param defaultValue - The default of the 1.x `value` prop.
+ * @param emits - Whether a change to the model is emitted. 1.x's filters mixin left that to its wrapper.
+ * @returns The mixin.
  */
-const DruxtComponentMixin = {
-  components: { DruxtWrapper },
-
-  /**
-   * @property {Component} component - The wrapper component and propsData to be rendered.
-   */
-  data: () => ({
-    component: {
-      is: 'DruxtWrapper',
-      options: [],
-      propsData: {},
-    },
-  }),
-
+export const legacyModelMixin = (type: PropType<unknown>, defaultValue?: unknown, emits = true): ComponentOptionsMixin => ({
   props: {
-    wrapper: {
-      type: Object,
-      default: () => ({
-        component: 'div',
-        propsData: {},
-      }),
+    value: { type, default: defaultValue },
+    modelValue: { type: null as unknown as PropType<unknown>, default: undefined },
+  },
+  emits: ['input', 'update:modelValue'],
+  data(this: ModelHost) {
+    return { model: this.value !== undefined ? this.value : this.modelValue }
+  },
+  watch: {
+    ...(emits
+      ? {
+          model(this: ModelHost, to: unknown) {
+            if (to !== this.value) this.$emit('input', to)
+            if (to !== this.modelValue) this.$emit('update:modelValue', to)
+          },
+        }
+      : {}),
+    value(this: ModelHost, to: unknown) {
+      if (to !== undefined && to !== this.model) this.model = to
+    },
+    modelValue(this: ModelHost, to: unknown) {
+      if (to !== undefined && to !== this.model) this.model = to
     },
   },
+})
 
-  /**
-   * The Nuxt Fetch hook.
-   *
-   * Loads the Druxt module data and applies a wrapper component as required.
-   *
-   * If your component has an existing `fetch` method, you must manually invoke
-   * the `DruxtComponentMixin.fetch()` hook.
-   *
-   * @see {@link https://nuxtjs.org/api/pages-fetch/}
-   *
-   * @example @lang vue <caption>Manually invoking DruxtComponentMixin.fetch().</caption>
-   * <script>
-   * import { DruxtComponentMixin } from 'druxt'
-   * export default {
-   *   mixins: [DruxtComponentMixin],
-   *
-   *   async fetch {
-   *     await DruxtComponentMixin.fetch.call(this)
-   *   }
-   * }
-   * </script>
-   */
-  async fetch() {
-    deprecated('druxtcomponentmixin')
-
-    // @todo - check for this.$druxt plugin.
-    const druxt = new DruxtClass()
-    const moduleData = await druxt.getModuleData(this)
-
-    this.component.propsData = moduleData.propsData || {}
-
-    if (!moduleData.componentOptions) {
-      return
-    }
-
-    const options = druxt.getComponents(this, moduleData.componentOptions, true)
-    this.component.options = options.map((item) => item.pascal)
-    const available = options.filter((item) => item.global)
-    if (!available.length) {
-      return
-    }
-
-    this.component.is = available[0].pascal
-  },
-}
-
-export { DruxtComponentMixin }
+/** The `langcode` prop that every 1.x wrapper mixin declared. The module passes its language as this prop. */
+export const langcode = { type: String, default: undefined }

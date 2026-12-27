@@ -1,58 +1,26 @@
+import type { ComponentOptionsMixin } from 'vue'
+import { druxtBlockProps, druxtBlockRegionProps } from '@druxt/blocks/runtime'
+import { langcode } from './model'
+
 /**
- * Provides props and computed values for use with a DruxtBlock Wrapper
- * component.
+ * The 1.x `DruxtBlocksBlockMixin`, on top of `druxtBlockProps`.
  *
- * @mixin
- * @see https://druxtjs.org/modules/blocks
- *
- * @example @lang vue
- * <template>
- *   <DruxtDebug :json="block" />
- * </template>
- *
- * <script>
- * import { DruxtBlocksBlockMixin } from 'druxt-blocks'
- *
- * export default {
- *   mixins: [DruxtBlocksBlockMixin],
- * }
- * </script>
+ * It gives a block wrapper its `block` and `langcode` props, and a `settings` computed with the block's settings.
  */
-const DruxtBlocksBlockMixin = {
-  /** */
-  props: {
-    /**
-     * The Block JSON:API resource.
-     *
-     * @type {object}
-     */
-    block: {
-      type: Object,
-      require: true,
-    },
-
-    /**
-     * The JSON:API resource language code.
-     *
-     * @type {string}
-     */
-    langcode: {
-      type: String,
-      default: undefined,
-    },
-  },
-
-  /** */
+export const DruxtBlocksBlockMixin: ComponentOptionsMixin = {
+  props: { ...druxtBlockProps, langcode },
   computed: {
-    /**
-     * Block settings.
-     *
-     * @type {object}
-     */
-    settings() {
-      return this.block.attributes.settings
+    settings(this: { block?: { attributes?: { settings?: Record<string, unknown> } } }): Record<string, unknown> | undefined {
+      return this.block?.attributes?.settings
     },
   },
 }
 
-export { DruxtBlocksBlockMixin }
+/**
+ * The 1.x `DruxtBlocksRegionMixin`, on top of `druxtBlockRegionProps`.
+ *
+ * It gives a region wrapper its `blocks`, `name`, `theme` and `langcode` props.
+ */
+export const DruxtBlocksRegionMixin: ComponentOptionsMixin = {
+  props: { ...druxtBlockRegionProps, name: { type: String, default: 'content' }, langcode },
+}

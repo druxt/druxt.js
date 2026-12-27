@@ -1,111 +1,76 @@
-import { DruxtEntityContextMixin } from './context'
+import type { ComponentOptionsMixin, PropType } from 'vue'
+import { druxtEntityProps, druxtFieldProps } from '@druxt/entity/runtime'
+import { langcode, legacyModelMixin } from './model'
 
 /**
- * Provides Vue.js properties to render a DruxtEntity or DruxtEntityForm Wrapper
- * component.
+ * The 1.x `DruxtEntityContextMixin`. It has a `context` prop that a wrapper passes down.
  *
- * @mixin
- * @see https://druxtjs.org/modules/entity
+ * 1.x read the parent's context by default. A Vue 3 wrapper does not, so the wrapper must pass the context on.
+ */
+export const DruxtEntityContextMixin: ComponentOptionsMixin = {
+  props: {
+    context: { type: Object as PropType<Record<string, unknown>>, default: () => ({}) },
+  },
+}
+
+type Schema = { id?: string, resourceType?: string, config?: { entityType?: string, bundle?: string, mode?: string, schemaType?: string } } | undefined
+
+/**
+ * The 1.x `DruxtEntityMixin`, on top of `druxtEntityProps`.
+ *
+ * It gives an entity wrapper its `entity`, `fields`, `schema`, `langcode` and `value` props, its `model`, and a
+ * `classes` computed from the schema.
  *
  * @example @lang vue
  * <script>
- * import { DruxtEntityMixin } from 'druxt-entity'
- *
- * export default {
- *   mixins: [DruxtEntityMixin],
- * }
+ * import { DruxtEntityMixin } from '@druxt/compat/runtime'
+ * export default { mixins: [DruxtEntityMixin] }
  * </script>
  */
-const DruxtEntityMixin = {
-  mixins: [DruxtEntityContextMixin],
-
-  /** */
-  props: {
-    /**
-     * The Drupal Entity JSON:API resource data.
-     * @type {object}
-     */
-    entity: {
-      type: Object,
-      require: true,
-    },
-
-    /**
-     * Drupal Entity Fields data.
-     * @type {object}
-     */
-    fields: {
-      type: [Object, Boolean],
-      default: undefined,
-    },
-
-    /**
-     * The JSON:API resource language code.
-     *
-     * @type {string}
-     */
-    langcode: {
-      type: String,
-      default: undefined,
-    },
-
-    /**
-     * DruxtJS Schema object.
-     * @type {object}
-     */
-    schema: {
-      type: Object,
-      default: undefined,
-    },
-
-    /**
-     * The Entity value.
-     * @type {object}
-     */
-    value: {
-      type: Object,
-      default: undefined,
-    },
-  },
-
-  /**
-   * Provides the reactive entity model, initialized from the value property.
-   *
-   * @param {object} vm - The component ViewModel.
-   * @param {object} vm.value - The Entity value.
-   * @property {object} model - The model object.
-   */
-  data: ({ value }) => ({
-    model: value,
-  }),
-
-  /** */
+export const DruxtEntityMixin: ComponentOptionsMixin = {
+  mixins: [DruxtEntityContextMixin, legacyModelMixin(Object as PropType<unknown>)],
+  props: { ...druxtEntityProps, langcode },
   computed: {
-    /**
-     * Array of CSS classes.
-     * @type {string[]}
-     */
-    classes: ({ schema }) =>
-      schema &&
-      [
-        schema.id,
-        schema.resourceType,
-        schema.config.entityType,
-        schema.config.bundle,
-        schema.config.mode,
-        schema.config.schemaType,
-      ].join(' '),
-  },
-
-  watch: {
-    // DruxtEntity passes a new `value` when the stored entity changes. Take
-    // it as the model, or the model would keep the object it started with.
-    value() {
-      if (this.model !== this.value) {
-        this.model = this.value
-      }
+    classes(this: { schema?: Schema }): string | undefined {
+      const schema = this.schema
+      return schema ? [schema.id, schema.resourceType, schema.config?.entityType, schema.config?.bundle, schema.config?.mode, schema.config?.schemaType].join(' ') : undefined
     },
   },
 }
 
-export { DruxtEntityMixin }
+type Item = { type?: string, id?: string, data?: { type?: string, id?: string } }
+type FieldSchema = { settings?: { display?: { view_mode?: string } } } | undefined
+
+/**
+ * The 1.x `DruxtFieldMixin`, on top of `druxtFieldProps`.
+ *
+ * It gives a field wrapper its `schema`, `relationship`, `errors`, `langcode`, `inner`, `wrapper` and `value` props,
+ * its `model`, and an `items` computed.
+ *
+ * `items` is the model as a list. For a relationship, each item has the `type` and `uuid` of the related resource, and
+ * the view `mode` from the field's display settings, or `default`.
+ */
+export const DruxtFieldMixin: ComponentOptionsMixin = {
+  mixins: [DruxtEntityContextMixin, legacyModelMixin([Array, String, Boolean, Number, Object] as unknown as PropType<unknown>)],
+  props: {
+    ...druxtFieldProps,
+    inner: { type: Object as PropType<{ component?: string, props?: Record<string, unknown> }>, default: () => ({ component: 'div', props: {} }) },
+    wrapper: { type: Object as PropType<{ component?: string, props?: Record<string, unknown> }>, default: () => ({ component: 'div', props: {} }) },
+  },
+  computed: {
+    items(this: { model: unknown, relationship?: boolean, schema?: FieldSchema }): unknown[] {
+      const model = this.model
+      if (model === undefined || model === null) return []
+      if (this.relationship) {
+        const data = (model as { data?: Item | Item[] }).data
+        const items = Array.isArray(data) ? [...data] : [{ ...data }]
+        return items.map((item) => ({
+          type: item.type || item.data?.type,
+          uuid: item.id || item.data?.id,
+          mode: this.schema?.settings?.display?.view_mode || 'default',
+        }))
+      }
+      return Array.isArray(model) ? [...model] : [model]
+    },
+  },
+}

@@ -1,72 +1,17 @@
+import type { ComponentOptionsMixin, PropType } from 'vue'
+import { druxtSiteProps } from '@druxt/site/runtime'
+import { langcode } from './model'
+
 /**
- * Provides Vue.js properties for DrupalSite Wrapper components.
+ * The 1.x `DruxtSiteMixin`, on top of `druxtSiteProps`.
  *
- * @mixin
- *
- * @example @lang vue
- * <template>
- *   <div>
- *     <DruxtBlockRegion
- *       v-for="region of regions"
- *       :key="region"
- *       v-bind="props[region]"
- *     />
- *   </div>
- * </template>
- *
- * <script>
- * import { DruxtSiteMixin } from 'druxt-site'
- *
- * export default {
- *   mixins: [DruxtSiteMixin],
- * }
- * </script>
+ * It gives a site wrapper its `regions`, `theme`, `props` and `langcode` props.
  */
-const DruxtSiteMixin = {
-  /**
-   * Vue.js Properties.
-   */
+export const DruxtSiteMixin: ComponentOptionsMixin = {
   props: {
-    /**
-     * The JSON:API resource language code.
-     *
-     * @type {string}
-     */
-    langcode: {
-      type: String,
-      default: undefined,
-    },
-
-    /**
-     * DruxtBlockRegion propsData for regions.
-     *
-     * @return {object}
-     */
-    props: {
-      type: Object,
-      default: () => ({}),
-    },
-
-    /**
-     * The Block region names.
-     *
-     * @type {string[]},
-     */
-    regions: {
-      type: Array,
-      default: () => [],
-    },
-
-    /**
-     * The Drupal theme ID.
-     *
-     * @type {string}
-     */
-    theme: {
-      type: String,
-      required: true,
-    },
+    ...druxtSiteProps,
+    regions: { type: Array as PropType<string[]>, default: () => [] },
+    props: { type: Object as PropType<Record<string, unknown>>, default: () => ({}) },
+    langcode,
   },
 }
-
-export { DruxtSiteMixin }

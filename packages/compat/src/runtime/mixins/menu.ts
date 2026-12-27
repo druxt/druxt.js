@@ -1,62 +1,18 @@
+import type { ComponentOptionsMixin, PropType } from 'vue'
+import { druxtMenuProps } from '@druxt/menu/runtime'
+import { langcode } from './model'
+
 /**
- * Provides Vue.js properties to render Drupal Menu components.
+ * The 1.x `DruxtMenuMixin`, on top of `druxtMenuProps`.
  *
- * @mixin
- *
- * @example @lang vue
- * <script>
- * import { DruxtMenuMixin } from 'druxt-menu'
- *
- * export default {
- *   mixins: [DruxtMenuMixin],
- * }
- * </script>
+ * It gives a menu wrapper its `items`, `parentId` and `langcode` props, and `value`: the menu's items, as the
+ * module's model has them.
  */
-const DruxtMenuMixin = {
-  /**
-   * Vue.js Properties.
-   */
-  props: {
-    /**
-     * The Menu items.
-     *
-     * @type {object[]}
-     */
-    items: {
-      type: Array,
-      required: true,
-    },
-
-    /**
-     * The JSON:API resource language code.
-     *
-     * @type {string}
-     */
-    langcode: {
-      type: String,
-      default: undefined,
-    },
-
-    /**
-     * The menu parent ID to use as the root of the menu.
-     *
-     * @type {string}
-     */
-    parentId: {
-      type: String,
-      default: null,
-    },
-
-    /**
-     * The Menu items, as the module's `value`. The same data as `items`.
-     *
-     * @type {object[]}
-     */
-    value: {
-      type: Array,
-      default: undefined,
+export const DruxtMenuMixin: ComponentOptionsMixin = {
+  props: { ...druxtMenuProps, parentId: { type: String, default: null }, langcode, modelValue: { type: Array as PropType<unknown[]>, default: undefined } },
+  computed: {
+    value(this: { modelValue?: unknown[] }): unknown[] | undefined {
+      return this.modelValue
     },
   },
 }
-
-export { DruxtMenuMixin }
