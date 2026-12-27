@@ -1339,7 +1339,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@druxt/blocks@workspace:packages/blocks":
+"@druxt/blocks@workspace:^, @druxt/blocks@workspace:packages/blocks":
   version: 0.0.0-use.local
   resolution: "@druxt/blocks@workspace:packages/blocks"
   dependencies:
@@ -1353,7 +1353,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@druxt/breadcrumb@workspace:packages/breadcrumb":
+"@druxt/breadcrumb@workspace:^, @druxt/breadcrumb@workspace:packages/breadcrumb":
   version: 0.0.0-use.local
   resolution: "@druxt/breadcrumb@workspace:packages/breadcrumb"
   dependencies:
@@ -1425,7 +1425,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@druxt/entity@workspace:packages/entity":
+"@druxt/entity@workspace:^, @druxt/entity@workspace:packages/entity":
   version: 0.0.0-use.local
   resolution: "@druxt/entity@workspace:packages/entity"
   dependencies:
@@ -1492,7 +1492,25 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@druxt/views@workspace:packages/views":
+"@druxt/site@workspace:packages/site":
+  version: 0.0.0-use.local
+  resolution: "@druxt/site@workspace:packages/site"
+  dependencies:
+    "@druxt/blocks": "workspace:^"
+    "@druxt/breadcrumb": "workspace:^"
+    "@druxt/core": "workspace:^"
+    "@druxt/entity": "workspace:^"
+    "@druxt/menu": "workspace:^"
+    "@druxt/router": "workspace:^"
+    "@druxt/schema": "workspace:^"
+    "@druxt/views": "workspace:^"
+    "@nuxt/kit": "npm:^4.4.4"
+  peerDependencies:
+    nuxt: ^4.4.4
+  languageName: unknown
+  linkType: soft
+
+"@druxt/views@workspace:^, @druxt/views@workspace:packages/views":
   version: 0.0.0-use.local
   resolution: "@druxt/views@workspace:packages/views"
   dependencies:
