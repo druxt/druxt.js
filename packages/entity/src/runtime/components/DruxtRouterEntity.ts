@@ -35,6 +35,7 @@ let warned = false
 export default defineComponent({
   name: 'DruxtRouterEntity',
 
+  /** The props DruxtRouter hands its wrapper: the language, the path and the route. */
   props: druxtRouterProps,
 
   setup(props) {

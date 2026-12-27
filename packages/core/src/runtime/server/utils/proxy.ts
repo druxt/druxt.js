@@ -450,6 +450,7 @@ const isDrupalSessionCookie = (name: string, sessionCookie?: string): boolean =>
  * - The site's other cookies never reach Drupal, such as nuxt-auth-utils' `nuxt-session`, unless that pattern
  *   matches them. Druxt's session cookies, which are the site's, never do.
  * - No `Cookie` header goes when no cookie is Drupal's.
+ * - None goes with a request sent with `X-Druxt-Auth: none`. Drupal then answers it as an anonymous visitor's.
  *
  * The access token:
  *
@@ -458,7 +459,7 @@ const isDrupalSessionCookie = (name: string, sessionCookie?: string): boolean =>
  *   refuses a write that brings a session cookie without its CSRF token.
  * - A request that sent its own `Authorization` keeps it.
  * - A request sent with `X-Druxt-Auth: none` gets no access token from the session. A request made without auth is
- *   sent that way. Drupal's own session cookie is the browser's, and is passed on as in every mode.
+ *   sent that way.
  * - `X-Druxt-Auth` is not passed on.
  * - A token cookie that does not decode, such as a bare `%`, is no token.
  *
@@ -470,10 +471,12 @@ const isDrupalSessionCookie = (name: string, sessionCookie?: string): boolean =>
  * sessionHeaders({ cookie: 'druxt.auth.access_token=abc; SESS1=x; theme=dark' }, true)
  * // { authorization: 'Bearer abc' }
  * sessionHeaders({ cookie: 'druxt.auth.access_token=abc; SESS1=x; theme=dark', 'x-druxt-auth': 'none' }, true)
- * // { cookie: 'SESS1=x' }
+ * // {}
  */
 export const sessionHeaders = (headers: Record<string, string>, session: boolean, sessionCookie?: string): Record<string, string> => {
   const { cookie, 'x-druxt-auth': ask, ...rest } = headers
+  // The request is meant to be anonymous. Drupal's session cookie would sign it in as the token would.
+  if (ask === 'none') return rest
   let token: string | undefined
   const kept = (cookie || '').split(';').map((part) => part.trim()).filter((part) => {
     if (!part) return false
@@ -488,7 +491,7 @@ export const sessionHeaders = (headers: Record<string, string>, session: boolean
   })
   // The token says who asks, so Drupal's session cookie stays off a request it goes on. Drupal asks a write for its
   // CSRF token whenever a session cookie comes with it, and would refuse every save.
-  if (session && token && ask !== 'none' && !Object.keys(rest).includes('authorization')) return { ...rest, authorization: `Bearer ${token}` }
+  if (session && token && !Object.keys(rest).includes('authorization')) return { ...rest, authorization: `Bearer ${token}` }
   return { ...(kept.length ? { cookie: kept.join('; ') } : {}), ...rest }
 }
 
