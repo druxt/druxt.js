@@ -57,6 +57,17 @@ export default {
     this.uuid = results.data[0].id
   },
 
+  /**
+   * Nuxt fetch key.
+   *
+   * @param {Function} getCounter - Returns the next number for a key.
+   * @return {string} The fetch key, with the view and display the block shows.
+   */
+  fetchKey(getCounter) {
+    const parts = ['DruxtBlockViewsBlock', this.settings.id]
+    return [...parts, getCounter(parts.join(':'))].join(':')
+  },
+
   /** */
   computed: {
     /**
