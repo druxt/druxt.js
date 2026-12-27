@@ -1,0 +1,2402 @@
+{
+  "$comment": "Test parity: each case of the client's part of 1.x's druxt package (the class, the client and the utils) mapped to the 2.x test that covers it, or the reason it has none. The baseline counts the thirteen test files of that part alone: test/parity/core.json has the rest of the package, which is the module, the store and the components. test/unit/test-parity.test.ts checks the file. \"rows\" is the number of rows of a test.each. A file with one top-level describe leaves its name out of \"name\", and a file with several keeps it.",
+  "baseline": {
+    "package": "druxt",
+    "version": "0.26.0",
+    "release": "2026-12-22",
+    "cases": 190
+  },
+  "cases": [
+    {
+      "file": "test/class.test.js",
+      "name": "getComponents",
+      "removed": "1.x deprecated `DruxtClass` in 0.17.0 with its removal announced for 2.0.0. packages/compat/README.md: \"`DruxtClass` is gone in 2.x, and constructing it throws.\"",
+      "see": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "export every 1.x name"
+        }
+      ]
+    },
+    {
+      "file": "test/class.test.js",
+      "name": "getModuleData",
+      "removed": "1.x deprecated `DruxtClass` in 0.17.0 with its removal announced for 2.0.0. packages/compat/README.md: \"`DruxtClass` is gone in 2.x, and constructing it throws.\"",
+      "see": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "export every 1.x name"
+        }
+      ]
+    },
+    {
+      "file": "test/class.test.js",
+      "name": "warns that it is deprecated, once",
+      "removed": "1.x deprecated `DruxtClass` in 0.17.0 with its removal announced for 2.0.0. packages/compat/README.md: \"`DruxtClass` is gone in 2.x, and constructing it throws.\"",
+      "see": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "export every 1.x name"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.axios1.test.js",
+      "name": "this is Axios 1",
+      "removed": "It checks which Axios major the suite runs under. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\""
+    },
+    {
+      "file": "test/client.cache.axios1.test.js",
+      "name": "two renders, one request",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "answers a second server request without Drupal, per backend"
+        },
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "keeps the index\\'s responses for the next client, without cache.content, and builds the index once"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.axios1.test.js",
+      "name": "a signed-in render never reads or writes the cache",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a credentialed client out: a token, a session cookie, Druxt\\'s own token cookie, or credentials on the request"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.axios1.test.js",
+      "name": "an interceptor that sets a header through AxiosHeaders picks the entry",
+      "removed": "It tests a request interceptor that writes through Axios 1's AxiosHeaders. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\"",
+      "see": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "keeps one answer for each value of the headers a response varies by"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a response under the headers it was sent with, whatever the client\\'s headers become meanwhile"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.axios1.test.js",
+      "name": "a session cookie and basic auth keep a request out",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a credentialed client out: a token, a session cookie, Druxt\\'s own token cookie, or credentials on the request"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "never reads or stores for a request whose options could change the response"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "warns once for each request option it does not read, with what to use in its place"
+        }
+      ],
+      "changed": "The session cookie half is as before. The basic auth half used Axios's `auth` request option, which 2.x reads only as `false`, and warns about. packages/client/README.md: \"`auth: { username, password }` sent Basic credentials. Send them as an `Authorization` header in the request's `headers`, or with `addHeaders()`.\" A request with that header stays out of the cache."
+    },
+    {
+      "file": "test/client.cache.axios1.test.js",
+      "name": "params are part of the URL, and a bypass refreshes",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps one answer for each URL a request\\'s params make, and a bypass refreshes it"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "writes the params option into the URL, as 1.x\\'s Axios did, for get() and for request()"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "a bypass goes to Drupal and stores the fresh document"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.axios1.test.js",
+      "name": "an instance from another copy of Axios 1 is left uncached, with a warning",
+      "removed": "It tests an Axios adapter that the client cannot wrap. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\""
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - two renders, one request",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "answers a second server request without Drupal, per backend"
+        },
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "keeps the index\\'s responses for the next client, without cache.content, and builds the index once"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - off without the cache option",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "is off without the cache option"
+        },
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "keeps nothing when the cache option is not set"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "is off unless cache.content is set"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - a client with the cache off does not use that of another on the same Axios instance",
+      "removed": "Two clients cannot share an Axios instance in 2.x: each client sends through its own fetch. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\"",
+      "see": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "is off unless cache.content is set"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - a request the site makes on the Axios instance itself is left alone",
+      "removed": "A site has no Axios instance of the client to send through. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\""
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - a visitor reloading the page is answered from the cache",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a visitor reloading the page, with %s, is answered from the cache"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a client\\'s entries apart from a client with other headers"
+        }
+      ],
+      "changed": "The 1.x case puts the visitor's `Cache-Control: no-cache` and `Pragma` on the client. In 2.x a client with headers of its own has entries of its own. The @druxt/client changeset: \"each set of client headers has its own cache entries.\" The cache core still ignores a reload on the request it is given."
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - off without cache.content, apart from the index",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "is off unless cache.content is set"
+        },
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "keeps the index\\'s responses for the next client, without cache.content, and builds the index once"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - a cache area keeps a response without cache.content",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "names the cache entry of a document the cache kept, and none for any other"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "is off unless cache.content is set"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - never used in a browser",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "is never used in a browser"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - each backend has its own entries",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "answers a second server request without Drupal, per backend"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - each caller gets its own copy",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "gives each caller its own copy, so no request can change what the next one reads"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - the index is built once from the cached responses",
+      "to": [
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "keeps the index\\'s responses for the next client, without cache.content, and builds the index once"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - with the JSON:API resource config - the index is built from both, once",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "builds one index from the index and the resource config when both are kept, and asks for neither again"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "adds JSON:API Extras\\' resource config to the index"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps each of the index\\'s responses as its own headers allow, and builds no shared index from one that is not kept"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "builds once for the same cache entries, and again for any other"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - with the JSON:API resource config - an index without it is built when Drupal refuses the resource config",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "sends warnings to the logger given, not to the console"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "stores only a 200"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - processCache() is deprecated and withholds the cache",
+      "removed": "1.x deprecated `DruxtClient.processCache()` in 0.26.0 with its removal announced for 2.0.0 (src/deprecations.json, druxtclient-processcache). packages/compat/src/removed.ts lists it as DRUXT_REMOVED.processCache (DRUXT_D12036): read with `get()`, which the server cache keeps the response of, and name a `cacheArea` for a module's own reads.",
+      "see": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "names the cache entry of a document the cache kept, and none for any other"
+        },
+        {
+          "file": "test/unit/docs-deprecations.test.ts",
+          "test": "gives the warning\\'s sentence as the message, and none for a shim that is silent"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - only a 200 is kept",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "stores only a 200"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - params are part of the URL",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps one answer for each URL a request\\'s params make, and a bypass refreshes it"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "writes the params option into the URL, as 1.x\\'s Axios did, for get() and for request()"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "what is kept - a caller whose validateStatus refuses a 200 goes to Drupal",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "never reads or stores for a request whose options could change the response"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "Drupal decides how long - a response with Cache-Control \"%s\" is not kept",
+      "rows": 4,
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "does not keep a response with the Cache-Control %j"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "does not keep %s"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "a response Drupal will not let a shared cache keep replaces nothing and is not kept"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a fresh answer that may not be kept takes the old one out"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "Drupal decides how long - a response that sets a cookie is not kept",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "does not keep %s"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "Drupal decides how long - over time - a response is kept for its max-age",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "reports what is left of a stored document\\'s lifetime"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "Drupal decides how long - over time - s-maxage is used before max-age, and Age is taken off",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a response for its s-maxage before its max-age, less the Age it came with"
+        },
+        {
+          "file": "test/unit/cache-headers.test.ts",
+          "test": "keeps %j for %i seconds"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "Drupal decides how long - over time - cache.ttl shortens the lifetime and never extends it",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "reports the time a stored document is kept for, when cache.ttl is less than Drupal\\'s max-age"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a reader with a shorter ttl is not answered with an answer older than it"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "never keeps a response past Drupal\\'s max-age, however long cache.ttl is"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "Drupal decides how long - over time - cache.ttl of 0 keeps nothing",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps nothing with a cache.ttl of 0, the index included"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "Drupal decides how long - over time - cacheLifetime is what is left of a document, and 0 when it is not kept",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "reports what is left of a stored document\\'s lifetime"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "reports a fresh document\\'s whole lifetime, and 0 for one Drupal sent with no Cache-Control"
+        },
+        {
+          "file": "test/unit/cache-headers.test.ts",
+          "test": "does not keep %j"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "credentials - a signed-in render never reads or writes the cache",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a credentialed client out: a token, a session cookie, Druxt\\'s own token cookie, or credentials on the request"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "is withheld from a client that sends credentials"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "credentials - a token on one request alone",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a credentialed client out: a token, a session cookie, Druxt\\'s own token cookie, or credentials on the request"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "credentials - a token an interceptor adds, async %s",
+      "rows": 2,
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "withholds the cache from a signed-in token-mode client"
+        }
+      ],
+      "changed": "2.x has no interceptors. The client adds the token it holds, and a credential a site's own `fetch` adds is not seen. packages/client/README.md: \"The cache reads the headers the client sends. It can't see a credential that a `fetch` of your own adds, so leave the cache off for a client with such a `fetch`.\""
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "credentials - an interceptor that signs some URLs only",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "withholds the cache from a signed-in token-mode client"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a credentialed client out: a token, a session cookie, Druxt\\'s own token cookie, or credentials on the request"
+        }
+      ],
+      "changed": "2.x has no interceptors. A credential a site's own `fetch` adds to some URLs is not seen by the cache. packages/client/README.md: \"The cache reads the headers the client sends. It can't see a credential that a `fetch` of your own adds, so leave the cache off for a client with such a `fetch`.\""
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "credentials - basic auth",
+      "removed": "It tests Axios's `auth` request option, which sent Basic credentials. packages/compat/src/removed.ts lists it as DRUXT_REMOVED.axiosRequestOptions (DRUXT_D12034): send Basic credentials as an `Authorization` header. packages/client/README.md: \"`auth: { username, password }` sent Basic credentials. Send them as an `Authorization` header in the request's `headers`, or with `addHeaders()`.\" The client warns when it is given the option, and a request with its own Authorization header stays out of the cache.",
+      "see": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a credentialed client out: a token, a session cookie, Druxt\\'s own token cookie, or credentials on the request"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "warns once for each request option it does not read, with what to use in its place"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "never reads or stores for a request with an option the client does not read"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "credentials - Drupal varies by Cookie: visitors with other cookies share, a session does not",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "shares an answer between clients whose Cookie headers hold no session, as 1.x did"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "other cookies do not part visitors, though Drupal varies by Cookie"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a credentialed client out: a token, a session cookie, Druxt\\'s own token cookie, or credentials on the request"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "credentials - cache.sessionCookie names a session cookie a proxy renamed",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "shares an answer between clients whose Cookie headers hold no session, as 1.x did"
+        },
+        {
+          "file": "test/unit/cache-headers.test.ts",
+          "test": "takes the session cookie\\'s name from the pattern it is given"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps Druxt\\'s token cookie out under a custom session cookie pattern"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "requests that get different answers - a response Drupal varies by Accept-Language is kept for each language",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "keeps one answer for each value of the headers a response varies by"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a client\\'s entries apart from a client with other headers"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "requests that get different answers - cache.vary names a header Drupal does not",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "the vary option adds headers, and the consumer always counts"
+        },
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "keeps an index under the headers it was read with, whatever the client\\'s headers become meanwhile"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "requests that get different answers - without either, languages share one entry",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a client\\'s entries apart from a client with other headers"
+        }
+      ],
+      "changed": "In 2.x a header set on the client parts its answers with no `Vary` and no `cache.vary`. The @druxt/client changeset: \"each set of client headers has its own cache entries.\""
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "requests that get different answers - an interceptor that changes the header on every request, async %s",
+      "rows": 2,
+      "removed": "It tests a request interceptor. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\"",
+      "see": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a response under the headers it was sent with, whatever the client\\'s headers become meanwhile"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "keeps one answer for each value of the headers a response varies by"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "requests that get different answers - a header on one request alone picks its own entry",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "never reads or stores for a request whose options could change the response"
+        }
+      ],
+      "changed": "In 2.x a request with headers of its own never reads the cache and is never kept. packages/client/README.md: \"A request with its own headers or body is not kept, because they could change the response.\""
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "requests that get different answers - consumers are kept apart",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps entries of its own for each X-Consumer-ID a client sends, whatever the case of the header"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "the vary option adds headers, and the consumer always counts"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "bypass and clear - bypassCache asks Drupal and stores the answer",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "a bypass goes to Drupal and stores the fresh document"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "getResource() and getCollection() read it, and pass a bypass through"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "bypass and clear - getCollection passes a bypass through",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "getResource() and getCollection() read it, and pass a bypass through"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "bypass and clear - clearCache empties it, the index included",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "clearCache() empties it"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "fetches the index again after clearCache()"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "bypass and clear - a request in flight at a clear is not stored",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "a document fetched before a clear is not stored after it"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a clear while a request is in flight keeps its answer out"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "bypass and clear - an index in flight at a clear answers its caller and is kept nowhere",
+      "to": [
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "hands an index fetched before clear() to its callers, and keeps it nowhere"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "size - cache.maxSize bounds an area, and the least recently used go",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "cache.maxSize bounds what is kept, by the size of the stored documents"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "holds maxSize at most in each cache area, however many header sets and consumer ids clients send"
+        }
+      ]
+    },
+    {
+      "file": "test/client.cache.test.js",
+      "name": "size - a response larger than the limit is not kept",
+      "to": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "cache.maxSize bounds what is kept, by the size of the stored documents"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an answer larger than the area is not said to be kept"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "a langcode reaches Drupal under its configured prefix",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "reads a langcode under its configured prefix, the default language unprefixed, and an unknown langcode as itself"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "a View, which the index does not list, is under the configured prefix too",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "reads a type the index does not list under its langcode\\'s configured prefix too"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps the prefix in the fallback resource URL"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps the prefix in the fallback related URL"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "an index cached with another prefix's links keeps to the prefix it was asked at",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "puts a link back under the prefix the index was asked at, in either direction"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps a language\\'s prefix on its index\\'s links when Drupal leaves it off"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "a prefix that starts with the endpoint's name is a prefix, not the endpoint",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "takes a prefix named like the endpoint, or starting with its name, for a prefix when the endpoint follows it"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "a prefix named like the endpoint is a prefix when the endpoint follows it",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "takes a prefix named like the endpoint, or starting with its name, for a prefix when the endpoint follows it"
+        },
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "leaves a link under its own prefix, and one under a first segment that is no known prefix, as Drupal wrote it"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "clients with different prefixes on one Axios instance keep their own indexes",
+      "to": [
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "builds an index for each client\\'s own prefixes, though both read the same kept responses"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "a default language the map lacks is reached under its langcode, as any langcode the map lacks",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "reaches a default language the map lacks under its langcode, as any langcode the map lacks"
+        },
+        {
+          "file": "test/unit/client-languages.test.ts",
+          "test": "reaches a default language the map lacks under its langcode, as any langcode the map lacks"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "a prefix Drupal encodes in its links is known as the one in the map",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "knows a prefix Drupal encodes in its links as the one in the map"
+        },
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "leaves a link under its own encoded prefix as Drupal wrote it, in either spelling of the prefix"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "percent-encodes a prefix and a query outside ASCII on the request line"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "a request without a langcode goes to the default language, under its prefix",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "sends a request without a langcode to the default language, under its prefix"
+        },
+        {
+          "file": "test/unit/core-client-languages.test.ts",
+          "test": "asks for the default language under its prefix, on a site with every language under one"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "without the default language, a request without a langcode is unprefixed",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "reads a langcode under its configured prefix, the default language unprefixed, and an unknown langcode as itself"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "a prefix named like an object property still fetches its index",
+      "to": [
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "fetches the index for a prefix that every object has a member named after"
+        }
+      ]
+    },
+    {
+      "file": "test/client.prefixes.test.js",
+      "name": "without the map, a langcode is the prefix, as before",
+      "to": [
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "takes a prefix given as such, and a langcode as the prefix with no map, as before"
+        }
+      ]
+    },
+    {
+      "file": "test/client.requestPath.test.js",
+      "name": "a language prefix outside ASCII is percent-encoded, as a browser sends it",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "percent-encodes a prefix and a query outside ASCII on the request line"
+        }
+      ]
+    },
+    {
+      "file": "test/client.requestPath.test.js",
+      "name": "a path already percent-encoded, and its query, are sent as written",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "sends a path and a query that are already percent-encoded as written"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "percent-encodes a prefix and a query outside ASCII on the request line"
+        }
+      ]
+    },
+    {
+      "file": "test/client.requestPath.test.js",
+      "name": "a client on an Axios instance of the site's own encodes its requests too, once",
+      "removed": "It tests the request interceptor 1.x added once to an Axios instance. fetch encodes a URL itself. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\"",
+      "see": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "percent-encodes a prefix and a query outside ASCII on the request line"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "constructor",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "requires a base URL"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "ignores an axios option, 1.x\\'s Axios settings: its headers are not sent"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "sends the headers option with every request"
+        }
+      ],
+      "changed": "The base URL is still required. The Axios instance, its `baseURL` and the `axios` option are gone. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\""
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "debug",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "logs each request URL to the logger in debug mode"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "addHeaders",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "adds headers to every later request with addHeaders()"
+        }
+      ],
+      "changed": "The headers are still sent with every request. `addHeaders()` with no argument returns nothing, where 1.x returned false. The @druxt/client changeset: \"`getIndex(type)` and `auth.getUser()` answer `undefined` instead of `false`, and `addHeaders()` returns nothing.\""
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "buildQueryUrl",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "appends a query string, with or without its question mark"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "appends drupal-jsonapi-params\\' query string"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "encodes a nested object in bracket form"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "encodes an object, repeating the key for each value of an array"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "leaves the URL alone without a query"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "joins an include and a sort given as a list into the one value Drupal reads"
+        }
+      ],
+      "changed": "Two assertions differ. 1.x wrote `{ include: [\"uid\", \"field_tags\"] }` as `include=uid&include=field_tags`, and a nested key with its brackets as they are. packages/client/README.md: \"`buildQueryUrl()` joins an `include` or a `sort` given as a list into one value, as in `include=uid,field_tags`.\" and \"It percent-encodes every key, the brackets of a nested one too, as in `filter%5Bstatus%5D=1`, which Drupal reads as `filter[status]=1`.\""
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "checkPermissions",
+      "to": [
+        {
+          "file": "test/unit/client-errors.test.ts",
+          "test": "leaves the help link out when Drupal sends none"
+        },
+        {
+          "file": "test/unit/client-errors.test.ts",
+          "test": "throws each required permission once, in the client\\'s error shape, with Drupal\\'s help link"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "createResource",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "throws on an empty required argument, naming it"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "creates a resource with a JSON:API POST"
+        },
+        {
+          "file": "test/unit/client-errors.test.ts",
+          "test": "carries a refused POST\\'s errors and URL"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "updates rather than creates a resource that has an id"
+        }
+      ],
+      "changed": "A resource with no type throws, where 1.x returned false. The @druxt/client changeset: \"`getResource()`, `getRelated()`, `createResource()` and `updateResource()` throw a `TypeError` naming an empty type. 1.x returned `false`.\" The POST, its content type, the refusal's errors and the update of a resource with an id are as before."
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "error",
+      "to": [
+        {
+          "file": "test/unit/client-errors.test.ts",
+          "test": "formats an error with a message alone, one in Axios\\'s shape, and one with a context and details"
+        },
+        {
+          "file": "test/unit/client-errors.test.ts",
+          "test": "carries the status, the JSON:API errors and the request URL"
+        },
+        {
+          "file": "test/unit/client-errors.test.ts",
+          "test": "names the URL of a request that never got a response"
+        },
+        {
+          "file": "test/unit/client-errors.test.ts",
+          "test": "formats into an error with error()"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getCollection",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "gets a collection with a query"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "throws on an empty required argument, naming it"
+        }
+      ],
+      "changed": "A collection with no type throws, where 1.x returned false. The @druxt/client changeset: \"`getCollection()` and `getCollectionAll()` throw a `TypeError` on an empty type.\""
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getCollectionAll",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "follows links.next across every page of a collection"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getIndex",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "fetches the index once and strips the base URL from its links"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "refuses a response that is not a JSON:API index"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getIndex - strips the positional base URL",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "strips a base URL with a trailing slash, keeping the leading slash"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "lets a baseUrl in the options win over the argument, as 1.x did, and requests from it"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getIndex - strips the backend from links on another scheme or host",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "moves a link on an internal host to the base URL, keeping its path and query"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps a base URL\\'s path"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getIndex - a path with a doubled slash stays a path",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps a link whose path has a doubled slash a path under the base URL"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getIndex - strips a base URL with a path",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps a base URL\\'s path"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getIndex - resource",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "fetches the index once and strips the base URL from its links"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getIndex - shared between clients",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "shares an index Drupal lets be cached between clients"
+        },
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "fetches once per prefix and holds the result"
+        }
+      ],
+      "changed": "Clients no longer share an index in memory. The @druxt/client changeset: \"The JSON:API index is read once for each client. On 1.x, clients built separately for one Drupal shared it in memory, and now they don't. On a server with the `cache` option set, they share the answer through the server cache once one of them has it.\""
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getIndex - not shared across Axios instances",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "is withheld from a client that sends credentials"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "is off without the cache option"
+        }
+      ],
+      "changed": "Every client has an index of its own, so none is shared by Axios instance. The @druxt/client changeset: \"The JSON:API index is read once for each client. On 1.x, clients built separately for one Drupal shared it in memory, and now they don't. On a server with the `cache` option set, they share the answer through the server cache once one of them has it.\""
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getIndex - concurrent requests share one fetch",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "shares one request between concurrent callers"
+        },
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "shares one fetch between concurrent callers"
+        }
+      ],
+      "changed": "Concurrent callers of one client share one fetch. Two clients each fetch, where 1.x shared one fetch between them. The @druxt/client changeset: \"The JSON:API index is read once for each client. On 1.x, clients built separately for one Drupal shared it in memory, and now they don't. On a server with the `cache` option set, they share the answer through the server cache once one of them has it.\""
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getRelated",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "gets related resources, with the index\\'s URL or the conventional one"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "throws on an empty required argument, naming it"
+        }
+      ],
+      "changed": "An empty type, id or relationship throws, where 1.x returned false. The @druxt/client changeset: \"`getResource()`, `getRelated()`, `createResource()` and `updateResource()` throw a `TypeError` naming an empty type. 1.x returned `false`.\""
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getResource and getRelated keep the prefix for a type the index does not list",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps the prefix in the fallback resource URL"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "keeps the prefix in the fallback related URL"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "builds the conventional URL for a type the index does not list"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "an endpoint given without a leading slash still joins the prefix",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "takes a bare endpoint, as 1.x did, and joins a prefix to it with a slash"
+        }
+      ]
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "getResource",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "gets a resource with a query, as the whole document"
+        },
+        {
+          "file": "test/unit/client-errors.test.ts",
+          "test": "carries the status, the JSON:API errors and the request URL"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "throws on an empty required argument, naming it"
+        }
+      ],
+      "changed": "An empty type or id throws, where 1.x returned false. The @druxt/client changeset: \"`getResource()`, `getRelated()`, `createResource()` and `updateResource()` throw a `TypeError` naming an empty type. 1.x returned `false`.\""
+    },
+    {
+      "file": "test/client.test.js",
+      "name": "updateResource",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "throws on an empty required argument, naming it"
+        },
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "updates a resource with a JSON:API PATCH"
+        }
+      ],
+      "changed": "A resource with no type throws, where 1.x returned false. The @druxt/client changeset: \"`getResource()`, `getRelated()`, `createResource()` and `updateResource()` throw a `TypeError` naming an empty type. 1.x returned `false`.\""
+    },
+    {
+      "file": "test/utils/deprecate.test.js",
+      "name": "prints the package, the message of the record and a link to its entry",
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.deprecate (DRUXT_D12029): `deprecate()` is gone, and a package calls `createDeprecator()` from `@druxt/client`.",
+      "see": [
+        {
+          "file": "test/unit/deprecations.test.ts",
+          "test": "builds the warning from the entry\\'s own message, with nothing reworded"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/deprecate.test.js",
+      "name": "prints a deprecation once, however often it is used",
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.deprecate (DRUXT_D12029): `deprecate()` is gone, and a package calls `createDeprecator()` from `@druxt/client`.",
+      "see": [
+        {
+          "file": "test/unit/deprecations.test.ts",
+          "test": "warns once for each code, however often it is called"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/deprecate.test.js",
+      "name": "still warns for an id the package has no message for, and never throws",
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.deprecate (DRUXT_D12029): `deprecate()` is gone, and a package calls `createDeprecator()` from `@druxt/client`. An entry with no message prints nothing in 2.x.",
+      "see": [
+        {
+          "file": "test/unit/deprecations.test.ts",
+          "test": "prints nothing for an entry that is documented only"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/deprecate.test.js",
+      "name": "deprecationUrl is the address of an entry on the module's deprecations page",
+      "to": [
+        {
+          "file": "test/unit/deprecations.test.ts",
+          "test": "links the module\\'s deprecations page, whatever the package\\'s scope"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/getDrupalJsonApiParams.test.js",
+      "name": "getDrupalJsonApiParams",
+      "to": [
+        {
+          "file": "test/unit/drupal-jsonapi-params.test.ts",
+          "test": "gives empty params for no query, an empty string or an empty object"
+        },
+        {
+          "file": "test/unit/drupal-jsonapi-params.test.ts",
+          "test": "reads a query string and a query object into the same params"
+        },
+        {
+          "file": "test/unit/drupal-jsonapi-params.test.ts",
+          "test": "reads a badly normalised query object, with arrays for its include and sort"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.property.test.js",
+      "name": "cachedRequest, for any run of requests - answers each request with the response made for it, within the size limit",
+      "to": [
+        {
+          "file": "test/unit/http-cache-property.test.ts",
+          "test": "answers each request with the response made for it, within the size limit"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.property.test.js",
+      "name": "cachedRequest, for any run of requests - one URL with many answers keeps as many as fit, the last read among them",
+      "to": [
+        {
+          "file": "test/unit/http-cache-property.test.ts",
+          "test": "one URL with many answers keeps as many as fit, the last read among them"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.property.test.js",
+      "name": "cachedRequest, for any run of requests - keeps a body as it was sent, whatever its text",
+      "to": [
+        {
+          "file": "test/unit/http-cache-property.test.ts",
+          "test": "keeps a body as it was sent, whatever its text"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.property.test.js",
+      "name": "byteSize, for any text - is the length of its UTF-8 encoding",
+      "to": [
+        {
+          "file": "test/unit/http-cache-property.test.ts",
+          "test": "is the length of its UTF-8 encoding"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.property.test.js",
+      "name": "cacheAxios, for any shape of credentials - a request with credentials goes to Drupal, and neither reads nor fills the cache",
+      "to": [
+        {
+          "file": "test/unit/http-cache-property.test.ts",
+          "test": "a request with credentials goes to Drupal, and neither reads nor fills the cache"
+        },
+        {
+          "file": "test/unit/http-cache-property.test.ts",
+          "test": "the client counts them as credentials, whatever the case of the header\\'s name"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a request with credentials is sent, and neither reads nor fills the cache"
+        },
+        {
+          "file": "test/unit/cache-headers.test.ts",
+          "test": "counts %j as credentials"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "keeps a credentialed client out: a token, a session cookie, Druxt\\'s own token cookie, or credentials on the request"
+        }
+      ],
+      "changed": "The 1.x case also generated two shapes that are Axios's own: an `AxiosHeaders` object, and the `auth` request option. 2.x has neither. packages/client/README.md: \"`auth: { username, password }` sent Basic credentials. Send them as an `Authorization` header in the request's `headers`, or with `addHeaders()`.\" The rule is tested for an Authorization header, a cookie text and a list of cookies, with the header's name in any case."
+    },
+    {
+      "file": "test/utils/httpCache.property.test.js",
+      "name": "cacheAxios, for any shape of credentials - cookies that are not a session share the anonymous answer",
+      "to": [
+        {
+          "file": "test/unit/http-cache-property.test.ts",
+          "test": "cookies that are not a session are not credentials, and share the anonymous answer"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "shares an answer between clients whose Cookie headers hold no session, as 1.x did"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "other cookies do not part visitors, though Drupal varies by Cookie"
+        },
+        {
+          "file": "test/unit/cache-headers.test.ts",
+          "test": "counts %j as none"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "never reads or stores for a request whose options could change the response"
+        }
+      ],
+      "changed": "At the cache, where 1.x tested it, the rule is the same, and a client whose own `Cookie` header holds no session shares the anonymous answer. A `Cookie` header in one request's own options keeps that request out of the cache. packages/client/README.md: \"A request with its own headers or body is not kept, because they could change the response.\""
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - answers the second request from the first response",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "answers the second request from the first response"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - each area is its own store",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "each area is its own store"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - sends anything but a GET, and keeps nothing of it",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "sends anything but a GET, and keeps nothing of it"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - never used in a browser",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "never used in a browser"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - does not keep %s",
+      "rows": 6,
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "does not keep %s"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a bypass sends the request and replaces what is kept",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a bypass sends the request and replaces what is kept"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - an older request that resolves after a bypass does not replace its fresher answer",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an older request that resolves after a bypass does not replace its fresher answer"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a clear while a request is in flight keeps its answer out",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a clear while a request is in flight keeps its answer out"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - keeps one answer for each value of the headers a response varies by",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "keeps one answer for each value of the headers a response varies by"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - the vary option adds headers, and the consumer always counts",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "the vary option adds headers, and the consumer always counts"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a response that varies by everything is not kept",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a response that varies by everything is not kept"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a visitor reloading the page, with %s, is answered from the cache",
+      "rows": 3,
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a visitor reloading the page, with %s, is answered from the cache"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - an answer to a reload is kept for the next visitor",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an answer to a reload is kept for the next visitor"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - an answer counts its URL, its headers and a fixed cost against the limit",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an answer counts its URL, its headers and a fixed cost against the limit"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - small answers fill an area by what they take in memory",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "small answers fill an area by what they take in memory"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - answers for one URL that outgrow the area lose the one read least recently, not all",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "answers for one URL that outgrow the area lose the one read least recently, not all"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - an expired language variant is fetched again while a fresher variant still answers",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an expired language variant is fetched again while a fresher variant still answers"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a reader with a shorter ttl is not answered with an answer older than it",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a reader with a shorter ttl is not answered with an answer older than it"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a reader whose vary option names a header is not answered with an answer stored without it",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a reader whose vary option names a header is not answered with an answer stored without it"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a reader that varies by Cookie is not answered with an answer stored with its cookies ignored",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a reader that varies by Cookie is not answered with an answer stored with its cookies ignored"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a fresh answer that may not be kept takes the old one out",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a fresh answer that may not be kept takes the old one out"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a failed refresh leaves the answer that is kept",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a failed refresh leaves the answer that is kept"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - an answer larger than the area is not said to be kept",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an answer larger than the area is not said to be kept"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - cookies part visitors when the vary option names Cookie",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "cookies part visitors when the vary option names Cookie"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a URL has ${MAX_VARIANTS} answers at most, read or not",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a URL has MAX_VARIANTS answers at most, read or not"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - keeps ${MAX_VARIANTS} answers for a URL at most, the newest",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "keeps MAX_VARIANTS answers for a URL at most, the newest"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - the cap drops the answers read least recently",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "the cap drops the answers read least recently"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - other cookies do not part visitors, though Drupal varies by Cookie",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "other cookies do not part visitors, though Drupal varies by Cookie"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - a request with credentials is sent, and neither reads nor fills the cache",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a request with credentials is sent, and neither reads nor fills the cache"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - probation - an answer nobody has read is the first to go",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an answer nobody has read is the first to go"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - probation - an answer that has been read outlasts a flood of requests made once",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an answer that has been read outlasts a flood of requests made once"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - probation - a fresh answer for one that has been read takes its place",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a fresh answer for one that has been read takes its place"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - probation - an answer too large for probation is kept, when the area has room for it",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an answer too large for probation is kept, when the area has room for it"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - an area starts again when its size limit changes",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "an area starts again when its size limit changes"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cachedRequest - works without options, and keeps nothing",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "works without options, and keeps nothing"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "hasCredentials - %j with the pattern %s: %s",
+      "rows": 7,
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "%j with the pattern %s: %s"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "byteSize - counts UTF-8 bytes",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "counts UTF-8 bytes"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "byteSize - does not need Buffer, which webpack would add to a browser bundle",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "does not need Buffer, which webpack would add to a browser bundle"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "lifetimeOf - is 0 for anything that is not a response from the cache",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "is 0 for anything that is not a response from the cache"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "derive - builds once for the same cache entries, and again for any other",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "builds once for the same cache entries, and again for any other"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "derive - builds every time when a response is not from the cache",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "builds every time when a response is not from the cache"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - wraps the adapter once",
+      "removed": "It tests `cacheAxios()`, the wrapper 1.x put under the Axios adapter. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\""
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - an instance with no adapter is left alone",
+      "removed": "It tests `cacheAxios()`, the wrapper 1.x put under the Axios adapter. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\""
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - adapters Axios 1 names are resolved by its getAdapter()",
+      "removed": "It tests `cacheAxios()`, the wrapper 1.x put under the Axios adapter. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\""
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - joins the base URL when getUri() leaves it out, and reads AxiosHeaders",
+      "removed": "It tests `cacheAxios()`, the wrapper 1.x put under the Axios adapter. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\""
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - goes to Drupal every time when %s",
+      "rows": 6,
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "is off without the cache option"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "is off unless cache.content is set"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "never reads or stores for a request whose options could change the response"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "sends anything but a GET, and keeps nothing of it"
+        },
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "never reads or stores for a request with an option the client does not read"
+        }
+      ],
+      "changed": "Four of the six rows are as before. The other two give Axios request options, `responseType` and `auth`, which 2.x does not read. packages/client/README.md: \"The client ignores any other Axios option, and warns once for each one it is given\". A request with either still goes to Drupal every time."
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - a binary request to a cached URL reads and writes no cached answer",
+      "removed": "It tests Axios's `responseType` request option. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\" The 2.x client keeps only a body that is a JSON object or array.",
+      "see": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "does not keep %s"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - an area keeps the response without cache.content",
+      "to": [
+        {
+          "file": "test/unit/client.test.ts",
+          "test": "names the cache entry of a document the cache kept, and none for any other"
+        },
+        {
+          "file": "test/unit/jsonapi-index.test.ts",
+          "test": "keeps the index\\'s responses for the next client, without cache.content, and builds the index once"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - a request with a base URL of its own is not answered with the instance's",
+      "removed": "It tests Axios's `baseURL` request option. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\" The cache is keyed by the whole URL.",
+      "see": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "answers a second server request without Drupal, per backend"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - %s is credentials",
+      "rows": 2,
+      "to": [
+        {
+          "file": "test/unit/cache-headers.test.ts",
+          "test": "counts %j as credentials"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - a header with a list of values is read as one value",
+      "removed": "It tests a header that Axios holds as a list of values. A fetch header is one string. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\"",
+      "see": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "keeps one answer for each value of the headers a response varies by"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - a hit is a response Axios can settle",
+      "removed": "It tests the shape of the response an Axios adapter returns. packages/client/README.md: \"The Axios instance of 1.x is gone. An `axios` option is ignored, so set headers in `headers`.\"",
+      "see": [
+        {
+          "file": "test/unit/client-content-cache.test.ts",
+          "test": "answers a second server request without Drupal, per backend"
+        },
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a hit has the status text Drupal sent"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/httpCache.test.js",
+      "name": "cacheAxios - a hit has the Vary header Drupal sent",
+      "to": [
+        {
+          "file": "test/unit/http-cache.test.ts",
+          "test": "a hit has the Vary header Drupal sent, and none when Drupal sent none"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/includes.test.js",
+      "name": "includePaths reads a string or an array, and drops empty paths",
+      "to": [
+        {
+          "file": "test/unit/store-includes.test.ts",
+          "test": "read an include as a string or an array, trimming each path and dropping empty ones"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/includes.test.js",
+      "name": "topIncludes gives the first relationship of each path, once each",
+      "to": [
+        {
+          "file": "test/unit/store-includes.test.ts",
+          "test": "topIncludes() gives the first relationship of each path, once each"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/includes.test.js",
+      "name": "subIncludes gives the paths below a relationship, relative to it",
+      "to": [
+        {
+          "file": "test/unit/store-includes.test.ts",
+          "test": "subIncludes() gives the paths below a relationship, relative to it"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/includes.test.js",
+      "name": "fieldsWithIncludes adds the included relationships to a fieldset, once each",
+      "to": [
+        {
+          "file": "test/unit/store-includes.test.ts",
+          "test": "fieldsWithIncludes() adds the included relationships to a fieldset, once each"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/includes.test.js",
+      "name": "includesFor keeps the paths whose relationship the fields or the resource name",
+      "to": [
+        {
+          "file": "test/unit/store-includes.test.ts",
+          "test": "includesFor() keeps the paths whose relationship the fields or the resource name"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a default language without a prefix, and another under its langcode",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "serves a default language with no prefix unprefixed, and leaves it out of the prefixes"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a default language under a prefix of its own",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads the default language\\'s configured prefix, such as english for en"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a prefix that is not the langcode, from decoupled settings, with no probe",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads a language\\'s configured prefix from decoupled settings, such as spanish for es, with no probe"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "an index cached with another prefix's links still reads each prefix",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads each prefix from an index cached with another prefix\\'s links, and warns nothing"
+        },
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads the default language\\'s published prefix over the link of a cached index"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a prefix that cannot be read is taken to be the langcode, with a warning",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "keeps the langcode as the prefix of a language it cannot read, as 1.x did"
+        },
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "falls back with a warning, not a failed build, when a probe fails at the network"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a prefix the options give is used for its language, and the rest are read",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "takes a language\\'s prefix from the prefixes option, over the one it reads, with no probe and no warning"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a language only the options give is kept",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "adds a language only the prefixes option names, after the ones Drupal lists"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a Drupal that does not answer has the languages the options give",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "lists the languages the prefixes option names, the one with no prefix as the default"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies and lists the languages the option names, with one warning and no refusal"
+        },
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "builds the routes, the lookup\\'s proxy and the home paths from the option alone when Drupal does not answer"
+        }
+      ],
+      "changed": "getLanguages() from @druxt/core rejects when Drupal cannot be read, where 1.x's gave the languages druxt.prefixes sets. Each Druxt module catches it and goes on with optionLanguages(options), with one warning, and the core README's Languages section says so. The list also marks the language with no prefix as the default."
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a partial prefixes map with a default language it leaves out still reads the rest",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "takes the option over a prefix Drupal publishes too"
+        },
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads a language\\'s configured prefix from decoupled settings, such as spanish for es, with no probe"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "every request of the read gives up after a set time",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "gives each request of the language read 30 seconds by default"
+        },
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "gives up on a Drupal that takes the connection and never answers, as on one it cannot reach"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a Drupal that never answers has the languages the options give, with a warning",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "gives up on a Drupal that takes the connection and never answers, as on one it cannot reach"
+        },
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "lists the languages the prefixes option names, the one with no prefix as the default"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies and lists the languages the option names, with one warning and no refusal"
+        }
+      ],
+      "changed": "As for a Drupal that does not answer: getLanguages() rejects after its timeout, and each module goes on with optionLanguages(options) and one warning. The core README's Languages section says so."
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "one build reads once",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads once for a build, whichever options object asks"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "one build keeps a caller's prefixes out of what another caller reads",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads again for a caller whose prefixes option differs, as 1.x did, and once for each such option"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "one build reads once for callers that give the same prefixes",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads again for a caller whose prefixes option differs, as 1.x did, and once for each such option"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a site without the language module has no languages",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads no languages, and warns nothing, for a site without the language module"
+        },
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads only the anonymous index on a site without the language module, with no sign-in"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "a Drupal whose endpoint does not answer has no languages, with a warning",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "lists the pages with no language prefix, with a warning, when the languages fail to read with no refusal"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/languages.test.js",
+      "name": "the Umami mock serves every language under its langcode",
+      "removed": "It tests 1.x's own fixture, the Umami mock under jest-mock-axios, which 2.x does not have. The behaviour it shows, a default language under a prefix of its own, is tested on a stub.",
+      "see": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads the default language\\'s configured prefix, such as english for en"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "getLinkUrl - reads %s",
+      "rows": 16,
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.getLinkUrl (DRUXT_D12031): call `useDruxtSiteLink()` in a component, or `resolveSiteLink()` from `@druxt/core/files`. A link field and a menu link read the URI themselves.",
+      "see": [
+        {
+          "file": "test/unit/entity-field.test.ts",
+          "test": "points %s under %s to %j"
+        },
+        {
+          "file": "test/unit/entity-field.test.ts",
+          "test": "reads a base: URI as a path on the site"
+        },
+        {
+          "file": "test/unit/entity-field.test.ts",
+          "test": "points %s nowhere"
+        },
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: an entity: link goes to the alias Drupal resolved, as the menu link does"
+        },
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: an empty resolvable_uri, as a link to nowhere has, renders no link"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "resolveLink - resolves %s",
+      "rows": 18,
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.resolveLink (DRUXT_D12032): call `useDruxtSiteLink()` in a component, or `resolveSiteLink()` from `@druxt/core/files`.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "routes an absolute URL on Drupal\\'s host or the site\\'s own, with its query and hash"
+        },
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "links a Drupal file where the site serves Drupal\\'s files"
+        },
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "keeps an absolute link to a file as it is"
+        },
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "leaves every other link to the caller"
+        },
+        {
+          "file": "test/unit/entity-field.test.ts",
+          "test": "points %s under %s to %j"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "resolveLink - resolves %s relative to the current route",
+      "rows": 2,
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.resolveLink (DRUXT_D12032): call `useDruxtSiteLink()` in a component, or `resolveSiteLink()` from `@druxt/core/files`.",
+      "see": [
+        {
+          "file": "test/unit/entity-field.test.ts",
+          "test": "keeps %s on the current page, under no prefix"
+        },
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: %s stays on the current page"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "resolveLink - links %s below the Drupal base path to Drupal",
+      "rows": 4,
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.resolveLink (DRUXT_D12032): call `useDruxtSiteLink()` in a component, or `resolveSiteLink()` from `@druxt/core/files`.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "links a Drupal file where the site serves Drupal\\'s files"
+        },
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "keeps an absolute link to a file as it is"
+        },
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "takes a file below Drupal\\'s base path as one"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "resolveLink - keeps a root-relative file on the frontend when the files proxy serves %s",
+      "rows": 2,
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.resolveLink (DRUXT_D12032): call `useDruxtSiteLink()` in a component, or `resolveSiteLink()` from `@druxt/core/files`.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "keeps a path in the proxied files directory on the site, with proxy.files on"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "resolveLink - links %s to Drupal when the files proxy does not serve it",
+      "rows": 2,
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.resolveLink (DRUXT_D12032): call `useDruxtSiteLink()` in a component, or `resolveSiteLink()` from `@druxt/core/files`.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "makes a path absolute on Drupal\\'s base URL with proxy.files off, or outside the proxied directory"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "resolveLink - keeps a root-relative file as given when the Drupal host is not known",
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.resolveLink (DRUXT_D12032): call `useDruxtSiteLink()` in a component, or `resolveSiteLink()` from `@druxt/core/files`.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "links a file as it is without a file resolver"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "resolveLink - keeps a __proto__ query parameter",
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.resolveLink (DRUXT_D12032): call `useDruxtSiteLink()` in a component, or `resolveSiteLink()` from `@druxt/core/files`. A route is a string in 2.x, with its query as written, so no query object is built.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "routes an absolute URL on Drupal\\'s host or the site\\'s own, with its query and hash"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "resolveLink - treats absolute URLs as external when no host is known",
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.resolveLink (DRUXT_D12032): call `useDruxtSiteLink()` in a component, or `resolveSiteLink()` from `@druxt/core/files`.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "leaves every other link to the caller"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "getFrontendUrl - reads %s during server rendering",
+      "rows": 4,
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.getFrontendUrl (DRUXT_D12033): name the site's own host in the `hosts` option of `resolveSiteLink()`; `useDruxtSiteLink()` reads it for a component.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "routes an absolute URL on Drupal\\'s host or the site\\'s own, with its query and hash"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "getFrontendUrl - is undefined outside a request and a browser",
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.getFrontendUrl (DRUXT_D12033): name the site's own host in the `hosts` option of `resolveSiteLink()`; `useDruxtSiteLink()` reads it for a component.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "leaves every other link to the caller"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/link.test.js",
+      "name": "getFrontendUrl - reads the window location in the browser",
+      "removed": "packages/compat/src/removed.ts lists it as DRUXT_REMOVED.getFrontendUrl (DRUXT_D12033): name the site's own host in the `hosts` option of `resolveSiteLink()`; `useDruxtSiteLink()` reads it for a component.",
+      "see": [
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "routes an absolute URL on Drupal\\'s host or the site\\'s own, with its query and hash"
+        }
+      ]
+    }
+  ]
+}
