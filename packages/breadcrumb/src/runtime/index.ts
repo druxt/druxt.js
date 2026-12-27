@@ -1,44 +1,13 @@
-import { DruxtBreadcrumbModule } from './nuxtModule'
+// Runtime exports. They are kept apart from the Nuxt module, so the browser bundle never imports @nuxt/kit.
 
-/**
- * The Nuxt.js module function.
- *
- * Installs the DruxtBreadcrumb component and the Druxt and DruxtRouter
- * dependencies in a Nuxt.js frontend.
- *
- * @type {Function}
- * @exports default
- * @name DruxtBreadcrumbModule
- * @see {@link ./nuxtModule|DruxtBreadcrumbModule}
- * @see {@link https://druxtjs.org/modules/breadcrumb|Breadcrumb module guide}
- *
- * @example <caption>nuxt.config.js</caption> @lang js
- * export default {
- *   modules: [
- *     'druxt-breadcrumb'
- *   ],
- *   druxt: {
- *     baseUrl: 'https://api.umami.demo.druxtjs.org'
- *   }
- * }
- */
-export default DruxtBreadcrumbModule
+// Types: the crumb, the level and the settings.
+export type * from './types'
 
-/**
- * Vue.js mixin for DruxtBreadcrumb Wrapper components.
- *
- * Adds the `crumbs` and `langcode` props used to render a Drupal breadcrumb.
- *
- * @type {object}
- * @exports DruxtBreadcrumbMixin
- * @see {@link ./mixins/breadcrumb|DruxtBreadcrumbMixin}
- *
- * @example @lang vue
- * <script>
- * import { DruxtBreadcrumbMixin } from 'druxt-breadcrumb'
- * export default {
- *   mixins: [DruxtBreadcrumbMixin]
- * }
- * </script>
- */
-export { DruxtBreadcrumbMixin } from './mixins/breadcrumb'
+// For a wrapper: the props it declares, and the composable it calls.
+export { druxtBreadcrumbProps } from './props'
+export { DRUXT_BREADCRUMB, useDruxtBreadcrumb } from './composables'
+export type { DruxtBreadcrumbContext, DruxtBreadcrumbWrapperProps, UseDruxtBreadcrumb } from './composables'
+
+// Building the crumbs: the builders, the path and home crumb helpers, and the error codes.
+export { buildCrumbs, DRUXT_BREADCRUMB_HOME_LABEL, DRUXT_E10001, DRUXT_E10002, frontPageTitle, homeLabel, homePath, isFrontPath, normalPath, parentPaths, trailLevels } from './crumbs'
+export type { DruxtBuildCrumbsOptions, DruxtCrumbRoute, DruxtTrailLevelsOptions } from './crumbs'
