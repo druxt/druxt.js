@@ -1,392 +1,329 @@
-<script>
-import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
-import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
-import { mapActions, mapState } from 'vuex'
+import { computed, defineComponent, h, ref, shallowRef, watch } from 'vue'
+import { useNuxtApp, useRoute } from '#imports'
+import { druxtModuleEmits, druxtModuleProps, useDruxtDevtools, useDruxtLanguages, useDruxtModule, useDruxtPageLangcode } from '@druxt/core/runtime'
+import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
+import { getDruxtStores } from '@druxt/core/registry'
+import { isMapKey } from '@druxt/core/routes'
+import { useDruxtSettings } from '@druxt/core/settings'
+import { useDruxtStore } from '@druxt/core/store'
+import type { DruxtSlots } from '@druxt/core/types'
+import { useDruxtBlocksDevtools } from '../devtools'
+import type { DruxtBlockDecision } from '../devtools'
+import { DRUXT_E08003 } from '../errors'
+import { useDruxtPlacements } from '../placements'
+import type { DruxtBlockPlacement, DruxtBlocksSettings, DruxtBlockUnknownVisibility, DruxtBlockVisibilityContext } from '../types'
+import { isVisible, pagePath } from '../visibility/visibility'
+import DruxtBlock from './DruxtBlock'
 
-// Keep the path or prefix as written if its percent-encoding is invalid.
-const decodePath = (text) => {
-  try {
-    return decodeURIComponent(text)
-  } catch {
-    return text
-  }
-}
-
-// Only `*` is a wildcard. Match the literal parts in order.
-const matchesPath = (path, pattern) => {
-  const parts = pattern.split('*')
-  if (parts.length === 1) return path === pattern
-  if (!path.startsWith(parts[0])) return false
-
-  let offset = parts[0].length
-  for (let i = 1; i < parts.length - 1; i++) {
-    const index = path.indexOf(parts[i], offset)
-    if (index === -1) return false
-    offset = index + parts[i].length
-  }
-  return path.slice(offset).endsWith(parts[parts.length - 1])
-}
-
-// A region fetches the published blocks of its region and theme, by weight.
-const regionCollection = ({ name, theme }) => {
-  const type = 'block--block'
-  const query = new DrupalJsonApiParams()
-    .addFilter('region', name)
-    .addFilter('status', '1')
-    .addFilter('theme', theme)
-    .addSort('weight')
-    .addFields(type, ['drupal_internal__id', 'visibility', 'weight'])
-  return { type, query }
+/** The parts of the router store's route that the visibility check reads. */
+interface RouteForVisibility {
+  /** Whether the page is the front page. */
+  isHomePath?: boolean
+  /** The route's entity. */
+  entity?: { type?: string, bundle?: string, id?: string, uuid?: string, langcode?: string }
+  /** The route's view. */
+  view?: { langcode?: string }
 }
 
 /**
- * The DruxtBlockRegion component renders visible blocks based on region and
- * theme.
+ * The DruxtBlockRegion component renders the blocks a Drupal theme places in a region.
  *
- * All blocks, including those not visible, are provided as slots for the Druxt
- * Wrapper component.
+ * It reads the theme's placements once for each language, for every region and block of the page:
+ *
+ * - On the server, they come from the placements the process holds. The process reads Drupal with the build's
+ *   credentials, and holds what it read until `/api/_druxt/cache/clear`.
+ * - In the browser, they come from the site's `/api/_druxt/blocks/<theme>/<lang>` route.
+ * - A hydrated page makes no request.
+ *
+ * It keeps the region's enabled placements that show on the page, sorted by weight. It passes each `DruxtBlock` its
+ * placement, so a block costs no request of its own.
+ *
+ * Visibility is checked as Drupal checks it, for `request_path`, `language`, `entity_bundle:<type>` and `node_type`.
+ * A condition the frontend cannot check, such as `user_role`, hides the block from every visitor. It also adds a
+ * `DRUXT_E08003` note in the development tools. With `druxt.blocks.visibility.unknown` set to `show`, the block
+ * shows to every visitor instead.
+ *
+ * Without a wrapper of the site's own, it renders each visible block in place, with no element of its own. A region
+ * with no visible block renders nothing.
+ *
+ * @slot default { blocks, name, theme } - Every visible block, or the template used in place of a wrapper component.
+ * @slot [drupal_internal__id] - One visible block, by its placement's machine name, such as `umami_branding`.
  *
  * @see https://druxtjs.org/modules/blocks
  *
  * @example @lang vue
  * <DruxtBlockRegion name="header" theme="umami" />
  *
- * @example <caption>DruxtBlockRegion Wrapper component boilerplate</caption> @lang vue
+ * @example <caption>A layout of Umami's regions</caption> @lang vue
+ * <DruxtBlockRegion v-for="name in ['header', 'content', 'footer']" :key="name" :name="name" theme="umami" />
+ *
+ * @example <caption>DruxtBlockRegion wrapper component boilerplate, DruxtBlockRegionHeader.vue</caption> @lang vue
+ * <script setup lang="ts">
+ * const props = defineProps(druxtBlockRegionProps)
+ * const { blocks } = useDruxtBlockRegion(props)
+ * </script>
+ *
  * <template>
- *   <DruxtDebug :json="blocks" />
+ *   <header v-if="blocks.length">
+ *     <slot name="umami_branding" />
+ *     <slot name="umami_main_menu" />
+ *   </header>
  * </template>
- *
- * <script>
- * import { DruxtBlocksRegionMixin } from 'druxt-blocks'
- * export default {
- *   mixins: [DruxtBlocksRegionMixin]
- * }
- *
- * @see {@link https://druxtjs.org/explanation/component-resolution|Component resolution}
- *
- * @example <caption>DruxtBlockRegion default slot (template injection)</caption> @lang vue
- * <DruxtBlockRegion name="header" theme="umami">
- *   <template #default="{ blocks }">
- *     <!-- Do whatever you want here -->
- *     <DruxtDebug :json="blocks" />
- *   </template>
- * </DruxtBlockRegion>
  */
-export default {
+export default defineComponent({
   name: 'DruxtBlockRegion',
 
-  extends: DruxtModule,
-
-  /** */
   props: {
+    ...druxtModuleProps,
     /**
-     * A region machine name from the Drupal theme's block layout
-     * (/admin/structure/block).
-     *
-     * @type {string}
-     * @default content
+     * The region's machine name, from the theme's block layout (/admin/structure/block), such as `header`.
      *
      * @example @lang vue
-     * <DruxtBlockRegion name="header" :theme="theme" />
+     * <DruxtBlockRegion name="footer" theme="umami" />
      */
-    name: {
-      type: String,
-      default: 'content',
-    },
-
+    name: { type: String, default: 'content' },
     /**
-     * The machine name of the Drupal theme that provides the block layout.
-     *
-     * @type {string}
-     * @required
+     * The machine name of the Drupal theme whose block layout the region is in, such as `umami`.
      *
      * @example @lang vue
-     * <DruxtBlockRegion theme="umami" />
+     * <DruxtBlockRegion name="header" theme="olivero" />
      */
-    theme: {
-      type: String,
-      required: true,
-    },
+    theme: { type: String, required: true },
   },
 
-  /**
-   * Provides the fetched Block resources for the region.
-   *
-   * @property {object[]} blocks - The Block JSON:API resources.
-   */
-  data: () => ({
-    blocks: [],
-  }),
+  // The list is spread, because Vue types `emits` as a mutable array.
+  emits: [...druxtModuleEmits],
 
-  fetchKey(getCounter) {
-    const parts = ['DruxtBlockRegion', this.name].filter((o) => o)
-    return [...parts, getCounter(parts.join(':'))].join(':')
-  },
+  setup(props) {
+    // These are read in `setup()`. A hook awaits, and after an await it is outside the Nuxt context, where a
+    // composable throws.
+    const nuxtApp = useNuxtApp()
+    const route = useRoute()
+    const placements = useDruxtPlacements()
+    const druxtSettings = useDruxtSettings()
+    const devtools = useDruxtDevtools()
+    const { defaultLangcode } = useDruxtLanguages()
 
-  /**
-   * @vue-computed {object} route The current Route from the [DruxtRouter vuex store](https://druxtjs.org/api/packages/router/stores/router).
-   */
-  computed: {
-    ...mapState('druxtRouter', {
-      route: (state) => state.route,
-    }),
-  },
+    // The language, as the module reads it: the `langcode` prop, or the route's langcode without one.
+    const lang = useDruxtPageLangcode(() => props.langcode)
 
-  watch: {
-    name() {
-      this.$fetch()
-    },
+    // The router's store, when @druxt/router is installed. It tells whether this is the front page, and it has the
+    // route's entity. Blocks never depend on the router.
+    const useRouterStore = getDruxtStores().druxtRouter
+    const routerStore = useRouterStore ? useRouterStore(nuxtApp.$pinia) as { route?: RouteForVisibility } : undefined
 
-    theme() {
-      this.$fetch()
-    },
-  },
-
-  methods: {
     /**
-     * Checks if a given block should be visible.
+     * The machine names of the region's visible placements, in weight order.
      *
-     * Drupal's Pages setting matches paths regardless of case. `*` matches any
-     * text and `<front>` matches the home page. A block set to hide on the
-     * listed pages appears only when none of them match.
-     * On an aliased page, this checks only the alias, not the system path.
-     *
-     * @param {object} block - The Block entity object.
-     *
-     * @return {boolean} `true` if the block should be rendered on the current route.
+     * They refer to the placements the page holds.
      */
-    isVisible(block) {
-      // Request path visibility conditions.
-      if ((block.attributes.visibility || {}).request_path) {
-        const { pages, negate } = block.attributes.visibility.request_path
+    const blocks = ref<string[]>([])
 
-        // Remove the language's URL prefix from the resolved path before
-        // comparing. The prefix needn't be the langcode, and a path can write
-        // it percent-encoded.
-        const path = this.route.resolvedPath || ''
-        const segment = path.split('/')[1] || ''
-        const prefix =
-          typeof (this.$druxt || {}).urlPrefix === 'function'
-            ? this.$druxt.urlPrefix(this.lang)
-            : this.lang
-        const resolvedPath = decodePath(
-          prefix && decodePath(segment) === decodePath(prefix)
-            ? path.slice(segment.length + 1)
-            : path,
-        ).toLowerCase()
+    /** The key the placements are held under. It names the theme and the language they were read for. */
+    const read = ref<string | undefined>()
 
-        const matches = pages
-          .toLowerCase()
-          .split(/[\r\n]+/)
-          .filter(Boolean)
-          .some((page) =>
-            page === '<front>'
-              ? this.route.isHomePath
-              : matchesPath(resolvedPath, page),
-          )
-        return negate ? !matches : matches
+    /**
+     * The visible placements themselves. It is set on a prerender only.
+     *
+     * A generated site's client navigation loads a page's data, and no state. So the region renders these when the
+     * page holds no placements.
+     */
+    const copy = ref<DruxtBlockPlacement[] | undefined>()
+
+    /** The theme's placements, as they were read for this region. */
+    const held = computed<DruxtBlockPlacement[]>(() => (read.value ? placements.state.value[read.value] : undefined) || [])
+
+    /** The placements the region last showed. It keeps showing them while a flush's read is out. */
+    const last = shallowRef<DruxtBlockPlacement[]>([])
+
+    /**
+     * The region's visible placements. The copy is used only when the page holds no placements for the region. With
+     * neither, as after a flush, the region shows what it last showed until its placements are read again.
+     */
+    const visible = computed<DruxtBlockPlacement[]>(() => {
+      const present = !!read.value && !!placements.state.value[read.value]
+      if (copy.value && read.value && !present) return copy.value
+      if (read.value && !present) return last.value
+      return blocks.value
+        .map((id) => held.value.find((block) => block.attributes.drupal_internal__id === id))
+        .filter((block): block is DruxtBlockPlacement => !!block)
+    })
+
+    // The module's context, kept from the hooks. A read after a flush goes through it.
+    let module: DruxtModuleContext | undefined
+    // A cache clear, such as the one a sign-in or a sign-out makes, means the placements a region on the page was
+    // read from are the last visitor's. The region then reads them again: 1.x read them again too. The placements
+    // themselves are emptied at the next read, so the store's own flush is the signal. This runs in the browser.
+    if (import.meta.client) {
+      watch(visible, (shown) => {
+        if (read.value && placements.state.value[read.value]) last.value = shown
+      }, { immediate: true })
+      const store = useDruxtStore()
+      watch(() => store.resources, () => {
+        if (module && !copy.value) void module.refresh()
+      })
+    }
+
+    /** What happens to a block with a condition the frontend cannot check: `hide`, unless the setting is `show`. */
+    const unknown = (): DruxtBlockUnknownVisibility => ((druxtSettings.blocks as Partial<DruxtBlocksSettings> | undefined)?.visibility?.unknown === 'show' ? 'show' : 'hide')
+
+    /** Gets the page, as the visibility conditions see it. */
+    const page = (language: string | undefined): DruxtBlockVisibilityContext => {
+      const stored = routerStore?.route || {}
+      // A language route's prefix is the path's own. Else a region given a language takes off the prefix the site
+      // serves it at, which is not always its langcode, when the path starts with it.
+      const prefix = route.meta.langcode ? route.path.split('/')[1] : language ? nuxtApp.$druxt.urlPrefix(language) : undefined
+      const path = pagePath(route.path, prefix)
+      const entity = stored.entity
+      return {
+        path,
+        front: stored.isHomePath ?? path === '/',
+        systemPath: entity?.type && entity.id ? `/${entity.type}/${entity.id}` : undefined,
+        // A page without a prefix is in the default language, whatever its entity's language is. The entity's
+        // langcode is used only when the site's languages are unknown.
+        lang: language || defaultLangcode.value || entity?.langcode || stored.view?.langcode,
+        entity: entity?.type ? { type: entity.type, bundle: entity.bundle } : undefined,
       }
+    }
 
-      // Default to true.
-      // @todo Add support for other visibility plugins.
-      return true
-    },
+    /** Gets each enabled placement of the region, in weight order, with whether it shows on the page. */
+    const decide = (all: DruxtBlockPlacement[], language: string | undefined): DruxtBlockDecision[] => {
+      const context = page(language)
+      return all
+        .filter((block) => block.attributes.region === props.name && block.attributes.status !== false)
+        .sort((a, b) => a.attributes.weight - b.attributes.weight)
+        .map((block) => ({ block, visibility: isVisible(block, context, unknown()) }))
+    }
 
-    /**
-     * Maps `druxt/getCollection` Vuex action to `this.getCollection`.
-     */
-    ...mapActions({
-      getCollection: 'druxt/getCollection',
-    }),
-  },
+    // The keys of the notes on the instance, in development. There is one note for each placement that has a
+    // condition the frontend cannot check.
+    let noted: string[] = []
 
-  /**
-   * DruxtModule configuration.
-   */
-  druxt: {
-    /**
-     * Provides the available component naming options for the DruxtWrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {string} context.name - The region machine name.
-     * @param {string} context.theme - The Drupal theme machine name.
-     * @returns {ComponentOptions}
-     */
-    componentOptions: ({ name, theme }) => [[name, theme], ['default']],
+    // Adds a note for each such placement, and removes the notes that no longer apply.
+    const note = (ctx: DruxtModuleContext, decisions: DruxtBlockDecision[]) => {
+      if (!import.meta.dev) return
+      const keys: string[] = []
+      for (const { block, visibility } of decisions) {
+        if (!visibility.unchecked) continue
+        const id = block.attributes.drupal_internal__id
+        const key = `${DRUXT_E08003}:${id}`
+        keys.push(key)
+        devtools.note(ctx, {
+          kind: DRUXT_E08003,
+          key,
+          title: `${id} has a visibility condition the frontend cannot check, ${visibility.unchecked.join(', ')}, so it is ${visibility.visible ? 'shown' : 'hidden'}.`,
+        })
+      }
+      for (const key of noted.filter((key) => !keys.includes(key))) devtools.removeNote(ctx, key)
+      noted = keys
+    }
 
-    /**
-     * Fetches all blocks by region and theme.
-     */
-    async fetchConfig() {
-      // A language switch while a request runs leaves its result for the fetch
-      // the switch starts.
-      const lang = this.lang
-      const collection = await this.getCollection({
-        ...regionCollection(this),
-        prefix: lang,
-      })
-      if (this.isFetchCurrent(lang)) this.blocks = collection.data
-    },
+    useDruxtBlocksDevtools(() => ({ region: props.name, decisions: decide(held.value, lang.value) }))
 
     /**
-     * Says whether the region's blocks are still in the store, keyed by the
-     * region, theme and language. After a flush, such as `druxt/clearCache` on
-     * a sign-out, the region fetches them again.
+     * The region's module contract.
      *
-     * @param {object} vm - The module component ViewModel.
-     * @returns {{key: string, held: boolean}}
+     * It has the wrapper candidates, the read of the placements and the visibility check, a slot for each visible
+     * block, and what the payload holds. The core module runs it, as it ran 1.x's `druxt` option.
      */
-    stored: (vm) => ({
-      key: JSON.stringify([vm.name, vm.theme, vm.lang]),
-      held: vm.$store.getters['druxt/hasCollection']({
-        ...regionCollection(vm),
-        prefix: vm.lang,
-      }),
-    }),
+    const contract: DruxtModuleContract = {
+      /** Gets the wrapper candidates: the region and theme, then `Default`. */
+      componentOptions: () => [[props.name, props.theme], ['default']],
 
-    /**
-     * Provides propsData for the DruxtWrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {object[]} context.blocks - The Block JSON:API resources for the region.
-     * @param {string} context.name - The region machine name.
-     * @param {string} context.theme - The Drupal theme machine name.
-     * @returns {PropsData}
-     */
-    propsData: ({ blocks, name, theme }) => ({ blocks, name, theme }),
+      /** Reads the theme's placements, which are held for the page, and keeps the region's visible ones. */
+      async fetchData(ctx) {
+        module = ctx
+        if (!props.theme) return
 
-    /**
-     * Provides the scoped slots object for the Module render function.
-     *
-     * A scoped slot is provided for each block in the region, regardless of
-     * visibility.
-     *
-     * The `default` slot will render all blocks, filtered by route visibility.
-     *
-     * @return {ScopedSlots} The Scoped slots object.
-     *
-     * @example <caption>DruxtBlockRegion**Name**.vue</caption> @lang vue
-     * <template>
-     *   <div v-if="default">
-     *     <slot />
-     *   </div>
-     *
-     *   <div v-else>
-     *     <slot name="umami_branding" />
-     *   </div>
-     * </template>
-     * @param {Function} h - The Vue createElement function.
-     */
-    slots(h) {
-      // Build scoped slots for each block.
-      const scopedSlots = {}
-      this.blocks.map((block) => {
-        scopedSlots[block.attributes.drupal_internal__id] = (attrs) => {
-          delete (attrs || {})['data-fetch-key']
-          return h('DruxtBlock', {
-            attrs,
-            key: block.attributes.drupal_internal__id,
-            props: {
-              langcode: this.langcode,
-              uuid: block.id,
-            },
-            ref: block.attributes.drupal_internal__id,
-          })
-        }
-      })
+        const language = ctx.lang.value
+        const all = await placements.get(props.theme, language)
+        const decisions = decide(all, language)
+        read.value = placements.keyFor(props.theme, language)
 
-      // Build default slot.
-      scopedSlots.default = (attrs) =>
-        h(
-          'div',
-          this.blocks.map((block) =>
-            this.isVisible(block)
-              ? scopedSlots[block.attributes.drupal_internal__id](attrs)
-              : false,
-          ),
-        )
-
-      return scopedSlots
-    },
-
-    /**
-     * Druxt development template tool configuration.
-     */
-    template: {
-      debug: '{ blocks, name, theme }',
-      mixins: {
-        DruxtBlocksRegionMixin: 'druxt-blocks',
+        const shown = decisions.filter(({ visibility }) => visibility.visible).map(({ block }) => block)
+        blocks.value = shown.map((block) => block.attributes.drupal_internal__id)
+        copy.value = import.meta.prerender ? shown : undefined
+        note(ctx, decisions)
       },
-    },
+
+      /**
+       * Gets what the wrapper receives, beside the language and the model.
+       *
+       * @example @lang js
+       * { blocks: [{ type: 'block--block', id: '566890e9-6b25-480f-a88d-d9c69452969a', attributes: { drupal_internal__id: 'umami_branding' } }], name: 'header', theme: 'umami' }
+       */
+      propsData: () => ({ blocks: visible.value, name: props.name, theme: props.theme }),
+
+      /**
+       * Gets the slots.
+       *
+       * There is one slot for each visible block, named by the block's machine name. The default slot renders every
+       * visible block in place. A block named `__proto__`, `hasOwnProperty` or a key Vue keeps for itself, such as
+       * `__v_raw`, has no slot of its own, because a map of slots can hold none under such a name.
+       *
+       * @param ctx - The module context, whose language each block renders in.
+       *
+       * @example <caption>Two blocks of the header, by name, in a wrapper</caption> @lang vue
+       * <template>
+       *   <header>
+       *     <slot name="umami_branding" />
+       *     <slot name="umami_main_menu" />
+       *   </header>
+       * </template>
+       */
+      slots: (ctx) => {
+        const slots: DruxtSlots = {}
+        const render = (block: DruxtBlockPlacement) => () => h(DruxtBlock, { key: block.id, block, langcode: ctx.lang.value })
+        for (const block of visible.value) {
+          // A block's machine name is Drupal's own. A map can hold no slot under one such as `__proto__`, so such a
+          // block renders in the default slot alone.
+          if (isMapKey(block.attributes.drupal_internal__id)) slots[block.attributes.drupal_internal__id] = render(block)
+        }
+        slots.default = () => visible.value.map((block) => (isMapKey(block.attributes.drupal_internal__id) ? slots[block.attributes.drupal_internal__id]! : render(block))())
+        return slots
+      },
+
+      /** Tells whether the region has no visible block. Such a region renders nothing, whatever the site set on it. */
+      empty: () => !visible.value.length,
+
+      /** What a wrapper created by the development template tool starts with. */
+      template: {
+        debug: 'blocks',
+        from: '@druxt/blocks/runtime',
+        props: 'druxtBlockRegionProps',
+        composable: { name: 'useDruxtBlockRegion', use: ['blocks'] },
+      },
+
+      /**
+       * What the payload holds: the machine names of the visible placements, and where the placements are held.
+       *
+       * The placements themselves are sent once, in state. A prerender sends the visible placements too, because a
+       * generated site's page payload carries no state.
+       */
+      // A server render that is not a prerender sends no copy, not even an empty key. The browser reads a copy when
+      // one is sent.
+      state: import.meta.server && !import.meta.prerender ? { blocks, read } : { blocks, read, copy },
+
+      /**
+       * Restores the payload. In development, it notes the hydrated decisions.
+       *
+       * When the page does not hold the placements, the region renders the prerender's copy. With no copy, as with
+       * the shared entry of another prerendered page, that is a miss, and the theme's placements are read again.
+       */
+      restore(ctx) {
+        module = ctx
+        if (read.value && !placements.state.value[read.value]) return !!copy.value
+        if (import.meta.dev && props.theme) note(ctx, decide(held.value, ctx.lang.value))
+      },
+
+      /**
+       * Every input the blocks depend on: the region, the theme, the page, and the router store's route.
+       *
+       * The route may resolve after the region first decides. Core adds the language.
+       */
+      watch: () => [props.name, props.theme, route.path, routerStore?.route?.entity?.uuid, routerStore?.route?.isHomePath],
+    }
+
+    return useDruxtModule(props, contract)
   },
-}
-
-/**
- * Provides the available naming options for the wrapper component.
- *
- * @typedef {array[]} ComponentOptions
- *
- * @see {@link https://druxtjs.org/explanation/component-resolution|Component resolution}
- *
- * @example @lang js
- * [
- *   'DruxtBlockRegion[Name][Theme][Langcode]',
- *   'DruxtBlockRegion[Name][Theme]',
- *   'DruxtBlockRegion[Name][Langcode]',
- *   'DruxtBlockRegion[Name]',
- *   'DruxtBlockRegion[Default][Langcode]',
- *   'DruxtBlockRegion[Default]',
- * ]
- *
- * @example <caption>Banner top - Umami</caption> @lang js
- * [
- *   'DruxtBlockRegionBannerTopUmamiEn',
- *   'DruxtBlockRegionBannerTopUmami',
- *   'DruxtBlockRegionBannerTopEn',
- *   'DruxtBlockRegionBannerTop',
- *   'DruxtBlockRegionDefaultEn',
- *   'DruxtBlockRegionDefault',
- * ]
- */
-
-/**
- * Provides propsData for use in the wrapper component.
- *
- * @typedef {object} PropsData
- * @param {object[]} blocks - The Block JSON:API resources.
- * @param {string} name - The region machine name.
- * @param {string} theme - The Drupal theme machine name.
- *
- * @example @lang js
- * {
- *   blocks: [{
- *     attributes: {},
- *     id: '59104acd-88e1-43c3-bd5f-35800f206394',
- *     links: {},
- *     relationships: {},
- *     type: 'block--block',
- *   }],
- *   name: 'banner_top,
- *   theme: 'umami',
- * }
- */
-
-/**
- * Provides scoped slots for use in the wrapper component.
- *
- * @typedef {object} ScopedSlots
- * @param {function} [drupal_internal__id] - Slot per block.
- * @param {function} default - All blocks, filtered by route visibility.
- *
- * @example <caption>DruxtBlockRegion**Name**.vue</caption> @lang vue
- * <template>
- *   <div v-if="default">
- *     <slot />
- *   </div>
- *
- *   <div v-else>
- *     <slot name="umami_branding" />
- *   </div>
- * </template>
- */
-</script>
+})

@@ -1,55 +1,25 @@
-import { DruxtBlocksNuxtModule } from './nuxtModule'
+// The runtime exports. They are kept apart from the Nuxt module, so the browser bundle never imports @nuxt/kit.
 
-/**
- * The Nuxt.js module function.
- *
- * Installs the module functionality in a Nuxt application.
- *
- * @type {Function}
- * @exports default
- * @name DruxtBlocksModule
- * @see {@link /api/packages/blocks/nuxtModule|DruxtBlocksModule}
- * @see https://druxtjs.org/modules/blocks
- *
- * @example <caption>nuxt.config.js</caption> @lang js
- * module.exports = {
- *   modules: [
- *     'druxt-blocks'
- *   ],
- *   druxt: {
- *     baseUrl: 'https://api.umami.demo.druxtjs.org'
- *   }
- * }
- */
-export default DruxtBlocksNuxtModule
+// Types: the placement, its conditions, and the module's settings.
+export type * from './types'
 
-/**
- * The DruxtBlocksBlockMixin adds props and computed props to your DruxtBlock
- * wrapper component.
- *
- * @type {object}
- * @exports DruxtBlocksBlockMixin
- * @see {@link /api/packages/blocks/mixins/block|DruxtBlocksBlockMixin}
- *
- * @example @lang js
- * import { DruxtBlocksBlockMixin } from 'druxt-blocks'
- * export default {
- *   mixins: [DruxtBlocksBlockMixin]
- * }
- */
-export { DruxtBlocksBlockMixin } from './mixins/block'
+// The error codes.
+export { DRUXT_E08001, DRUXT_E08002, DRUXT_E08003, DRUXT_E08004, DRUXT_E08005 } from './errors'
 
-/**
- * The DruxtBlocksRegionMixin adds props to your DruxtBlock wrapper component.
- *
- * @type {object}
- * @exports DruxtBlocksRegionMixin
- * @see {@link /api/packages/blocks/mixins/region|DruxtBlocksRegionMixin}
- *
- * @example @lang js
- * import { DruxtBlocksRegionMixin } from 'druxt-blocks'
- * export default {
- *   mixins: [DruxtBlocksRegionMixin]
- * }
- */
-export { DruxtBlocksRegionMixin } from './mixins/region'
+// Visibility: whether a placement shows on a page, and the parts of a plugin id.
+export { isVisible, pagePath } from './visibility/visibility'
+export { pluginParts } from './visibility/plugin'
+export type { DruxtBlockPluginParts } from './visibility/plugin'
+
+// The page's placements.
+export { DRUXT_BLOCKS_STATE, useDruxtPlacements } from './placements'
+export type { DruxtPlacements, DruxtPlacementsReader } from './placements'
+
+// For a wrapper: its props and its composables.
+export { druxtBlockProps, druxtBlockRegionProps } from './props'
+export { DRUXT_BLOCK, useDruxtBlock, useDruxtBlockContext, useDruxtBlockRegion } from './composables'
+export type { DruxtBlockContext, DruxtBlockRegionWrapperProps, DruxtBlockWrapperProps, UseDruxtBlock, UseDruxtBlockRegion } from './composables'
+
+// The development tools' Blocks section.
+export { decisionReason } from './devtools'
+export type { DruxtBlockDecision, DruxtBlocksDevtoolsEntry } from './devtools'
