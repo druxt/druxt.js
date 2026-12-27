@@ -188,7 +188,7 @@ Tabs on the same cookies are clients that share one storage. Each request keeps 
 
 With `auth.session`, the site's server stores the tokens in httpOnly cookies and the client has only a marker. Set `auth.logoutUrl` to the site's route that clears those cookies. `logout()` calls it first, and when it fails, `logout()` rejects and the session is kept. Without a `logoutUrl`, `logout()` forgets the marker alone, and the server's cookies stay. A sign-in forgets only the marker as it starts too, and the cookies keep the last session until the `tokenUrl` route answers.
 
-Without a marker, the client sends `X-Druxt-Auth: none` on every request, and the proxy then leaves the session's credentials off. That covers the time after `logout()`, after a refused refresh, and while a sign-in runs, so a signed-out client is anonymous at the proxy. The `tokenUrl` route clears its cookies when it answers a refresh with a 400 or a 401, as Druxt's does. A route that keeps them leaves the session in the cookies, and the proxy adds it again once the client stores a marker.
+Without a marker, the client sends `X-Druxt-Auth: none` on every request, and the proxy then leaves the session's credentials off, Drupal's session cookie included. That covers the time after `logout()`, after a refused refresh, and while a sign-in runs, so a signed-out client is anonymous at the proxy. The `tokenUrl` route clears its cookies when it answers a refresh with a 400 or a 401, as Druxt's does. A route that keeps them leaves the session in the cookies, and the proxy adds it again once the client stores a marker.
 
 ## Errors
 
@@ -208,7 +208,7 @@ Drupal can omit resources from a response without an error, as it does for lack 
 
 - The Axios instance is gone, and the `axios` option with it. Requests go through `fetch`, and the client's `fetch` and `headers` options replace the instance's settings.
 - `get(url, options)` handed its options to Axios. `params`, `headers` and `validateStatus` work as they did. The client ignores any other Axios option, and warns once for each one it is given:
-  - `auth: { username, password }` sent Basic credentials. Send them as an `Authorization` header in the request's `headers`, or with `addHeaders()`. `auth` now takes `false` alone, to send a request without the signed-in user.
+  - `auth: { username, password }` sent Basic credentials. Send them as an `Authorization` header in the request's `headers`, or with `addHeaders()`. `auth` now takes `false` alone, to send a request without the signed-in user. In the browser, the client then sends `X-Druxt-Auth: none` to the page's own origin, and Druxt's proxy leaves Drupal's session cookie off as well.
   - `data` is `body`.
   - `timeout`, `responseType`, `baseURL` and the rest have no option. Give the client a `fetch` option of your own for anything else Fetch does, such as a `signal` that times out.
 - A response's `headers` is a Fetch `Headers`, where Axios gave a plain object. `response.headers['content-type']` is `undefined`, and `response.headers.get('content-type')` is the value.
