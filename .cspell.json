@@ -9,8 +9,6 @@
   "dictionaries": ["bash", "misc", "node", "project-words", "softwareTerms"],
   "ignorePaths": [
     "packages/docgen/",
-    "test/mixins.test.js",
-    "packages/compat/src/legacy/",
     "**/CHANGELOG.md",
     "**/__fixtures__/**",
     "**/node_modules/",
