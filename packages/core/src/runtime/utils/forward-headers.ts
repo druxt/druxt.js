@@ -1,5 +1,6 @@
 import { getRequestHeaders, getResponseHeader, setResponseHeader } from 'h3'
 import type { H3Event } from 'h3'
+import { headersHaveCredentials } from '@druxt/client'
 import type { DruxtClient } from '@druxt/client'
 
 /** The most characters a forwarded value may have. A longer value is not forwarded. */
@@ -54,6 +55,31 @@ export const forwardHeaderNames = (setting: unknown): string[] => {
     throw new Error(`[druxt] DRUXT_E01010: ${refused.map((name) => `druxt.forwardHeaders lists \`${name}\`, which is not forwarded: ${NEVER_FORWARDED[name.toLowerCase()]}.`).join(' ')} Remove ${refused.length > 1 ? 'them' : 'it'} from the list.`)
   }
   return [...new Set((setting as string[]).map((name) => name.toLowerCase()))]
+}
+
+/**
+ * Reads the names in `cache.vary` that a server render forwards to Drupal.
+ *
+ * 0.26.0 forwarded every header of the visitor's request on a server render, so a header the cache varies by reached
+ * Drupal, such as `Accept-Language` on a site that picks the language from the browser. Druxt 2 forwards the headers
+ * `cache.vary` names, beside those `druxt.forwardHeaders` lists, by the same rules.
+ *
+ * A name that is never forwarded, such as `Cookie`, is left out, and `warn` is called. A value that is not a list
+ * gives none, as the cache reads none from it.
+ *
+ * @param vary - The site's `cache.vary`.
+ * @param warn - Called with a message for each name it leaves out.
+ * @returns The names, in lower case.
+ *
+ * @example @lang ts
+ * varyHeaderNames(['Accept-Language', 'Cookie'], console.warn) // ['accept-language']
+ */
+export const varyHeaderNames = (vary: unknown, warn: (message: string) => void): string[] => {
+  if (!Array.isArray(vary)) return []
+  const names = vary.filter((name): name is string => typeof name === 'string' && TOKEN.test(name))
+  const refused = names.filter((name) => name.toLowerCase() in NEVER_FORWARDED)
+  if (refused.length) warn(`[druxt] ${refused.map((name) => `cache.vary lists \`${name}\`, which a server render does not forward to Drupal: ${NEVER_FORWARDED[name.toLowerCase()]}.`).join(' ')}`)
+  return [...new Set(names.map((name) => name.toLowerCase()).filter((name) => !(name in NEVER_FORWARDED)))]
 }
 
 /**
@@ -150,4 +176,62 @@ export const forwardRequestHeaders = (event: H3Event, client: DruxtClient, names
   const forwarded = visitorHeaders(headers, names)
   if (Object.keys(forwarded).length) client.forwardHeaders(forwarded)
   setResponseHeader(event, 'vary', withVary(getResponseHeader(event, 'vary'), names))
+}
+
+// The cookies of a session Druxt keeps for the browser, whether its server holds the tokens or the browser does.
+const DRUXT_COOKIE = /(?:^|;\s*)druxt\.auth\.[\w.-]+=/
+
+/**
+ * Whether a render is for one visitor, from the cookies the browser sent.
+ *
+ * It is when the browser sends a cookie of a session Druxt keeps, `druxt.auth.*`, or Drupal's session cookie, which
+ * the cache's test finds: `S?SESS<hash>`, or the site's `cache.sessionCookie` pattern.
+ *
+ * @param cookie - The request's `Cookie` header.
+ * @param sessionCookie - The site's pattern for Drupal's session cookie name, if it set one.
+ *
+ * @example @lang ts
+ * rendersForVisitor('theme=dark; druxt.auth.access_token=abc') // true
+ */
+export const rendersForVisitor = (cookie: string | undefined, sessionCookie?: string): boolean =>
+  !!cookie && (DRUXT_COOKIE.test(cookie) || headersHaveCredentials({ cookie }, sessionCookie || undefined))
+
+// The directives that let a cache keep a response, or serve it after it expires, and the two that are always set.
+const SHARED_DIRECTIVES = new Set(['public', 'private', 'no-store', 'max-age', 's-maxage', 'stale-while-revalidate', 'stale-if-error', 'immutable'])
+
+/**
+ * Gets the `Cache-Control` of a page rendered for one visitor: `private, no-store`.
+ *
+ * Each directive the response has already that asks a cache for less, such as `no-cache`, is kept after them. Those
+ * that let a cache keep the page, such as `public` and `max-age`, are dropped.
+ *
+ * @param value - The response's `Cache-Control`, if it has one.
+ *
+ * @example @lang ts
+ * privateCacheControl('public, max-age=60, no-transform') // 'private, no-store, no-transform'
+ */
+export const privateCacheControl = (value: string | string[] | number | undefined): string => {
+  const kept = [value ?? []].flat().join(',').split(',').map((directive) => String(directive).trim()).filter(Boolean)
+    .filter((directive) => !SHARED_DIRECTIVES.has(directive.split('=')[0]!.trim().toLowerCase()))
+  return ['private', 'no-store', ...kept].join(', ')
+}
+
+/**
+ * Marks a server render's page as one visitor's when it is, as `rendersForVisitor()` reads the request's cookies, or
+ * the client is signed in.
+ *
+ * The page then says `Cache-Control: private, no-store`, from `privateCacheControl()`, and adds `Cookie` to its
+ * `Vary`. A cache in front of the site then keeps neither the page nor the token cookies a refresh sets. A page
+ * rendered for any other visitor is left as it was, for a cache to keep as before.
+ *
+ * @param event - The visitor's request.
+ * @param signedIn - Whether the render's client is signed in.
+ * @param sessionCookie - The site's pattern for Drupal's session cookie name, if it set one.
+ */
+export const markVisitorRender = (event: H3Event, signedIn: boolean, sessionCookie?: string): void => {
+  // A streamed page has sent its headers before the render ends.
+  if (event.node.res.headersSent) return
+  if (!signedIn && !rendersForVisitor(getRequestHeaders(event).cookie, sessionCookie)) return
+  setResponseHeader(event, 'cache-control', privateCacheControl(getResponseHeader(event, 'cache-control')))
+  setResponseHeader(event, 'vary', withVary(getResponseHeader(event, 'vary'), ['cookie']))
 }

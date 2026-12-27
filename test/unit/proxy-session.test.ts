@@ -5,7 +5,12 @@ const cookie = 'SESSabc=drupal; druxt.auth.access_token=access-secret; druxt.aut
 
 describe('sessionHeaders()', () => {
   it('turns the session\'s cookie into the Authorization header, and sends Drupal none of the session\'s cookies', () => {
-    expect(sessionHeaders({ cookie, accept: 'x' }, true)).toEqual({ cookie: 'SESSabc=drupal', accept: 'x', authorization: 'Bearer access-secret' })
+    expect(sessionHeaders({ cookie: 'druxt.auth.access_token=access-secret; other=1', accept: 'x' }, true)).toEqual({ accept: 'x', authorization: 'Bearer access-secret' })
+  })
+
+  // Drupal asks a write for its CSRF token whenever the request has a session cookie, whoever the token signs in.
+  it('leaves Drupal\'s session cookie off a request it adds the access token to, as the token says who asks', () => {
+    expect(sessionHeaders({ cookie, accept: 'x' }, true)).toEqual({ accept: 'x', authorization: 'Bearer access-secret' })
   })
 
   it('keeps an Authorization header the request sent', () => {

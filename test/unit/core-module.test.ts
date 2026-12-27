@@ -346,11 +346,11 @@ describe('the core module\'s client headers', () => {
 })
 
 describe('the core module\'s forwarded headers', () => {
-  const forwarded = async (forwardHeaders?: unknown) => {
+  const forwarded = async (forwardHeaders?: unknown, more: Record<string, unknown> = {}) => {
     const nuxt = await loadNuxt({
       cwd: join(root, 'test/unit/fixtures/core-module'),
       ready: true,
-      overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', ...(forwardHeaders === undefined ? {} : { forwardHeaders }) } } as Record<string, unknown>,
+      overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', ...(forwardHeaders === undefined ? {} : { forwardHeaders }), ...more } } as Record<string, unknown>,
     })
     loaded.push(nuxt)
     return { server: (nuxt.options.runtimeConfig.druxt as { forwardHeaders?: string[] }).forwardHeaders, public: nuxt.options.runtimeConfig.public.druxt as Record<string, unknown> }
@@ -363,6 +363,31 @@ describe('the core module\'s forwarded headers', () => {
     expect(unset.public).not.toHaveProperty('forwardHeaders')
     expect((await forwarded(['X-Site-Region'])).server).toEqual(['x-site-region'])
     expect((await forwarded(false)).server).toEqual([])
+  }, 120_000)
+
+  // 0.26.0 forwarded every request header on a server render, so a header in `cache.vary` reached Drupal.
+  it('forwards each header cache.vary names too, with the site\'s list, in production and in development', async () => {
+    expect((await forwarded(undefined, { cache: { content: true, vary: ['Accept-Language'] } })).server).toEqual(['accept-language'])
+    expect((await forwarded(['X-Site-Region'], { cache: { vary: ['Accept-Language', 'x-site-region'] } })).server).toEqual(['x-site-region', 'accept-language'])
+    expect((await forwarded(undefined, { cache: false })).server).toEqual([])
+    // Development turns the server cache off, and the header still reaches Drupal.
+    const dev = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), dev: true, ready: true, overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', cache: { vary: ['Accept-Language'] } } } as Record<string, unknown> })
+    loaded.push(dev)
+    expect((dev.options.runtimeConfig.druxt as { forwardHeaders?: string[] }).forwardHeaders).toEqual(['accept-language'])
+  }, 120_000)
+
+  // A 0.26.0 site could vary its cache by the cookie. A visitor's cookies are never forwarded, so it still builds.
+  it('forwards no header cache.vary names that is never forwarded, such as Cookie, and warns', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const written: string[] = []
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    try {
+      expect((await forwarded(undefined, { cache: { vary: ['Cookie', 'Accept-Language'] } })).server).toEqual(['accept-language'])
+      expect([...written, ...warn.mock.calls.map((args) => args.join(' '))].join('')).toMatch(/cache\.vary lists `Cookie`/)
+    } finally {
+      warn.mockRestore()
+      stderr.mockRestore()
+    }
   }, 120_000)
 
   it('stops the build with DRUXT_E01010 when druxt.forwardHeaders lists Cookie', async () => {

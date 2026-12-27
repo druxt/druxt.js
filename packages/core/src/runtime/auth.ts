@@ -112,6 +112,10 @@ export interface DruxtAuthComposable {
    * starts, so the sign-in finishes there too. Such a page calls it itself to show a failure: a call made while one
    * for the same query is running joins it.
    *
+   * Drupal can send the visitor back with an `error` and no code, as when their role may not grant codes. For a sign-in
+   * this browser started, that rejects with an error whose message says Drupal refused and gives Drupal's reason, and
+   * whose `error` is Drupal's. The Drupal session the sign-in opened is ended.
+   *
    * @throws An error named `DRUXT_AUTH_CALLBACK_REFUSED` for a callback this browser did not start, or already took.
    *
    * @example @lang ts
@@ -119,7 +123,7 @@ export interface DruxtAuthComposable {
    * const failed = ref('')
    * onMounted(() => useDruxtAuth().handleCallback(useRoute().query).catch((error) => { failed.value = error.message }))
    */
-  handleCallback(query: { code?: unknown, state?: unknown }): Promise<void>
+  handleCallback(query: { code?: unknown, state?: unknown, error?: unknown, error_description?: unknown }): Promise<void>
   /**
    * Signs out, then reloads the app on `redirect`, or on `auth.logout` when none is given. A Drupal session the site
    * opened with the sign-in is ended too.
@@ -212,7 +216,7 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
   }
 
   // Finishes the authorization code grant from the callback's query.
-  const finishCallback = async ({ code, state }: { code?: unknown, state?: unknown }): Promise<void> => {
+  const finishCallback = async ({ code, state, error, error_description: description }: { code?: unknown, state?: unknown, error?: unknown, error_description?: unknown }): Promise<void> => {
     const flow = JSON.parse(sessionStorage.getItem(STATE) || '{}') as Flow
     sessionStorage.removeItem(STATE)
     // Signing in again needs signing out first. A visitor already signed in is sent on, and the code is never used.
@@ -220,17 +224,27 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
       await navigateTo(sitePath(flow.state && flow.state === state ? flow.redirect || home : home), { replace: true })
       return
     }
+    // The Drupal session the site's server opened for this sign-in ends with it. Left open, it would outlive a sign-in
+    // the site reports as failed.
+    const endSession = async () => {
+      const logoutUrl = auth?.options.logoutUrl
+      if (flow.session && logoutUrl) await nuxtApp.$druxt.request(logoutUrl, { method: 'POST', auth: false }).catch(() => undefined)
+    }
+    // Drupal sent the visitor back with no code, as when their role may not grant codes or they denied the Consumer.
+    // The sign-in is this browser's, so it failed, and was not refused as another's.
+    if (typeof error === 'string' && flow.state && flow.state === state) {
+      await endSession()
+      const reason = typeof description === 'string' && description ? description : error
+      return signedOut(Object.assign(new Error(`Drupal refused the sign-in: ${reason}`), { error }))
+    }
     if (typeof code !== 'string' || !flow.state || flow.state !== state || !flow.verifier || !flow.redirectUri) {
       // The callback page shows this message to the visitor.
       throw Object.assign(new Error('The sign-in did not come from this site, or was already used.'), { name: DRUXT_AUTH_CALLBACK_REFUSED })
     }
     const { auth: client } = requireAuth()
-    await client.exchangeCode({ code, verifier: flow.verifier, redirectUri: flow.redirectUri }).catch(async (error: unknown) => {
-      // The Drupal session the site's server opened for this sign-in ends with it. Left open, it would outlive a
-      // sign-in the site reports as failed.
-      const logoutUrl = client.options.logoutUrl
-      if (flow.session && logoutUrl) await nuxtApp.$druxt.request(logoutUrl, { method: 'POST', auth: false }).catch(() => undefined)
-      return signedOut(error)
+    await client.exchangeCode({ code, verifier: flow.verifier, redirectUri: flow.redirectUri }).catch(async (failure: unknown) => {
+      await endSession()
+      return signedOut(failure)
     })
     return after(flow.redirect || home)
   }
