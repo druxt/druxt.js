@@ -1,0 +1,282 @@
+{
+  "jsonapi": {
+    "version": "1.1",
+    "meta": {
+      "links": {
+        "self": {
+          "href": "https://jsonapi.org/format/1.1/"
+        }
+      }
+    }
+  },
+  "data": [
+    {
+      "type": "block--block",
+      "id": "566890e9-6b25-480f-a88d-d9c69452969a",
+      "links": {
+        "self": {
+          "href": "https://drupal.test/es/jsonapi/block/block/566890e9-6b25-480f-a88d-d9c69452969a"
+        }
+      },
+      "attributes": {
+        "langcode": "en",
+        "status": true,
+        "dependencies": {
+          "module": ["system"],
+          "theme": ["umami"]
+        },
+        "drupal_internal__id": "umami_branding",
+        "theme": "umami",
+        "region": "header",
+        "weight": -7,
+        "provider": null,
+        "plugin": "system_branding_block",
+        "settings": {
+          "id": "system_branding_block",
+          "label": "Marca del sitio",
+          "label_display": "0",
+          "provider": "system",
+          "use_site_logo": true,
+          "use_site_name": false,
+          "use_site_slogan": true
+        },
+        "visibility": []
+      }
+    },
+    {
+      "type": "block--block",
+      "id": "79b0ff83-022c-427d-a597-93664ec73583",
+      "links": {
+        "self": {
+          "href": "https://drupal.test/es/jsonapi/block/block/79b0ff83-022c-427d-a597-93664ec73583"
+        }
+      },
+      "attributes": {
+        "langcode": "en",
+        "status": true,
+        "dependencies": {
+          "config": ["system.menu.main"],
+          "module": ["system"],
+          "theme": ["umami"]
+        },
+        "drupal_internal__id": "umami_main_menu",
+        "theme": "umami",
+        "region": "header",
+        "weight": -6,
+        "provider": null,
+        "plugin": "system_menu_block:main",
+        "settings": {
+          "id": "system_menu_block:main",
+          "label": "Navegación principal",
+          "label_display": "0",
+          "provider": "system",
+          "level": 1,
+          "depth": 1,
+          "expand_all_items": false,
+          "ignore_active_trail": true
+        },
+        "visibility": []
+      }
+    },
+    {
+      "type": "block--block",
+      "id": "18bad8ae-cb66-46d0-9d20-455c2fff53ca",
+      "links": {
+        "self": {
+          "href": "https://drupal.test/es/jsonapi/block/block/18bad8ae-cb66-46d0-9d20-455c2fff53ca"
+        }
+      },
+      "attributes": {
+        "langcode": "en",
+        "status": true,
+        "dependencies": {
+          "content": [
+            "block_content:banner_block:9aadf4a1-ded6-4017-a10d-a5e043396edf"
+          ],
+          "module": ["block_content", "system"],
+          "theme": ["umami"],
+          "enforced": {
+            "module": ["demo_umami_content"]
+          }
+        },
+        "drupal_internal__id": "umami_banner_home",
+        "theme": "umami",
+        "region": "banner_top",
+        "weight": -7,
+        "provider": null,
+        "plugin": "block_content:9aadf4a1-ded6-4017-a10d-a5e043396edf",
+        "settings": {
+          "id": "block_content:9aadf4a1-ded6-4017-a10d-a5e043396edf",
+          "label": "Banner de la página de inicio de Umami",
+          "label_display": "0",
+          "provider": "block_content",
+          "view_mode": "full"
+        },
+        "visibility": {
+          "request_path": {
+            "id": "request_path",
+            "negate": false,
+            "context_mapping": [],
+            "pages": "<front>"
+          }
+        }
+      }
+    },
+    {
+      "type": "block--block",
+      "id": "37eb262f-cbb9-4cb4-ab1f-ec30d0e1d249",
+      "links": {
+        "self": {
+          "href": "https://drupal.test/es/jsonapi/block/block/37eb262f-cbb9-4cb4-ab1f-ec30d0e1d249"
+        }
+      },
+      "attributes": {
+        "langcode": "en",
+        "status": true,
+        "dependencies": {
+          "content": [
+            "block_content:banner_block:4c7d58a3-a45d-412d-9068-259c57e40541"
+          ],
+          "module": ["block_content", "system"],
+          "theme": ["umami"],
+          "enforced": {
+            "module": ["demo_umami_content"]
+          }
+        },
+        "drupal_internal__id": "umami_banner_recipes",
+        "theme": "umami",
+        "region": "banner_top",
+        "weight": -8,
+        "provider": null,
+        "plugin": "block_content:4c7d58a3-a45d-412d-9068-259c57e40541",
+        "settings": {
+          "id": "block_content:4c7d58a3-a45d-412d-9068-259c57e40541",
+          "label": "Publicidad de recetas Umami",
+          "label_display": "0",
+          "provider": "block_content",
+          "view_mode": "full"
+        },
+        "visibility": {
+          "request_path": {
+            "id": "request_path",
+            "negate": false,
+            "context_mapping": [],
+            "pages": "/recipes\r\n"
+          }
+        }
+      }
+    },
+    {
+      "type": "block--block",
+      "id": "33975cfc-15c6-4d3a-842f-c0e03f03074c",
+      "links": {
+        "self": {
+          "href": "https://drupal.test/es/jsonapi/block/block/33975cfc-15c6-4d3a-842f-c0e03f03074c"
+        }
+      },
+      "attributes": {
+        "langcode": "en",
+        "status": true,
+        "dependencies": {
+          "config": ["views.view.promoted_items"],
+          "module": ["system", "views"],
+          "theme": ["umami"]
+        },
+        "drupal_internal__id": "umami_views_block__promoted_items_block_1",
+        "theme": "umami",
+        "region": "banner_top",
+        "weight": -6,
+        "provider": null,
+        "plugin": "views_block:promoted_items-block_1",
+        "settings": {
+          "id": "views_block:promoted_items-block_1",
+          "label": "",
+          "label_display": "0",
+          "provider": "views",
+          "views_label": "",
+          "items_per_page": null
+        },
+        "visibility": {
+          "request_path": {
+            "id": "request_path",
+            "negate": false,
+            "context_mapping": [],
+            "pages": "<front>"
+          }
+        }
+      }
+    },
+    {
+      "type": "block--block",
+      "id": "ecd1616b-63c2-44ed-9f3d-ccb897ca30de",
+      "links": {
+        "self": {
+          "href": "https://drupal.test/es/jsonapi/block/block/ecd1616b-63c2-44ed-9f3d-ccb897ca30de"
+        }
+      },
+      "attributes": {
+        "langcode": "en",
+        "status": true,
+        "dependencies": {
+          "module": ["system"],
+          "theme": ["umami"]
+        },
+        "drupal_internal__id": "umami_content",
+        "theme": "umami",
+        "region": "content",
+        "weight": -7,
+        "provider": null,
+        "plugin": "system_main_block",
+        "settings": {
+          "id": "system_main_block",
+          "label": "Contenido principal de la página",
+          "label_display": "0",
+          "provider": "system"
+        },
+        "visibility": []
+      }
+    },
+    {
+      "type": "block--block",
+      "id": "b205cf98-4b91-46a3-a57a-201783324289",
+      "links": {
+        "self": {
+          "href": "https://drupal.test/es/jsonapi/block/block/b205cf98-4b91-46a3-a57a-201783324289"
+        }
+      },
+      "attributes": {
+        "langcode": "en",
+        "status": true,
+        "dependencies": {
+          "module": ["system"],
+          "theme": ["umami"]
+        },
+        "drupal_internal__id": "umami_page_title",
+        "theme": "umami",
+        "region": "page_title",
+        "weight": -7,
+        "provider": null,
+        "plugin": "page_title_block",
+        "settings": {
+          "id": "page_title_block",
+          "label": "Título de la página",
+          "label_display": "0",
+          "provider": "core"
+        },
+        "visibility": {
+          "request_path": {
+            "id": "request_path",
+            "negate": true,
+            "context_mapping": [],
+            "pages": "<front>"
+          }
+        }
+      }
+    }
+  ],
+  "links": {
+    "self": {
+      "href": "https://drupal.test/es/jsonapi/block/block?filter%5Btheme%5D=umami"
+    }
+  }
+}
