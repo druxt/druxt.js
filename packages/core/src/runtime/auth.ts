@@ -209,9 +209,11 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
 
   const fetchUser = async () => {
     const epoch = auth?.epoch
+    // Another client on the same storage, such as another tab, can store another session and move no epoch here.
+    const held = auth?.held()
     const answer = auth?.loggedIn ? await auth.getUser().catch(() => undefined) : undefined
-    // Once the session it asked for has ended, the answer is no one's. Another visitor may have signed in since.
-    const fetched = auth?.epoch === epoch ? answer : undefined
+    // Once the session it asked for has ended or been replaced, the answer is no one's. Another visitor may have signed in since.
+    const fetched = held !== undefined && auth?.epoch === epoch && auth?.heldSince(held) ? answer : undefined
     // The session outlives a read that fails, as when Drupal can't be reached for a moment. Its user is still its user.
     if (fetched || !auth?.loggedIn) user.value = fetched ?? null
     return fetched
@@ -255,6 +257,8 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
       return signedOut(Object.assign(new Error(`Drupal refused the sign-in: ${reason}`), { name: DRUXT_AUTH_SIGN_IN_REFUSED, error }))
     }
     if (typeof code !== 'string' || !flow.state || flow.state !== state || !flow.verifier || !flow.redirectUri) {
+      // An answer to this browser's own sign-in with no code in it has failed that sign-in, so its session ends too.
+      if (flow.state && flow.state === state) await endSession()
       // The callback page shows this message to the visitor.
       throw Object.assign(new Error('The sign-in did not come from this site, or was already used.'), { name: DRUXT_AUTH_CALLBACK_REFUSED })
     }
@@ -300,15 +304,18 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
       const { auth, settings } = requireSignedOut()
       if (!settings.credentials) throw new Error('[druxt] The sign-in with a username and password through Drupal\'s authorize step is not offered: set druxt.auth.credentials.')
       const redirectUri = `${window.location.origin}${router.resolve(settings.callback).href}`
-      // The flow is made first, so a browser that cannot start one opens no Drupal session.
+      // The flow is made and stored first, so a browser that cannot do either opens no Drupal session.
       const { url, state, verifier } = await auth.authorize({ redirectUri, authorizeUrl: `${window.location.origin}${site}/oauth/authorize` })
+      sessionStorage.setItem(STATE, JSON.stringify({ state, verifier, redirect, redirectUri, session: true } satisfies Flow))
       await nuxtApp.$druxt.request(`${window.location.origin}${routes}/auth/session`, {
         method: 'POST',
         auth: false,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: credentials.username, password: credentials.password }),
-      }).catch(signedOut)
-      sessionStorage.setItem(STATE, JSON.stringify({ state, verifier, redirect, redirectUri, session: true } satisfies Flow))
+      }).catch((error: unknown) => {
+        sessionStorage.removeItem(STATE)
+        return signedOut(error)
+      })
       window.location.assign(url)
     },
 

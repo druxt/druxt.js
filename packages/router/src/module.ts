@@ -5,7 +5,7 @@ import { encodePrefix } from '@druxt/client'
 import { getLanguages, optionLanguages } from '@druxt/core'
 import { addDruxtDefaults, addDruxtDevtoolsPlugin, addDruxtProxy, addPrebundle, corePrebundle, installDruxtModule } from '@druxt/core/kit'
 import type { DruxtOptions } from '@druxt/core'
-import { catchAllPrefix, dropSitePages, routerPages } from './utils/pages'
+import { catchAllPages, dropSitePages, routerPages } from './utils/pages'
 
 /** The `druxt.router` options in nuxt.config. */
 export interface DruxtRouterModuleOptions {
@@ -166,11 +166,9 @@ export default defineNuxtModule({
       if (!options.router.pages) dropSitePages(pages, nuxt.options._layers.map((layer) => joinPath(layer.config.srcDir, layer.config.dir?.pages || 'pages')))
 
       // A site's catch-all page wins over the wildcard below for the paths it takes, and those paths lose the
-      // wildcard's middleware. Each such page gets one warning line. A page that takes the paths under one of its own
-      // is fine when that is meant.
-      for (const page of pages) {
-        const owned = catchAllPrefix(page.path)
-        if (owned === undefined) continue
+      // wildcard's middleware. Each such page gets one warning line, whether it is at the top or nested in another. A
+      // page that takes the paths under one of its own is fine when that is meant.
+      for (const { page, owned } of catchAllPages(pages)) {
         const name = page.file || page.path
         if (owned === '') logger.warn(`Your page ${name} is a catch-all route, so it replaces the druxt-router wildcard route and its middleware: unresolved paths answer 200 and Drupal's redirects do not run. Remove it, or render DruxtRouter from a page at a specific path.`)
         else logger.warn(`Your page ${name} takes every path under ${owned}, so Druxt resolves none of them and Drupal's redirects there do not run. Nothing to do when that is intended.`)

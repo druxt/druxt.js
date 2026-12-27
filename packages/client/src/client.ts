@@ -61,6 +61,9 @@ const REQUEST_OPTIONS = ['method', 'headers', 'body', 'params', 'validateStatus'
 // render builds a client of its own.
 const warnedOptions = new Set<string>()
 
+/** The origin a relative URL is resolved against where there is no page. No URL has it. */
+const NO_ORIGIN = 'http://druxt.invalid'
+
 /**
  * Whether two URLs share an origin.
  *
@@ -72,7 +75,7 @@ const sameOrigin = (a: string, b: string): boolean => {
   try {
     // An opaque origin reads as the string `null`, which no URL resolves against.
     const page = globalThis.location?.origin
-    const base = /^https?:\/\//.test(page || '') ? page : 'http://druxt.invalid'
+    const base = /^https?:\/\//.test(page || '') ? page : NO_ORIGIN
     return new URL(a, base).origin === new URL(b, base).origin
   } catch {
     return false
@@ -385,7 +388,8 @@ export class DruxtClient {
    *   such as another tab, stored a session meanwhile, and a read is sent with what the storage holds.
    * - When the session ended while the request waited, the request is sent without a token. A sign-out ends it, and
    *   so does a sign-in that has not stored its tokens yet.
-   * - A 401 that arrives after another session signed in is not refreshed or retried.
+   * - A 401 that arrives after another session signed in is not refreshed or retried. One whose refresh resolves after that is
+   *   returned too, with no retry.
    * - A 401 that arrives after another client on the same storage wrote it is not refreshed. A read is sent again
    *   once, with what the storage holds, and a write keeps its 401. That covers a refresh made in another tab too.
    *
@@ -417,7 +421,9 @@ export class DruxtClient {
     // so a request without auth is anonymous. So is every request of a client with no marker: signed out, its cookies
     // may still hold a session that a site's own token route did not clear.
     // With the tokens in the browser, a request to the page's own origin still carries the browser's cookies, and
-    // Drupal's session cookie can be one of them. So it tells the proxy too. A browser sends another origin none.
+    // Drupal's session cookie can be one of them. So it tells the proxy too. A request for another
+    // origin is not given the header. Fetch keeps it on a redirect to one, where it says nothing about the visitor.
+    // Taking it off would take it off a redirect within the origin too, as a browser hides where a redirect goes.
     const page = globalThis.location?.origin
     const tells = this.auth?.session || (!!page && sameOrigin(this.url(url), page))
     const anonymous = (given: DruxtRequestOptions): DruxtRequestOptions => (
@@ -491,8 +497,13 @@ export class DruxtClient {
           // The refresh runs for a stream too. The stream is not sent again, but the caller's own retry then goes out
           // as the refreshed session.
           await auth.refresh()
-          if (!once) response = await this.send<T>(url, options, token())
+          // Another caller that waited on the same refresh may have gone on first, and signed in or out. The request
+          // is sent again only as the session it was made for, and otherwise keeps its 401. A read is also sent with
+          // what another client on the same storage stored, as above.
+          const same = auth.epoch === epoch && (read || sent === undefined || auth.heldSince(sent))
+          if (same && !once) response = await this.send<T>(url, options, token())
         } catch (error) {
+          // The repeat carries no session, so it is made whichever session is held by now.
           if (refreshRefused(error) && read && !once) response = await repeat()
         }
       }
@@ -592,32 +603,46 @@ export class DruxtClient {
    * Sends a request and follows its redirects, as fetch does, with the client's credential headers and the headers it
    * forwards left off a redirect to another origin than Drupal's.
    *
-   * A `303`, or a `301` or `302` to a `POST`, is followed as a `GET` with no body, as fetch follows it. Where fetch
-   * hides a redirect's target, as a browser does, the request is sent again without those headers, and fetch follows
-   * it itself.
+   * A `303`, or a `301` or `302` to a `POST`, is followed as a `GET` with no body, as fetch follows it. A stream is
+   * read by the first send, so any redirect of one but a `303` rejects, as fetch rejects it.
+   *
+   * Where fetch hides a redirect's target, as a browser does, a `GET` or a `HEAD` is sent again without those
+   * headers, and fetch follows it itself. Any other method rejects, as the server may have made the write before it
+   * answered with the redirect.
    *
    * @param href - The URL.
    * @param init - The request, as fetch takes it.
    * @returns The response at the end of the redirects.
-   * @throws A `TypeError` after 20 redirects, as fetch throws.
+   * @throws A `TypeError` after 20 redirects or for a stream that cannot be sent again, as fetch throws, and for a
+   * write whose redirect fetch hides.
    */
-  private async followRedirects(href: string, init: RequestInit): Promise<Response> {
+  private async followRedirects(href: string, init: RequestInit & { duplex?: 'half' }): Promise<Response> {
     const kept = (headers: Record<string, string>) => Object.fromEntries(Object.entries(headers)
       .filter(([name]) => !this.forwarded.has(name.toLowerCase()) && !CREDENTIAL_HEADERS.has(name.toLowerCase())))
     let url = href
     let current = init
     for (let hop = 0; hop <= 20; hop++) {
       const res = await this.fetch(url, { ...current, redirect: 'manual' })
-      if (res.type === 'opaqueredirect') return this.fetch(url, { ...current, headers: kept(current.headers as Record<string, string>), redirect: 'follow' })
+      // Fetch reads these methods in any case, and any other as it is written.
+      const written = current.method || 'GET'
+      const method = /^(?:delete|get|head|options|post|put)$/i.test(written) ? written.toUpperCase() : written
+      if (res.type === 'opaqueredirect') {
+        if (!READS.has(method)) throw new TypeError(`The ${method} to ${url} was answered with a redirect that fetch does not show, so it was not sent again. The write may have been made. Send it to the URL it redirects to, or with the \`redirect: 'manual'\` option.`)
+        return this.fetch(url, { ...current, headers: kept(current.headers as Record<string, string>), redirect: 'follow' })
+      }
       const location = res.headers.get('location')
       if (![301, 302, 303, 307, 308].includes(res.status) || !location) return res
-      const next = new URL(location, url).href
-      const get = res.status === 303 ? current.method !== 'HEAD' : (res.status === 301 || res.status === 302) && current.method === 'POST'
+      if (current.duplex && res.status !== 303) throw new TypeError(`fetch failed: a ${res.status} redirect of a stream, which cannot be sent again`)
+      // A path is followed as a path, which the site's own fetch resolves as it did the first.
+      const target = new URL(location, new URL(url, NO_ORIGIN))
+      const next = target.origin === NO_ORIGIN ? `${target.pathname}${target.search}${target.hash}` : target.href
+      const get = res.status === 303 ? method !== 'HEAD' : (res.status === 301 || res.status === 302) && method === 'POST'
       let headers = { ...(current.headers as Record<string, string>) }
       if (get) headers = Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'content-type'))
       if (!sameOrigin(next, this.url('/'))) headers = kept(headers)
       url = next
-      current = { ...current, headers, ...(get ? { method: 'GET', body: undefined } : {}) }
+      const { body, duplex, ...rest } = current
+      current = get ? { ...rest, method: 'GET', headers } : { ...current, headers }
     }
     throw new TypeError('fetch failed: redirect count exceeded')
   }
@@ -684,7 +709,7 @@ export class DruxtClient {
         if (stream) init.duplex = 'half'
         // Fetch keeps a header such as a forwarded one on a redirect to another origin. A request that carries one
         // follows its redirects here, and leaves it off a redirect away from Drupal's origin.
-        const forwarding = own && !options.redirect && !stream && Object.keys(headers).some((name) => this.forwarded.has(name.toLowerCase()))
+        const forwarding = own && (options.redirect || 'follow') === 'follow' && Object.keys(headers).some((name) => this.forwarded.has(name.toLowerCase()))
         res = forwarding ? await this.followRedirects(href, init) : await this.fetch(href, init)
       } catch (error) {
         if (this.requestListeners.size) this.notify({ type: 'end', ...event, duration: now() - started, failed: true })

@@ -21,7 +21,7 @@ const CALLBACK = '/druxt-test-site-callback'
 let calls: Call[]
 const tokenRequests = () => calls.filter((call) => call.method === 'POST' && call.url.endsWith('/oauth/token'))
 const settings = () => useNuxtApp().$druxt.options.auth as unknown as { callback: string }
-const startFlow = () => sessionStorage.setItem(FLOW_KEY, JSON.stringify({ state: 'expected-state', verifier: 'the-verifier', redirect: '/account', redirectUri: `${SITE}${CALLBACK}` }))
+const startFlow = (flow: Record<string, unknown> = {}) => sessionStorage.setItem(FLOW_KEY, JSON.stringify({ state: 'expected-state', verifier: 'the-verifier', redirect: '/account', redirectUri: `${SITE}${CALLBACK}`, ...flow }))
 /** Starts the app again on the page it is on, as a page load does: each plugin's `app:mounted` hook runs. */
 const mounted = () => useNuxtApp().callHook('app:mounted', useNuxtApp().vueApp)
 
@@ -88,11 +88,31 @@ describe('a callback page of the site\'s own', () => {
     await expect(auth!.handleCallback({ code: 'the-code', state: 'forged-state' })).rejects.toMatchObject({ name: DRUXT_AUTH_CALLBACK_REFUSED })
   })
 
-  it('is left alone on any other page, and with no code in its query', async () => {
+  it('ends a sign-in that Drupal refused, with the Drupal session it opened, and logs why for the developer', async () => {
+    const warn = vi.spyOn(useNuxtApp().$druxt.log, 'warn').mockImplementation(() => {})
+    const logoutUrl = `${SITE}/api/_druxt/auth/logout`
+    const fake = drupal({ [`POST ${logoutUrl}`]: () => new Response(null, { status: 204 }) })
+    vi.stubGlobal('fetch', fake.fetch)
+    useNuxtApp().$druxt.auth!.options.logoutUrl = logoutUrl
+    try {
+      startFlow({ session: true })
+      await useRouter().push(`${CALLBACK}?error=access_denied&state=expected-state`)
+      await mounted()
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1))
+      expect(String(warn.mock.calls[0]![0])).toContain('Drupal refused the sign-in: access_denied')
+      expect(fake.calls.map((call) => `${call.method} ${call.url}`)).toEqual([`POST ${logoutUrl}`])
+      expect(sessionStorage.getItem(FLOW_KEY)).toBeNull()
+      expect(reload).not.toHaveBeenCalled()
+    } finally {
+      delete useNuxtApp().$druxt.auth!.options.logoutUrl
+    }
+  })
+
+  it('is left alone on any other page, and with no answer of Drupal\'s in its query', async () => {
     startFlow()
     await useRouter().push('/?code=the-code&state=expected-state')
     await mounted()
-    await useRouter().push(`${CALLBACK}?error=access_denied&state=expected-state`)
+    await useRouter().push(`${CALLBACK}?error=mine`)
     await mounted()
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(tokenRequests()).toEqual([])

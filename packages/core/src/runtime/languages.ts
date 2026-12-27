@@ -29,8 +29,9 @@ export interface UseDruxtLanguages {
   /**
    * The langcode of the site's default language: the one a request without a langcode asks for.
    *
-   * It is the language the build marked as the default, which is the language served with no prefix unless every
-   * language has one. Undefined when the site has no languages.
+   * It is `druxt.defaultLangcode` when that is set. Otherwise it is the language the build marked as the default: the
+   * one served with no prefix, or the one Drupal answers in when every language has a prefix. Undefined when the site
+   * has no languages.
    */
   defaultLangcode: ComputedRef<string | undefined>
 }
@@ -38,9 +39,9 @@ export interface UseDruxtLanguages {
 /**
  * Gets the site's languages and their URL prefixes, as the build read them from Drupal, and the default language.
  *
- * The default language is the one Drupal answers an unprefixed request in. It is the language served with no prefix,
- * unless every language has one. A page at an unprefixed path is in that language, whatever the langcode of the
- * entity it shows.
+ * The `druxt.prefixes` option goes over the prefixes. The default language is the one a request without a langcode
+ * asks for. A page at an unprefixed path is in the language served with no prefix, whatever the langcode of the entity
+ * it shows. That is the default language too, unless `druxt.defaultLangcode` names a language under a prefix.
  *
  * @example @lang ts
  * const { defaultLangcode } = useDruxtLanguages()
