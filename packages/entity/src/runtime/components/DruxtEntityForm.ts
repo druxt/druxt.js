@@ -3,6 +3,7 @@ import type { Component, PropType, Ref, VNodeChild } from 'vue'
 import type { JsonApiError, JsonApiResource } from '@druxt/client'
 import { entityAnchors } from '@druxt/core/anchors'
 import { draftResource } from '@druxt/core/edit'
+import type { DruxtDraft } from '@druxt/core/edit'
 import { useDruxtEditStore } from '@druxt/core/edit-store'
 import type { DruxtEditingSettings } from '@druxt/core/edit-store'
 import { isMapKey, ownValue } from '@druxt/core/routes'
@@ -72,8 +73,8 @@ const asJson = (value: unknown): string => JSON.stringify(value ?? null)
  *   back. Its JSON:API errors are the form's `v-model:errors`, and each reaches the field it names.
  * - An empty required field stops the save before anything is sent. The form emits `error` with a document of the
  *   required fields' errors, as Drupal words them.
- * - A failure that doesn't name a field shows as the form error. That is the status text of the response, such as
- *   `Forbidden`, or `Request failed`.
+ * - A failure that doesn't name a field shows as the form error. That is the standard text for the response's
+ *   status, such as `Forbidden`, or `Request failed`.
  *
  * Reset restores the entity as it was loaded or last saved, and clears the errors. A save by another editor of the
  * entity's draft counts as its last save.
@@ -203,8 +204,13 @@ export default defineComponent({
     // entity's draft goes too when the site sets `druxt.editing.persistDrafts: false`. Either stays while another
     // editor, such as a second form, still shows it.
     const druxtSettings = useDruxtSettings()
+    // Whether the form has left the page, and its draft as it was then.
+    let gone = false
+    let left: DruxtDraft | undefined
     onBeforeUnmount(() => {
       const current = draft.value
+      gone = true
+      left = current
       if (!key.value) return
       const shown = edits.release(key.value, origin)
       const persist = (druxtSettings.editing as DruxtEditingSettings | undefined)?.persistDrafts !== false
@@ -242,9 +248,6 @@ export default defineComponent({
 
     // A model the form sets itself, when it saves or resets, keeps its status. An edit makes the form idle again.
     let setting = false
-    // Set while the entity is read again after a cache clear. The read's model is the entity as it now is, never an
-    // edit of it.
-    let rereading = false
     const setModel = (entity: DruxtEntityModel) => {
       if (!context) return
       setting = true
@@ -254,13 +257,21 @@ export default defineComponent({
         setting = false
       }
     }
-    watch(model, (entity) => {
+    const record = (entity: DruxtEntityModel) => {
       if (!setting && (status.value === 'saved' || status.value === 'staged' || status.value === 'reset')) status.value = 'idle'
       // An edit goes to the draft. A model of another entity, as when a new uuid loads, is not this draft's. Input
-      // typed while another entity loads belongs to neither entity, so it never reaches the draft.
-      const current = draft.value
-      if (!setting && !loading() && !rereading && current && entity.type === current.type && (entity.id || undefined) === current.id) edits.update(current.key, entity, origin)
-    }, { flush: 'sync' })
+      // typed while another entity loads belongs to neither entity, so it never reaches the draft. Input typed while
+      // the same entity is read again, as after a cache clear, does. The read's own answer is not an edit.
+      if (setting || loading() || contract.settingLoaded()) return
+      const current = liveDraft()
+      if (current && entity.type === current.type && (entity.id || undefined) === current.id) edits.update(current.key, entity, origin)
+    }
+    watch(model, record, { flush: 'sync' })
+    // A component can also set a value in place, as in `model.value.attributes.title = 'About'`. The entities the
+    // model includes are not the form's to save, and are not followed. A model set as a whole is recorded above.
+    watch(() => [model.value.attributes, model.value.relationships], (values, before) => {
+      if (values.every((value, i) => value === before[i])) record(model.value)
+    }, { deep: true, flush: 'sync' })
 
     /**
      * Sets the draft's values on the model where they differ. Those are edits that survived a navigation, or another
@@ -304,6 +315,13 @@ export default defineComponent({
      * shows them.
      */
     const openDraft = (ctx: DruxtModuleContext) => {
+      startDraft(ctx)
+      applyDraft()
+    }
+    /** Opens the entity's draft and leaves the model as it is. */
+    const startDraft = (ctx: DruxtModuleContext) => {
+      // A form that left the page shows no draft. A read that ends after it opens none.
+      if (gone) return
       const entity = saved.value || model.value
       const langcode = entity.attributes?.langcode
       key.value = edits.open({
@@ -311,7 +329,24 @@ export default defineComponent({
         ...(entity.id ? { id: entity.id } : { local }),
         ...(typeof langcode === 'string' ? { langcode } : {}),
       }, { ...entity, type: props.type }, { prefix: ctx.lang.value })
-      applyDraft()
+      // Held again though the key is the same: closing a draft forgets who held it.
+      edits.hold(key.value, origin)
+    }
+    // How many times the form's draft was closed under it.
+    let closures = 0
+    watch(draft, (next, before) => {
+      if (!next && before && before.key === key.value) closures++
+    }, { flush: 'sync' })
+    /**
+     * Gets the form's draft for an edit or a save, and opens it again when it was closed under the form.
+     *
+     * A sign-in or a sign-out closes every draft. One that opens again starts from the entity as it was loaded or
+     * last saved, and the edit or the save puts the values on screen in it. Nothing else opens it, so a closed draft
+     * never comes back by itself.
+     */
+    const liveDraft = () => {
+      if (key.value && !draft.value && context) startDraft(context)
+      return draft.value
     }
     // When the type and uuid change back to the entity the form holds, before another entity arrived, the form shows
     // that entity as it was loaded or last saved, with its draft's edits. Input typed in between is dropped.
@@ -329,14 +364,21 @@ export default defineComponent({
     // This runs in the browser only.
     if (import.meta.client) {
       const store = useDruxtStore()
-      watch(() => {
+      const stored = () => {
         const entity = saved.value
         if (!entity?.id || !context || props.modelValue) return undefined
         return store.peekResource({ type: entity.type || props.type, id: entity.id, prefix: context.lang.value })
-      }, (resource, before) => {
+      }
+      // A sign-in or a sign-out clears the store and then closes the draft. The entity is read again, and the edits of
+      // the user before end here: the form shows the entity without them until the answer arrives. A new entity, or
+      // one the parent gave, is not read again and keeps its values.
+      watch(draft, (next, before) => {
+        if (next || !before || before.key !== key.value || !saved.value?.id || props.modelValue || stored()) return
+        setModel(copy(saved.value))
+      }, { flush: 'sync' })
+      watch(stored, (resource, before) => {
         if (!before || !context || loading()) return
         if (!resource) {
-          rereading = true
           void contract.reread(context)
           return
         }
@@ -431,18 +473,28 @@ export default defineComponent({
       failure.value = undefined
       // The entity and the language the save is for, as the form was submitted.
       const savedFor = submission()
+      // The draft gets the values on screen before the steps run. A draft that opens again here has none of them.
+      if (!key.value) openDraft(ctx)
+      if (liveDraft()) edits.update(key.value!, model.value, origin)
+      const closedBefore = closures
       try {
         // The fields' own steps, such as creating a picker's new terms. An error stops the save.
         const stepErrors = (await Promise.all([...steps].map((step) => step()))).flat()
         // The form moved to another entity or translation while the steps ran. Its model and draft may still be the
         // submitted entity's, and the language the next one's, so nothing is saved.
         if (submission() !== savedFor || loading()) return false
+        // A sign-in or a sign-out closed the draft while the steps ran. What was submitted was the user's before it.
+        if (closures !== closedBefore) return false
+        // The form left the page while the steps ran. Its draft may have been closed, or changed by a newer form of
+        // the entity, whose edits this model lacks. Then nothing is saved.
+        if (gone && (!left || edits.drafts[left.key] !== left)) return false
         if (stepErrors.length) {
           errors.value = stepErrors
           status.value = 'error'
+          // The page is told as it is of an empty required field.
+          emit('error', { errors: stepErrors })
           return undefined
         }
-        if (!key.value) openDraft(ctx)
         edits.update(key.value!, model.value, origin)
         // The save goes through the draft's destination, with the form's client, so the write carries its
         // credentials. A saved entity sends the display's fields that changed since it was loaded or last saved. A
@@ -592,11 +644,7 @@ export default defineComponent({
         const before = model.value
         const previous = loadedFor
         const asked = identity()
-        try {
-          await contract.fetchData!(ctx, settings, run)
-        } finally {
-          rereading = false
-        }
+        await contract.fetchData!(ctx, settings, run)
         if (identity() === asked) loadedFor = asked
         if (model.value !== before || !saved.value) {
           saved.value = copy(model.value)

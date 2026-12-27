@@ -492,6 +492,23 @@ describe('DruxtEntityForm', () => {
       expect(writes()).toEqual([])
     })
 
+    it('emits error with the errors of a field\'s own step that fails, and does not save', async () => {
+      const refused = [{ status: '403', title: 'Forbidden', detail: 'The tag could not be created.', source: { pointer: '/data/attributes/title' } }]
+      const Probe = defineComponent({
+        setup(_props, { slots }) {
+          useDruxtEntityForm()!.beforeSave!(async () => refused)
+          return () => h('form', slots.default?.())
+        },
+      })
+      const { wrapper, errors, events } = await mountForm({ type: 'node--page' }, { bind: true, components: { DruxtEntityFormNodePage: Probe } })
+      await titleInput(wrapper).setValue('Test')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(errors.value).toEqual(refused))
+      expect(events.error).toEqual([[{ errors: refused }]])
+      expect(events.submit).toEqual([])
+      expect(writes()).toEqual([])
+    })
+
     it('sets a new errors array for each failed save', async () => {
       site({ 'POST /jsonapi/node/page': () => json(fieldError, 422) })
       const { wrapper, errors } = await mountForm({ type: 'node--page' }, { bind: true })
@@ -822,6 +839,33 @@ describe('DruxtEntityForm', () => {
       const edits = useDruxtEditStore()
       const draft = Object.values(edits.drafts).find((each) => each.id === PAGE_UUID)
       expect(draft?.dirty).toEqual(['title'])
+    })
+
+    it('records a value a component sets in place on the model as an edit of the draft', async () => {
+      let form: DruxtEntityFormContext | undefined
+      const Probe = defineComponent({
+        setup(_props, { slots }) {
+          form = useDruxtEntityForm()
+          return () => h('form', slots.default?.())
+        },
+      })
+      const { wrapper } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { components: { DruxtEntityFormNodePage: Probe } })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      const edits = useDruxtEditStore()
+      const draft = () => Object.values(edits.drafts).find((each) => each.id === PAGE_UUID)
+      expect(draft()?.dirty).toEqual([])
+      form!.model.value!.attributes!.title = 'Set in place'
+      ;(form!.model.value!.attributes!.field_keywords as string[]).push('cream')
+      expect(draft()?.dirty).toEqual(['title', 'field_keywords'])
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      // Set back in place, nothing is left to save.
+      form!.model.value!.attributes!.title = 'About Druxt'
+      ;(form!.model.value!.attributes!.field_keywords as string[]).pop()
+      expect(draft()?.dirty).toEqual([])
+      // The entity as it was loaded is kept apart, for a reset.
+      form!.model.value!.attributes!.title = 'Set again'
+      form!.reset()
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
     })
 
     it('never saves a model of another type, and names the mistake in development', async () => {

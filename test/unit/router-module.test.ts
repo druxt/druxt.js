@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { catchAllPrefix, dropSitePages, routerPages } from '../../packages/router/src/utils/pages'
+import { catchAllPages, catchAllPrefix, dropSitePages, routerPages } from '../../packages/router/src/utils/pages'
 import { druxtDefaults, druxtProxyRoutes } from '../../packages/core/src/kit'
 import { index, json } from './fake-drupal'
 import { loadNuxt } from './offline-nuxt'
@@ -20,6 +20,47 @@ describe('catchAllPrefix', () => {
     expect(catchAllPrefix('/blog/:slug')).toBeUndefined()
     expect(catchAllPrefix('/:lang/:slug(.*)*')).toBeUndefined()
   })
+})
+
+describe('catchAllPages', () => {
+  it('finds catch-all pages at the top and among the children of others, by their full paths', () => {
+    const pages: NuxtPage[] = [
+      { path: '/about', file: 'about.vue', children: [{ path: '', file: 'about/index.vue' }, { path: 'team', file: 'about/team.vue' }] },
+      { path: '/writing', file: 'writing.vue', children: [{ path: ':slug(.*)*', file: 'writing/[...slug].vue' }] },
+      { path: '/docs', children: [{ path: 'guides', children: [{ path: ':path(.*)', file: 'guides.vue' }] }, { path: '/notes/:note(.*)*', file: 'notes.vue' }] },
+      { path: '/', file: 'index.vue', children: [{ path: ':any(.*)*', file: 'any.vue' }] },
+      // A page that is a catch-all itself is named once, whatever its children.
+      { path: '/shop/:item(.*)*', file: 'shop.vue', children: [{ path: '', file: 'shop/index.vue' }] },
+    ]
+    expect(catchAllPages(pages).map(({ page, owned }) => [page.file, owned])).toEqual([
+      ['writing/[...slug].vue', '/writing'],
+      ['guides.vue', '/docs/guides'],
+      ['notes.vue', '/notes'],
+      ['any.vue', ''],
+      ['shop.vue', '/shop'],
+    ])
+  })
+})
+
+describe('the catch-all page warning', () => {
+  it('warns once for a catch-all page, at the top or nested in another page', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => (new URL(input).pathname === '/jsonapi' ? json({ links: { self: { href: 'https://nested.test/jsonapi' } } }, 200, { 'content-language': 'en' }) : json({}, 404))))
+    const warned: string[] = []
+    const { consola } = await import('consola')
+    consola.mockTypes((type) => (type === 'warn' ? (...args: unknown[]) => { warned.push(args.join(' ')) } : () => {}) as never)
+    const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/prebundle/router'), ready: true, overrides: { druxt: { baseUrl: 'https://nested.test', router: { wildcard: true } } } as Record<string, unknown> })
+    try {
+      const top: NuxtPage[] = [{ path: '/writing/:slug(.*)*', file: '/s/pages/writing/[...slug].vue' }]
+      const nested: NuxtPage[] = [{ path: '/writing', file: '/s/pages/writing.vue', children: [{ path: ':slug(.*)*', file: '/s/pages/writing/[...slug].vue' }] }]
+      await nuxt.callHook('pages:extend', top)
+      expect(warned.filter((line) => line.includes('takes every path under /writing'))).toHaveLength(1)
+      await nuxt.callHook('pages:extend', nested)
+      expect(warned.filter((line) => line.includes('takes every path under /writing'))).toHaveLength(2)
+    } finally {
+      await nuxt.close()
+      consola.mockTypes()
+    }
+  }, 120_000)
 })
 
 describe('dropSitePages', () => {
@@ -141,6 +182,13 @@ describe('routerPages', () => {
     expect(routeFor('/frank/article')).toEqual(['druxt-router', undefined])
     expect(routeFor('/de(x)/article')).toEqual(['druxt-router__de', 'de'])
     expect(routeFor('/dex/article')).toEqual(['druxt-router', undefined])
+  })
+
+  it('reads a prefix with a percent-encoded colon, or brackets and a plus, as text too', () => {
+    const { routeFor } = matcher([{ langcode: 'en', prefix: '' }, { langcode: 'fr', prefix: 'fr%3Aca' }, { langcode: 'de', prefix: 'd(e)+' }])
+    for (const path of ['/fr:ca', '/fr:ca/article', '/fr%3Aca/article']) expect(routeFor(path), path).toEqual(['druxt-router__fr', 'fr'])
+    for (const path of ['/d(e)+', '/d(e)+/article']) expect(routeFor(path), path).toEqual(['druxt-router__de', 'de'])
+    for (const path of ['/frank', '/frank/article', '/de/article', '/dee/article']) expect(routeFor(path), path).toEqual(['druxt-router', undefined])
   })
 })
 
@@ -417,6 +465,30 @@ describe('the router module\'s pages default', () => {
     } finally {
       await withPages.close()
       await without.close()
+    }
+  }, 120_000)
+})
+
+// A module that rewrites the pages it receives, such as an i18n module that adds a language prefix to each, works on
+// Druxt's routes or not by its place in the site's `modules`.
+describe('the router module\'s routes, beside a module that rewrites the pages', () => {
+  it('are added after a module listed before it has its pages, and are given to one listed after it', async () => {
+    const received: Record<string, (string | undefined)[]> = {}
+    const other = (name: string) => (_options: unknown, nuxt: Nuxt) => {
+      nuxt.hook('pages:extend', (pages) => { received[name] = pages.map((page) => page.name) })
+    }
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/module-order'),
+      ready: true,
+      overrides: { _prepare: true, modules: [other('before'), '@druxt/router', other('after')], druxt: { baseUrl: 'https://drupal.test', router: { wildcard: true, pages: true } } } as Record<string, unknown>,
+    })
+    try {
+      await nuxt.callHook('pages:extend', [{ name: 'about', path: '/about', file: '/s/pages/about.vue' }])
+      expect(received.before).toContain('about')
+      expect(received.before).not.toContain('druxt-router')
+      expect(received.after).toEqual(expect.arrayContaining(['about', 'druxt-router']))
+    } finally {
+      await nuxt.close()
     }
   }, 120_000)
 })

@@ -19,8 +19,9 @@ const loads = (store: object): Map<string, Promise<Schema | undefined>> => {
 /**
  * The druxtSchema Pinia store, ported from 1.x's Vuex module.
  *
- * It keeps Druxt schemas in `schemas`, and `get` loads them. They are keyed by the URL prefix of their language,
- * which is empty for the default language, and then by schema id.
+ * It keeps Druxt schemas in `schemas`, and `get` loads them. They are keyed by the URL prefix of their language, and
+ * then by schema id. The prefix is empty for the language served with none, which is the default language on most
+ * sites.
  *
  * @example @lang ts
  * import { useDruxtSchemaStore } from '@druxt/schema/runtime'
@@ -29,7 +30,7 @@ const loads = (store: object): Map<string, Promise<Schema | undefined>> => {
  */
 export const useDruxtSchemaStore = defineStore('druxtSchema', {
   state: () => ({
-    /** The loaded schemas, by the URL prefix of their language and then by id. The default language's is empty. */
+    /** The loaded schemas, by the URL prefix of their language and then by id. A language served with none is at ''. */
     schemas: {} as Record<string, Record<string, Schema>>,
   }),
 

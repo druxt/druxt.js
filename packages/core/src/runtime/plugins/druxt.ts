@@ -141,7 +141,7 @@ export default defineNuxtPlugin({
 
     if (import.meta.server) {
       const event = useRequestEvent()
-      // The visitor's headers the site forwards, `Accept-Language` by default, go with each of this render's requests.
+      // The visitor's headers the site forwards, none by default, go with each of this render's requests.
       // A prerendered page is served to every visitor, so it forwards none.
       // `NUXT_DRUXT_FORWARD_HEADERS` can set the list at runtime, as a string. A value that cannot be read warns once.
       const forwarded = runtimeForwardHeaderNames((config.druxt as Partial<DruxtPrivateConfig> | undefined)?.forwardHeaders, warnForwardHeaders)
@@ -173,8 +173,9 @@ export default defineNuxtPlugin({
       // as it was rendered, and shows the user once Drupal has answered.
       void readSignedInUser(druxt.auth, useState<UserInfo | null>('druxt-auth-user', () => null))
 
-      // A page of the site's own at the callback path finishes the sign-in too, as with druxt-auth 0.x. Druxt's own
-      // callback page does it itself. A failure is the developer's to read: the page is the site's to write.
+      // A page of the site's own at the callback path finishes the sign-in too, as with druxt-auth 0.x. A
+      // sign-in Drupal refused ends there, with the Drupal session it opened. Druxt's own callback page does it
+      // itself. A failure is the developer's to read: the page is the site's to write.
       const router = useRouter()
       nuxtApp.hook('app:mounted', async () => {
         const callback = (druxt.options.auth as { callback?: string } | undefined)?.callback
