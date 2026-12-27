@@ -1339,6 +1339,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@druxt/breadcrumb@workspace:packages/breadcrumb":
+  version: 0.0.0-use.local
+  resolution: "@druxt/breadcrumb@workspace:packages/breadcrumb"
+  dependencies:
+    "@druxt/core": "workspace:^"
+    "@druxt/menu": "workspace:^"
+    "@druxt/router": "workspace:^"
+    "@nuxt/kit": "npm:^4.4.4"
+  peerDependencies:
+    "@druxt/menu": "workspace:^"
+    nuxt: ^4.4.4
+  peerDependenciesMeta:
+    "@druxt/menu":
+      optional: true
+  languageName: unknown
+  linkType: soft
+
 "@druxt/client@workspace:^, @druxt/client@workspace:packages/client":
   version: 0.0.0-use.local
   resolution: "@druxt/client@workspace:packages/client"
@@ -1414,7 +1431,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@druxt/menu@workspace:packages/menu":
+"@druxt/menu@workspace:^, @druxt/menu@workspace:packages/menu":
   version: 0.0.0-use.local
   resolution: "@druxt/menu@workspace:packages/menu"
   dependencies:
