@@ -1,7 +1,10 @@
 // cspell:ignore jsonapix (a path that only starts like a proxied one)
 import { PassThrough } from 'node:stream'
-import { ServerResponse } from 'node:http'
-import { createApp, createEvent, createRouter, toWebHandler } from 'h3'
+import { ServerResponse, createServer } from 'node:http'
+import type { Server } from 'node:http'
+import { connect } from 'node:net'
+import type { AddressInfo } from 'node:net'
+import { createApp, createEvent, createRouter, eventHandler, toNodeListener, toWebHandler } from 'h3'
 import type { EventHandler } from 'h3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -22,6 +25,12 @@ const serve = async (route: string, file: string) => {
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+
+/** Starts a server on a free port, and resolves to the port. */
+const listen = async (server: Server): Promise<number> => {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return (server.address() as AddressInfo).port
+}
 
 /**
  * The proxy for one language prefix, mounted as a build mounts it: the prefix as the site writes it and as a request
@@ -104,6 +113,34 @@ describe('the proxy route', () => {
     runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test' } }, druxt: {} }
     const handle = await serve('/jsonapi/**', '../../packages/core/src/runtime/server/routes/proxy')
     expect((await handle(new Request('http://site.test/jsonapi/..%2fuser/login'))).status).toBe(400)
+  })
+
+  // fetch takes a `#` out of a URL before it sends one, so the request's own line is written to the socket here.
+  it('asks Drupal for no path outside the proxied routes when the request line has a raw #', async () => {
+    const asked: string[] = []
+    const drupal = createServer((req, res) => {
+      asked.push(req.url!)
+      res.end('{}')
+    })
+    runtime.config = { public: { druxt: { baseUrl: `http://127.0.0.1:${await listen(drupal)}` } }, druxt: {} }
+    const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+    const site = createServer(toNodeListener(createApp({ onError: () => {} }).use(createRouter().use('/jsonapi/**', handler))))
+    const port = await listen(site)
+    const ask = (target: string) => new Promise<string>((resolve) => {
+      let answer = ''
+      const socket = connect(port, '127.0.0.1', () => socket.write(`GET ${target} HTTP/1.1\r\nHost: site.test\r\nConnection: close\r\n\r\n`))
+      socket.on('data', (data) => { answer += data }).on('close', () => resolve(answer.split(' ')[1]!))
+    })
+    try {
+      expect(await ask('/jsonapi/../admin')).toBe('400')
+      expect(await ask('/jsonapi/../admin#x/../jsonapi/node/page')).toBe('400')
+      expect(asked).toEqual([])
+      expect(await ask('/jsonapi/node/page?page[limit]=1')).toBe('200')
+      expect(asked).toEqual(['/jsonapi/node/page?page[limit]=1'])
+    } finally {
+      site.close()
+      drupal.close()
+    }
   })
 
   // The browser writes its own Cookie header: one that does not decode is no token, never an error.
@@ -303,6 +340,39 @@ describe('the proxy route', () => {
 
   // With `auth.credentials`, the visitor takes Drupal's authorize step on the site, with the Drupal session the site's
   // server opened. Drupal reads that session's cookie. A token there would be read in its place.
+  // The status and the headers have gone by then, so the connection says that the body is not whole.
+  it('closes the browser\'s connection when Drupal\'s body stops after its first chunk, and answers an error before it', async () => {
+    const later = () => new Promise((resolve) => setTimeout(resolve, 20))
+    const failing = (chunks: number) => new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (chunks-- > 0) return controller.enqueue(new TextEncoder().encode('first'))
+        await later()
+        controller.error(new Error('Drupal went away'))
+      },
+    }, { highWaterMark: 0 })
+    /** The same body as an async iterable alone, as a fetch other than the platform's can give it. */
+    const iterated = async function* (chunks: number) {
+      while (chunks-- > 0) yield new TextEncoder().encode('first')
+      await later()
+      throw new Error('Drupal went away')
+    }
+    const { sendProxyBody } = await import('../../packages/core/src/runtime/server/utils/proxy')
+    for (const body of [failing, iterated]) {
+      const site = createServer(toNodeListener(createApp({ onError: () => {} }).use(eventHandler((event) => sendProxyBody(event.node.res, body(Number(event.path.slice(1))) as never)))))
+      const origin = `http://127.0.0.1:${await listen(site)}`
+      try {
+        const cut = await fetch(`${origin}/1`, { signal: AbortSignal.timeout(2000) })
+        expect(cut.status).toBe(200)
+        await expect(cut.text()).rejects.toThrow(TypeError)
+        const none = await fetch(`${origin}/0`, { signal: AbortSignal.timeout(2000) })
+        expect(none.status).toBe(500)
+      } finally {
+        site.closeAllConnections()
+        site.close()
+      }
+    }
+  })
+
   it('passes Drupal\'s authorize step on with Drupal\'s session cookie and no access token, and its redirect back to the site as it is', async () => {
     proxied.splice(0, proxied.length, '/oauth/authorize', '/jsonapi/**')
     try {

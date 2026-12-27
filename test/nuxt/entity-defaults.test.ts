@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { createSSRApp, defineComponent, h } from 'vue'
@@ -15,6 +15,7 @@ import DruxtFieldComponent from '../../packages/entity/src/runtime/components/Dr
 import { BASE_URL, drupal, index, individual } from '../unit/fake-drupal'
 import type { FakeResource } from '../unit/fake-drupal'
 import { useDruxtEntity } from '../../packages/entity/src/runtime/composables'
+import { headingDisplays } from '../../packages/entity/src/runtime/utils/headings'
 import { druxtEntityProps } from '../../packages/entity/src/runtime/props'
 import { matchAnyPath, settle } from './helpers'
 
@@ -334,6 +335,74 @@ describe('heading ids across the route entity\'s subtree', () => {
     await settle(() => expect(wrapper.findAll('.druxt-field__item--text')).toHaveLength(3))
     expect(ids(wrapper)).toEqual(['intro', 'method', 'tips', 'method-1', 'intro-1'])
     await settle(() => expect(seen.at(-1)).toEqual(TREE))
+  })
+
+  /** The route's page with a wrapper that records its headings, and the ids it renders. */
+  const mountRoutePage = async () => {
+    useDruxtRouterStore().route = { props: { type: 'node--page', uuid: PAGE } }
+    const seen: Array<Array<{ id: string, text: string }>> = []
+    const Wrapper = defineComponent({
+      props: druxtEntityProps,
+      setup(props, { slots }) {
+        const { headings } = useDruxtEntity(props)
+        return () => {
+          seen.push(headings.value as never)
+          return h('article', slots.default?.())
+        }
+      },
+    })
+    const Entity = defineComponent({ ...DruxtEntityComponent, components: { DruxtEntityNodePageDefaultView: Wrapper } }) as Component
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(Entity, { type: 'node--page', uuid: PAGE })]) }))
+    await settle(() => expect(wrapper.findAll('.druxt-field__item--text')).toHaveLength(3))
+    return { wrapper, listed: () => seen.at(-1)!.map((heading) => heading.id) }
+  }
+
+  // An editor puts another paragraph in place of one. It may be in the store already, or be read as it renders.
+  it.each([['is in the store', true], ['is read afterwards', false]])('lists the headings of a paragraph that takes another\'s place, when it %s', async (_when, stored) => {
+    const THIRD = 'f2f2f2f2-0000-4000-8000-000000000008'
+    const third = section(THIRD, '<h2>Storage</h2><h2>Method</h2>')
+    const base = globalThis.fetch
+    const answer = drupal({ 'GET /jsonapi': index('', ['node--page', 'paragraph--text']), [`GET /jsonapi/paragraph/text/${THIRD}`]: individual(third) }).fetch
+    vi.stubGlobal('fetch', ((input: string, init?: RequestInit) => (String(input).includes(THIRD) ? answer : base)(input as never, init as never)) as typeof fetch)
+    const { wrapper, listed } = await mountRoutePage()
+    expect(listed()).toEqual(['intro', 'method', 'tips', 'method-1', 'intro-1'])
+    const store = useDruxtStore()
+    const bare = ({ links: _links, ...resource }: FakeResource) => resource
+    if (stored) store.addResource({ resource: { data: bare(third) as never } })
+    store.addResource({ resource: { data: { ...bare(page), relationships: { field_sections: { data: [{ type: 'paragraph--text', id: THIRD }, { type: 'paragraph--text', id: SECOND_SECTION }] } } } as never } })
+    await settle(() => expect(listed()).toEqual(['intro', 'storage', 'method', 'method-1', 'intro-1']))
+    await settle(() => expect(ids(wrapper)).toEqual(['intro', 'storage', 'method', 'method-1', 'intro-1']))
+  })
+
+  // A prerendered page's payload has no store. Each state has its own copy of what it renders instead.
+  it('lists the paragraphs\' headings on a prerendered page, whose payload has no store', async () => {
+    const first = await mountRoutePage()
+    first.wrapper.unmount()
+    const schemas = { ...useDruxtSchemaStore().schemas[''] } as Record<string, Schema>
+    type State = { entity: { type: string, id: string }, display: { id: string }, headings: { entries: Array<{ schema: string }> } | null }
+    const data = Object.fromEntries(Object.entries(useNuxtApp().payload.data).flatMap(([key, value]) => {
+      const state = (value as { state?: State } | undefined)?.state
+      if (!state?.entity?.id) return []
+      const included = state.entity.id === PAGE ? sections.map(({ links: _links, ...item }) => item) : []
+      const resource = useDruxtStore().peekResource({ type: state.entity.type, id: state.entity.id })!
+      return [[key, { ...value as object, state: {
+        ...state,
+        entity: { ...state.entity, copy: { ...resource, included } },
+        display: { ...state.display, copy: schemas[state.display.id] },
+        headings: state.headings && { ...state.headings, displays: headingDisplays(state.headings.entries as never, (id) => schemas[id]) },
+      } }]]
+    }))
+    expect(Object.keys(data)).toHaveLength(3)
+    clearNuxtData()
+    useDruxtStore().clearCache()
+    useDruxtSchemaStore().flushSchemas()
+    Object.assign(useNuxtApp().static.data, data)
+    onTestFinished(() => {
+      for (const key of Object.keys(data)) delete useNuxtApp().static.data[key]
+    })
+    const { wrapper, listed } = await mountRoutePage()
+    expect(listed()).toEqual(['intro', 'method', 'tips', 'method-1', 'intro-1'])
+    expect(ids(wrapper)).toEqual(['intro', 'method', 'tips', 'method-1', 'intro-1'])
   })
 
   it('renders the same ids on the server and in the browser, from the order the payload keeps', async () => {

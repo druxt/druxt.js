@@ -58,10 +58,13 @@ describe('@druxt/schema', () => {
     const wrapper = await mountSuspended(defineComponent({
       setup() {
         const { schema } = useDruxtSchema({ resourceType: 'node--article', langcode: 'es' })
-        return () => h('p', schema.value ? 'loaded' : 'none')
+        // A `prefix` of null is none given, as a component's unset prop can hold.
+        const { schema: teaser } = useDruxtSchema({ resourceType: 'node--article', mode: 'teaser', langcode: 'es', prefix: null })
+        return () => h('p', schema.value && teaser.value ? 'loaded' : 'none')
       },
     }))
     try {
+      await settle(() => expect(useNuxtApp().$druxtSchema.import).toHaveBeenCalledWith('node--article--teaser--view', 'spanish'))
       await settle(() => expect(wrapper.text()).toBe('loaded'))
       expect(useNuxtApp().$druxtSchema.import).toHaveBeenCalledWith('node--article--default--view', 'spanish')
       expect(useDruxtSchemaStore().schemas.spanish?.['node--article--default--view']).toEqual(schema)
@@ -122,6 +125,30 @@ describe('@druxt/schema', () => {
     spy.mockRejectedValueOnce(new Error('offline'))
     await expect(refresh()).rejects.toThrow('offline')
     await settle(() => expect(wrapper.text()).toBe('summary false'))
+  })
+
+  it('refresh() keeps the schema it loaded when the first load, from before a cache clear, fails after it', async () => {
+    let fail: (reason: Error) => void = () => {}
+    const spy = vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    useDruxtSchemaStore().flushSchemas()
+    let refresh: () => Promise<void> = async () => {}
+    // As a component that renders while its schema loads does, the setup does not wait for it.
+    const wrapper = await mountSuspended(defineComponent({
+      setup() {
+        const loaded = useDruxtSchema({ resourceType: 'node--late' })
+        refresh = loaded.refresh
+        return () => h('p', loaded.schema.value ? 'schema' : 'none')
+      },
+    }))
+    await settle(() => expect(spy).toHaveBeenCalledTimes(1))
+    useDruxtSchemaStore().flushSchemas()
+    spy.mockResolvedValue(schema as never)
+    await refresh()
+    await settle(() => expect(wrapper.text()).toBe('schema'))
+    fail(new Error('offline'))
+    await settle()
+    await settle()
+    expect(wrapper.text()).toBe('schema')
   })
 
   // The reload's own answer is what the page shows. A second import could bring the removed display back.

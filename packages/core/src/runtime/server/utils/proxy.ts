@@ -69,6 +69,14 @@ export const isDruxtRoute = (path: string): boolean => {
 }
 
 /**
+ * Whether a path holds a character that the URL parser reads as its own, so fetch would ask for another path.
+ *
+ * It ends the path at a `#`, takes out a tab or a line break anywhere, and takes a space or a control character off the
+ * end. A browser percent-encodes each of them, or never sends it, so only a request written by hand has one.
+ */
+const rereadByUrl = (path: string): boolean => /[#\t\n\r]/.test(path) || path.charCodeAt(path.length - 1) <= 0x20
+
+/**
  * Where the proxy sends a request.
  *
  * It is the same path and query on Drupal's base URL. That holds when the path is one of the proxied routes and is
@@ -81,6 +89,9 @@ export const isDruxtRoute = (path: string): boolean => {
  * `/jsonapi/%2e%2e/user/login` is not below `/jsonapi`, and a leading `//` is a path, never a host. Nitro's proxy
  * route rules did the same.
  *
+ * A path with a raw `#`, tab or line break, or a space at its end, is never proxied. fetch would ask for another path
+ * than the one compared.
+ *
  * @param path - The request's path and query.
  * @param baseUrl - Drupal's base URL, read at request time.
  * @param routes - The proxied routes.
@@ -91,6 +102,7 @@ export const isDruxtRoute = (path: string): boolean => {
  * // 'https://drupal.test/jsonapi/node/page?page[limit]=1'
  */
 export const proxyTarget = (path: string, baseUrl: string, routes: readonly string[]): string | undefined => {
+  if (rereadByUrl(path)) return undefined
   const pathname = resolvedPath(path)
   if (pathname === undefined || inDruxtRoutes(pathname)) return undefined
   const matched = routes.some((route) => {
@@ -349,8 +361,10 @@ export const proxyCookie = (cookie: string, backend: string, site: string, baseP
 /** The part of Node's response that a body is written through. */
 export interface ProxyBodyResponse {
   destroyed: boolean
+  headersSent: boolean
   write: (chunk: Uint8Array) => boolean
   end: () => unknown
+  destroy: () => unknown
   once: (name: 'drain' | 'close', listener: () => void) => unknown
   off: (name: 'drain' | 'close', listener: () => void) => unknown
 }
@@ -366,19 +380,8 @@ const drained = (res: ProxyBodyResponse) => new Promise<void>((resolve) => {
   res.once('close', done)
 })
 
-/**
- * Writes Drupal's response body to the browser, no faster than the browser takes it, and ends the response.
- *
- * When a write says the response's buffer is full, the next chunk is not read until it has drained. So a large file
- * from a fast Drupal is not queued in memory for a slow browser. h3's `sendProxy()` writes every chunk at once.
- *
- * When the browser goes away, the rest of the body is not read, and Drupal's response is cancelled, even while a
- * read waits for Drupal's next chunk.
- *
- * @param res - Node's response. Its status and headers are already set.
- * @param body - Drupal's response body, if it has one.
- */
-export const sendProxyBody = async (res: ProxyBodyResponse, body?: AsyncIterable<Uint8Array> | null): Promise<void> => {
+/** Writes a body through the response, each chunk once the browser has taken the last. It does not end the response. */
+const writeBody = async (res: ProxyBodyResponse, body?: AsyncIterable<Uint8Array> | null): Promise<void> => {
   const stream = body as (AsyncIterable<Uint8Array> & { getReader?: () => ReadableStreamDefaultReader<Uint8Array> }) | null | undefined
   if (typeof stream?.getReader === 'function') {
     // A read can wait on Drupal for as long as Drupal pauses. Cancelling the reader when the browser goes away ends
@@ -397,12 +400,37 @@ export const sendProxyBody = async (res: ProxyBodyResponse, body?: AsyncIterable
     finally {
       res.off('close', cancel)
     }
-    res.end()
     return
   }
   for await (const chunk of body || []) {
     if (res.destroyed) break
     if (!res.write(chunk)) await drained(res)
+  }
+}
+
+/**
+ * Writes Drupal's response body to the browser, no faster than the browser takes it, and ends the response.
+ *
+ * When a write says the response's buffer is full, the next chunk is not read until it has drained. So a large file
+ * from a fast Drupal is not queued in memory for a slow browser. h3's `sendProxy()` writes every chunk at once.
+ *
+ * When the browser goes away, the rest of the body is not read, and Drupal's response is cancelled, even while a
+ * read waits for Drupal's next chunk.
+ *
+ * When Drupal's body stops part way, the browser's connection is closed. The status has been sent by then, so that is
+ * what tells the browser that the body is not whole.
+ *
+ * @param res - Node's response. Its status and headers are already set.
+ * @param body - Drupal's response body, if it has one.
+ * @throws The body's error, when nothing has been sent yet. The server then answers with an error page.
+ */
+export const sendProxyBody = async (res: ProxyBodyResponse, body?: AsyncIterable<Uint8Array> | null): Promise<void> => {
+  try {
+    await writeBody(res, body)
+  } catch (error) {
+    if (!res.headersSent) throw error
+    res.destroy()
+    return
   }
   res.end()
 }
@@ -418,14 +446,18 @@ const NO_TOKEN_ROUTES = ['/oauth/token', '/oauth/authorize', '/user/login', '/us
  *
  * A token request has no user's token. Drupal's authorize step reads Drupal's own session cookie: a token there
  * would have Drupal read the request as the token's, and a token Drupal no longer takes would refuse the sign-in.
- * Drupal's login, logout, password and CSRF token routes are about that same session, and take the cookie alone.
+ * Drupal's login, logout, password and CSRF token routes are about that same session, and take the cookie alone. So
+ * does a path below one, such as `/user/logout/confirm`. A path that only starts like one is any other path.
  *
  * @param path - The request's path and query.
  *
  * @example @lang ts
  * takesNoToken('/oauth/authorize?response_type=code') // true
  */
-export const takesNoToken = (path: string): boolean => NO_TOKEN_ROUTES.some((route) => path.startsWith(route))
+export const takesNoToken = (path: string): boolean => {
+  const pathname = path.split('?')[0]!
+  return NO_TOKEN_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`))
+}
 
 /** The prefix of the cookies Druxt keeps a session in. Only the site reads them. */
 const SESSION_COOKIE = /^druxt\.auth\./
@@ -450,7 +482,8 @@ const isDrupalSessionCookie = (name: string, sessionCookie?: string): boolean =>
  * - The site's other cookies never reach Drupal, such as nuxt-auth-utils' `nuxt-session`, unless that pattern
  *   matches them. Druxt's session cookies, which are the site's, never do.
  * - No `Cookie` header goes when no cookie is Drupal's.
- * - None goes with a request sent with `X-Druxt-Auth: none`. Drupal then answers it as an anonymous visitor's.
+ * - None goes with a request sent with `X-Druxt-Auth: none`. Drupal then answers it as an anonymous visitor's, unless
+ *   the request has an `Authorization` header of its own, which is passed on.
  *
  * The access token:
  *
@@ -475,7 +508,8 @@ const isDrupalSessionCookie = (name: string, sessionCookie?: string): boolean =>
  */
 export const sessionHeaders = (headers: Record<string, string>, session: boolean, sessionCookie?: string): Record<string, string> => {
   const { cookie, 'x-druxt-auth': ask, ...rest } = headers
-  // The request is meant to be anonymous. Drupal's session cookie would sign it in as the token would.
+  // The request asks for none of the session's credentials. Drupal's session cookie would sign it in as the token
+  // would. An `Authorization` header is the request's own, and stays.
   if (ask === 'none') return rest
   let token: string | undefined
   const kept = (cookie || '').split(';').map((part) => part.trim()).filter((part) => {
@@ -525,22 +559,25 @@ export const sessionHeaders = (headers: Record<string, string>, session: boolean
  */
 export const writtenResource = (path: string, endpoint: string): ((url: string) => boolean) | undefined => {
   const pathname = resolvedPath(path) ?? ''
-  const at = pathname.indexOf(`${endpoint}/`)
+  // The endpoint is as the site wrote it, such as `/français`. The path is as a URL writes it, so the endpoint is too.
+  const base = resolvedPath(endpoint) ?? endpoint
+  const at = pathname.indexOf(`${base}/`)
   if (at < 0) return undefined
-  const [entity, bundle, id] = pathname.slice(at + endpoint.length + 1).split('/')
+  const [entity, bundle, id] = pathname.slice(at + base.length + 1).split('/')
   if (!entity || !bundle) return undefined
-  const collection = `${endpoint}/${entity}/${bundle}`
+  const collection = `${base}/${entity}/${bundle}`
   return (url) => {
     // The kept URL's path as a URL resolves it, which is how Drupal read it. A dot segment in it names nothing.
     let stored: string
     try {
-      stored = new URL(url, 'http://druxt.invalid').pathname
+      const { pathname: kept } = new URL(url, 'http://druxt.invalid')
+      stored = resolvedPath(kept) ?? kept
     } catch {
       stored = url.split(/[?#]/)[0] || ''
     }
     // A Views result names no entity, so any write may change any listing. Every Views result goes, and so does
     // every route lookup.
-    if (stored.includes('/router/translate-path') || stored.includes(`${endpoint}/views/`)) return true
+    if (stored.includes('/router/translate-path') || stored.includes(`${base}/views/`)) return true
     if (id && url.includes(id)) return true
     // A response read with an include may hold the written resource in its `included`, which no URL names.
     if (id && new URLSearchParams((url.split('#')[0] || '').split('?')[1] || '').has('include')) return true

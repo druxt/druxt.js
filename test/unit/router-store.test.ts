@@ -57,6 +57,19 @@ describe('useDruxtRouterStore()', () => {
     expect(store.route).toEqual({ label: 'B' })
   })
 
+  it('addRoute() and setRoute() leave the state alone for a payload with no path or no route', () => {
+    const store = useDruxtRouterStore()
+    store.addRoute({})
+    store.addRoute({ path: '/a' })
+    store.addRoute({ route: { label: 'A' } })
+    expect(store.routes).toEqual({})
+    store.setRoute()
+    store.setRoute({})
+    store.setRoute({ path: '/a' })
+    store.setRoute({ route: { label: 'A' } })
+    expect(store.route).toEqual({})
+  })
+
   it('get() sets the active route and redirect, or returns the error', async () => {
     const store = useDruxtRouterStore()
     getRedirect.mockReturnValueOnce({ to: '/elsewhere', status: 302 })

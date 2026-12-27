@@ -355,6 +355,29 @@ describe('DruxtField, standalone', () => {
     expect(seen[0]!.label.value).toEqual({ text: 'Name', position: 'above' })
   })
 
+  // The built-in labels are English, so an entity in another language shows none, standalone as in its entity.
+  it('shows no built-in English label for an entity in another language', async () => {
+    site({ [`GET /jsonapi/user/user/${USER_UUID}`]: individual({ ...userResource, attributes: { ...userResource.attributes, langcode: 'es' } }) })
+    const named = { type: 'user--user', uuid: USER_UUID, field: 'name', mode: 'account' }
+    const component = await mountSuspended(Field(), { props: named })
+    await settle(() => expect(component.text()).toContain('druxt'))
+    expect(component.find('.druxt-field__label').exists()).toBe(false)
+    const seen: Array<ReturnType<typeof useDruxtField>> = []
+    clearNuxtData()
+    useDruxtStore().clearCache()
+    calls.length = 0
+    const wrapper = await mountSuspended(defineComponent({
+      setup() {
+        const result = useDruxtField(named)
+        seen.push(result)
+        return () => h('p', result.items.value.join())
+      },
+    }))
+    await settle(() => expect(wrapper.find('p').text()).toBe('druxt'))
+    expect(seen[0]!.label.value).toEqual({ position: 'hidden' })
+    expect(param(resourceCalls()[0]!, 'fields[user--user]')).toBe('name,langcode')
+  })
+
   it('gives useDruxtField() the errors it was given for a named entity\'s field', async () => {
     const errors = [{ status: '422', detail: 'body: This value should not be null.', source: { pointer: '/data/attributes/body' } }]
     const seen: Array<ReturnType<typeof useDruxtField>> = []

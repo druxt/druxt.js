@@ -294,6 +294,21 @@ export async function headingSubtree(root: Walked, schema: Pick<Schema, 'fields'
 }
 
 /**
+ * Gets the displays that a subtree's nested entities render in, by schema id.
+ *
+ * A prerendered page keeps them beside its heading plan, because its payload has no schema store.
+ *
+ * @param entries - The subtree's entities, as `headingSubtree()` lists them.
+ * @param read - Reads a loaded display by its schema id.
+ */
+export function headingDisplays<T>(entries: DruxtHeadingEntry[], read: (id: string) => T | undefined): Record<string, T> {
+  return Object.fromEntries([...new Set(entries.map((entry) => entry.schema))].flatMap((id) => {
+    const display = id ? read(id) : undefined
+    return display ? [[id, display]] : []
+  }))
+}
+
+/**
  * What `treeHeadings()` gives: the subtree's headings in order, each text item's HTML with its ids by entity and
  * field, and the prefix.
  */
