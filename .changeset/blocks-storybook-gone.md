@@ -1,0 +1,5 @@
+---
+'@druxt/blocks': major
+---
+
+feat(#982)!: the Storybook integration is gone.

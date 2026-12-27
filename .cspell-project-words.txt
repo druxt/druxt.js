@@ -96,6 +96,7 @@ freetype
 frontends
 frontpage
 fullpath
+fácil
 getentity
 getresource
 getresources
@@ -250,6 +251,7 @@ stubber
 summarise
 swipeable
 symfony
+súper
 tailwindcss
 tbachert
 testid
@@ -282,6 +284,7 @@ unthemed
 urandom
 usedruxtclient
 Valeryan
+vegetariana
 vetur
 vfox
 vite
