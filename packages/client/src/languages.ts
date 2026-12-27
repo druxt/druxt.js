@@ -194,7 +194,11 @@ export const pathPrefix = (path: string, prefixes?: Record<string, string>): str
  */
 export const servedLangcode = (path: string, options: DruxtLanguageOptions): string | undefined => {
   if (!options.prefixes) return undefined
-  const langcode = langcodeOf(pathPrefix(path, options.prefixes), options)
+  const prefix = pathPrefix(path, options.prefixes)
+  // A default langcode the map lacks is its own prefix, so a path under it is in the default language.
+  if (!prefix && options.defaultLangcode && ownValue(options.prefixes, options.defaultLangcode) === undefined
+    && samePrefix(firstSegment(path).segment, options.defaultLangcode)) return undefined
+  const langcode = langcodeOf(prefix, options)
   if (!langcode) return undefined
   return samePrefix(prefixOf(langcode, options), prefixOf(undefined, options)) ? undefined : langcode
 }

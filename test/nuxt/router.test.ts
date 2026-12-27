@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h, ref, useModel } from 'vue'
+import { defineAsyncComponent, defineComponent, h, ref, useModel } from 'vue'
 import type { Component, Ref } from 'vue'
 import { injectHead, useHead, useNuxtApp, useRequestURL, useRouter, useRuntimeConfig, useState } from '#imports'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
@@ -26,7 +26,7 @@ const canonicalHref = () => headInput().flatMap((i) => i.link || []).find((l) =>
 const candidates = () => [...missingWrappers.values()].find((e) => e.component === 'DruxtRouter')?.options
 
 // The store outlives each test, so each starts with no cached routes.
-const site = () => {
+const site = (routes: Parameters<typeof drupal>[0] = {}) => {
   useDruxtRouterStore().flushRoutes()
   vi.stubGlobal('fetch', drupal({
     'GET /jsonapi': index(),
@@ -35,6 +35,7 @@ const site = () => {
     'GET /router/translate-path?path=/es/receta': translatePath(recetaRoute),
     'GET /es/jsonapi': index('/es'),
     'GET /router/translate-path?path=/missing': translatePath({ message: 'Unable to resolve path /missing.', details: 'None of the available methods were able to find a match for this path.' }, 404),
+    ...routes,
   }).fetch)
 }
 
@@ -335,6 +336,20 @@ describe('DruxtRouter', () => {
     await settle(() => expect(lookups()).toBe(first + 1))
   })
 
+  // The error is the read's own. Reading again would ask for the same wrapper, and fail the same way.
+  it('reads its route once when its wrapper fails to load', async () => {
+    site()
+    const fetch = vi.fn(globalThis.fetch)
+    vi.stubGlobal('fetch', fetch)
+    const load = vi.fn(() => Promise.reject(new Error('The wrapper failed to load.')))
+    const Router = defineComponent({ ...DruxtRouterComponent, components: { DruxtRouterEntity: defineAsyncComponent(load) } }) as Component
+    await mountSuspended(defineComponent({ setup: () => () => h(Router, { path: '/node/1' }) }))
+    await settle(() => expect(load).toHaveBeenCalled())
+    await settle()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(fetch.mock.calls.filter(([input]) => String(input).includes('translate-path'))).toHaveLength(1)
+  })
+
   // A lookup takes time, and the store or the path can change before Drupal answers.
   describe('while a lookup is out', () => {
     // A Drupal that numbers its answers for the recipe's path, so a test can tell which answer is on the page.
@@ -567,6 +582,15 @@ describe('DruxtRouter', () => {
     await useRouter().push('/')
     await mountSuspended(DruxtRouter, { props: { path: '/' } })
     await settle(() => expect(headInput().some((i) => i.title === 'Home')).toBe(true))
+  })
+
+  // A template writes a path as text, and the address bar has it percent-encoded.
+  it('is the page\'s own router for its path in another spelling', async () => {
+    site({ 'GET /router/translate-path?path=/caf%25C3%25A9': translatePath({ ...recipeRoute, resolved: `${BASE_URL}/caf%C3%A9`, entity: { ...recipeRoute.entity, canonical: `${BASE_URL}/caf%C3%A9` } }) })
+    const store = useDruxtRouterStore()
+    await mountSuspended(DruxtRouter, { route: '/caf%C3%A9', props: { path: '/café' } })
+    await settle(() => expect(store.route.label).toBe(recipeRoute.label))
+    await settle(() => expect(canonicalHref()).toBe(`${useRequestURL().origin}/caf%C3%A9`))
   })
 
   it('holds siteUrl in the public config, empty by default, so the environment can set it', () => {

@@ -145,7 +145,8 @@ export default defineNuxtModule({
           const languageOptions = read.length ? { prefixes: Object.fromEntries(read.map((language) => [language.langcode, language.prefix])), defaultLangcode: defaultLangcode || '' } : {}
           // The client reads as the build user when build credentials are set, so restricted displays are read.
           const druxtClient = await createBuildClient({ ...options, ...languageOptions })
-          const druxtSchema = new DruxtSchema(options.baseUrl, { ...options, druxtClient })
+          // The generator reads with that client, so it gets none of the site's visitor sign-in options.
+          const druxtSchema = new DruxtSchema(options.baseUrl, { ...options, auth: undefined, druxtClient })
           const auth = buildAuth(options)
           const { schemas, excluded } = await druxtSchema.get().catch((error: Error) => {
             // The message keeps Drupal's list of required permissions. The hint names the credentials or the scope.
@@ -166,12 +167,14 @@ export default defineNuxtModule({
           // with one is built as the default language is.
           //
           // A language served with no prefix that is not the default, as when `druxt.defaultLangcode` chooses a language
-          // under a prefix, is kept under the empty prefix, with its chunks in a folder of their own. Its generator is
-          // given the langcode, which the client reads unprefixed.
+          // under a prefix, is kept under the empty prefix, with its chunks in a folder of their own.
+          //
+          // A generator is given the langcode, which the client reads under the language's prefix, the empty one
+          // included. A prefix can be another language's langcode, and the client would read that language for it.
           const localized: Record<string, string[]> = {}
           const others = read.filter((language) => language.langcode !== defaultLangcode && (language.prefix ? isMapKey(language.prefix) : true))
           for (const { langcode, prefix } of others.filter((language, index) => language.prefix || others.findIndex((first) => !first.prefix) === index)) {
-            const own = await new DruxtSchema(options.baseUrl, { ...options, druxtClient, prefix: prefix || langcode }).get().catch((error: Error) => {
+            const own = await new DruxtSchema(options.baseUrl, { ...options, auth: undefined, druxtClient, prefix: langcode }).get().catch((error: Error) => {
               logger.warn(`Druxt schemas for ${prefix ? `the language prefix ${prefix}` : `the language ${langcode}, served with no prefix,`} could not be generated, so it uses the default language's: ${error.message}`)
               return undefined
             })

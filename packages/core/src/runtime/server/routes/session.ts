@@ -1,5 +1,5 @@
 import { createError, defineEventHandler, readBody, setResponseStatus } from 'h3'
-import { keepDrupalSession, openDrupalSession } from '../utils/drupalSession'
+import { closeDrupalSession, keepDrupalSession, openDrupalSession } from '../utils/drupalSession'
 import { clearSession, holdsSession, requireSameOrigin, sessionConfig } from '../utils/session'
 
 /**
@@ -18,6 +18,7 @@ import { clearSession, holdsSession, requireSameOrigin, sessionConfig } from '..
  *   `session_in_use`. One the site opened, and the visitor left at the authorize step, is ended first.
  * - A sign-in replaces the session the browser had with the site, so the cookies of one the server holds are
  *   cleared.
+ * - A sign-in with no username or no password answers 400. It ends a Drupal session the site opened before it.
  * - A request from another site answers 403, and Drupal is asked nothing.
  */
 export default defineEventHandler(async (event) => {
@@ -26,6 +27,8 @@ export default defineEventHandler(async (event) => {
   const body = ((await readBody(event)) || {}) as Record<string, unknown>
   if (holdsSession(event)) clearSession(event)
   if (typeof body.username !== 'string' || !body.username || typeof body.password !== 'string' || !body.password) {
+    // Refused here, and a sign-in all the same: the Drupal session the site opened before it ends.
+    await closeDrupalSession(event).catch(() => false)
     throw createError({ statusCode: 400, statusMessage: 'Invalid username or password' })
   }
 

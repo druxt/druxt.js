@@ -272,7 +272,7 @@ The schema route:
 Failures:
 
 - A regeneration that fails, such as while Drupal is unreachable, keeps the schema held before it. The server waits 60 seconds before it tries that schema again.
-- A server that starts with another `baseUrl` than its build, such as a container with `NUXT_PUBLIC_DRUXT_BASE_URL` set, regenerates at start, with a line in the log. With refresh turned off in its settings, it clears nothing at start. While it can't read Drupal, it serves the schemas from the build, which describe the Drupal the build read.
+- A server that starts with another `baseUrl` than its build, such as a container with `NUXT_PUBLIC_DRUXT_BASE_URL` set, clears the schemas at start, with a line in the log. It regenerates each one when a page first needs it. With refresh turned off in its settings, it clears nothing at start. While it can't read Drupal, it serves the schemas from the build, which describe the Drupal the build read.
 - A failure is kept for one schema at a time, 500 of them at most.
 - The server stores each schema with the `baseUrl` it was read from. A server that starts with another `baseUrl` on the same storage reads its own, and never serves one read from the other Drupal.
 

@@ -1,4 +1,4 @@
-import { joinURL, withoutTrailingSlash } from 'ufo'
+import { joinURL, withoutBase, withoutTrailingSlash } from 'ufo'
 import { DRUXT_API_BASE } from '@druxt/core/routes'
 
 /** The prerender manifest that a static build writes: the pages the build generated, and its redirect pages by source. */
@@ -22,10 +22,14 @@ const listed = (path: string): string => withoutTrailingSlash(path) || '/'
  * A host can answer the manifest's URL with JSON of its own, so the two collections and their members are checked. The build lists a
  * page as it was linked, which may be with a trailing slash, and the middleware looks a path up without one.
  *
+ * The build writes a redirect page's target, and lists a page it reached by a link, under the app's base URL. Vue Router
+ * gives and takes a path without it, so it is removed from each.
+ *
  * @param body - The parsed answer.
+ * @param baseURL - The app's base URL.
  * @returns The manifest with each path as `manifestPath()` gives one, or null when the answer is not a manifest.
  */
-const manifestFrom = (body: unknown): DruxtPrerenderManifest | null => {
+const manifestFrom = (body: unknown, baseURL: string): DruxtPrerenderManifest | null => {
   const { routes, redirects } = (body || {}) as Partial<DruxtPrerenderManifest>
   if (!Array.isArray(routes) || !redirects || typeof redirects !== 'object' || Array.isArray(redirects)) return null
 
@@ -34,11 +38,11 @@ const manifestFrom = (body: unknown): DruxtPrerenderManifest | null => {
   if (!routes.every((route) => typeof route === 'string') || !targets.every(([, to]) => typeof to === 'string')) return null
 
   return {
-    routes: routes.map(listed),
+    routes: routes.map((route) => listed(withoutBase(route, baseURL))),
     // A redirect to the same page would be one from a path to itself here, as the middleware looks a target up as it
     // looks up a source: with no trailing slash, and decoded. A target that only adds or removes a slash, or that
     // spells the source percent-encoded, is such a redirect.
-    redirects: Object.fromEntries(targets.map(([from, to]) => [listed(from), to] as const).filter(([from, to]) => manifestPath(to.split(/[?#]/)[0]!) !== from)),
+    redirects: Object.fromEntries(targets.map(([from, to]) => [listed(withoutBase(from, baseURL)), withoutBase(to, baseURL)] as const).filter(([from, to]) => manifestPath(to.split(/[?#]/)[0]!) !== from)),
   }
 }
 
@@ -53,7 +57,7 @@ const manifestFrom = (body: unknown): DruxtPrerenderManifest | null => {
  */
 export const loadPrerenderManifest = (baseURL: string): Promise<DruxtPrerenderManifest | null> => {
   loading ||= globalThis.fetch(joinURL(baseURL, DRUXT_PRERENDER_MANIFEST))
-    .then(async (response) => (response.ok ? manifestFrom(await response.json()) : null))
+    .then(async (response) => (response.ok ? manifestFrom(await response.json(), baseURL) : null))
     .catch(() => null)
     .then((manifest) => {
       if (!manifest) loading = undefined

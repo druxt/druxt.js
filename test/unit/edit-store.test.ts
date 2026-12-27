@@ -374,6 +374,26 @@ describe('useDruxtEditStore()', () => {
     }
   })
 
+  it('sends a draft again when an editor opened it with other save settings while a save of it ran, and not for the same ones', async () => {
+    for (const [options, status] of [[{ destination: 'publish' }, 'idle'], [{ prefix: 'es' }, 'idle'], [{ destination: 'review' }, 'staged']] as const) {
+      const { edits } = setup()
+      const taken = deferred<undefined>()
+      const review = vi.fn(() => taken.promise)
+      const publish = vi.fn(async () => {})
+      edits.addDestination(defineDruxtEditDestination({ name: 'review', save: review }))
+      edits.addDestination(defineDruxtEditDestination({ name: 'publish', save: publish }))
+      const key = edits.open(target, pristine, { destination: 'review' })
+      edits.edit(key, 'title', 'Edited')
+      const first = edits.saveAll()
+      edits.open(target, pristine, options)
+      taken.settle(undefined)
+      expect(await first).toMatchObject([{ ok: true, status: 'staged' }])
+      expect(edits.get(key), JSON.stringify(options)).toMatchObject({ status, dirty: ['title'] })
+      await edits.saveAll()
+      expect([review.mock.calls.length, publish.mock.calls.length], JSON.stringify(options)).toEqual('prefix' in options ? [2, 0] : [1, status === 'idle' ? 1 : 0])
+    }
+  })
+
   it('keeps a staged draft staged when an editor opens it with the same save settings, written another way', async () => {
     const { edits } = setup({ destination: 'review' })
     const save = vi.fn(async () => {})
@@ -780,6 +800,23 @@ describe('useDruxtEditStore().saveAll() and a draft opened again while the batch
     expect((await batch).map((outcome) => [outcome.key, outcome.ok, outcome.skipped])).toEqual([[a, true, undefined], [b, false, 'missing']])
     expect(client.createResource).toHaveBeenCalledTimes(1)
   })
+
+  it('answers skipped: missing for a key it was given that had no draft until an editor opened one meanwhile', async () => {
+    const { edits } = setup()
+    const written = deferred<unknown>()
+    const client = writer((payload) => (payload.id === 'a' ? written.promise : Promise.resolve({ data: { data: payload } })))
+    const a = edits.open({ type: 'node--page', id: 'a' }, { type: 'node--page', id: 'a', attributes: { title: 'A' } })
+    const b = draftKey({ type: 'node--page', id: 'b' })
+    edits.edit(a, 'title', 'A2')
+    const batch = edits.saveAll([a, b], { client })
+    expect(edits.open({ type: 'node--page', id: 'b' }, { type: 'node--page', id: 'b', attributes: { title: 'B' } })).toBe(b)
+    edits.edit(b, 'title', 'Half typed')
+    written.settle({ data: { data: { type: 'node--page', id: 'a', attributes: { title: 'A2' } } } })
+    expect((await batch).map((outcome) => [outcome.key, outcome.ok, outcome.skipped])).toEqual([[a, true, undefined], [b, false, 'missing']])
+    expect(client.createResource).toHaveBeenCalledTimes(1)
+    expect(edits.get(b)).toMatchObject({ dirty: ['title'], status: 'idle' })
+  })
+
   // The control, and what the README says: a draft changed in place while the batch waits is read again at its turn.
   it('sends a draft edited in place while the batch waits, with the edit', async () => {
     const { edits } = setup()

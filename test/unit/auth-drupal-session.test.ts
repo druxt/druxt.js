@@ -214,6 +214,32 @@ describe('POST /api/_druxt/auth/token, with auth.passwordSession', () => {
     expect(visitor.jar.get(LOGOUT_TOKEN)).toBe('logout-2')
   })
 
+  // Drupal's session belongs to the person who signed in before, so a sign-in that is refused here ends it too.
+  it.each([
+    ['no password, with the session held by the server', true, 'editor', ''],
+    ['no user name, with the session held by the server', true, '', 'sesame'],
+    ['no password, with the tokens in the browser', false, 'editor', ''],
+  ])('ends the session it opened when the next sign-in has %s', async (_name, session, username, password) => {
+    state.config = config({ session })
+    const { calls, open } = backend()
+    const { jar, signIn } = await browser()
+    expect((await signIn()).status).toBe(200)
+    calls.length = 0
+    expect((await signIn(username, password)).status).toBe(400)
+    expect(requested(calls)).toEqual(['POST /user/logout?_format=json&token=logout-1'])
+    expect(open.size).toBe(0)
+    expect([...jar.keys()]).toEqual([])
+  })
+
+  it('leaves a session it did not open as it is when a sign-in has no password', async () => {
+    const { calls, open } = backend()
+    open.set('session-theirs', { name: 'author', logoutToken: 'logout-theirs', csrfToken: 'csrf-theirs' })
+    const { signIn } = await browser({ [SESSION_COOKIE]: 'session-theirs' })
+    expect((await signIn('editor', '')).status).toBe(400)
+    expect(calls).toEqual([])
+    expect(open.has('session-theirs')).toBe(true)
+  })
+
   it('signs in over a kept logout token whose session has gone, with no logout request', async () => {
     const { calls } = backend()
     const { jar, signIn } = await browser({ [SESSION_COOKIE]: 'session-gone', [LOGOUT_TOKEN]: 'logout-gone' })
@@ -405,6 +431,31 @@ describe('POST /api/_druxt/auth/token, with auth.sessionLogout', () => {
     expect(idle.open.has('session-theirs')).toBe(true)
   })
 
+  // Drupal gives the same 403 for a session that has gone and for a token that is another session's.
+  it('ends another person\'s session through the site\'s route when the kept logout token is of a session that has gone', async () => {
+    const { calls, open } = withRoute()
+    const { jar, signIn } = await browser({ [SESSION_COOKIE]: 'session-theirs', [LOGOUT_TOKEN]: 'logout-gone' })
+    expect((await signIn()).status).toBe(200)
+    expect(requested(calls)).toEqual([
+      'POST /user/login?_format=json',
+      'POST /user/logout?_format=json&token=logout-gone',
+      'POST /user/login?_format=json',
+      'GET /session/token',
+      'POST /site/end-session?token=csrf-theirs',
+      'POST /user/login?_format=json',
+      'POST /oauth/token',
+    ])
+    expect(open.has('session-theirs')).toBe(false)
+    expect([jar.get(SESSION_COOKIE), jar.get(LOGOUT_TOKEN)]).toEqual(['session-1', 'logout-1'])
+  })
+
+  it('refuses the sign-in when neither the kept logout token nor the site\'s route ends the session', async () => {
+    const { calls } = withRoute({}, 'POST', () => json({ message: 'Access denied' }, 403))
+    const { signIn } = await browser({ [SESSION_COOKIE]: 'session-theirs', [LOGOUT_TOKEN]: 'logout-gone' })
+    expect((await signIn()).status).toBe(409)
+    expect(requested(calls).at(-1)).toBe('POST /site/end-session?token=csrf-theirs')
+  })
+
   it('sends the visitor\'s session to no other host, whatever auth.sessionLogout names', async () => {
     const { calls } = withRoute({ sessionLogout: 'https://elsewhere.test/end-session' })
     const { signIn } = await browser({ [SESSION_COOKIE]: 'session-theirs' })
@@ -581,6 +632,17 @@ describe('POST /api/_druxt/auth/session, with auth.credentials', () => {
     const { post } = await browser()
     expect((await post(SESSION_ROUTE, body)).status).toBe(400)
     expect(calls).toEqual([])
+  })
+
+  it('ends the session it opened when the next sign-in has no password', async () => {
+    const { calls, open } = backend()
+    const { jar, post } = await browser()
+    await post(SESSION_ROUTE, { username: 'editor', password: accounts.editor.pass })
+    calls.length = 0
+    expect((await post(SESSION_ROUTE, { username: 'editor', password: '' })).status).toBe(400)
+    expect(requested(calls)).toEqual(['POST /user/logout?_format=json&token=logout-1'])
+    expect(open.size).toBe(0)
+    expect([...jar.keys()]).toEqual([])
   })
 
   it('answers 404 on a site that has not turned auth.credentials on, and asks Drupal nothing', async () => {
