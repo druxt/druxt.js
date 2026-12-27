@@ -1,62 +1,30 @@
-import { DruxtMenuNuxtModule } from './nuxtModule'
+// Runtime exports. They are kept apart from the Nuxt module, so the browser bundle never imports @nuxt/kit.
 
-/**
- * The DruxtMenu class.
- *
- * Core functionality for the DruxtMenu module.
- *
- * @type {class}
- * @exports DruxtMenu
- * @name DruxtMenu
- * @see {@link ./menu|DruxtMenu}
- */
-export { DruxtMenu } from './menu.js'
+// Types: the settings, the sources and the link.
+export type * from './types'
 
-/**
- * Gets the URL of a menu item.
- *
- * @type {Function}
- * @exports getMenuLinkUrl
- * @name getMenuLinkUrl
- * @see {@link ./utils/link|Menu links}
- */
-export { getMenuLinkUrl } from './utils/link.js'
+// For a wrapper: the props it declares, and the composable it calls.
+export { druxtMenuProps } from './props'
+export { DRUXT_MENU, useDruxtMenu } from './composables'
+export type { DruxtMenuContext, DruxtMenuItemOptions, DruxtMenuWrapperProps, UseDruxtMenu } from './composables'
 
-/**
- * The DruxtMenu vuex store.
- *
- * @type {object}
- * @exports DruxtMenuStore
- * @name DruxtMenuStore
- * @see {@link ./stores/menu|DruxtMenuStore}
- */
-export { DruxtMenuStore } from './stores/menu.js'
+// The store.
+export { useDruxtMenuStore, watchDruxtMenuLogin } from './store'
+export type { DruxtMenuService, DruxtMenuState, DruxtMenuTreeHelpers, FlushMenuContext, GetMenuContext } from './store'
 
-/**
- * The Nuxt.js module function.
- *
- * Installs the module functionality in a Nuxt application.
- *
- * @type {Function}
- * @exports default
- * @name DruxtMenuNuxtModule
- * @see {@link ./nuxtModule|DruxtMenuNuxtModule}
- */
-export default DruxtMenuNuxtModule
+// Reading a menu: the source detection, the read, its key, its query and its lifetime.
+export { DRUXT_E09001, DRUXT_E09002, DRUXT_MENU_SOURCES, forgetSource, menuKey, menuLifetime, menuQuery, readMenu, resolveSource } from './fetch'
+export type { DruxtMenuReadOptions } from './fetch'
 
-/**
- * Vue.js Mixin.
- *
- * @type {object}
- * @exports DruxtMenuMixin
- * @see {@link ./mixins/menu|DruxtMenuMixin}
- */
-export { DruxtMenuMixin } from './mixins/menu'
+// The parser of each source, and the URL helpers they use.
+export { fromLinkset, fromMenuItems, fromMenuLinkContent, isExternal, withPrefix } from './tree/sources'
 
-/**
- * Warns, once, that something this package has deprecated is in use. The
- * package's own components use it.
- *
- * @private
- */
-export { deprecated } from './deprecate'
+// The tree builder, and the active trail.
+export { buildTree } from './tree/tree'
+export type { DruxtMenuTreeOptions } from './tree/tree'
+export { markTrail, trailIds } from './tree/trail'
+export type { DruxtMenuTrailOptions } from './tree/trail'
+
+// The flat index, the search, and the trail and sibling helpers.
+export { findLinks, flatten, siblingsOf, trailLinks } from './tree/search'
+export type { DruxtMenuIndexEntry } from './tree/search'

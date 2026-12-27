@@ -1,526 +1,485 @@
-<script>
-import { deprecated } from 'druxt-menu'
-import merge from 'deepmerge'
-import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
-import { mapActions, mapGetters, mapState } from 'vuex'
+import { computed, defineComponent, h, provide, ref, toRaw, useId, useModel, watch } from 'vue'
+import type { PropType } from 'vue'
+import { onNuxtReady, useNuxtApp, useRoute } from '#imports'
+import { druxtModuleEmits, druxtModuleProps, useDruxtClasses, useDruxtDevtools, useDruxtModule, useDruxtPageLangcode } from '@druxt/core/runtime'
+import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
+import { getDruxtStores } from '@druxt/core/registry'
+import { isMapKey, ownValue } from '@druxt/core/routes'
+import { useDruxtSettings } from '@druxt/core/settings'
+import type { DruxtModuleSettings } from '@druxt/core/types'
+import { DRUXT_MENU } from '../composables'
+import type { DruxtMenuContext } from '../composables'
+import { useDruxtMenuDevtools } from '../utils/devtools'
+import { DRUXT_E09001, DRUXT_E09002 } from '../fetch'
+import { toggleLabel } from '../utils/toggle'
+import { useDruxtMenuStore } from '../store'
+import type { DruxtMenuLink, DruxtMenuQuerySettings, DruxtMenuSettings, DruxtMenuSource } from '../types'
+import { flatten, trailLinks } from '../tree/search'
+import { markTrail, trailIds } from '../tree/trail'
+import { buildTree } from '../tree/tree'
+import { element } from '../utils/element'
+import DruxtMenuItem from './DruxtMenuItem'
+
+/** A class binding, as Vue takes one. */
+const classProp = { type: [String, Array, Object] as PropType<string | unknown[] | Record<string, unknown>>, default: undefined }
+
+/** Copies the trail marks of the whole menu onto a cut tree, so every instance of a menu marks the same links. */
+const withMarks = (tree: DruxtMenuLink[], marks: Map<string, DruxtMenuLink>): DruxtMenuLink[] => tree.map((link) => {
+  const mark = marks.get(link.id)
+  return { ...link, active: !!mark?.active, activeTrail: !!mark?.activeTrail, children: withMarks(link.children, marks) }
+})
+
+/** Whether a tree holds an active link. */
+const hasActive = (tree: DruxtMenuLink[]): boolean => tree.some((link) => link.active || hasActive(link.children))
 
 /**
- * The DruxtMenu component renders a Drupal menu using menu link content
- * entities via the core JSON:API (content-created links only), or the
- * complete menu tree, including module-defined links, via the JSON:API Menu
- * Items module.
+ * Marks the link that stands for the current page, in a cut tree whose active link is cut off.
  *
- * @example @lang vue
- * <DruxtMenu name="main" />
+ * The deepest link of the trail that the tree renders becomes `current`, so `aria-current` still marks where the
+ * visitor is.
  *
- * @example <caption>DruxtMenu Wrapper component boilerplate</caption> @lang vue
- * <template>
- *   <DruxtDebug :json="items" />
- * </template>
- *
- * <script>
- * import { DruxtMenuMixin } from 'druxt-menu'
- * export default {
- *   mixins: [DruxtMenuMixin]
- * }
- *
- * @example <caption>default slot (template injection)</caption> @lang vue
- * <DruxtMenu>
- *   <template #default="{ items }">
- *     <!-- Do whatever you want here -->
- *     <DruxtDebug :json="items" />
- *   </template>
- * </DruxtMenu>
- *
- * @see {@link https://druxtjs.org/explanation/component-resolution|Component resolution}
+ * The tree is returned unchanged when it renders the active link. It is also unchanged when the whole menu has no
+ * active link, as for a page that is only under a menu link.
  */
-export default {
-  name: 'DruxtMenu',
+const withCurrent = (tree: DruxtMenuLink[], whole: DruxtMenuLink[]): DruxtMenuLink[] => {
+  if (hasActive(tree) || !hasActive(whole)) return tree
+  const mark = (links: DruxtMenuLink[]): DruxtMenuLink[] => links.map((link) => {
+    if (!link.activeTrail) return link
+    const below = link.children.some((child) => child.activeTrail)
+    return below ? { ...link, children: mark(link.children) } : { ...link, current: true }
+  })
+  return mark(tree)
+}
 
-  extends: DruxtModule,
-
-  /** */
-  props: {
-    /**
-     * The depth of the menu items to render.
-     *
-     * @example @lang vue
-     * <DruxtMenu :depth="1" />
-     *
-     * @type {number}
-     * @default 0
-     */
-    depth: {
-      type: Number,
-      default: 0,
-    },
-
-    /**
-     * Class(es) to apply to the menu items.
-     *
-     * @type {string}
-     */
-    itemClass: {
-      type: String,
-      default: '',
-    },
-
-    /**
-     * Component or element to render the menu items.
-     *
-     * @type {string}
-     * @default li
-     */
-    itemComponent: {
-      type: String,
-      default: 'li',
-    },
-
-    /**
-     * The maximum depth of the menu tree data to load.
-     *
-     * @example @lang vue
-     * <DruxtMenu :max-depth="4" />
-     *
-     * @type {number}
-     */
-    maxDepth: {
-      type: Number,
-      default: null,
-    },
-
-    /**
-     * The minimum depth of the menu tree.
-     *
-     * @example @lang vue
-     * <DruxtMenu :min-depth="2" />
-     *
-     * @type {number}
-     * @default 0
-     */
-    minDepth: {
-      type: Number,
-      default: 0,
-    },
-
-    /**
-     * The Drupal menu machine name (such as `main` or `footer`) of the
-     * menu to load and render.
-     *
-     * @example @lang vue
-     * <DruxtMenu name="main" />
-     *
-     * @type {string}
-     * @default main
-     */
-    name: {
-      type: String,
-      default: 'main',
-    },
-
-    /**
-     * The menu parent ID to use as the root of the menu.
-     *
-     * @example @lang vue
-     * <DruxtMenu parent-id="views_view:views.recipes.page_1" />
-     *
-     * @type {string}
-     */
-    parentId: {
-      type: String,
-      default: null,
-    },
-
-    /**
-     * Class(es) to apply to parent menu items.
-     *
-     * @type {string}
-     */
-    parentClass: {
-      type: String,
-      default: '',
-    },
-
-    /**
-     * Component or element to render parent menu items.
-     *
-     * @type {string}
-     * @default li
-     */
-    parentComponent: {
-      type: String,
-      default: 'li',
-    },
-
-    /**
-     * Class(es) to apply to a wrapper around parent menu items.
-     *
-     * @type {string}
-     */
-    parentWrapperClass: {
-      type: String,
-      default: '',
-    },
-
-    /**
-     * Component or element to render a wrapper around parent menu items.
-     *
-     * @type {string}
-     * @default ul
-     */
-    parentWrapperComponent: {
-      type: String,
-      default: 'ul',
-    },
-  },
-
-  fetchKey(getCounter) {
-    const parts = ['DruxtMenu', this.name, this.parentId].filter((o) => o)
-    return [...parts, getCounter(parts.join(':'))].join(':')
-  },
-
-  /** */
-  computed: {
-    /**
-     * The processed Menu items.
-     *
-     * @type {objects[]}
-     * @deprecated in druxt-menu:0.11.0 and is removed from druxt-menu:2.0.0.
-     *   Use the model property (v-model) instead.
-     * @see https://druxtjs.org/modules/menu/deprecations#druxtmenu-items
-     */
-    items: ({ model }) => {
-      deprecated('druxtmenu-items')
-      return model
-    },
-
-    /**
-     * The active route trail.
-     *
-     * @type {string[]}
-     */
-    trail: ({ $route }) => {
-      const paths = []
-      const parts = $route.path.substring(1).split('/')
-
-      for (const key in parts) {
-        const path = [key > 0 ? paths[key - 1] : '', parts[key]].join('/')
-        paths.push(path)
-      }
-
-      return paths
-    },
-
-    ...mapGetters({
-      getEntitiesByFilter: 'druxtMenu/getEntitiesByFilter',
-    }),
-
-    ...mapState({
-      entities: (state) => state.druxtMenu.entities,
-    }),
-  },
-
-  /** */
-  watch: {
-    /**
-     * Updates menu when available Entities change.
-     */
-    entities() {
-      this.$forceUpdate()
-    },
-  },
-
-  mounted() {
-    // If logged in and statically generated, re-fetch the menu.
-    if (this?.$auth?.loggedIn && this?.$store?.app?.context?.isStatic) {
-      this.$store.commit('druxtMenu/flushEntities', { prefix: this.lang })
-      const settings = this.$options.druxt.settings(
-        this,
-        this.component.settings,
-      )
-      this.$options.druxt.fetchData.call(this, settings)
-    }
-  },
-
-  methods: {
-    /**
-     * Recursively gets required menu items from the Vuex store.
-     *
-     * @param {object} [entity] - Current menu item entity.
-     * @param {number} [position] - Current position in the menu tree,
-     */
-    getMenuItems(entity = null, position = 0) {
-      const items = []
-      position += 1
-
-      if (!this.depth || position <= this.depth) {
-        let parent = this.parentId || null
-        if (entity) {
-          parent = entity.id
-
-          // Ensure that the parent is prefixed correctly if we're not using the
-          // JSON:API Menu Items module.
-          if (typeof entity.attributes.bundle !== 'undefined') {
-            parent = [entity.attributes.bundle, entity.id].join(':')
-          }
-        }
-
-        const entities = this.getEntitiesByFilter({
-          filter: (key) => {
-            return (
-              this.entities[this.lang][key].attributes.menu_name ===
-                this.name &&
-              this.entities[this.lang][key].attributes.parent === parent
-            )
-          },
-          prefix: this.lang,
-        })
-
-        for (const key in entities) {
-          const entity = entities[key]
-          items.push({ entity, children: this.getMenuItems(entity, position) })
-        }
-      }
-
-      position -= 1
-
-      return items
-    },
-
-    /**
-     * Maps `druxtMenu/get` Vuex action to `this.getMenu`.
-     */
-    ...mapActions({
-      getMenu: 'druxtMenu/get',
-    }),
-  },
-
-  /** DruxtModule settings. */
-  druxt: {
-    /**
-     * Provides the available component naming options for the Druxt Wrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {string} context.name - The name of the menu to load and render.
-     * @returns {ComponentOptions}
-     */
-    componentOptions: ({ name }) => [[name], ['default']],
-
-    /**
-     * Builds and executes the JSON:API query, loading the menu items into the
-     * druxtMenu Vuex store.
-     *
-     * @param {object} settings - The module settings object, including the menu items query configuration.
-     */
-    async fetchData(settings) {
-      if (!this.value) {
-        // A language switch while a request runs leaves its result for the
-        // fetch the switch starts.
-        const lang = this.lang
-        await this.getMenu({
-          name: this.name,
-          settings: settings.query,
-          prefix: lang,
-        })
-        // A menu unmounted during the request no longer tracks the store.
-        if (this._isDestroyed || !this.isFetchCurrent(lang)) return
-        this.model = this.getMenuItems()
-      }
-    },
-
-    /**
-     * Provides propsData for the DruxtWrapper.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {object[]} context.model - The menu items model value.
-     * @param {string} context.parentId - The menu parent ID to use as the root of the menu.
-     * @returns {PropsData}
-     */
-    propsData: ({ model, parentId }) => ({
-      items: model,
-      parentId,
-      value: model,
-    }),
-
-    /**
-     * Says whether the menu is still in the store, keyed by its language, name
-     * and query. After a flush, such as `druxt/clearCache` or a sign-out, the
-     * menu fetches again. A menu given by v-model is never fetched.
-     *
-     * @param {object} vm - The module component ViewModel.
-     * @returns {{key: string, held: boolean}}
-     */
-    stored: (vm) => {
-      // The key the menu store keeps a loaded menu under.
-      const key = JSON.stringify([
-        vm.name,
-        (vm.component.settings || {}).query || {},
-      ])
-      const loaded = ((vm.$store.state.druxtMenu.loaded || {})[vm.lang] || {})[
-        key
-      ]
-      return {
-        key: JSON.stringify([vm.lang, key]),
-        held: !vm.value && !!loaded,
-      }
-    },
-
-    /**
-     * Component settings.
-     *
-     * @param {object} context - The module component ViewModel.
-     * @param {object} context.$druxt - The Druxt Nuxt plugin instance.
-     * @param {number} context.depth - The depth of the menu items to render.
-     * @param {number|null} context.maxDepth - The maximum depth of the menu tree data to load.
-     * @param {number} context.minDepth - The minimum depth of the menu tree.
-     * @param {string} context.parentId - The menu parent ID to use as the root of the menu.
-     * @param {object} wrapperSettings - Settings provided by the wrapper component.
-     * @returns {object} The merged module settings.
-     */
-    settings: (
-      { $druxt, depth, maxDepth, minDepth, parentId },
-      wrapperSettings,
-    ) => {
-      const settings = merge($druxt.settings.menu || {}, wrapperSettings, {
-        arrayMerge: (dest, src) => src,
-      })
-      return {
-        query: {
-          ...(settings.query || {}),
-          max_depth: maxDepth || depth,
-          min_depth: minDepth,
-          parent: parentId,
-        },
-      }
-    },
-
-    /**
-     * Provides the scoped slots object for the Module render function.
-     *
-     * Adds a `default` slot that will render the menu tree using the
-     * DruxtMenuItem component.
-     *
-     * @example <caption>DruxtMenu**Name**.vue</caption> @lang vue
-     * <template>
-     *   <div>
-     *     <slot />
-     *   </div>
-     * </template>
-     *
-     * @param {Function} h - The Vue createElement function.
-     * @return {ScopedSlots} The Scoped slots object.
-     */
-    slots(h) {
-      return {
-        default: (attrs) =>
-          (this.model || []).map((item) =>
-            h('DruxtMenuItem', {
-              attrs,
-              key: item.entity.id,
-              props: {
-                item,
-                langcode: this.lang,
-              },
-            }),
-          ),
-      }
-    },
-
-    /**
-     * Druxt development template tool configuration.
-     */
-    template: {
-      debug: 'items',
-      mixins: {
-        DruxtMenuMixin: 'druxt-menu',
-      },
-    },
-  },
+/** Maps every link of a tree by its id. */
+const byId = (tree: DruxtMenuLink[], into = new Map<string, DruxtMenuLink>()): Map<string, DruxtMenuLink> => {
+  for (const link of tree) {
+    into.set(link.id, link)
+    byId(link.children, into)
+  }
+  return into
 }
 
 /**
- * Provides the available naming options for the wrapper component.
+ * The DruxtMenu component renders a Drupal menu.
  *
- * @typedef {array[]} ComponentOptions
+ * It reads the whole menu once for each name and language. The source is Drupal core's linkset endpoint, JSON:API
+ * Menu Items or menu link content: the one `druxt.menu.source` names, or the one `auto` finds.
  *
- * @example @lang js
- * [
- *   'DruxtMenu[Name][Langcode]',
- *   'DruxtMenu[Name]',
- *   'DruxtMenu[Default][Langcode]',
- *   'DruxtMenu[Default]',
- * ]
+ * Each instance then cuts the tree to its own `depth`, `minDepth`, `maxDepth` and `parentId`. So a header and a
+ * footer instance of `main` share one request, and a hydrated page makes none.
  *
- * @example <caption>Main menu (default)</caption> @lang js
- * [
- *   'DruxtMenuMainEn',
- *   'DruxtMenuMain',
- *   'DruxtMenuDefaultEn',
- *   'DruxtMenuDefault',
- * ]
- */
-
-/**
- * Provides settings for the Menu module, via the `nuxt.config.js` `druxt.menu`
- * or the wrapper component `druxt` object.
+ * The active trail is marked from the current path, and from the route entity's system path, such as `/node/7`.
  *
- * @typedef {object} ModuleSettings
- * @param {string[]} fields - An array of fields to filter all JSON:API Menu queries.
- * @param {boolean} requiredOnly - Whether to automatically filter to module defined minimum required fields.
+ * Without a wrapper of the site's, it renders this markup:
  *
- * @example @lang js
- * {
- *   fields: [],
- *   requiredOnly: true,
- * }
+ * - A `nav.druxt-menu.druxt-menu--<name>`, labelled by `label` or by the menu's name.
+ * - In it, a `ul.druxt-menu__items` of DruxtMenuItem. Every level renders, and needs no JavaScript.
+ * - With `collapsible`, a link with children gets a disclosure button. Its children are `hidden` until it is opened.
+ * - An empty menu renders no element.
+ *
+ * The main `v-model` is the menu's items, as a tree. A value given through it renders without a request.
+ *
+ * `v-model:open` holds the ids of the open items. Unbound, the menu keeps its own, which start at the active trail.
+ *
+ * @slot default { items, parentId, name } - The items, or the template used in place of a wrapper component.
+ * @slot item { item, open, toggle } - Renders a link without children, in place of DruxtMenuItem's markup.
+ * @slot parent { item, open, toggle } - Renders a link with children, in place of DruxtMenuItem's markup.
+ *
+ * @see https://druxtjs.org/modules/menu
  *
  * @example @lang vue
- * <script>
- * export default {
- *   druxt: {
- *     query: {
- *       fields: ['description', 'options']
- *       requiredOnly: false,
- *     },
- *   }
- * }
- */
-
-/**
- * Provides propsData for use in the wrapper component.
+ * <DruxtMenu name="main" :max-depth="2" label="Main navigation" />
  *
- * @typedef {object} PropsData
- * @param {object[]} items - The Menu items structured data.
- * @param {object[]} value - The Menu items structured data.
+ * @example <caption>A disclosure menu that owns its open state</caption> @lang vue
+ * <DruxtMenu name="main" collapsible v-model:open="open" />
  *
- * @example @lang js
- * {
- *   items: [
- *     {
- *       children: [],
- *       entity: {},
- *     },
- *   ],
- *   value: [
- *     {
- *       children: [],
- *       entity: {},
- *     },
- *   ],
- * }
- */
-
-/**
- * Provides scoped slots for use in the wrapper component.
+ * @example <caption>DruxtMenu wrapper component boilerplate, DruxtMenuMain.vue</caption> @lang vue
+ * <script setup lang="ts">
+ * const props = defineProps(druxtMenuProps)
+ * const { items } = useDruxtMenu(props)
+ * </script>
  *
- * @typedef {object} ScopedSlots
- * @param {function} default - All menu items using the DruxtMenuItem component
- *
- * @example <caption>DruxtMenu**Name**.vue</caption> @lang vue
  * <template>
- *   <div>
- *     <slot />
- *   </div>
+ *   <ul>
+ *     <DruxtMenuItem v-for="item in items" :key="item.id" :item="item" />
+ *   </ul>
  * </template>
  */
-</script>
+export default defineComponent({
+  name: 'DruxtMenu',
+
+  props: {
+    ...druxtModuleProps,
+    /**
+     * The menu's machine name, such as `main` or `footer`.
+     *
+     * @example @lang vue
+     * <DruxtMenu name="footer" />
+     */
+    name: { type: String, default: 'main' },
+    /**
+     * How many levels to render below the top, whatever level that is. 0 renders every level.
+     *
+     * @example <caption>The top level alone</caption> @lang vue
+     * <DruxtMenu name="main" :depth="1" />
+     */
+    depth: { type: Number, default: 0 },
+    /**
+     * The first level to render, as Drupal counts levels: 1 for the top. A level above it is left out, and its
+     * children take its place.
+     *
+     * @example <caption>The second level and below</caption> @lang vue
+     * <DruxtMenu name="main" :min-depth="2" />
+     */
+    minDepth: { type: Number, default: 0 },
+    /**
+     * The last level to render, as Drupal counts levels. Every level renders when it is not set.
+     *
+     * @example <caption>The top two levels</caption> @lang vue
+     * <DruxtMenu name="main" :max-depth="2" />
+     */
+    maxDepth: { type: Number, default: undefined },
+    /**
+     * The link the tree starts below, such as `views_view:views.recipes.page_1`.
+     *
+     * @example <caption>The links below Recipes</caption> @lang vue
+     * <DruxtMenu name="main" parent-id="views_view:views.recipes.page_1" />
+     */
+    parentId: { type: String, default: undefined },
+    /** The navigation's accessible name, which is its `aria-label`. It is the menu's name when not set. */
+    label: { type: String, default: undefined },
+    /** Renders a disclosure button on each link with children. The children are hidden until it is opened. */
+    collapsible: { type: Boolean, default: false },
+    /**
+     * The ids of the open items. Bind it with `v-model:open`.
+     *
+     * Unbound, the menu keeps its own, which start at the active trail.
+     */
+    open: { type: Array as PropType<string[]>, default: undefined },
+    /** Classes for a link without children. */
+    itemClass: classProp,
+    /** The element or component of a link without children. */
+    itemComponent: { type: String, default: 'li' },
+    /** Classes for a link with children. */
+    parentClass: classProp,
+    /** The element or component of a link with children. */
+    parentComponent: { type: String, default: 'li' },
+    /** Classes for the list of a link's children. */
+    parentWrapperClass: classProp,
+    /** The element or component of the menu's lists. */
+    parentWrapperComponent: { type: String, default: 'ul' },
+  },
+
+  // The module's events are spread, because Vue types `emits` as a mutable array. The open model needs its own event.
+  emits: [...druxtModuleEmits, 'update:open'],
+
+  setup(props, { slots }) {
+    // These are read here, in setup. A hook awaits outside the Nuxt context, where a composable throws.
+    const nuxtApp = useNuxtApp()
+    const route = useRoute()
+    const store = useDruxtMenuStore()
+    const druxtSettings = useDruxtSettings()
+    const classes = useDruxtClasses()
+    const devtools = useDruxtDevtools()
+    const service = nuxtApp.$druxtMenu
+
+    // The router's store, when @druxt/router is installed. It gives the route entity's system path. The menu never
+    // depends on the router.
+    const useRouterStore = getDruxtStores().druxtRouter
+    const routerStore = useRouterStore ? useRouterStore(nuxtApp.$pinia) as { route?: { entity?: { type?: string, id?: string } } } : undefined
+    const id = useId()
+
+    const lang = useDruxtPageLangcode(() => props.langcode)
+    // The URL prefix the site serves the language at, which is not always its langcode. Links are under it.
+    const prefix = computed(() => nuxtApp.$druxt.urlPrefix(lang.value))
+
+    /**
+     * Where the menu is stored: its prefix and its key in the menu store.
+     *
+     * The module's state holds this reference. It holds a copy of the links on a prerender only. So a server's payload
+     * carries each menu once, in the store's state.
+     */
+    const key = ref<string | undefined>()
+
+    /**
+     * The menu's links themselves, on a prerender only.
+     *
+     * A generated site's client navigation loads a page's data but no store. So the restore puts these links in the
+     * store when it lacks them.
+     */
+    const copy = ref<DruxtMenuLink[] | undefined>()
+
+    const stored = computed<DruxtMenuLink[] | undefined>(() => {
+      if (!key.value) return undefined
+      const [prefix, menu] = JSON.parse(key.value) as [string, string]
+      // The store's own links. A prefix can be any path segment, one every object inherits a member for too.
+      return ownValue(ownValue(store.links, prefix), menu)
+    })
+
+    // The route entity's path under the prefix, such as `/es/node/7`. It matches a link to the entity itself.
+    const systemPath = computed(() => {
+      const entity = routerStore?.route?.entity
+      return entity?.type && entity.id ? `${prefix.value ? `/${prefix.value}` : ''}/${entity.type}/${entity.id}` : undefined
+    })
+
+    // The items the parent gave through `v-model` render in place of the menu's. Their data is this instance's own.
+    // So the key carries the instance id, and two instances given different items never share an entry.
+    let fetched: unknown
+    const given = ref(0)
+    const owned = ref(!!props.modelValue)
+    watch(() => props.modelValue, (value) => {
+      if (value && toRaw(value) !== toRaw(fetched)) {
+        owned.value = true
+        given.value++
+      }
+    })
+
+    const mark = (links: DruxtMenuLink[]) => markTrail(links, { path: route.path, systemPath: systemPath.value, prefix: prefix.value })
+
+    /** The given items. Their trail is marked from the route, unless the parent marked one itself. */
+    const givenTree = computed<DruxtMenuLink[]>(() => {
+      const value = (props.modelValue as DruxtMenuLink[] | undefined) || []
+      return trailIds(value).length ? value : mark(value)
+    })
+
+    /** The whole menu as a tree, every level, with the trail marked. When the parent gave items, it is those. */
+    const whole = computed(() => (owned.value ? givenTree.value : mark(buildTree(stored.value || []))))
+
+    /** The instance's part of the menu, with the whole menu's marks. */
+    const tree = computed(() => withCurrent(withMarks(
+      buildTree(stored.value || [], { parentId: props.parentId, minDepth: props.minDepth, maxDepth: props.maxDepth, depth: props.depth }),
+      byId(whole.value),
+    ), whole.value))
+    const items = computed<DruxtMenuLink[]>(() => (owned.value ? givenTree.value : tree.value))
+
+    // The open model is the menu's own, because only `modelValue` goes through the module. Unbound, Vue keeps it
+    // locally.
+    const openModel = useModel(props, 'open')
+    const open = computed<string[]>({
+      get: () => (openModel.value as string[] | undefined) ?? trailIds(whole.value),
+      set: (value) => { openModel.value = value },
+    })
+    const isOpen = (item: string): boolean => open.value.includes(item)
+    const toggle = (item: string): void => {
+      open.value = isOpen(item) ? open.value.filter((other) => other !== item) : [...open.value, item]
+    }
+
+    const context: DruxtMenuContext = {
+      props: {
+        get name() { return props.name },
+        get collapsible() { return props.collapsible },
+        get itemClass() { return props.itemClass },
+        get itemComponent() { return props.itemComponent },
+        get parentClass() { return props.parentClass },
+        get parentComponent() { return props.parentComponent },
+        get parentWrapperClass() { return props.parentWrapperClass },
+        get parentWrapperComponent() { return props.parentWrapperComponent },
+      },
+      id: `druxt-menu-${id}`,
+      lang,
+      tree: whole,
+      open,
+      isOpen,
+      toggle,
+      toggleLabel: (title) => toggleLabel((druxtSettings.menu as Partial<DruxtMenuSettings> | undefined)?.toggleLabel, title, lang.value),
+      slots,
+    }
+    provide(DRUXT_MENU, context)
+
+    // The module context, once a hook has it. With it, a trail change after a navigation reaches the model.
+    let module: DruxtModuleContext | undefined
+
+    /** Sets the menu's own items on the model, unless the parent gave its own. */
+    const publish = (ctx: DruxtModuleContext) => {
+      if (owned.value) return
+      if (ctx.model.value && toRaw(ctx.model.value) !== toRaw(fetched)) return
+      fetched = tree.value
+      ctx.model.value = tree.value
+    }
+    // The watcher stops with the instance, as any watcher made in setup does.
+    watch(tree, () => { if (module) publish(module) })
+
+    // In development, puts a note on the instance when no source is readable, or when a source failed to answer.
+    const noteSource = (ctx: DruxtModuleContext, setting: DruxtMenuSource) => {
+      if (setting !== 'auto' || !service) return
+      const resolved = service.source.value
+      if (resolved === null) devtools.note(ctx, { kind: DRUXT_E09001, title: 'No menu source is readable, so the menu renders empty.' })
+      else devtools.removeNote(ctx, DRUXT_E09001)
+      if (resolved === undefined) devtools.note(ctx, { kind: DRUXT_E09002, title: 'A menu source failed to answer, so the menu renders empty. The next read asks again.' })
+      else devtools.removeNote(ctx, DRUXT_E09002)
+    }
+
+    // The settings each read names: `druxt.menu`, then the wrapper's `druxt` settings over it. Until a read, as on
+    // hydration, this is the site's setting.
+    let read: { source: DruxtMenuSource, query: DruxtMenuQuerySettings } = { source: (druxtSettings.menu as Partial<DruxtMenuSettings> | undefined)?.source || 'auto', query: {} }
+
+    // A flush, such as the one at a browser login, empties the store under a menu that was read. The menu is then
+    // read again.
+    if (import.meta.client) {
+      watch(() => !!key.value && !stored.value, (missing) => {
+        if (missing && module && !owned.value) void module.refresh()
+      })
+    }
+
+    // Whether this instance put a prerender's copy of the links in the store. They are the links an anonymous visitor
+    // may see. For a visitor who arrives signed in, the menus of the language are flushed once the page has hydrated,
+    // and each is read again with the visitor's access, as 1.x read it.
+    let prerendered = false
+    if (import.meta.client) {
+      onNuxtReady(() => {
+        if (!prerendered || !nuxtApp.$druxt.auth?.loggedIn) return
+        prerendered = false
+        store.flush({ prefix: lang.value || '' })
+        store.resetSource()
+      })
+    }
+
+    useDruxtMenuDevtools(() => ({
+      name: props.name,
+      prefix: lang.value || '',
+      source: owned.value ? 'v-model' : (read.source === 'auto' ? service?.source.value : read.source) ?? (service?.source.value === null ? 'none' : 'unresolved'),
+      count: owned.value ? flatten(whole.value).length : stored.value?.length ?? 0,
+      trail: trailLinks(whole.value).map((link) => link.title),
+    }))
+
+    /**
+     * The menu's module contract.
+     *
+     * It gives the wrapper candidates, the settings each read names, the read of the whole menu, and what the payload
+     * holds. The core module runs it, as it ran 1.x's `druxt` option.
+     */
+    const contract: DruxtModuleContract = {
+      /**
+       * The wrapper candidates: the menu's name, then `Default`, each with the language first.
+       *
+       * @example <caption>Wrapper candidates for the main menu in English</caption> @lang js
+       * ['DruxtMenuMainEn', 'DruxtMenuDefaultEn', 'DruxtMenuMain', 'DruxtMenuDefault']
+       *
+       * @example <caption>Wrapper candidates for the footer menu, without a language</caption> @lang js
+       * ['DruxtMenuFooter', 'DruxtMenuDefault']
+       */
+      componentOptions: () => [[props.name], ['default']],
+
+      /**
+       * The settings: `druxt.menu`, then the wrapper's own `druxt` settings over it.
+       *
+       * @param _ctx - The module context, which the settings do not read.
+       * @param wrapperSettings - The wrapper component's `druxt` settings, such as `{ query: { requiredOnly: true } }`.
+       */
+      settings: (_ctx, wrapperSettings): DruxtModuleSettings => {
+        const site = (druxtSettings.menu || {}) as Partial<DruxtMenuSettings>
+        const wrapper = (wrapperSettings || {}) as Partial<DruxtMenuSettings>
+        return { source: wrapper.source ?? site.source ?? 'auto', query: { ...site.query, ...wrapper.query } }
+      },
+
+      /**
+       * Reads the whole menu through the menu store, under the URL's language.
+       *
+       * It reads nothing when a `v-model` value gives the items.
+       *
+       * @param ctx - The module context: the language, the client and the model.
+       * @param settings - The settings this read names: the source and the query.
+       */
+      async fetchData(ctx, settings) {
+        module = ctx
+        if (owned.value) return
+        const prefix = ctx.lang.value || ''
+        read = { source: (settings.source as DruxtMenuSource | undefined) || 'auto', query: (settings.query as DruxtMenuQuerySettings | undefined) || {} }
+        const menu = { name: props.name, prefix, query: read.query, source: read.source }
+        const links = await store.get(menu, ctx.client)
+
+        // A flush landed during every attempt, so there is nothing to build. A menu unmounted during the read emits
+        // nothing, because Vue drops an unmounted instance's events.
+        if (!links) return
+
+        const stored = store.keyFor(menu)
+        key.value = stored ? JSON.stringify([prefix, stored]) : undefined
+        copy.value = import.meta.prerender && stored ? links : undefined
+        noteSource(ctx, read.source)
+        publish(ctx)
+      },
+
+      /**
+       * The props the wrapper receives, beside the language and the model.
+       *
+       * @example @lang js
+       * { items: [{ id: 'standard.front_page', title: 'Home', url: '/en', children: [] }], parentId: undefined, name: 'main' }
+       */
+      propsData: () => ({ items: items.value, parentId: props.parentId, name: props.name }),
+
+      /**
+       * The `default` slot: the items in a `ul.druxt-menu__items`, or nothing for an empty menu.
+       *
+       * @example <caption>The default slot in a wrapper</caption> @lang vue
+       * <template>
+       *   <nav><slot /></nav>
+       * </template>
+       */
+      slots: () => ({
+        default: () => {
+          if (!items.value.length) return []
+          const names = classes({ element: 'items', menu: props.name })
+          return [element(props.parentWrapperComponent, { class: names }, items.value.map((item) => h(DruxtMenuItem, { key: item.id, item })))]
+        },
+      }),
+
+      /**
+       * Whether the menu is empty.
+       *
+       * A menu with no links renders nothing: no wrapper and no `nav`, whatever the site set on it.
+       */
+      empty: () => !items.value.length,
+
+      /** The root's classes and accessible name. Without a site wrapper, they go on a `nav`. */
+      wrapperAttrs: () => {
+        const names = classes({ element: 'menu', menu: props.name })
+        return { ...(names.length ? { class: names } : {}), 'aria-label': props.label || props.name }
+      },
+      wrapperTag: 'nav',
+
+      /** What a wrapper starts with, when the development template tool creates it. */
+      template: {
+        debug: 'items',
+        from: '@druxt/menu/runtime',
+        props: 'druxtMenuProps',
+        composable: { name: 'useDruxtMenu', use: ['items'] },
+      },
+
+      /**
+       * The state sent in the payload: where the menu is stored. The store's state carries the links.
+       *
+       * A prerender sends the links too, because a generated site's page payload carries no store.
+       */
+      // A server render that is not a prerender sends no copy, not even an empty key for one. The browser reads a
+      // copy when one is sent.
+      state: import.meta.server && !import.meta.prerender ? { key } : { key, copy },
+
+      /**
+       * Rebuilds the tree from the store, which hydration filled, and sets it on the model.
+       *
+       * When the store lacks the key, the prerender's copy is put in the store. With no copy, the restore is a miss,
+       * and the menu is read again. Another prerendered page's shared entry gives no copy.
+       */
+      restore(ctx) {
+        module = ctx
+        if (!owned.value && key.value && !stored.value) {
+          if (!copy.value) return false
+          const [prefix, menu] = JSON.parse(key.value) as [string, string]
+          // The store can keep no menus under a prefix such as `__proto__`, so such a copy is not put in it.
+          if (isMapKey(prefix)) {
+            store.links = { ...store.links, [prefix]: { ...ownValue(store.links, prefix), [menu]: copy.value } }
+            prerendered = true
+          }
+        }
+        noteSource(ctx, read.source)
+        publish(ctx)
+      },
+
+      /** Every input the items depend on. Core adds the language. */
+      watch: () => [props.name, props.depth, props.minDepth, props.maxDepth, props.parentId, given.value, ...(owned.value ? [id] : [])],
+    }
+
+    return useDruxtModule(props, contract)
+  },
+})
