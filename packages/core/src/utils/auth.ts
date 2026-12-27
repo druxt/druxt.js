@@ -160,15 +160,16 @@ export const authOptionShapes = (auth: { login?: unknown, scope?: unknown }): { 
  * - A page's path is read whole: a child's path is under its parent's, unless it starts with a slash.
  * - A slash at the path's end makes no difference, as the router matches either.
  * - Nor does its case, unless the router reads it, with `router.options.sensitive`.
- * - With `prefixed`, a page under one parameter is the page too, such as the `/:langcode?/user/login` of
+ * - With `prefixed`, a page under one optional parameter is the page too, such as the `/:langcode?/user/login` of
  *   `pages/[[langcode]]/user/login.vue`. Beside it, a page of Druxt's at `/user/login` would answer in its place. A
- *   page under any other path is another page.
+ *   page under any other path is another page, such as one under a required parameter: the router doesn't answer
+ *   `/user/login` with the `/:langcode()/user/login` of `pages/[langcode]/user/login.vue`.
  *
  * @param pages - The site's pages, as `pages:extend` gives them.
  * @param path - The path of the page Druxt would add.
  * @param options - How the paths are compared.
  * @param options.sensitive - Whether the router reads a path's case.
- * @param options.prefixed - Whether a page under one parameter counts.
+ * @param options.prefixed - Whether a page under one optional parameter counts.
  * @returns Whether the site has the page.
  * @internal
  */
@@ -178,8 +179,8 @@ export const hasPage = (pages: NuxtPage[], path: string, options: { sensitive?: 
     return options.sensitive ? trimmed : trimmed.toLowerCase()
   }
   const wanted = normal(path)
-  // One parameter before the path, as Nuxt writes it: `/:langcode`, `/:langcode?` or `/:langcode()`.
-  const underParameter = (whole: string) => /^\/:\w+(?:\(\))?\??(?=\/)/.exec(whole)?.[0]
+  // One optional parameter before the path, as Nuxt writes it: `/:langcode?`.
+  const underParameter = (whole: string) => /^\/:\w+(?:\(\))?\?(?=\/)/.exec(whole)?.[0]
   const has = (among: NuxtPage[], parent: string): boolean => among.some((page) => {
     const whole = trimEndSlashes(page.path.startsWith('/') ? page.path : `${parent}/${page.path}`)
     const prefix = options.prefixed ? underParameter(whole) : undefined

@@ -214,7 +214,7 @@ const { entity } = useDruxtRouterEntity(props)
 A `DruxtRouter` on the page resolves its route again when the store's copy of it is flushed, as a sign-out does through the Druxt store's `clearCache()`. It keeps its page until Drupal answers. A flush while the router's own lookup is out is followed too: the router asks again once that lookup answers. A router given its route by `v-model` asks nothing.
 
 - The cache keys a route by its pathname. `/about?page=2`, `/about/` and `/about` are one route and one request.
-- A stored route holds pathnames only. Decoupled Router's JSON:API links and the entity's canonical URL on the backend are not kept.
+- A stored route holds pathnames only. Decoupled Router's JSON:API links and the entity's canonical URL on the backend are not kept. On a site with resource type names of its own, `route.entity.resourceName` has the entity's.
 - `get()` returns `{ error, route }` for a route error with a status code, such as a 403 or a 404, and doesn't set an active route.
 - A failed lookup is cached only when Drupal answered with a 4xx. Any other failure is tried again on the next read.
 - A Drupal without Decoupled Router answers every lookup with a 404 page of its own. The route error is then a plain `Not Found`, and the router logs a warning to check that the module is installed.
@@ -240,7 +240,7 @@ A prerender writes each page's route into its payload. Client navigation on a st
 On a static build, in `druxt.static` mode, the middleware also reads the prerender manifest the build wrote:
 
 - A redirect page in the manifest, such as the front page's alias, is followed with no request to Drupal.
-- A page the build didn't generate answers 404, also with no request to Drupal.
+- A page the build didn't generate answers 404, also with no request to Drupal. That is so when the store already has Drupal's answer for its path, such as from a `<DruxtRouter>` with a `path`.
 - With `druxt.static.hybrid`, the middleware asks Drupal about such a page instead. This is for a static site beside a live Drupal. It answers 404 when Drupal can't be reached.
 - The middleware asks Drupal, even without `hybrid`, when it can't read the manifest, and for a generated page whose payload has no route. When Drupal can't be reached, such a navigation shows the error of that request, where a page missing from the manifest answers 404.
 
@@ -302,7 +302,7 @@ On a Druxt page, read the language from the route. `useRoute().meta.langcode` is
 ## Coming from 1.x
 
 - The Storybook integration is gone. 1.x added `DruxtRouter` stories to Nuxt Storybook. In development, the Route section of the Druxt tools shows the path, the entity Drupal resolved it to and the language prefix.
-- The wildcard route's `params.pathMatch` is an array of the path's segments, as Vue Router gives a parameter that repeats. 1.x gave one string. Read `useRoute().path` for the whole path.
+- The wildcard route's `params.pathMatch` is an array of the path's segments, as Vue Router gives a parameter that repeats. 1.x gave one string. It is absent on the front page. Read `useRoute().path` for the whole path.
 - A module listed after the Druxt modules receives Druxt's routes. See [With an i18n module](#with-an-i18n-module).
 - A route has one clean path, its `resolvedPath`, which the redirect and the canonical link both read. A route type of your own with no `canonical` has the path Decoupled Router resolved there. Its route redirects to that path, as a route of the default types does. On 1.x such a route did not redirect.
 

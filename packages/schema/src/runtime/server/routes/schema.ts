@@ -35,9 +35,10 @@ export const useSchemaHold = (): SchemaHold => {
         const druxtClient = await useDruxtServerClient()
         druxtClient.indexCache.clear()
         const settings = await druxtSettingsFrom(config) as { schema?: { filter?: Array<string | RegExp>, withoutPages?: string[] } }
-        // The route with no prefix is the language served with none. The generator is given its langcode, which the
-        // client reads unprefixed, as an empty prefix would read the default language's.
-        const language = prefix || langcodeOf('', druxtClient.options) || ''
+        // The generator is given the langcode the prefix serves, which the client reads under that prefix. The client
+        // takes a value that is a langcode for that language, and a prefix can be another language's langcode. For no
+        // prefix, the route is the language served with none, where an empty value reads the default language.
+        const language = langcodeOf(prefix, druxtClient.options) ?? prefix
         return new DruxtSchema(druxtClient.options.baseUrl!, { schema: { filter: settings.schema?.filter || [], withoutPages: settings.schema?.withoutPages || [] }, druxtClient, prefix: language })
       },
       // The base URL as the server's anonymous client has it. That client signs nothing in.
@@ -49,8 +50,11 @@ export const useSchemaHold = (): SchemaHold => {
   return hold
 }
 
-// The server cache's count of clears when this process's hold last looked.
+// The server cache's count of clears that this process's hold has followed.
 let seen = httpCacheGeneration()
+
+// The clear of the hold that is running, and the count it follows.
+let clearing: { generation: number, done: Promise<void> } | undefined
 
 /**
  * Clears the hold, for the Nitro plugin.
@@ -58,19 +62,32 @@ let seen = httpCacheGeneration()
  * It makes the hold when there is none yet, so a clear before any request still moves the epoch.
  */
 export const clearSchemaHolds = (): Promise<void> => {
-  // The clear route empties the server cache before its hook, and this clear is the one for it.
-  seen = httpCacheGeneration()
-  return useSchemaHold().clear()
+  // The clear route empties the server cache before its hook, and this clear is the one for it. The count is read
+  // first and kept once the clear is done, so a clear the storage refused is tried again.
+  const generation = httpCacheGeneration()
+  const done = useSchemaHold().clear().then(() => {
+    seen = Math.max(seen, generation)
+  })
+  const running = { generation, done }
+  clearing = running
+  const end = () => {
+    if (clearing === running) clearing = undefined
+  }
+  done.then(end, end)
+  return done
 }
 
 /**
  * Clears the hold when the server cache was emptied since the hold last looked, as 1.x's hold did.
  *
  * `$druxt.clearCache()` and the Druxt store's `clearCache()` empty the server cache when a site's own server code
- * calls them. Neither calls the clear route's hook, so the route and each render ask here first.
+ * calls them. Neither calls the clear route's hook, so the route and each render ask here first. Those that ask while
+ * the hold is cleared share that clear.
  */
 export const followCacheClears = async (): Promise<void> => {
-  if (httpCacheGeneration() !== seen) await clearSchemaHolds()
+  const generation = httpCacheGeneration()
+  if (generation === seen) return
+  await (clearing?.generation === generation ? clearing.done : clearSchemaHolds())
 }
 
 // Answers `GET /api/_druxt/schema/<id>` for the default language, and `GET /api/_druxt/schema/<prefix>/<id>` for a

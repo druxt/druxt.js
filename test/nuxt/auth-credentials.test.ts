@@ -108,6 +108,20 @@ describe('useDruxtAuth().loginWithCredentials()', () => {
     expect(sessionStorage.getItem(FLOW_KEY)).toBeNull()
   })
 
+  it('opens no Drupal session when the browser cannot store the flow', async () => {
+    const { asked } = serve()
+    const auth = await composable()
+    const storage = sessionStorage
+    vi.stubGlobal('sessionStorage', { getItem: () => null, removeItem: () => {}, setItem: () => { throw new Error('QuotaExceededError') } })
+    try {
+      await expect(auth.loginWithCredentials({ username: 'editor', password: 'sesame' })).rejects.toThrow('QuotaExceededError')
+    } finally {
+      vi.stubGlobal('sessionStorage', storage)
+    }
+    expect(asked(SESSION_URL)).toEqual([])
+    expect(assign).not.toHaveBeenCalled()
+  })
+
   it('flags a Drupal session already open in the browser, and never takes the authorize step as its owner', async () => {
     serve(() => json({ error: 'session_in_use', message: 'A Drupal session is already open in this browser. Sign out of it before signing in with credentials.' }, 409))
     const auth = await composable()
@@ -228,13 +242,27 @@ describe('useDruxtAuth().handleCallback(), after a sign-in that opened a Drupal 
     expect(reload).not.toHaveBeenCalled()
   })
 
-  it('ends no session for an error on a callback this browser did not start', async () => {
-    const { asked } = serve()
-    useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL
-    startFlow({ session: true })
-    const auth = await composable()
-    await expect(auth.handleCallback({ state: 'another-state', error: 'access_denied' })).rejects.toMatchObject({ name: 'DruxtAuthCallbackRefused' })
-    expect(asked(LOGOUT_URL)).toEqual([])
+  // Drupal answers with a code or an error. A filter on the way can take the code out, and a repeated one is a list.
+  it('ends the Drupal session when the callback has the sign-in\'s own state and no code', async () => {
+    for (const query of [{ state: 'expected-state' }, { state: 'expected-state', code: ['one', 'two'] }]) {
+      const { asked } = serve()
+      useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL
+      startFlow({ session: true })
+      const auth = await composable()
+      await expect(auth.handleCallback(query)).rejects.toMatchObject({ name: 'DruxtAuthCallbackRefused' })
+      expect(asked(LOGOUT_URL), JSON.stringify(query)).toHaveLength(1)
+    }
+  })
+
+  it('ends no session for a callback this browser did not start, with an error or with nothing', async () => {
+    for (const query of [{ state: 'another-state', error: 'access_denied' }, { state: 'another-state' }, {}]) {
+      const { asked } = serve()
+      useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL
+      startFlow({ session: true })
+      const auth = await composable()
+      await expect(auth.handleCallback(query)).rejects.toMatchObject({ name: 'DruxtAuthCallbackRefused' })
+      expect(asked(LOGOUT_URL), JSON.stringify(query)).toEqual([])
+    }
   })
 
   it('asks the sign-out route nothing for a sign-in made on Drupal\'s own page', async () => {

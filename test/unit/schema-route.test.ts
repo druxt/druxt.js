@@ -145,6 +145,24 @@ describe('the schema route and its Nitro plugin', () => {
     expect(paths().every((path) => path.startsWith('/es/jsonapi'))).toBe(true)
   })
 
+  // The client takes a value that is a langcode for that language. A prefix that is another language's langcode names
+  // the wrong one.
+  it('regenerates a language under its own prefix when that prefix is another language\'s langcode', async () => {
+    const route = (prefix: string) => ({
+      [`GET ${prefix}/jsonapi`]: index(prefix, ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+      [`GET ${prefix}${DISPLAYS.slice(4)}`]: displays('view', [display('node', 'article', 'default')]),
+      [`GET ${prefix}/jsonapi/entity_view_display/entity_view_display?filter%5Bdrupal_internal__id%5D=node.article.default`]: displays('view', [display('node', 'article', 'default')]),
+      [`GET ${prefix}/jsonapi/field_config/field_config?filter%5Bentity_type%5D=node&filter%5Bbundle%5D=article`]: { data: [] },
+    })
+    const { fetch, calls } = drupal({ ...route('/english'), ...route('/en') })
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false, prefixes: { en: 'english', fr: 'en' }, defaultLangcode: 'en' })
+    const { useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    await useSchemaHold().clear()
+    // French is served under /en.
+    expect(await useSchemaHold().get(ID, 'en')).toMatchObject({ id: ID })
+    expect([...new Set(calls.map((c) => new URL(c.url).pathname.split('/')[1]))]).toEqual(['en'])
+  })
+
   it('reads the filter from the process settings, once, for the generator the hold keeps', async () => {
     runtime.filter = ['node--article']
     runtime.reads = 0
@@ -192,6 +210,25 @@ describe('the schema route and its Nitro plugin', () => {
     expect(await storage.getItem('schema:b1:epoch')).toBe(2)
     // One clear moves the hold on once.
     expect(await ask()).toEqual({ epoch: 2, status: 200, displaysRead: 2 })
+  })
+
+  it('tries a clear again after the storage refused it', async () => {
+    const { fetch } = site(displays('view', [display('node', 'article', 'default')]))
+    const client = new DruxtClient(BASE_URL, { fetch, cache: false })
+    runtime.client = client
+    const { clearSchemaHolds, followCacheClears, useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    await clearSchemaHolds()
+    expect(await useSchemaHold().epoch()).toBe(1)
+    const set = vi.spyOn(runtime.storage as ReturnType<typeof createStorage>, 'setItem').mockRejectedValueOnce(new Error('The storage is away.'))
+    client.clearCache()
+    // Two requests that find the clear at once share it, and its failure.
+    const both = await Promise.allSettled([followCacheClears(), followCacheClears()])
+    expect(both.map(({ status }) => status)).toEqual(['rejected', 'rejected'])
+    set.mockRestore()
+    await Promise.all([followCacheClears(), followCacheClears()])
+    expect(await useSchemaHold().epoch()).toBe(2)
+    await followCacheClears()
+    expect(await useSchemaHold().epoch()).toBe(2)
   })
 
   // `NUXT_PUBLIC_DRUXT_SCHEMA_FILTER=node--article` gives the settings one string, not a list.
