@@ -45,6 +45,8 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
      *
      * A `langcode` in the context gives that language's schema. The store keeps schemas by URL prefix, so it turns
      * the langcode into the prefix the site serves the language under. A `prefix` in the context is used as it is.
+     * Without either, the schema is the default language's, under its own prefix. The empty prefix is the language
+     * served with no prefix, which is the default language on most sites.
      *
      * @param context - The resource type, or the entity type and bundle, with the mode and the schema type. It can
      *   name a language, by its `langcode` or by its URL `prefix`.
@@ -62,8 +64,10 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
       const id = schemaIdFor(context)
       if (!id) return undefined
       // A caller that speaks langcode names the language, and the client knows its prefix. A store with no client
-      // takes the langcode for the prefix.
-      const prefix = context.prefix ?? (context.langcode ? this.$druxt?.urlPrefix?.(context.langcode) ?? context.langcode : '')
+      // takes the langcode for the prefix. With neither, it is the default language's prefix, which the client gives
+      // for no langcode.
+      const defaultPrefix = this.$druxt?.urlPrefix?.() ?? ''
+      const prefix = context.prefix ?? (context.langcode ? this.$druxt?.urlPrefix?.(context.langcode) ?? context.langcode : defaultPrefix)
       // A prefix and an id are a site's data, and either can be named after a member every object inherits, such as
       // `constructor`. So the state is read by its own keys alone.
       const held = ownValue(ownValue(this.schemas, prefix), id)
@@ -80,7 +84,9 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const since = generation(this)
           try {
-            schema = await this.$druxtSchema.import(id, prefix || undefined)
+            // The service gives the built schemas, the default language's, for no prefix. Any other prefix, the empty
+            // one of a language served with none included, has its own where Drupal translates the config.
+            schema = await this.$druxtSchema.import(id, prefix === defaultPrefix ? undefined : prefix)
           } catch (err) {
             // A display Drupal does not have is an answer. Any other error is the caller's.
             if (!(err as { absent?: boolean } | undefined)?.absent) throw err

@@ -104,6 +104,16 @@ describe('createSchemaService()', () => {
     expect(refreshed).toHaveBeenCalledWith('node--page--default--view', 'es')
   })
 
+  // The empty prefix is the language served with no prefix. It has chunks of its own when the default language has a
+  // prefix, and no prefix at all is the default language's.
+  it('serves the chunks of the language served with no prefix under the empty prefix, and the built ones for none', async () => {
+    const localized = { '': { 'node--page--default--view': chunk('built default, unprefixed') } }
+    const service = createSchemaService({ chunks, localized, refreshed: async () => undefined })
+    expect(await service.import('node--page--default--view', '')).toEqual({ v: 'built default, unprefixed' })
+    expect(await service.import('node--page--default--view')).toEqual({ v: 'built default' })
+    expect(await service.import('node--article--default--view', '')).toEqual({ v: 'built article' })
+  })
+
   it('does not replace a chunk that fails to load with the default', async () => {
     const failing = { ...chunks, 'node--page--teaser--view': async () => { throw new Error('chunk failed') } }
     await expect(createSchemaService({ chunks: failing, refreshed: async () => undefined }).import('node--page--teaser--view')).rejects.toThrow('chunk failed')

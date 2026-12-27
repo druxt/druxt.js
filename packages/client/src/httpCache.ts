@@ -209,6 +209,9 @@ export const lifetimeOf = (response?: { entry?: HttpCacheEntry } | null): number
   return entry ? Math.max(0, Math.floor((entry.expires - Date.now()) / 1000)) : 0
 }
 
+/** The request headers whose values HTTP reads without case. A forwarded value of one is folded to lower case. */
+const CASE_FREE_HEADERS = new Set(['accept', 'accept-charset', 'accept-encoding', 'accept-language'])
+
 /**
  * Answers a request from the cache, or sends it and keeps the answer.
  *
@@ -240,10 +243,13 @@ export const cachedRequest = async <R extends HttpCacheResponse>(
   // visitor's request is one the answer is told apart by, whatever its name.
   if (!folded.includes('cache-control')) delete headers['cache-control']
   if (!folded.includes('pragma')) delete headers.pragma
-  // A forwarded value is compared in lower case, with each run of white space as one space.
+  // A forwarded value is compared as it was sent, trimmed. A header whose value HTTP reads without case, such as
+  // `Accept-Language`, is compared in lower case, with each run of white space as one space.
   for (const header of folded) {
     const value = headers[header]
-    if (value !== undefined) headers[header] = [value].flat().join(', ').toLowerCase().replace(/\s+/g, ' ').trim()
+    if (value === undefined) continue
+    const text = [value].flat().join(', ').trim()
+    headers[header] = CASE_FREE_HEADERS.has(header) ? text.toLowerCase().replace(/\s+/g, ' ') : text
   }
   const asked = { method: 'GET', url: request.url, headers }
   const answers = (entry: HttpCacheEntry) => entry.policy.satisfiesWithoutRevalidation(asked)

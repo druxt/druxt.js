@@ -56,6 +56,23 @@ describe('the schema route and its Nitro plugin', () => {
     expect(typeof schema === 'object' && schema.id).toBe(ID)
   })
 
+  it('logs a failed regeneration with the request\'s status, its standard phrase and its URL', async () => {
+    const logged: string[] = []
+    vi.doMock('consola', () => ({ consola: { withTag: () => ({ error: (message: string) => logged.push(message), warn: () => {} }) } }))
+    try {
+      const { fetch } = site(() => new Response(JSON.stringify({ errors: [{ status: '503', title: 'Closed', detail: 'Back at nine.' }] }), { status: 503, statusText: 'Closed today', headers: { 'Content-Type': 'application/vnd.api+json' } }))
+      runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false })
+      const { useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+      await useSchemaHold().clear()
+      await Promise.resolve(useSchemaHold().get(ID)).catch(() => {})
+      expect(logged).toHaveLength(1)
+      expect(logged[0]).toContain('could not be regenerated: 503: Service Unavailable (https://drupal.test/jsonapi/entity_view_display/entity_view_display?')
+      expect(logged[0]).not.toMatch(/Closed|Back at nine/)
+    } finally {
+      vi.doUnmock('consola')
+    }
+  })
+
   it('answers 502, not missing, when the Consumer lacks a permission to read displays', async () => {
     const help = `${BASE_URL}/jsonapi/omitted-help`
     const { fetch } = site({
@@ -103,6 +120,29 @@ describe('the schema route and its Nitro plugin', () => {
     const schema = await useSchemaHold().get(ID)
     expect(schema && typeof schema === 'object' && schema.id).toBe(ID)
     expect(calls.map((c) => new URL(c.url).pathname).every((path) => path.startsWith('/en/jsonapi'))).toBe(true)
+  })
+
+  // `/api/_druxt/schema/:id` is the language served with no prefix, and `/:prefix/:id` each language with one, the
+  // default language's included. With Spanish the default under /es, English is read unprefixed.
+  it('regenerates the language served with no prefix unprefixed, and the default language under its own prefix', async () => {
+    const route = (prefix: string) => ({
+      [`GET ${prefix}/jsonapi`]: index(prefix, ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+      [`GET ${prefix}${DISPLAYS.slice(4)}`]: displays('view', [display('node', 'article', 'default')]),
+      [`GET ${prefix}/jsonapi/entity_view_display/entity_view_display?filter%5Bdrupal_internal__id%5D=node.article.default`]: displays('view', [display('node', 'article', 'default')]),
+      [`GET ${prefix}/jsonapi/field_config/field_config?filter%5Bentity_type%5D=node&filter%5Bbundle%5D=article`]: { data: [] },
+    })
+    const { fetch, calls } = drupal({ ...route(''), ...route('/es') })
+    runtime.client = new DruxtClient(BASE_URL, { fetch, cache: false, prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' })
+    const { useSchemaHold } = await import('../../packages/schema/src/runtime/server/routes/schema')
+    await useSchemaHold().clear()
+    const paths = () => calls.map((c) => new URL(c.url).pathname)
+    expect(await useSchemaHold().get(ID)).toMatchObject({ id: ID })
+    expect(paths().length).toBeGreaterThan(0)
+    expect(paths().filter((path) => path.startsWith('/es/'))).toEqual([])
+    calls.length = 0
+    expect(await useSchemaHold().get(ID, 'es')).toMatchObject({ id: ID })
+    expect(paths().length).toBeGreaterThan(0)
+    expect(paths().every((path) => path.startsWith('/es/jsonapi'))).toBe(true)
   })
 
   it('reads the filter from the process settings, once, for the generator the hold keeps', async () => {

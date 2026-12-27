@@ -25,7 +25,7 @@ export { druxtLink } from './link'
 // The page's title and the site's languages.
 export { DRUXT_PAGE_TITLE_STATE, useDruxtPageTitle } from './page'
 export type { DruxtPageTitle } from './page'
-export { DRUXT_LANGUAGES_STATE, useDruxtLanguages } from './languages'
+export { DRUXT_LANGUAGES_STATE, useDruxtLanguages, useDruxtPageLangcode } from './languages'
 export type { DruxtSiteLanguage, UseDruxtLanguages } from './languages'
 
 // Sign-in, on a site with `druxt.auth`, where the build auto-imports `useDruxtAuth()`. A site's own callback page

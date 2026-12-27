@@ -121,6 +121,12 @@ describe('POST /api/_druxt/auth/token', () => {
     expect(result).toEqual({ error: 'invalid_client', message: 'Client authentication failed' })
   })
 
+  it('answers the browser that holds its tokens with the token fields of Drupal\'s answer, and nothing else', async () => {
+    const tokens = { token_type: 'Bearer', access_token: 'token', refresh_token: 'refresh', expires_in: 300, scope: 'editor' }
+    const { result } = await request({ status: 200, body: { ...tokens, form: { grant_type: 'password' }, hint: 'https://drupal.test/admin' } })
+    expect(result).toEqual(tokens)
+  })
+
   it('refuses a grant it does not make, and a password grant without credentials, with a 400', async () => {
     state.body = { grant_type: 'client_credentials' }
     await expect(request()).rejects.toMatchObject({ statusCode: 400, statusMessage: 'Unsupported grant type' })

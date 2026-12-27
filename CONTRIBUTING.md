@@ -203,7 +203,8 @@ In the comment, a lower number is an improvement. The counts are the same on eve
 Each module also has a standalone test. It builds a real Nuxt 4 app with that module alone and renders Drupal content through it. A module that only works when another installs it fails that test. The standalone tests need a Drupal backend, such as `examples/drupal`:
 
 ```sh
-DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone
+examples/drupal/.devtools/serve
+DRUXT_BASE_URL=http://127.0.0.1:8888 yarn test:standalone
 ```
 
 - For more details, refer to the [Vitest documentation](https://vitest.dev/guide/) and [Nuxt's testing guide](https://nuxt.com/docs/getting-started/testing).

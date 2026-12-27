@@ -213,6 +213,25 @@ describe('@druxt/schema', () => {
     expect(calls).toEqual(['/api/_druxt/schema/es/node--article--default--view'])
   })
 
+  // The route with no prefix is the language served with no prefix. The default language, under its own prefix,
+  // asks the route under it.
+  it('asks the route under the default language\'s prefix for no prefix, and with none for the language served with none', async () => {
+    const options = useNuxtApp().$druxt.options
+    const before = { prefixes: options.prefixes, defaultLangcode: options.defaultLangcode }
+    Object.assign(options, { prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' })
+    try {
+      vi.restoreAllMocks()
+      const calls: string[] = []
+      vi.spyOn($fetch, 'raw').mockImplementation((async (url: string) => { calls.push(url); return { ok: false, status: 404, headers: new Headers() } }) as never)
+      useState<number>('druxt:schema:epoch').value = 1
+      await useNuxtApp().$druxtSchema.import('node--article--default--view')
+      await useNuxtApp().$druxtSchema.import('node--article--default--view', '')
+      expect(calls).toEqual(['/api/_druxt/schema/es/node--article--default--view', '/api/_druxt/schema/node--article--default--view'])
+    } finally {
+      Object.assign(options, before)
+    }
+  })
+
   // What the plugin does with each answer of the schema route, once the payload carries a clear.
   describe('the schema route\'s answers', () => {
     const ID = 'node--article--default--view'

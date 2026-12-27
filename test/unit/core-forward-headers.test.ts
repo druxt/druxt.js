@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DruxtClient, clearHttpCache } from '../../packages/client/src'
 import type { DruxtFetch } from '../../packages/client/src'
 import { DruxtRouter } from '../../packages/router/src/runtime/router'
-import { FORWARDED_LENGTH, forwardHeaderNames, forwardRequestHeaders, runtimeForwardHeaderNames, visitorHeaders, withVary } from '../../packages/core/src/runtime/utils/forward-headers'
+import { FORWARDED_LENGTH, forwardHeaderNames, forwardRequestHeaders, privateCacheControl, rendersForVisitor, runtimeForwardHeaderNames, visitorHeaders, withVary } from '../../packages/core/src/runtime/utils/forward-headers'
 import { BASE_URL, json } from './fake-drupal'
 
 // A server render sends Drupal some of its visitor's request headers, `Accept-Language` by default.
@@ -165,6 +165,43 @@ const site = async (names: string[], vary?: string) => {
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   return { origin, close: () => new Promise<void>((done) => server.close(() => done())) }
 }
+
+describe('rendersForVisitor()', () => {
+  // A render is one visitor's when the browser sends the cookies of a session Druxt keeps, or Drupal's session cookie.
+  it('reads a token cookie of Druxt\'s, or Drupal\'s session cookie, as a visitor\'s', () => {
+    expect(rendersForVisitor('theme=dark; druxt.auth.access_token=a')).toBe(true)
+    expect(rendersForVisitor('druxt.auth.session=1700000000000')).toBe(true)
+    expect(rendersForVisitor('SSESS0a1b=x')).toBe(true)
+    expect(rendersForVisitor('site_session=x', 'site_session')).toBe(true)
+  })
+
+  it('reads a page with neither as anyone\'s', () => {
+    expect(rendersForVisitor(undefined)).toBe(false)
+    expect(rendersForVisitor('')).toBe(false)
+    expect(rendersForVisitor('theme=dark; druxt_auth=1; my-druxt.auth.access_token=a')).toBe(false)
+    expect(rendersForVisitor('SESSION=x')).toBe(false)
+  })
+})
+
+describe('privateCacheControl()', () => {
+  it('says private and no-store for a response that set no Cache-Control', () => {
+    expect(privateCacheControl(undefined)).toBe('private, no-store')
+    expect(privateCacheControl('')).toBe('private, no-store')
+  })
+
+  // A value the site or Nitro set keeps every directive that asks a cache for less.
+  it('keeps a stricter directive, and adds private and no-store to it', () => {
+    expect(privateCacheControl('no-cache')).toBe('private, no-store, no-cache')
+    expect(privateCacheControl('no-store, must-revalidate')).toBe('private, no-store, must-revalidate')
+    expect(privateCacheControl('private, no-store')).toBe('private, no-store')
+  })
+
+  it('drops each directive that lets a shared cache keep the page', () => {
+    expect(privateCacheControl('public, max-age=60, s-maxage=600, stale-while-revalidate=30, stale-if-error=60, immutable, no-transform'))
+      .toBe('private, no-store, no-transform')
+    expect(privateCacheControl(['Public', 'Max-Age=60'])).toBe('private, no-store')
+  })
+})
 
 describe('forwardRequestHeaders(), on a server render', () => {
   let served: Awaited<ReturnType<typeof site>> | undefined

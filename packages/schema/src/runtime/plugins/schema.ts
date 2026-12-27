@@ -1,4 +1,4 @@
-import { defineNuxtPlugin, useRequestEvent, useState } from '#app'
+import { defineNuxtPlugin, useNuxtApp, useRequestEvent, useState } from '#app'
 import { useDruxtSettings } from '@druxt/core/settings'
 import { registerDruxtStore } from '@druxt/core/registry'
 import { DRUXT_API_BASE } from '@druxt/core/routes'
@@ -46,10 +46,13 @@ export default defineNuxtPlugin({
     }
 
     // Asks the schema route for a regenerated schema. Any failure gives undefined, so the built chunk is used.
+    // The route with no prefix is the language served with none. The default language is asked under its own prefix,
+    // which is empty on most sites.
+    const nuxtApp = useNuxtApp()
     const refreshed = async (id: string, prefix?: string): Promise<Schema | typeof MISSING | undefined> => {
       if (refreshOff(settings.schema?.refresh) || !epoch.value) return undefined
       try {
-        const path = [prefix, id].filter(Boolean).map((part) => encodeURIComponent(part!)).join('/')
+        const path = [prefix ?? nuxtApp.$druxt?.urlPrefix?.() ?? '', id].filter(Boolean).map((part) => encodeURIComponent(part!)).join('/')
         const res = await $fetch.raw<Schema>(`${DRUXT_API_BASE}/schema/${path}`, { ignoreResponseError: true })
         // A host or a CDN that answers the path itself can give its own page with a 200. Only a schema is taken, and
         // anything else leaves the built chunk in use.
