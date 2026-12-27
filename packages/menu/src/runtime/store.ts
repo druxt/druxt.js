@@ -1,289 +1,293 @@
-import Vue from 'vue'
-import { runtime } from '../menu'
+import { watch } from 'vue'
+import type { Ref } from 'vue'
+import { defineStore } from 'pinia'
+import type { DruxtClient, JsonApiResource } from '@druxt/client'
+import { isMapKey, ownValue } from '@druxt/core/routes'
+import { forgetSource, menuKey, readMenu, resolveSource, runtime } from './fetch'
+import type { DruxtMenuLink, DruxtMenuQuerySettings, DruxtMenuSource, DruxtMenuSourceName } from './types'
 
-const DruxtMenuStore = ({ store }) => {
-  if (typeof store === 'undefined') {
-    throw new TypeError('Vuex store not found.')
-  }
-
-  /**
-   * @namespace
-   */
-  const namespace = 'druxtMenu'
-
-  // In-flight requests for this store, kept out of the reactive state.
-  const inFlight = new Map()
-
-  /**
-   * The druxtMenu Vuex module.
-   *
-   * Provides a Vuex state object, mutations, actions and getters for
-   * interacting Drupal JSON:API Menu Items.
-   *
-   * @name druxtMenu
-   * @module druxtMenu
-   *
-   * @see {@link https://druxtjs.org/explanation/druxt-store|The DruxtStore}
-   */
-  const module = {
-    namespaced: true,
-
-    /**
-     * Vuex State object.
-     */
-    state: () => ({
-      entities: {},
-      loaded: {},
-    }),
-
-    /**
-     * Vuex Mutations.
-     */
-    mutations: {
-      /**
-       * @name addEntities
-       * @mutator {object} addEntities=entities Adds specified Drupal JSON:API Menu Items data to the Vuex state object.
-       * @param {State} state - The Vuex State object.
-       * @param {addEntitiesPayload} payload - The mutation payload.
-       *
-       * @example @lang js
-       * this.$store.commit('druxtMenu/addEntities', { entities, prefix })
-       */
-      addEntities(state, { entities, prefix }) {
-        if (!state.entities[prefix]) Vue.set(state.entities, prefix, {})
-
-        for (const index in entities) {
-          const entity = entities[index]
-          // Menus asking for different fields share items, so each keeps the
-          // fields the others fetched.
-          const stored = state.entities[prefix][entity.id]
-          Vue.set(
-            state.entities[prefix],
-            entity.id,
-            stored
-              ? {
-                  ...stored,
-                  ...entity,
-                  attributes: { ...stored.attributes, ...entity.attributes },
-                  relationships: {
-                    ...stored.relationships,
-                    ...entity.relationships,
-                  },
-                }
-              : entity,
-          )
-        }
-      },
-
-      /**
-       * @name addLoaded
-       * @mutator {object} addLoaded=loaded Records the items of a menu loaded into the Vuex state object.
-       * @param {State} state - The Vuex State object.
-       * @param {object} payload - The mutation payload.
-       * @param {string} payload.key - The menu name and settings key.
-       * @param {string[]} payload.ids - The IDs of the menu's items.
-       * @param {string} [payload.prefix] - (Optional) The JSON:API endpoint prefix or langcode.
-       *
-       * @private
-       */
-      addLoaded(state, { key, ids, prefix }) {
-        if (!state.loaded) Vue.set(state, 'loaded', {})
-        if (!state.loaded[prefix]) Vue.set(state.loaded, prefix, {})
-        Vue.set(state.loaded[prefix], key, ids)
-      },
-
-      /**
-       * @name flushEntities
-       * @mutator {object} flushEntities=entities Removes JSON:API menu item entities from the Vuex state object.
-       * @param {object} state - The Vuex state object.
-       * @param {flushEntitiesPayload} payload - The mutation payload.
-       *
-       * @example @lang js
-       * // Flush all menu entities.
-       * this.$store.commit('druxtMenu/flushEntities', {})
-       */
-      flushEntities(state, { prefix }) {
-        // A menu being fetched for a flushed prefix is fetched again before it
-        // is stored.
-        for (const request of inFlight.values()) {
-          if (!prefix || request.prefix === String(prefix)) request.stale = true
-        }
-
-        if (!prefix || typeof state.entities !== 'object')
-          Vue.set(state, 'entities', {})
-        if (prefix) Vue.set(state.entities, prefix, {})
-
-        // Flushed menus must be fetched again.
-        if (!prefix || typeof state.loaded !== 'object')
-          Vue.set(state, 'loaded', {})
-        if (prefix) Vue.set(state.loaded, prefix, {})
-      },
-    },
-
-    /**
-     * Vuex Actions.
-     */
-    actions: {
-      /**
-       * Get menu by name.
-       *
-       * - Returns the stored items without a request when the same menu,
-       *   settings and prefix are already in the store.
-       * - Fetches the menu items from the JSON:API endpoint, sharing one
-       *   request between identical concurrent calls.
-       * - Fetches again when the store is flushed for the menu's prefix during
-       *   the request, so a flushed menu is never stored or returned.
-       * - Commits the menu items to the Vuex state object and returns them.
-       *
-       * @name get
-       * @action get=entities
-       * @param {object} vuexContext - The Vuex action context.
-       * @param {Function} vuexContext.commit - Commits mutations to the store.
-       * @param {object} vuexContext.state - The Vuex module state.
-       * @param {string|object} context - The menu name, or an object containing the menu `name` and optional `settings` and `prefix` properties.
-       * @returns {object[]|undefined} The stored menu items, or undefined when the store was flushed during every attempt.
-       *
-       * @example @lang js
-       * const entities = await this.$store.dispatch('druxtMenu/get', {
-       *   name: 'main',
-       * })
-       */
-      async get({ commit, state }, context) {
-        const { name, settings, prefix } =
-          typeof context === 'object' ? context : { name: context }
-
-        // The menu is already in the store.
-        const key = JSON.stringify([name, settings || {}])
-        const loaded = ((state.loaded || {})[prefix] || {})[key]
-        if (loaded)
-          return loaded.map((id) => ((state.entities || {})[prefix] || {})[id])
-
-        // Identical concurrent calls share one request, which a flush of its
-        // prefix restarts.
-        const requestKey = JSON.stringify([String(prefix), key])
-        if (!inFlight.has(requestKey)) {
-          // Registered before it starts, so a flush during the first call still
-          // reaches it.
-          const request = { prefix: String(prefix), stale: false }
-          inFlight.set(requestKey, request)
-          request.promise = (async () => {
-            // A menu fetched across a flush may be stale, so it is fetched
-            // again.
-            for (let attempt = 0; attempt < 3; attempt += 1) {
-              request.stale = false
-              const { entities } =
-                (await this.$druxtMenu.get(name, settings, prefix)) || {}
-              if (!request.stale) {
-                commit('addEntities', { entities, prefix })
-                commit('addLoaded', {
-                  key,
-                  prefix,
-                  ids: (entities || []).map((entity) => entity.id),
-                })
-                return entities
-              }
-            }
-          })()
-          // A failed request is dropped, so the next call tries again.
-          const clear = () => {
-            if (inFlight.get(requestKey) === request)
-              inFlight.delete(requestKey)
-          }
-          request.promise.then(clear, clear)
-        }
-
-        return inFlight.get(requestKey).promise
-      },
-    },
-
-    /**
-     * Vuex Getters.
-     */
-    getters: {
-      /**
-       * Get entities by filter.
-       *
-       * @name getEntitiesByFilter
-       * @type {Function}
-       * @param {object} state - The Vuex state object.
-       * @returns {Function} Filter function; takes `{ filter, prefix }` where `filter` is a `filter()` method compatible function.
-       *
-       * @example @lang js
-       * const items = this.$store.getters.getEntitiesByFilter(key => {
-       *   return this.entities[key].attributes.menu_name === 'main'
-       * })
-       */
-      getEntitiesByFilter:
-        (state) =>
-        ({ filter, prefix }) => {
-          // A flush without a prefix replaces the whole object, so the prefix
-          // stops existing until the next fetch stores it again.
-          const keys = Object.keys((state.entities || {})[prefix] || {}).filter(
-            (key) => filter(key),
-          )
-          if (!keys.length) return {}
-
-          return Object.assign(
-            ...keys.map((key) => ({ [key]: state.entities[prefix][key] })),
-          )
-        },
-    },
-  }
-
-  store.registerModule(namespace, module, {
-    preserveState: Boolean(store.state[namespace]),
-  })
-
-  // A browser tab keeps its store across a login or logout, so loaded menus
-  // would show the previous user's links. Synchronous, so a read straight after
-  // the login never sees the previous user's menu.
-  if (!runtime.isServer()) {
-    store.watch(
-      (state) => (state.auth || {}).loggedIn,
-      (loggedIn, before) => {
-        // The auth module registering is not a login.
-        if (typeof before === 'boolean')
-          store.commit(`${namespace}/flushEntities`, {})
-      },
-      { sync: true },
-    )
-  }
+/** The `druxtMenu` store's state. */
+export interface DruxtMenuState {
+  /** Each menu's links, flat, as the parsers give them. They are keyed by language prefix, then by `menuKey()`. */
+  links: Record<string, Record<string, DruxtMenuLink[]>>
 }
 
-export { DruxtMenuStore }
+/**
+ * What `get()` takes: the menu to read.
+ *
+ * @example @lang ts
+ * const context: GetMenuContext = { name: 'main', prefix: 'es', query: { requiredOnly: true } }
+ */
+export interface GetMenuContext {
+  /** The menu's machine name, such as `main`. */
+  name: string
+  /** The URL language's prefix, such as `es`. It is empty for the default language. */
+  prefix?: string
+  /** What the two JSON:API sources request. */
+  query?: DruxtMenuQuerySettings
+  /** `druxt.menu.source`, when the read's settings name one. Otherwise the plugin's setting applies. */
+  source?: DruxtMenuSource
+}
 
 /**
- * The Vuex State object.
+ * What `flush()` takes: the prefix to empty. An empty context empties every prefix.
  *
- * @typedef {object} State
- * @property {object} entities - The Drupal JSON:API Menu Item entities.
- * @property {object} loaded - The IDs of each loaded menu's items, keyed by prefix, then by menu name and settings.
+ * @example @lang ts
+ * useDruxtMenuStore().flush({ prefix: 'es' })
  */
+export interface FlushMenuContext {
+  prefix?: string
+}
 
 /**
- * Parameters for the `addEntities` mutation.
+ * What the menu plugin gives the store: the source setting, and the source `auto` resolved to.
  *
- * @typedef {object} addEntitiesPayload
- *
- * @param {object[]} entities - The Drupal JSON:API Menu Item entities.
- * @param {string} [prefix] - (Optional) The JSON:API endpoint prefix or langcode.
- *
- * @example @lang js
- * {
- *   entities: [{}],
- *   prefix: 'en'
- * }
+ * The resolved source is state that the payload carries.
  */
+export interface DruxtMenuService {
+  /** `druxt.menu.source`. */
+  setting: DruxtMenuSource
+  /** The source `auto` resolved to. It is undefined until the first read, and null when no source is readable. */
+  source: Ref<DruxtMenuSourceName | null | undefined>
+  /**
+   * The tree helpers, for a module that reads a menu's tree or trail when this one is installed.
+   *
+   * Such a module takes them from here, not from an import of `@druxt/menu/tree`, so it runs with the menu package
+   * not installed.
+   */
+  tree: DruxtMenuTreeHelpers
+}
+
+/** The tree helpers `$druxtMenu` carries. */
+export interface DruxtMenuTreeHelpers {
+  buildTree: typeof import('./tree').buildTree
+  markTrail: typeof import('./tree').markTrail
+  siblingsOf: typeof import('./tree').siblingsOf
+  trailLinks: typeof import('./tree').trailLinks
+}
+
+// A read in flight. A flush of its prefix marks it stale, so it reads again before it stores anything.
+interface Request { prefix: string, stale: boolean, promise: Promise<DruxtMenuLink[] | undefined> }
+
+// The reads in flight are kept per store, and so per request. They are kept out of the state, so they never reach
+// the payload.
+const inFlight = new WeakMap<object, Map<string, Request>>()
+const requests = (store: object): Map<string, Request> => {
+  if (!inFlight.has(store)) inFlight.set(store, new Map())
+  return inFlight.get(store)!
+}
+
+// Merges a stored resource with the fields another menu's read fetched for the same link. Neither is changed.
+const mergeResources = (stored: JsonApiResource, fetched: JsonApiResource): JsonApiResource => ({
+  ...stored,
+  ...fetched,
+  attributes: { ...stored.attributes, ...fetched.attributes },
+  relationships: { ...stored.relationships, ...fetched.relationships },
+})
 
 /**
- * Parameters for the `flushEntities` mutation.
+ * Stores a menu's links.
  *
- * @typedef {object} flushEntitiesPayload
+ * Another menu of the prefix may hold the same link, read with other fields. That link then gets the fields of both,
+ * in both menus.
  *
- * @param {string} [prefix] - (Optional) The JSON:API endpoint prefix or langcode.
+ * Links are replaced, never changed in place, because a read may share them with the server cache.
  *
- * @example @lang js
- * {
- *   prefix: 'en'
- * }
+ * A language prefix can be any path segment. The state can keep no menus under `__proto__`, `hasOwnProperty` or a
+ * key Vue keeps for itself, such as `__v_raw`, so the links of such a prefix are returned and not stored.
+ *
+ * @param state - The store's state.
+ * @param prefix - The language prefix.
+ * @param key - The menu's key, from `menuKey()`.
+ * @param links - The links, as `readMenu()` gave them.
+ * @returns The stored links.
  */
+const storeLinks = (state: DruxtMenuState, prefix: string, key: string, links: DruxtMenuLink[]): DruxtMenuLink[] => {
+  // The prefix's menus are the state's own. Every object inherits a member for a prefix such as `constructor`.
+  const menus = ownValue(state.links, prefix) || (isMapKey(prefix) ? (state.links[prefix] = {}) : {})
+
+  const resources = new Map<string, JsonApiResource>()
+  for (const menu of Object.values(menus)) {
+    for (const link of menu) if (link.entity) resources.set(link.id, link.entity)
+  }
+
+  const merged = links.map((link) => {
+    const other = link.entity && resources.get(link.id)
+    return other ? { ...link, entity: mergeResources(other, link.entity!) } : link
+  })
+
+  for (const [otherKey, menu] of Object.entries(menus)) {
+    if (otherKey === key) continue
+    // The list is updated in place, because a list the store already returned is the one its caller reads. The
+    // list is the store's own.
+    menu.forEach((link, index) => {
+      const fresh = link.entity && merged.find((item) => item.id === link.id && item.entity)
+      if (fresh) menu[index] = { ...link, entity: mergeResources(link.entity!, fresh.entity!) }
+    })
+  }
+
+  menus[key] = merged
+  return menus[key]
+}
+
+/**
+ * The `druxtMenu` Pinia store. It is a port of 1.x's Vuex module.
+ *
+ * It holds each menu's links by language prefix and key. Reads in flight are shared. A flush during a read makes it
+ * read again before anything is stored.
+ *
+ * @example @lang ts
+ * import { useDruxtMenuStore } from '@druxt/menu/runtime'
+ *
+ * const links = await useDruxtMenuStore().get({ name: 'main', prefix: 'es' })
+ */
+export const useDruxtMenuStore = defineStore('druxtMenu', {
+  state: (): DruxtMenuState => ({
+    links: {},
+  }),
+
+  actions: {
+    /**
+     * Gets a menu's links.
+     *
+     * They come from the store when it holds them, and are read from Drupal when it does not.
+     *
+     * Reads that ask at once share one request. A flush of the menu's prefix during the read makes it read again,
+     * past the client's caches. It reads up to three times, so a flushed menu is never stored or returned.
+     *
+     * @param context - The menu, its language prefix and query, and the source setting when the read names one.
+     * @param client - The client to read with. It is the app's by default.
+     * @returns The links, flat. Undefined when a flush landed during every attempt. Empty when a source failed to
+     *   answer the detection.
+     * @throws When the context has no `name`.
+     *
+     * @example @lang ts
+     * const links = await useDruxtMenuStore().get({ name: 'main', prefix: 'es' })
+     */
+    async get(context: GetMenuContext, client?: DruxtClient): Promise<DruxtMenuLink[] | undefined> {
+      const { name, prefix = '', query = {} } = context
+      if (!name) throw new TypeError('get() needs a menu name')
+      const druxt = client || this.$druxt
+      const service = this.$druxtMenu as DruxtMenuService | undefined
+      const setting = context.source ?? service?.setting ?? 'auto'
+
+      // `auto` asks Drupal once. The answer goes to the browser in the state.
+      let source: DruxtMenuSourceName | undefined
+      if (setting === 'auto' && service && service.source.value !== undefined) source = service.source.value ?? undefined
+      else {
+        try {
+          source = await resolveSource(druxt, setting, prefix, name)
+        } catch {
+          // A source failed to answer, which development reported as DRUXT_E09002. Detection never throws at render.
+          // The menu is empty this time, nothing is held or stored, and the next read detects again.
+          return []
+        }
+        if (setting === 'auto' && service) service.source.value = source ?? null
+      }
+
+      const key = menuKey(name, source, query)
+      const stored = ownValue(ownValue(this.links, prefix), key)
+      if (stored) return stored
+
+      const pending = requests(this)
+      const requestKey = JSON.stringify([prefix, key])
+      if (!pending.has(requestKey)) {
+        // The request is registered before it starts, so a flush during the first attempt still reaches it.
+        const request: Request = { prefix, stale: false, promise: Promise.resolve(undefined) }
+        pending.set(requestKey, request)
+        request.promise = (async () => {
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            request.stale = false
+            // After a flush, the read goes past the one the client may still hold, which predates the flush.
+            const links = await readMenu(druxt, { name, source, prefix, query, fresh: attempt > 0 })
+            if (!request.stale) return storeLinks(this, prefix, key, links)
+          }
+          return undefined
+        })()
+        // Once settled, the request is removed, so the next call tries a failed read again.
+        const clear = () => { if (pending.get(requestKey) === request) pending.delete(requestKey) }
+        request.promise.then(clear, clear)
+      }
+      return pending.get(requestKey)!.promise
+    },
+
+    /**
+     * The key a menu read is stored under within its prefix, once its source is known.
+     *
+     * The source is the one the read or the site names, or the one `auto` resolved to.
+     *
+     * @param context - The menu, its query, and the source setting when the read names one.
+     * @returns The key, from `menuKey()`. Undefined while `auto` has not resolved, as after a failed detection.
+     */
+    keyFor(context: GetMenuContext): string | undefined {
+      const service = this.$druxtMenu as DruxtMenuService | undefined
+      const setting = context.source ?? service?.setting ?? 'auto'
+      if (setting !== 'auto') return menuKey(context.name, setting, context.query || {})
+      const resolved = service?.source.value
+      return resolved === undefined ? undefined : menuKey(context.name, resolved ?? undefined, context.query || {})
+    },
+
+    /**
+     * Forgets the source `auto` resolved to, so the next read detects again.
+     *
+     * It is forgotten in the state and in the process hold. The browser calls this at a login or a logout, because a
+     * signed-in visitor may read another source than an anonymous visitor.
+     */
+    resetSource(): void {
+      const service = this.$druxtMenu as DruxtMenuService | undefined
+      if (service) service.source.value = undefined
+      if (this.$druxt) forgetSource(this.$druxt)
+    },
+
+    /**
+     * Empties the menus of a prefix, or of every prefix.
+     *
+     * A read in flight for a flushed prefix reads again.
+     *
+     * @param context - The prefix to empty. Every prefix when it names none.
+     *
+     * @example <caption>Every menu, as a login does</caption> @lang ts
+     * useDruxtMenuStore().flush()
+     */
+    flush(context: FlushMenuContext = {}): void {
+      const { prefix } = context
+      for (const request of requests(this).values()) {
+        if (prefix === undefined || request.prefix === prefix) request.stale = true
+      }
+      if (prefix === undefined) this.links = {}
+      // A prefix the state keeps no menus under has none to empty.
+      else if (isMapKey(prefix)) this.links[prefix] = {}
+    },
+  },
+})
+
+/**
+ * Flushes the menus when the visitor signs in or out in the browser.
+ *
+ * - The flush means a menu read for one visitor never shows to the next.
+ * - The resolved source is forgotten too, so the next read detects again.
+ * - The watcher is synchronous, so a read straight after the change never sees the earlier visitor's menu.
+ * - On the server it does nothing. A render keeps its menus, because it reads them for one visitor only.
+ *
+ * @param store - The menu store.
+ * @param loggedIn - Reads whether the visitor is signed in, reactively.
+ * @returns The function that stops the watcher.
+ *
+ * @example @lang ts
+ * watchDruxtMenuLogin(useDruxtMenuStore(), () => !!useNuxtApp().$druxt.auth?.loggedIn)
+ */
+export const watchDruxtMenuLogin = (store: { flush: (context?: FlushMenuContext) => void, resetSource?: () => void }, loggedIn: () => boolean): () => void => {
+  if (runtime.isServer()) return () => {}
+  return watch(loggedIn, (now, before) => {
+    if (now === before) return
+    store.flush()
+    store.resetSource?.()
+  }, { flush: 'sync' })
+}
+
+declare module 'pinia' {
+  export interface PiniaCustomProperties {
+    /** The menu plugin's setting and resolved source, for the menu store. */
+    $druxtMenu?: DruxtMenuService
+  }
+}
