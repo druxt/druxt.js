@@ -1,958 +1,456 @@
-import 'regenerator-runtime/runtime'
-import { createLocalVue, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { enableAutoUnmount } from '@vue/test-utils'
+import { defineComponent, h, ref, toRaw } from 'vue'
+import type { Component } from 'vue'
+import DruxtModule from '../../packages/compat/src/runtime/components/DruxtModule'
+import { useNuxtApp } from '#imports'
+import { useDruxtStore } from '@druxt/core/store'
+import { nest, payloadKeys, settle } from './helpers'
 
-import DruxtModule from '../../src/components/DruxtModule.vue'
+enableAutoUnmount(afterEach)
 
-// Setup local vue instance.
-const localVue = createLocalVue()
+/** A 1.x custom module, as a site wrote one: `extends: DruxtModule`, a `druxt` option, `this` throughout. */
+const legacyModule = (druxt: Record<string, unknown>, components: Record<string, Component> = {}, extra: Record<string, unknown> = {}) => nest(defineComponent({
+  name: 'DruxtLegacy',
+  extends: DruxtModule,
+  components,
+  data: () => ({ items: [] as string[], fetched: 0 }),
+  druxt,
+  ...extra,
+} as never) as Component)
 
-let mocks
+const fetching = {
+  componentOptions: ({ lang }: { lang?: string }) => [['list', lang], ['default']],
+  async fetchData(this: { items: string[], fetched: number }) {
+    this.fetched += 1
+    this.items = ['one', 'two']
+  },
+  propsData: ({ items }: { items: string[] }) => ({ items }),
+}
 
-describe('DruxtModule component', () => {
-  beforeEach(() => {
-    mocks = {
-      $createElement: jest.fn(),
-      $fetchState: { pending: false },
-      $options: { druxt: {} },
-      $nuxt: {
-        context: {
-          isDev: false,
+describe('the 1.x DruxtModule on the 2.x contract', () => {
+  it('runs the druxt option with the component as this, and hands a registered wrapper the propsData', async () => {
+    const wrapper = await mountSuspended(legacyModule(fetching, {
+      DruxtLegacyDefault: defineComponent({ props: { items: Array }, setup: (p) => () => h('p', { class: 'items' }, (p.items as string[]).join(',')) }),
+    }))
+    await settle(() => expect(wrapper.find('.items').exists()).toBe(true))
+    expect(wrapper.find('.items').text()).toBe('one,two')
+  })
+
+  it('renders slots(h) through the 1.x h with Vue 2 data, with no wrapper of the site\'s', async () => {
+    const wrapper = await mountSuspended(legacyModule({
+      ...fetching,
+      slots(this: { items: string[] }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+        return { default: () => h('ul', { attrs: { 'data-count': this.items.length }, class: 'legacy' }, this.items.map((item) => h('li', item))) }
+      },
+    }))
+    await settle(() => expect(wrapper.find('ul.legacy').exists()).toBe(true))
+    expect(wrapper.find('ul').attributes('data-count')).toBe('2')
+    expect(wrapper.findAll('li').map((li) => li.text())).toEqual(['one', 'two'])
+  })
+
+  it('reads an empty string given as the value as an empty string, never true', async () => {
+    const wrapper = await mountSuspended(legacyModule({
+      ...fetching,
+      slots(this: { model: unknown }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+        return { default: () => h('p', { class: 'state' }, JSON.stringify(this.model)) }
+      },
+    }), { props: { value: '' } })
+    await settle(() => expect(wrapper.find('.state').exists()).toBe(true))
+    expect(wrapper.find('.state').text()).toBe('""')
+  })
+
+  it('exposes model, lang, fetchState and $fetch as 1.x did, and emits input for the value', async () => {
+    const wrapper = await mountSuspended(legacyModule({
+      ...fetching,
+      slots(this: { model: unknown, lang: unknown, fetched: number, fetchState: { pending: boolean } }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+        return { default: () => h('p', { class: 'state' }, `${String(this.model)}:${String(this.lang)}:${this.fetched}:${String(this.fetchState.pending)}`) }
+      },
+    }), { props: { value: 'given', langcode: 'es' } })
+    await settle(() => expect(wrapper.find('.state').exists()).toBe(true))
+    expect(wrapper.find('.state').text()).toBe('given:es:1:false')
+    const module = wrapper.findComponent({ name: 'DruxtLegacy' })
+    await (module.vm as unknown as { $fetch: () => Promise<void> }).$fetch()
+    await settle(() => expect(wrapper.find('.state').text()).toBe('given:es:2:false'))
+    ;(module.vm as unknown as { model: unknown }).model = 'changed'
+    await settle(() => expect(module.emitted('input')?.at(-1)).toEqual(['changed']))
+    expect(module.emitted('update:modelValue')?.at(-1)).toEqual(['changed'])
+  })
+
+  it('renders DruxtDebug when fetchData returns this.error(), as a thrown error', async () => {
+    const wrapper = await mountSuspended(legacyModule({
+      ...fetching,
+      fetchData(this: { error: (error: unknown) => never }) {
+        return this.error(new Error('The 1.x way'))
+      },
+    }))
+    await settle(() => expect(wrapper.text()).toContain('The 1.x way'))
+  })
+
+  it('hands the wrapper the 1.x value as its modelValue, and takes the parent\'s modelValue back as this.model', async () => {
+    const wrapper = await mountSuspended(legacyModule({
+      ...fetching,
+      slots(this: { model: unknown }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+        return { default: () => h('p', { class: 'model' }, String(this.model)) }
+      },
+    }, {
+      DruxtLegacyDefault: defineComponent({ props: { modelValue: String }, emits: ['update:modelValue'], setup: (p) => () => h('p', { class: 'wrapped' }, p.modelValue) }),
+    }), { props: { value: 'given' } })
+    await settle(() => expect(wrapper.find('.wrapped').exists()).toBe(true))
+    expect(wrapper.find('.wrapped').text()).toBe('given')
+    await wrapper.setProps({ modelValue: 'from-parent' })
+    await settle(() => expect(wrapper.find('.wrapped').text()).toBe('from-parent'))
+    expect((wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { model: unknown }).model).toBe('from-parent')
+  })
+
+  it('records a failed fetch in $fetchState.error, and this.error() outside a hook does not throw', async () => {
+    const wrapper = await mountSuspended(legacyModule({
+      ...fetching,
+      async fetchData() {
+        throw new Error('Drupal said no')
+      },
+    }))
+    await settle(() => expect(wrapper.text()).toContain('Drupal said no'))
+    const vm = wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { $fetchState: { pending: boolean, error: Error | null }, error: (error: unknown) => void }
+    expect(vm.$fetchState.pending).toBe(false)
+    expect(vm.$fetchState.error?.message).toBe('Drupal said no')
+    expect(() => vm.error(new Error('later'))).not.toThrow()
+    expect(vm.$fetchState.error?.message).toBe('later')
+  })
+
+  it('carries what fetchData wrote to data() in the payload, for a hydrating page to restore', async () => {
+    await mountSuspended(legacyModule(fetching, {
+      DruxtLegacyDefault: defineComponent({ setup: () => () => h('p', 'x') }),
+    }))
+    await settle()
+    const data = useNuxtApp().payload.data as Record<string, { state?: { legacy?: Record<string, unknown> } }>
+    const key = payloadKeys().find((k) => data[k]?.state?.legacy)
+    expect(key).toBeDefined()
+    expect(data[key!]!.state!.legacy).toEqual({ items: ['one', 'two'], fetched: 1 })
+  })
+
+  // 0.26.0 gave a 1.x module two things for a store it reads from: `druxt.stored` and `this.isFetchCurrent()`.
+  describe('druxt.stored and isFetchCurrent()', () => {
+    const list = (h: (tag: unknown, data?: unknown, children?: unknown) => unknown, items: string[]) => h('p', { class: 'items' }, items.join(','))
+
+    it('fetches again when stored says the store lost what the module shows, and shows what it has until then', async () => {
+      const held = ref(true)
+      let release: () => void = () => {}
+      let fetches = 0
+      const wrapper = await mountSuspended(legacyModule({
+        async fetchData(this: { items: string[] }) {
+          fetches += 1
+          if (fetches === 2) await new Promise<void>((resolve) => { release = resolve })
+          this.items = [`fetch ${fetches}`]
+          held.value = true
         },
-      },
-      $route: { meta: {} },
-    }
-  })
-
-  test('defaults', async () => {
-    mocks.$fetchState.pending = true
-    const wrapper = mount(DruxtModule, { localVue, mocks })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Data.
-    expect(wrapper.vm.component).toStrictEqual({
-      $attrs: {},
-      is: 'DruxtWrapper',
-      options: [],
-      props: {},
-      propsData: {},
-      settings: {},
-      slots: [],
-    })
-
-    // Methods.
-    const wrapperData = await wrapper.vm.getWrapperData(wrapper.vm.component.is)
-    expect(wrapperData).toStrictEqual({ druxt: {}, props: {} })
-
-    expect(wrapper.vm.getModuleComponents()).toStrictEqual([])
-    expect(wrapper.vm.getModulePropsData(wrapperData.props)).toStrictEqual({})
-
-    const scopedSlots = wrapper.vm.getScopedSlots()
-    expect(Object.keys(scopedSlots)).toStrictEqual([])
-
-    const mock = {
-      _init: jest.fn(),
-      $options: {
-        components: { test: jest.fn(() => ({ druxt: {}, props: {} })) },
-      },
-    }
-    expect(
-      await DruxtModule.methods.getWrapperData.call(mock, 'test'),
-    ).toStrictEqual({ druxt: {}, props: {} })
-
-    // HTML snapshot.
-    expect(wrapper.html()).toMatchSnapshot()
-  })
-
-  test('defaults - v-model', async () => {
-    const Component = {
-      template: "<DruxtModule v-model='model' ref='module' />",
-      components: { DruxtModule },
-      data: () => ({ model: null }),
-    }
-    const wrapper = mount(Component, { localVue, mocks, stubs: ['DruxtDebug'] })
-
-    // Default state.
-    expect(wrapper.vm.model).toStrictEqual(null)
-    expect(wrapper.vm.$refs.module.component.props.value).toStrictEqual(
-      undefined,
-    )
-    expect(wrapper.vm.$refs.module.model).toStrictEqual(null)
-    expect(wrapper.vm.$refs.module.value).toStrictEqual(null)
-
-    // Change model value.
-    await wrapper.setData({ model: { test: true } })
-
-    expect(wrapper.vm.model).toStrictEqual({ test: true })
-    expect(wrapper.vm.$refs.module.component.props.value).toStrictEqual({
-      test: true,
-    })
-    expect(wrapper.vm.$refs.module.model).toStrictEqual({ test: true })
-    expect(wrapper.vm.$refs.module.value).toStrictEqual({ test: true })
-  })
-
-  test('v-model - emits once per inner input and never echoes the parent', async () => {
-    const Component = {
-      template: "<DruxtModule v-model='model' ref='module' />",
-      components: { DruxtModule },
-      data: () => ({ model: null }),
-    }
-    const wrapper = mount(Component, { localVue, mocks, stubs: ['DruxtDebug'] })
-    const module = wrapper.findComponent(DruxtModule)
-
-    // A value the parent set is not emitted back to it.
-    await wrapper.setData({ model: { test: true } })
-    await localVue.nextTick()
-    expect(module.emitted().input).toBeUndefined()
-
-    // An input from the wrapper reaches the parent once, not again from the
-    // model watcher.
-    wrapper.vm.$refs.module.$refs.component.$emit('input', { test: false })
-    await localVue.nextTick()
-    await localVue.nextTick()
-    expect(wrapper.vm.model).toStrictEqual({ test: false })
-    expect(module.emitted().input).toHaveLength(1)
-
-    // A value the module sets itself, as after a fetch, still reaches the parent.
-    wrapper.vm.$refs.module.model = { fetched: true }
-    await localVue.nextTick()
-    expect(wrapper.vm.model).toStrictEqual({ fetched: true })
-    expect(module.emitted().input).toHaveLength(2)
-  })
-
-  test('v-model - a parent that normalizes the value hears the input once', async () => {
-    const Component = {
-      template:
-        "<DruxtModule :value='model' @input='model = $event.trim()' ref='module' />",
-      components: { DruxtModule },
-      data: () => ({ model: null }),
-    }
-    const wrapper = mount(Component, { localVue, mocks, stubs: ['DruxtDebug'] })
-    const module = wrapper.findComponent(DruxtModule)
-
-    wrapper.vm.$refs.module.$refs.component.$emit('input', ' new ')
-    await localVue.nextTick()
-    await localVue.nextTick()
-
-    expect(module.emitted().input).toStrictEqual([[' new ']])
-    expect(wrapper.vm.model).toBe('new')
-    expect(wrapper.vm.$refs.module.model).toBe('new')
-  })
-
-  test('v-model - a value the module clears reaches the parent', async () => {
-    const Component = {
-      template: "<DruxtModule v-model='model' ref='module' />",
-      components: { DruxtModule },
-      data: () => ({ model: null }),
-    }
-    const wrapper = mount(Component, { localVue, mocks, stubs: ['DruxtDebug'] })
-    const module = wrapper.findComponent(DruxtModule)
-
-    // An input from the wrapper, so the module holds a value to clear.
-    wrapper.vm.$refs.module.$refs.component.$emit('input', 'typed')
-    await localVue.nextTick()
-    await localVue.nextTick()
-    expect(wrapper.vm.model).toBe('typed')
-    expect(module.emitted().input).toHaveLength(1)
-
-    // DruxtField writes a cleared field as undefined, and assigns the model
-    // directly rather than going through a wrapper input. "No input recorded"
-    // must not read as an input of undefined, or the parent keeps 'typed'.
-    wrapper.vm.$refs.module.model = undefined
-    await localVue.nextTick()
-
-    expect(module.emitted().input).toHaveLength(2)
-    expect(module.emitted().input[1]).toStrictEqual([undefined])
-    expect(wrapper.vm.model).toBe(undefined)
-  })
-
-  test('value - an empty string stays an empty string', () => {
-    const wrapper = mount(DruxtModule, {
-      localVue,
-      mocks,
-      propsData: { value: '' },
-      stubs: ['DruxtDebug'],
-    })
-    expect(wrapper.vm.value).toBe('')
-  })
-
-  test('watch - lang', async () => {
-    // Setup component.
-    const wrapper = mount(DruxtModule, { localVue, mocks })
-    wrapper.vm.$fetch = jest.fn()
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Ensure defaults.
-    expect(wrapper.vm.lang).toBe(undefined)
-
-    // Update langcode.
-    await wrapper.setProps({ langcode: 'en' })
-
-    // Ensure fetch is called and computed prop is updated.
-    expect(wrapper.vm.$fetch).toHaveBeenCalled()
-    expect(wrapper.vm.lang).toBe('en')
-  })
-
-  test('watch - lang, while a fetch is running', async () => {
-    const wrapper = mount(DruxtModule, { localVue, mocks })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Nuxt 2's $fetch: a call made while a fetch runs gets that fetch's
-    // promise back, and starts nothing new.
-    const started = []
-    const finish = []
-    wrapper.vm.$fetch = jest.fn(function () {
-      if (!this._fetchPromise) {
-        started.push(this.lang)
-        this._fetchPromise = new Promise((resolve) =>
-          finish.push(resolve),
-        ).then(() => {
-          delete this._fetchPromise
-        })
-      }
-      return this._fetchPromise
-    })
-    const settle = () => new Promise((resolve) => setTimeout(resolve))
-
-    // The first switch starts a fetch, and the second arrives before it ends.
-    await wrapper.setProps({ langcode: 'en' })
-    await wrapper.setProps({ langcode: 'es' })
-    expect(started).toStrictEqual(['en'])
-
-    // Once the first fetch ends, the second language is fetched.
-    finish[0]()
-    await settle()
-    expect(started).toStrictEqual(['en', 'es'])
-
-    finish[1]()
-    await settle()
-    expect(wrapper.vm._fetchPromise).toBe(undefined)
-  })
-
-  test('fetch - a fetch whose language changed while it ran leaves the component alone', async () => {
-    const release = []
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: {
-        fetchData: () => new Promise((resolve) => release.push(resolve)),
-      },
-    }
-    const wrapper = mount(CustomModule, {
-      localVue,
-      mocks: { ...mocks, $fetch: jest.fn() },
-      propsData: { langcode: 'es' },
-    })
-    const settle = () => new Promise((resolve) => setTimeout(resolve))
-
-    // The language changes while the Spanish fetch runs, so its result is dropped for the English one.
-    const before = wrapper.vm.component
-    const stale = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    await wrapper.setProps({ langcode: 'en' })
-    release.shift()()
-    await stale
-    expect(wrapper.vm.component).toBe(before)
-
-    // A fetch that ends in the language it started in is applied.
-    const current = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    release.shift()()
-    await current
-    expect(wrapper.vm.component).not.toBe(before)
-    expect(wrapper.vm.component.is).toBe('DruxtWrapper')
-  })
-
-  test('fetch - a fetch dropped while its data loads leaves the wrapper props of the component it kept', async () => {
-    const release = []
-    const loaded = { props: { marker: { type: String } }, druxt: {} }
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: {
-        fetchData: () => new Promise((resolve) => release.push(resolve)),
-      },
-      methods: { getWrapperData: async () => loaded },
-    }
-    const wrapper = mount(CustomModule, {
-      localVue,
-      mocks: { ...mocks, $fetch: jest.fn() },
-      propsData: { langcode: 'es' },
-    })
-    const settle = () => new Promise((resolve) => setTimeout(resolve))
-
-    // The wrapper has loaded and the data hasn't when the language changes.
-    const before = wrapper.vm.wrapperProps
-    const stale = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    await wrapper.setProps({ langcode: 'en' })
-    release.shift()()
-    await stale
-    expect(wrapper.vm.wrapperProps).toBe(before)
-
-    // A fetch that ends in the language it started in sets them with its component.
-    const current = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    release.shift()()
-    await current
-    expect(wrapper.vm.wrapperProps).toBe(loaded.props)
-  })
-
-  test('fetch - a config fetched after the language changed leaves the component alone', async () => {
-    const release = []
-    const getWrapperData = jest.fn(async () => ({ props: {}, druxt: {} }))
-    // No fetchData, as with DruxtBlock, whose fetchConfig is its only request.
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: {
-        fetchConfig: () => new Promise((resolve) => release.push(resolve)),
-      },
-      methods: { getWrapperData },
-    }
-    const wrapper = mount(CustomModule, {
-      localVue,
-      mocks: { ...mocks, $fetch: jest.fn() },
-      propsData: { langcode: 'es' },
-    })
-    const settle = () => new Promise((resolve) => setTimeout(resolve))
-
-    const before = wrapper.vm.component
-    const stale = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    await wrapper.setProps({ langcode: 'en' })
-    release.shift()()
-    await stale
-    // The fetch ends there, before the wrapper is looked up.
-    expect(getWrapperData).not.toHaveBeenCalled()
-    expect(wrapper.vm.component).toBe(before)
-
-    const current = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    release.shift()()
-    await current
-    expect(wrapper.vm.component).not.toBe(before)
-  })
-
-  test('fetch - a wrapper that loads after the language changed leaves the component alone', async () => {
-    const release = []
-    // No fetchData, as with DruxtBlock, so the wrapper load is the last thing the fetch waits for.
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: {},
-      methods: {
-        getWrapperData: () => new Promise((resolve) => release.push(resolve)),
-      },
-    }
-    const wrapper = mount(CustomModule, {
-      localVue,
-      mocks: { ...mocks, $fetch: jest.fn() },
-      propsData: { langcode: 'es' },
-    })
-    const settle = () => new Promise((resolve) => setTimeout(resolve))
-    const loaded = { props: { marker: { type: String } }, druxt: {} }
-
-    const before = wrapper.vm.component
-    const stale = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    await wrapper.setProps({ langcode: 'en' })
-    release.shift()(loaded)
-    await stale
-    expect(wrapper.vm.component).toBe(before)
-    expect(wrapper.vm.wrapperProps).not.toBe(loaded.props)
-
-    // A wrapper that loads in the language the fetch started in is applied.
-    const current = wrapper.vm.$options.fetch.call(wrapper.vm)
-    await settle()
-    release.shift()(loaded)
-    await current
-    expect(wrapper.vm.component).not.toBe(before)
-    expect(wrapper.vm.wrapperProps).toBe(loaded.props)
-  })
-
-  test.each(['fetchConfig', 'fetchData'])(
-    'fetch - a %s that fails after the language changed leaves the component alone',
-    async (hook) => {
-      const fail = []
-      const CustomModule = {
-        name: 'CustomModule',
-        extends: DruxtModule,
-        druxt: {
-          [hook]: () => new Promise((resolve, reject) => fail.push(reject)),
+        stored: () => ({ key: 'page', held: held.value }),
+        slots(this: { items: string[] }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+          return { default: () => list(h, this.items) }
         },
-      }
-      const wrapper = mount(CustomModule, {
-        localVue,
-        mocks: { ...mocks, $fetch: jest.fn() },
-        propsData: { langcode: 'es' },
-      })
-      const settle = () => new Promise((resolve) => setTimeout(resolve))
+      }))
+      await settle(() => expect(wrapper.find('.items').text()).toBe('fetch 1'))
+      expect(fetches).toBe(1)
 
-      // The Spanish request fails once the language is English, so its error is not shown.
-      const before = wrapper.vm.component
-      const stale = wrapper.vm.$options.fetch.call(wrapper.vm)
+      // A flush: the store no longer holds what the module shows.
+      held.value = false
+      await settle(() => expect(fetches).toBe(2))
+      expect(wrapper.find('.items').text()).toBe('fetch 1')
+      release()
+      await settle(() => expect(wrapper.find('.items').text()).toBe('fetch 2'))
+      expect(fetches).toBe(2)
+    })
+
+    /**
+     * A module that shows the page its `page` names, and what `stored` says of it. The test holds a fetch open with
+     * `wait`, before the module asks whether its answer is current, and with `after`, once it has asked.
+     */
+    const paged = (held: { value: boolean }, wait: (fetch: number) => Promise<void> | void, check = false, after: (fetch: number) => Promise<void> | void = () => {}) => {
+      const counted = { fetches: 0, shown: [] as string[] }
+      const Module = legacyModule({
+        async fetchData(this: { items: string[], page: string, lang: string, isFetchCurrent: (lang: string) => boolean }) {
+          const [lang, page] = [this.lang, this.page]
+          const fetch = counted.fetches += 1
+          await wait(fetch)
+          const current = !check || this.isFetchCurrent(lang)
+          await after(fetch)
+          if (!current) return
+          counted.shown.push(`${page}, fetch ${fetch}`)
+          this.items = [`${page}, fetch ${fetch}`]
+        },
+        stored(this: { page: string }) {
+          return { key: this.page, held: held.value }
+        },
+        slots(this: { items: string[] }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+          return { default: () => list(h, this.items) }
+        },
+      }, {}, { data: () => ({ items: [] as string[], page: 'a' }) })
+      return { Module, counted }
+    }
+    /** A promise the test resolves. */
+    const gate = () => {
+      let open: () => void = () => {}
+      const closed = new Promise<void>((resolve) => { open = resolve })
+      return { closed, open: () => open() }
+    }
+
+    // As a sign-in during a page's first fetch: the store held nothing for the module before the clear or after it.
+    it('fetches again when the cache is cleared during its first fetch, before the store held anything for it', async () => {
+      let release: () => void = () => {}
+      const held = ref(false)
+      const { Module, counted } = paged(held, (fetch) => (fetch === 1 ? new Promise<void>((resolve) => { release = resolve }) : undefined))
+      const wrapper = await mountSuspended(Module)
+      await settle(() => expect(counted.fetches).toBe(1))
+      useDruxtStore().clearCache()
+      release()
+      await settle(() => expect(wrapper.find('.items').text()).toBe('a, fetch 2'))
       await settle()
-      await wrapper.setProps({ langcode: 'en' })
-      fail.shift()(new Error('Spanish'))
-      await stale
-      expect(wrapper.vm.component).toBe(before)
+      expect(counted.fetches).toBe(2)
+    })
 
-      // A request that fails in the language it started in shows its error.
-      const current = wrapper.vm.$options.fetch.call(wrapper.vm)
+    it('fetches once more when the store loses what the module shows while a fetch is running', async () => {
+      let release: () => void = () => {}
+      const held = ref(true)
+      const { Module, counted } = paged(held, (fetch) => (fetch === 2 ? new Promise<void>((resolve) => { release = resolve }) : undefined))
+      const wrapper = await mountSuspended(Module)
+      await settle(() => expect(wrapper.find('.items').text()).toBe('a, fetch 1'))
+      void (wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { $fetch: () => Promise<void> }).$fetch()
+      await settle(() => expect(counted.fetches).toBe(2))
+      // The flush lands while the second fetch is out, and the store holds the answer again by the third.
+      held.value = false
       await settle()
-      fail.shift()(new Error('English'))
-      await current
-      expect(wrapper.vm.component.is).toBe('DruxtDebug')
-      expect(wrapper.vm.component.props.summary).toBe('English')
-    },
-  )
-
-  test('error', async () => {
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-    }
-
-    let wrapper = mount(CustomModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtDebug'],
+      held.value = true
+      release()
+      await settle(() => expect(wrapper.find('.items').text()).toBe('a, fetch 3'))
+      await settle()
+      expect(counted.fetches).toBe(3)
     })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
 
-    expect(wrapper.vm.component.is).toBe('DruxtWrapper')
+    // The key half of isFetchCurrent(): the module moves to another page while the fetch for the first is out.
+    it.each([
+      ['refuses an answer for a key the module has left, and fetches for the new key', true, ['b, fetch 2']],
+      ['fetches for the new key after a module took an answer for a key it has left', false, ['a, fetch 1', 'b, fetch 2']],
+    ])('%s', async (_title, check, shown) => {
+      const first = gate()
+      const { Module, counted } = paged(ref(true), (fetch) => (fetch === 1 ? first.closed : undefined), check)
+      const wrapper = await mountSuspended(Module)
+      await settle(() => expect(counted.fetches).toBe(1))
+      ;(wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { page: string }).page = 'b'
+      await settle()
+      first.open()
+      await settle(() => expect(wrapper.find('.items').text()).toBe('b, fetch 2'))
+      await settle()
+      expect(counted.shown).toEqual(shown)
+      expect(counted.fetches).toBe(2)
+    })
 
-    // Simulate error.
-    const err = {
-      response: {
-        status: '500',
-        statusText: 'Test error',
-        data: {
-          errors: [
-            {
-              details: 'Test error',
-            },
-          ],
+    it('fetches once more after isFetchCurrent() refused an answer, though the key is the one the fetch started with', async () => {
+      const [asking, asked] = [gate(), gate()]
+      const { Module, counted } = paged(ref(true), (fetch) => (fetch === 1 ? asking.closed : undefined), true, (fetch) => (fetch === 1 ? asked.closed : undefined))
+      const wrapper = await mountSuspended(Module)
+      await settle(() => expect(counted.fetches).toBe(1))
+      const vm = wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { page: string }
+      // The module is on another page as the fetch asks, and back on the first as the fetch ends.
+      vm.page = 'b'
+      await settle()
+      asking.open()
+      await settle()
+      vm.page = 'a'
+      await settle()
+      asked.open()
+      await settle(() => expect(wrapper.find('.items').text()).toBe('a, fetch 2'))
+      await settle()
+      expect(counted.shown).toEqual(['a, fetch 2'])
+      expect(counted.fetches).toBe(2)
+    })
+
+    // 1.x read the key again as a fetch ended: a key can include what the fetch itself set, such as the settings.
+    it('fetches once for a key that includes what the fetch itself resolved', async () => {
+      let fetches = 0
+      const wrapper = await mountSuspended(legacyModule({
+        componentOptions: () => [['default']],
+        settings: () => ({ query: { include: 'uid' } }),
+        async fetchData(this: { items: string[] }) {
+          fetches += 1
+          this.items = [`fetch ${fetches}`]
         },
-      },
-    }
-    wrapper.vm.error(err)
-
-    // Expect the component to be DruxtDebug.
-    expect(wrapper.vm.component.is).toBe('DruxtDebug')
-    // Expect the component props to match snapshot.
-    expect(wrapper.vm.component.props).toMatchSnapshot()
-
-    // Fetch config error.
-    CustomModule.druxt = {
-      fetchConfig: async () => {
-        throw new Error('Fetch config error')
-      },
-    }
-    wrapper = mount(CustomModule, { localVue, mocks, stubs: ['DruxtDebug'] })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    // Expect the component to be DruxtDebug.
-    expect(wrapper.vm.component.is).toBe('DruxtDebug')
-    // Expect the component props to match snapshot.
-    expect(wrapper.vm.component.props).toMatchSnapshot()
-
-    // Fetch data error.
-    CustomModule.druxt = {
-      fetchData: async () => {
-        throw new Error('Fetch data error')
-      },
-    }
-    wrapper = mount(CustomModule, { localVue, mocks, stubs: ['DruxtDebug'] })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    // Expect the component to be DruxtDebug.
-    expect(wrapper.vm.component.is).toBe('DruxtDebug')
-    // Expect the component props to match snapshot.
-    expect(wrapper.vm.component.props).toMatchSnapshot()
-  })
-
-  test('error - required props', () => {
-    const mock = {
-      $createElement: jest.fn(),
-      $options: {
-        props: {
-          test: {
-            type: Boolean,
-            required: true,
-          },
+        stored(this: { component: { settings: unknown } }) {
+          return { key: JSON.stringify(this.component.settings), held: true }
         },
-      },
-      $nuxt: {
-        context: {},
-      },
-      $scopedSlots: {},
+        slots(this: { items: string[] }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+          return { default: () => list(h, this.items) }
+        },
+      }))
+      await settle(() => expect(wrapper.find('.items').text()).toBe('fetch 1'))
+      await settle()
+      expect(fetches).toBe(1)
+      expect((wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { component: { settings: unknown } }).component.settings).toEqual({ query: { include: 'uid' } })
+    })
+
+    it('tells a fetch whether its answer is still for the language it started with', async () => {
+      let release: () => void = () => {}
+      const asked: string[] = []
+      const wrapper = await mountSuspended(legacyModule({
+        async fetchData(this: { items: string[], lang: string, isFetchCurrent: (lang: string) => boolean }) {
+          const lang = this.lang
+          asked.push(lang)
+          if (lang === 'en') await new Promise<void>((resolve) => { release = resolve })
+          if (this.isFetchCurrent(lang)) this.items = [lang]
+        },
+        slots(this: { items: string[] }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+          return { default: () => list(h, this.items) }
+        },
+      }), { props: { langcode: 'en' } })
+      await settle(() => expect(asked).toEqual(['en']))
+      await wrapper.setProps({ langcode: 'es' })
+      await settle(() => expect(wrapper.find('.items').text()).toBe('es'))
+      // The English answer arrives last, and is not the module's.
+      release()
+      await settle()
+      expect(wrapper.find('.items').text()).toBe('es')
+      expect(asked).toEqual(['en', 'es'])
+    })
+  })
+
+  // 1.x's own modules read `this.component.settings` and `this.component.options` once the fetch has ended.
+  it('keeps this.component as 1.x built it, and the methods it was built with', async () => {
+    type LegacyVm = {
+      component: Record<string, unknown>
+      getWrapperData: (name: string) => Promise<{ druxt: Record<string, unknown>, props: Record<string, unknown> }>
+      getModuleComponents: () => unknown[]
+      getModulePropsData: (wrapperProps?: Record<string, unknown>) => Record<string, unknown>
+      getScopedSlots: () => Record<string, unknown>
     }
-    DruxtModule.methods.getScopedSlots.call(mock).default()
-    expect(mock.$createElement).toHaveBeenCalledWith('DruxtDebug', {
-      props: { summary: 'Missing required props: test.' },
-    })
-  })
-
-  test('custom module - no wrapper', async () => {
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: {
-        componentOptions: () => {},
-        propsData: () => ({ foo: 'bar' }),
-        slots: (h) => ({ default: () => h('div', ['test']) }),
-      },
-    }
-
-    const wrapper = mount(CustomModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtWrapper'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Data.
-    expect(wrapper.vm.component).toStrictEqual({
-      $attrs: { foo: 'bar', langcode: undefined },
-      is: 'DruxtWrapper',
-      options: [],
-      props: {},
-      propsData: { foo: 'bar', langcode: undefined },
-      settings: {},
-      slots: ['default'],
-    })
-
-    // Methods.
-    const wrapperData = await wrapper.vm.getWrapperData(wrapper.vm.component.is)
-    expect(wrapperData).toStrictEqual({ druxt: {}, props: {} })
-
-    expect(wrapper.vm.getModuleComponents(wrapperData.props)).toStrictEqual([])
-    expect(wrapper.vm.getModulePropsData()).toStrictEqual({
-      $attrs: { foo: 'bar', langcode: undefined },
-      props: {},
-      propsData: { foo: 'bar', langcode: undefined },
-    })
-    expect(Object.keys(wrapper.vm.getScopedSlots())).toStrictEqual(['default'])
-
-    // HTML snapshot.
-    expect(wrapper.html()).toMatchSnapshot()
-  })
-
-  test('pending - first fetch renders the bare wrapper', async () => {
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: {
-        componentOptions: () => {},
-        propsData: () => ({ foo: 'bar' }),
-        slots: (h) => ({ default: () => h('div', ['test']) }),
-      },
-    }
-
-    mocks.$fetchState.pending = true
-    const wrapper = mount(CustomModule, { localVue, mocks })
-    expect(wrapper.html()).toBe('<div></div>')
-  })
-
-  test('pending - refetch keeps the rendered content', async () => {
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: {
-        componentOptions: () => {},
-        propsData: () => ({ foo: 'bar' }),
-        slots: (h) => ({ default: () => h('div', ['test']) }),
-      },
-    }
-
-    const wrapper = mount(CustomModule, { localVue, mocks })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    await localVue.nextTick()
-    const resolved = wrapper.html()
-    expect(resolved).toContain('test')
-
-    // Start a refetch.
-    mocks.$fetchState.pending = true
-    wrapper.vm.$forceUpdate()
-    await localVue.nextTick()
-    expect(wrapper.html()).toBe(resolved)
-  })
-
-  test('pending - refetch does not keep an error', async () => {
-    const wrapper = mount(DruxtModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtDebug'],
-    })
-    wrapper.vm.error(new Error('test'), {
-      component: { is: 'DruxtWrapper', options: [], settings: {} },
-    })
-    await localVue.nextTick()
-    expect(wrapper.html()).toContain('druxtdebug')
-
-    mocks.$fetchState.pending = true
-    wrapper.vm.$forceUpdate()
-    await localVue.nextTick()
-    expect(wrapper.html()).toBe('<div></div>')
-  })
-
-  test('pending - an error with no component context renders the wrapper', async () => {
-    const wrapper = mount(DruxtModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtDebug'],
-    })
-    // A `fetchConfig` failure calls `error()` without the wrapper component data.
-    wrapper.vm.error(new Error('test'))
-    await localVue.nextTick()
-
-    mocks.$fetchState.pending = true
-    wrapper.vm.$forceUpdate()
-    await localVue.nextTick()
-    expect(wrapper.html()).toBe('<div></div>')
-  })
-
-  test('custom module - wrapper', async () => {
-    localVue.component('CustomModuleWrapper', {
-      druxt: { foo: 'bar' },
-      props: { foo: null },
-      render: () => null,
-    })
-
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: {
-        componentOptions: () => [['wrapper']],
-        async fetchConfig() {},
-        async fetchData() {},
-        propsData: () => ({ foo: 'bar' }),
-        settings: (context, settings) => ({ ...settings, custom: true }),
-        slots: (h) => ({ default: () => h('div', ['test']) }),
-      },
-    }
-
-    const wrapper = mount(CustomModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtWrapper'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Data.
-    expect(wrapper.vm.component).toStrictEqual({
-      $attrs: { langcode: undefined },
-      is: 'CustomModuleWrapper',
-      options: ['CustomModuleWrapper'],
+    const wrapper = await mountSuspended(legacyModule({
+      componentOptions: () => [['wrapper']],
+      propsData: () => ({ foo: 'bar', extra: 1 }),
+      settings: (_vm: unknown, settings: Record<string, unknown>) => ({ ...settings, custom: true }),
+      slots: (h: (tag: unknown, data?: unknown, children?: unknown) => unknown) => ({ default: () => h('div', ['test']) }),
+    }, {
+      DruxtLegacyWrapper: defineComponent({ druxt: { foo: 'bar' }, props: { foo: { type: null, default: undefined } }, setup: () => () => h('p', { class: 'wrapped' }) } as never),
+    }), { attrs: { 'data-site': 'yes' } })
+    await settle(() => expect(wrapper.find('.wrapped').exists()).toBe(true))
+    const vm = wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as LegacyVm
+    await settle(() => expect(vm.component.options).toEqual(['DruxtLegacyWrapper']))
+    expect(vm.component).toStrictEqual({
+      $attrs: { 'data-site': 'yes', 'langcode': undefined, 'extra': 1 },
+      is: 'DruxtLegacyWrapper',
+      options: ['DruxtLegacyWrapper'],
       props: { foo: 'bar' },
-      propsData: { foo: 'bar', langcode: undefined },
+      propsData: { langcode: undefined, foo: 'bar', extra: 1 },
       settings: { foo: 'bar', custom: true },
       slots: ['default'],
     })
 
-    // Methods.
-    const wrapperData = await wrapper.vm.getWrapperData(wrapper.vm.component.is)
+    const wrapperData = await vm.getWrapperData('DruxtLegacyWrapper')
     expect(wrapperData.druxt).toStrictEqual({ foo: 'bar' })
     expect(Object.keys(wrapperData.props)).toStrictEqual(['foo'])
-
-    expect(wrapper.vm.getModuleComponents()).toStrictEqual([
-      {
-        global: true,
-        name: 'CustomModuleWrapper',
-        parts: ['Wrapper'],
-      },
-    ])
-    expect(wrapper.vm.getModulePropsData(wrapperData.props)).toStrictEqual({
-      $attrs: { langcode: undefined },
+    expect(await vm.getWrapperData('DruxtLegacyMissing')).toStrictEqual({ druxt: {}, props: {} })
+    expect(vm.getModuleComponents()).toStrictEqual([{ global: true, name: 'DruxtLegacyWrapper', parts: ['Wrapper'] }])
+    expect(vm.getModulePropsData(wrapperData.props)).toStrictEqual({
+      $attrs: { 'data-site': 'yes', 'langcode': undefined, 'extra': 1 },
       props: { foo: 'bar' },
-      propsData: { foo: 'bar', langcode: undefined },
+      propsData: { langcode: undefined, foo: 'bar', extra: 1 },
     })
-    expect(Object.keys(wrapper.vm.getScopedSlots())).toStrictEqual(['default'])
-
-    // v-model
-    expect(wrapper.vm.model).toBe(null)
-    await wrapper.setData({ model: { test: 'true' } })
-    expect(wrapper.vm.model).toStrictEqual({ test: 'true' })
-
-    wrapper.vm.$refs.component.$emit('input', { test: false })
-    expect(wrapper.vm.model).toStrictEqual({ test: false })
-
-    // HTML snapshot.
-    expect(wrapper.html()).toMatchSnapshot()
+    expect(Object.keys(vm.getScopedSlots())).toStrictEqual(['default'])
   })
 
-  test('component options', async () => {
-    const CustomModule = {
-      name: 'CustomModule',
-      extends: DruxtModule,
-      druxt: {
-        componentOptions: () => [
-          ['foo', 'bar'],
-          ['foo', 'bar', 'baz'],
-        ],
-        async fetchConfig() {},
-        async fetchData() {},
-        propsData: () => ({ foo: 'bar' }),
-        settings: (context, settings) => ({ ...settings, custom: true }),
-        slots: (h) => ({ default: () => h('div', ['test']) }),
-      },
-    }
-
-    const wrapper = mount(CustomModule, {
-      localVue,
-      mocks,
-      // propsData: { langcode: 'en' },
-      stubs: ['DruxtWrapper'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    expect(wrapper.vm.component.options).toStrictEqual([
-      'CustomModuleFooBarBaz',
-      'CustomModuleFooBar',
-      'CustomModuleFoo',
-    ])
-
-    wrapper.vm.$fetch = wrapper.vm.$options.fetch
-    await wrapper.setProps({ langcode: 'en' })
-    await localVue.nextTick()
-    expect(wrapper.vm.component.options).toStrictEqual([
-      'CustomModuleFooBarBazEn',
-      'CustomModuleFooBarEn',
-      'CustomModuleFooBarBaz',
-      'CustomModuleFooEn',
-      'CustomModuleFooBar',
-      'CustomModuleFoo',
-    ])
+  it('gives getScopedSlots() the default slot its parent passes, and this.component no candidates then', async () => {
+    const wrapper = await mountSuspended(legacyModule({
+      componentOptions: () => [['wrapper']],
+      propsData: () => ({ foo: 'bar' }),
+    }, {
+      DruxtLegacyWrapper: defineComponent({ setup: () => () => h('p', { class: 'wrapped' }) }),
+    }), { slots: { default: (data: { foo: string }) => h('em', { class: 'own' }, data.foo) } })
+    await settle(() => expect(wrapper.find('em.own').text()).toBe('bar'))
+    const vm = wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { component: Record<string, unknown>, getScopedSlots: () => Record<string, unknown> }
+    expect(Object.keys(vm.getScopedSlots())).toStrictEqual(['default'])
+    expect(vm.component).toMatchObject({ is: 'DruxtWrapper', options: [], settings: {}, slots: ['default'] })
   })
 
-  test('dev mode slot', async () => {
-    mocks.$nuxt.context.isDev = true
-    const wrapper = mount(DruxtModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtDebug'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Default slot.
-    await wrapper.setData({
-      component: {
-        ...wrapper.vm.component,
-        options: ['Test'],
-      },
-    })
-    const slot = wrapper.vm.getScopedSlots().default.call(wrapper.vm)
-    expect(slot.tag.endsWith('DruxtDebug')).toBe(true)
-  })
-
-  test('custom default slot', async () => {
-    const customModule = {
-      extends: DruxtModule,
-      druxt: {},
-    }
-
-    const scopedSlots = { default: jest.fn() }
-    const wrapper = mount(customModule, { localVue, mocks, scopedSlots })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    wrapper.vm.getScopedSlots().default.call(wrapper.vm)
-    expect(scopedSlots.default).toHaveBeenCalled()
-
-    await wrapper.setProps({ wrapper: true })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-  })
-
-  test('propsData follows a prop change without a refetch', async () => {
-    // Nuxt 2 doesn't re-run fetch() when a component's own props change, so a
-    // reused instance kept whatever propsData its first fetch() built. A
-    // DruxtField re-rendered with a form schema kept rendering the view one.
-    const SchemaModule = {
-      name: 'SchemaModule',
-      extends: DruxtModule,
-      props: { schema: { type: Object, default: () => ({ id: 'view' }) } },
-      druxt: {
-        componentOptions: () => {},
-        propsData: ({ schema }) => ({ schema }),
-      },
-    }
-
-    const wrapper = mount(SchemaModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtWrapper'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    expect(wrapper.vm.component.propsData.schema).toStrictEqual({ id: 'view' })
-
-    await wrapper.setProps({ schema: { id: 'form' } })
-    expect(wrapper.vm.component.propsData.schema).toStrictEqual({ id: 'form' })
-    expect(wrapper.vm.$fetchState.pending).toBe(false)
-  })
-
-  test('propsData JSON cannot compare rebuilds rather than assuming it matched', async () => {
-    // A function writes as undefined, a Map as {}, NaN as null. Comparing the
-    // text would call two different values the same and skip the rebuild.
-    const CallbackModule = {
-      name: 'CallbackModule',
-      extends: DruxtModule,
-      props: { step: { type: Number, default: 1 } },
-      druxt: {
-        componentOptions: () => {},
-        // Every difference here is invisible to JSON: a function writes as
-        // undefined and a Set as {}, so the text is identical either way.
-        propsData: ({ step }) => ({
-          onSelect: () => step,
-          meta: { tags: new Set([step]) },
-          label: 'same',
+  // A 1.x parent binds `value` and `input`, as `v-model` compiled on Vue 2.
+  describe('the 1.x input event', () => {
+    /** A module whose wrapper emits what a click tells it to, under a parent that keeps what it hears. */
+    const bound = async (emitted: (model: unknown) => unknown, start: unknown = null, keep: (heard: unknown) => unknown = (heard) => heard) => {
+      const Module = legacyModule(fetching, {
+        DruxtLegacyDefault: defineComponent({
+          props: { modelValue: { type: null, default: undefined } },
+          emits: ['update:modelValue'],
+          setup: (p, { emit }) => () => h('button', { onClick: () => emit('update:modelValue', emitted(p.modelValue)) }),
         }),
-      },
+      })
+      const model = ref<unknown>(start)
+      const heard: unknown[] = []
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h(Module, { value: model.value, onInput: (value: unknown) => { heard.push(value); model.value = keep(value) } }),
+      }))
+      await settle(() => expect(wrapper.find('button').exists()).toBe(true))
+      const vm = wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { model: unknown }
+      return { wrapper, model, heard, vm }
     }
 
-    const wrapper = mount(CallbackModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtWrapper'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    const first = wrapper.vm.component.propsData
+    it('is emitted once for each update of the wrapper, and never for a value the parent set', async () => {
+      const { wrapper, model, heard, vm } = await bound(() => ({ test: false }))
+      model.value = { test: true }
+      await settle(() => expect(vm.model).toEqual({ test: true }))
+      expect(heard).toEqual([])
 
-    await wrapper.setProps({ step: 2 })
-    expect(wrapper.vm.component.propsData).not.toBe(first)
-    expect(wrapper.vm.component.propsData.onSelect()).toBe(2)
-    expect([...wrapper.vm.component.propsData.meta.tags]).toStrictEqual([2])
+      await wrapper.find('button').trigger('click')
+      await settle()
+      expect(heard).toEqual([{ test: false }])
+      expect(model.value).toEqual({ test: false })
+
+      // A value the module sets itself, as after a fetch, still reaches the parent.
+      vm.model = { fetched: true }
+      await settle(() => expect(model.value).toEqual({ fetched: true }))
+      expect(heard).toEqual([{ test: false }, { fetched: true }])
+    })
+
+    it('is heard once by a parent that keeps the value changed', async () => {
+      const { wrapper, model, heard, vm } = await bound(() => ' new ', null, (value) => String(value).trim())
+      await wrapper.find('button').trigger('click')
+      await settle(() => expect(vm.model).toBe('new'))
+      expect(heard).toEqual([' new '])
+      expect(model.value).toBe('new')
+    })
+
+    it('tells the parent of a value the module clears, as an input of undefined', async () => {
+      const { wrapper, model, heard, vm } = await bound(() => 'typed')
+      await wrapper.find('button').trigger('click')
+      await settle(() => expect(model.value).toBe('typed'))
+      expect(heard).toEqual(['typed'])
+      vm.model = undefined
+      await settle(() => expect(heard).toHaveLength(2))
+      expect(heard[1]).toBeUndefined()
+      expect(model.value).toBeUndefined()
+    })
+
+    it('is emitted for each update of a wrapper that edits the model in place and emits it again', async () => {
+      const edited = { count: 0 }
+      const { wrapper, heard } = await bound((model) => {
+        (model as { count: number }).count += 1
+        return model
+      }, edited)
+      for (let click = 0; click < 3; click++) await wrapper.find('button').trigger('click')
+      await settle()
+      expect(heard).toHaveLength(3)
+      // The parent's ref hands the object down as its reactive copy.
+      expect(heard.every((value) => toRaw(value) === edited)).toBe(true)
+      expect(edited.count).toBe(3)
+    })
   })
 
-  test('a rebuild is still skipped when the values are known to match', async () => {
-    const PlainModule = {
-      name: 'PlainModule',
-      extends: DruxtModule,
-      props: { step: { type: Number, default: 1 } },
-      druxt: {
-        componentOptions: () => {},
-        // Reads step, so the watcher runs, but never reports a different value.
-        propsData: ({ step }) => ({
-          label: step > 0 ? 'positive' : 'negative',
-        }),
+  it('resolves a name in slots(h) against the module\'s own components', async () => {
+    const wrapper = await mountSuspended(legacyModule({
+      ...fetching,
+      slots(this: unknown, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+        return { default: () => h('LegacyOwn', { props: { text: 'mine' } }) }
       },
-    }
-
-    const wrapper = mount(PlainModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtWrapper'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    const first = wrapper.vm.component.propsData
-
-    await wrapper.setProps({ step: 2 })
-    expect(wrapper.vm.component.propsData).toBe(first)
-  })
-
-  test('an undefined property compares, so an echoed value does not rebuild', async () => {
-    // DruxtEntity's propsData carries `included: undefined` for a resource
-    // fetched without includes. When undefined counted as "cannot compare",
-    // every echo of a wrapper's own input rebuilt it, and a wrapper that emits
-    // from an entity watcher looped until the tab crashed.
-    const EntityModule = {
-      name: 'EntityModule',
-      extends: DruxtModule,
-      props: { step: { type: Number, default: 1 } },
-      druxt: {
-        componentOptions: () => {},
-        propsData: ({ step }) => ({
-          entity: { title: 'same', included: undefined, step: step > 0 },
-        }),
-      },
-    }
-
-    const wrapper = mount(EntityModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtWrapper'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    const first = wrapper.vm.component.propsData
-
-    await wrapper.setProps({ step: 2 })
-    expect(wrapper.vm.component.propsData).toBe(first)
-  })
-
-  test('an undefined array item still rebuilds, because JSON writes it as null', async () => {
-    const ListModule = {
-      name: 'ListModule',
-      extends: DruxtModule,
-      props: { step: { type: Number, default: 1 } },
-      druxt: {
-        componentOptions: () => {},
-        propsData: ({ step }) => ({ items: [step === 1 ? null : undefined] }),
-      },
-    }
-
-    const wrapper = mount(ListModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtWrapper'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    const first = wrapper.vm.component.propsData
-
-    await wrapper.setProps({ step: 2 })
-    expect(wrapper.vm.component.propsData).not.toBe(first)
-    expect(wrapper.vm.component.propsData.items).toStrictEqual([undefined])
-  })
-
-  test('a rebuild splits new propsData across the wrapper props and attributes', async () => {
-    localVue.component('SchemaModuleWrapper', {
-      druxt: {},
-      props: { schema: { type: Object, default: null } },
-      render: () => null,
-    })
-
-    const SchemaModule = {
-      name: 'SchemaModule',
-      extends: DruxtModule,
-      props: { schema: { type: Object, default: () => ({ id: 'view' }) } },
-      druxt: {
-        componentOptions: () => [['wrapper']],
-        propsData: ({ schema }) => ({ schema, label: schema.id }),
-      },
-    }
-
-    const wrapper = mount(SchemaModule, { localVue, mocks })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    expect(wrapper.vm.component.is).toBe('SchemaModuleWrapper')
-
-    await wrapper.setProps({ schema: { id: 'form' } })
-    // A prop the wrapper registers stays a prop; the rest stay attributes.
-    expect(wrapper.vm.component.props.schema).toStrictEqual({ id: 'form' })
-    expect(wrapper.vm.component.$attrs.label).toBe('form')
-    expect(wrapper.vm.component.$attrs.schema).toBe(undefined)
-  })
-
-  test('an errored module keeps its debug props when a prop changes', async () => {
-    const BrokenModule = {
-      name: 'BrokenModule',
-      extends: DruxtModule,
-      props: { schema: { type: Object, default: () => ({ id: 'view' }) } },
-      druxt: {
-        componentOptions: () => {},
-        fetchData: () => {
-          throw new Error('Backend down')
-        },
-        propsData: ({ schema }) => ({ schema }),
-      },
-    }
-
-    const wrapper = mount(BrokenModule, {
-      localVue,
-      mocks,
-      stubs: ['DruxtDebug'],
-    })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-    expect(wrapper.vm.component.is).toBe('DruxtDebug')
-    const errorProps = wrapper.vm.component.props
-
-    await wrapper.setProps({ schema: { id: 'form' } })
-    expect(wrapper.vm.component.is).toBe('DruxtDebug')
-    expect(wrapper.vm.component.props).toStrictEqual(errorProps)
+    }, {
+      LegacyOwn: defineComponent({ props: { text: String }, setup: (p) => () => h('em', { class: 'own' }, p.text) }),
+    }))
+    await settle(() => expect(wrapper.find('em.own').exists()).toBe(true))
+    expect(wrapper.find('em.own').text()).toBe('mine')
   })
 })

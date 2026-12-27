@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { Pinia } from 'pinia'
 import { DruxtClient } from '../../packages/client/src'
 import { useDruxtSchemaStore } from '../../packages/schema/src/runtime/store'
+import { DRUXT_REMOVED } from '../../packages/compat/src/removed'
 import { INHERITED_KEYS, UNKEPT_KEYS, watchBuiltIns } from '../inherited'
 
 let pinia: Pinia
@@ -100,6 +101,7 @@ describe('useDruxtSchemaStore()', () => {
 
   // 1.x's `$druxtSchema.labels(langcode)` gave a language's field labels. Each schema carries them on Druxt 2.
   it('gives a language\'s field labels by the call DRUXT_D12113 names, and nothing for a language alone', async () => {
+    expect(DRUXT_REMOVED.schemaServiceLabels.replacement).toContain('`useDruxtSchemaStore().get({ resourceType, langcode })`')
     newRequest({ en: '', es: 'es' })
     importSchema.mockImplementation(async (id: string, prefix?: string) => ({ id, fields: { field_tags: { label: { text: prefix === 'es' ? 'Etiquetas' : 'Tags' } } } }))
     const schema = await useDruxtSchemaStore().get({ resourceType: 'node--recipe', langcode: 'es' }) as unknown as { fields: Record<string, { label: { text: string } }> }
