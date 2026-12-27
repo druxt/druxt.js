@@ -14,7 +14,7 @@ enableAutoUnmount(afterEach)
 const RESET_URL = `${window.location.origin}/api/_druxt/auth/password`
 
 /** The `druxt.auth` options the app's client has, which a test sets as a site's config would. */
-const settings = () => useNuxtApp().$druxt.options.auth as { passwordReset?: boolean }
+const settings = () => useNuxtApp().$druxt.options.auth as { passwordReset?: boolean, password?: boolean }
 
 /** useDruxtAuth(), as a component's setup gets it. */
 const composable = async () => {
@@ -100,6 +100,36 @@ describe('DruxtAuthLogin, with the password reset', () => {
     await settle()
     expect(without.find('form').exists()).toBe(true)
     expect(without.find('button.druxt-auth-login__reset').exists()).toBe(false)
+  })
+
+  it('offers the reset with a username field of its own on a site that takes no username and password', async () => {
+    const { asked } = serve()
+    const password = settings().password
+    settings().password = false
+    try {
+      const onReset = vi.fn()
+      const wrapper = await mountLogin({ onReset })
+      await settle()
+      expect(wrapper.findAll('input').map((input) => input.attributes('name'))).toEqual(['name'])
+      expect(wrapper.find('form').attributes('method')).toBe('post')
+      expect(wrapper.find('button.druxt-auth-login__reset').attributes('type')).toBe('submit')
+      expect(wrapper.find('button.druxt-auth-login__drupal').exists()).toBe(true)
+      await wrapper.find('input[name="name"]').setValue('editor')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(wrapper.find('.druxt-auth-login__reset-sent').exists()).toBe(true))
+      // The Enter key submits the form with its button gone. It asks for no second link.
+      await wrapper.find('form').trigger('submit')
+      expect(asked().map((call) => JSON.parse(String(call.body)))).toEqual([{ name: 'editor' }])
+      expect(onReset).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+
+      delete settings().passwordReset
+      const without = await mountLogin()
+      await settle()
+      expect(without.find('form').exists()).toBe(false)
+    } finally {
+      settings().password = password
+    }
   })
 
   it('asks for a link for the name typed, then says one is on its way, and emits reset', async () => {

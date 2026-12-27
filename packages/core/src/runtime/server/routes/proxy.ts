@@ -44,7 +44,8 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  * - Of the browser's cookies, only Drupal's session cookie goes to Drupal. It is found by the cache's pattern for
  *   its name, or by the site's `cache.sessionCookie`. No `Cookie` header goes when there is none.
  * - A request sent with `X-Druxt-Auth: none` goes without that cookie too, so Drupal answers it as an anonymous
- *   visitor's. `/oauth/token`, `/oauth/authorize` and Drupal's session routes keep it.
+ *   visitor's, unless it has an `Authorization` header of its own. `/oauth/token`, `/oauth/authorize` and Drupal's
+ *   session routes keep the cookie.
  * - When the site's server holds the session, its access token goes as the `Authorization` header. It does not when
  *   the request sent its own, or asked for none with `X-Druxt-Auth: none`. Nor does it to `/oauth/token`,
  *   `/oauth/authorize`, or Drupal's session routes: `/user/login`, `/user/logout`, `/user/password` and
@@ -61,7 +62,7 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  * - A header with the access token the proxy added in its value stays out, and so does such a cookie.
  * - The rest come back as Drupal sent them.
  * - The body is written no faster than the browser takes it. So a large file is not queued in memory for a slow
- *   browser.
+ *   browser. When Drupal's body stops part way, the browser's connection is closed.
  * - A write that Drupal accepts, a `POST`, `PATCH` or `DELETE` to a JSON:API resource, drops entries from the
  *   content cache: those for that resource, its type's collections, every Views result and the route lookups. An
  *   anonymous render after an editor's save then reads the saved entity, in a listing too. Other processes' caches

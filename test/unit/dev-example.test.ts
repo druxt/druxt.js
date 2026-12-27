@@ -48,7 +48,7 @@ describe('yarn dev:example', () => {
     const planned = plan([], {})
     expect(planned.help).toBe(false)
     expect(planned.baseUrl).toBe(`http://127.0.0.1:${MOCK_PORT}`)
-    expect(planned.mock).toEqual({ command: 'npx', args: ['--yes', MOCK, '--port', String(MOCK_PORT), '--overlay', OVERLAY, '--extension', EXTENSION] })
+    expect(planned.mock).toEqual({ command: 'npx', args: ['--no', '--', MOCK, '--port', String(MOCK_PORT), '--overlay', OVERLAY, '--extension', EXTENSION] })
     expect(planned.nuxt).toEqual({ command: 'npx', args: ['nuxt', 'dev', EXAMPLE], env: base(`http://127.0.0.1:${MOCK_PORT}`) })
   })
 
@@ -58,6 +58,9 @@ describe('yarn dev:example', () => {
     expect(existsSync(join(root, EXTENSION))).toBe(true)
     const scripts = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts
     expect(scripts['dev:example']).toBe('node scripts/dev-example.mjs')
+    // The mock is the installed one, at the version the repository pins, so it goes with the overlay and the extension.
+    const { devDependencies } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> }
+    expect(devDependencies[MOCK]).toMatch(/^\d+\.\d+\.\d+/)
     // The example reads the backend the script hands it.
     expect(readFileSync(join(root, EXAMPLE, 'nuxt.config.ts'), 'utf8')).toContain('process.env.DRUXT_BASE_URL')
   })
@@ -65,7 +68,7 @@ describe('yarn dev:example', () => {
   it('takes the mock\'s port and nuxt\'s port from the arguments', () => {
     const planned = plan(['--mock-port', '8890', '--port', '3001'], {})
     expect(planned.baseUrl).toBe('http://127.0.0.1:8890')
-    expect(planned.mock?.args).toEqual(['--yes', MOCK, '--port', '8890', '--overlay', OVERLAY, '--extension', EXTENSION])
+    expect(planned.mock?.args).toEqual(['--no', '--', MOCK, '--port', '8890', '--overlay', OVERLAY, '--extension', EXTENSION])
     expect(planned.nuxt.args).toEqual(['nuxt', 'dev', EXAMPLE, '--port', '3001'])
     expect(planned.nuxt.env).toEqual(base('http://127.0.0.1:8890'))
   })

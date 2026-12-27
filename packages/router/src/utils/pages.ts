@@ -1,3 +1,4 @@
+import { joinURL } from 'ufo'
 import { druxtPrefixPaths } from '@druxt/core/kit'
 import { trimEndSlashes } from '@druxt/core/routes'
 
@@ -13,6 +14,28 @@ export const catchAllPrefix = (path: string): string | undefined => {
   const match = /^((?:\/[^/:()*]+)*)\/:[a-z_]+\(\.\*\)\*?$/i.exec(path)
   return match ? match[1] : undefined
 }
+
+/** A page as Nuxt's page list has it, with the pages nested in it. */
+interface NestedPage<T> {
+  path: string
+  children?: T[]
+}
+
+/**
+ * Finds the catch-all pages of a page list, with the path that each one owns.
+ *
+ * A page nested in another has a path relative to it, unless its path starts with a `/`. The pages nested in a
+ * catch-all page are under the path it owns already, and are left out.
+ *
+ * @param pages - Nuxt's page list, as the `pages:extend` hook gives it.
+ * @param parent - The full path of the page the list is nested in.
+ * @returns Each catch-all page and its owned path, as `catchAllPrefix()` gives it.
+ */
+export const catchAllPages = <T extends NestedPage<T>>(pages: T[], parent = '/'): { page: T, owned: string }[] => pages.flatMap((page) => {
+  const path = page.path.startsWith('/') ? page.path : joinURL(parent, page.path)
+  const owned = catchAllPrefix(path)
+  return owned === undefined ? catchAllPages(page.children || [], path) : [{ page, owned }]
+})
 
 /**
  * Drops the site's own pages from Nuxt's page list, in place.
