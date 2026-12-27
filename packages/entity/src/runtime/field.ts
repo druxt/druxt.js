@@ -179,6 +179,14 @@ export function labelFor(schema: Pick<SchemaField, 'id' | 'label'>, schemaType?:
 }
 
 /**
+ * Whether a view field's label is one of the built-in English ones, so the entity's language decides if it shows.
+ *
+ * @param schema - The field's schema.
+ */
+export const hasBuiltInLabel = (schema: Pick<SchemaField, 'id' | 'label'> & { config?: { entityType?: string } }): boolean =>
+  !schema.label?.text && !!labelFor(schema, 'view', { entityType: schema.config?.entityType }).text
+
+/**
  * Finds the kind of output a field has, from its schema type. The type is the formatter in a view and the widget in a
  * form.
  *

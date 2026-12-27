@@ -115,7 +115,10 @@ export interface DruxtRouterRouteError {
  *
  * It has the entity's ids and its language. It never has the entity's canonical URL on the backend.
  */
-export type DruxtRouterRouteEntity = Omit<DecoupledRouterEntity, 'canonical'>
+export type DruxtRouterRouteEntity = Omit<DecoupledRouterEntity, 'canonical'> & {
+  /** The entity's JSON:API resource type, on a site where it is not `<type>--<bundle>`. */
+  resourceName?: string
+}
 
 /**
  * A Druxt route. A page carries it in its payload, and the router store keeps one for each path.
@@ -157,12 +160,15 @@ export interface DruxtRouterRoute {
  * @returns The route, holding pathnames only.
  */
 export const storedRoute = <T extends Partial<DruxtRouterRoute>>(route: T): T => {
-  const { jsonapi: _jsonapi, canonical: _canonical, resolved: _resolved, entity, resolvedPath, ...rest } = route as T & { jsonapi?: unknown, canonical?: unknown, resolved?: unknown, entity?: DecoupledRouterEntity }
+  const { jsonapi, canonical: _canonical, resolved: _resolved, entity, resolvedPath, ...rest } = route as T & { jsonapi?: Partial<DecoupledRouterJsonApi>, canonical?: unknown, resolved?: unknown, entity?: DecoupledRouterEntity }
   const kept = { ...rest } as T
 
   if (entity) {
     const { canonical: _entityCanonical, ...ids } = entity
-    ;(kept as Partial<DruxtRouterRoute>).entity = ids
+    // The resource type's name is kept where a site has given it one of its own. It names no backend.
+    const name = jsonapi?.resourceName
+    const own = typeof name === 'string' && !!name && name !== `${entity.type}--${entity.bundle}`
+    ;(kept as Partial<DruxtRouterRoute>).entity = { ...ids, ...(own ? { resourceName: name } : {}) }
   }
   if (typeof resolvedPath === 'string') (kept as Partial<DruxtRouterRoute>).resolvedPath = resolvedPath ? pathnameOf(resolvedPath) : ''
   return kept
@@ -189,7 +195,7 @@ const decodePrefix = (text: string): string => {
  * @param pathname - The path, with no query or hash.
  * @returns The path.
  */
-const urlPath = (pathname: string): string => pathname.split('/').map((segment) => encodeURIComponent(decodePrefix(segment))).join('/')
+export const urlPath = (pathname: string): string => pathname.split('/').map((segment) => encodeURIComponent(decodePrefix(segment))).join('/')
 
 /** The DruxtRouter options: the client's options, an optional client, the route types and the language prefixes. */
 export interface DruxtRouterOptions extends DruxtClientOptions {
@@ -442,7 +448,8 @@ class DruxtRouter {
    * The resource type is the first of these the route has:
    *
    * 1. Its `props.type`, as the default route types set it.
-   * 2. Decoupled Router's `jsonapi.resourceName`, for a call with the `translate-path` data itself.
+   * 2. Decoupled Router's `jsonapi.resourceName`. A stored route keeps it as `entity.resourceName`, where it is not
+   *    the entity's type and bundle.
    * 3. Its entity's type and bundle, as `node--page`, for a custom route type whose props have no type.
    *
    * @param route - Druxt Router route object.
@@ -454,9 +461,9 @@ class DruxtRouter {
     const entity = route.entity
     if (!entity?.uuid) return undefined
 
-    // 1.x read the type from Decoupled Router's own data. A stored route does not keep that, and names its entity.
+    // 1.x read the type from Decoupled Router's own data, which a call can still give. A stored route names its entity.
     const { jsonapi } = route as { jsonapi?: Partial<DecoupledRouterJsonApi> }
-    const type = [route.props?.type, jsonapi?.resourceName, entity.type && entity.bundle ? `${entity.type}--${entity.bundle}` : undefined]
+    const type = [route.props?.type, jsonapi?.resourceName, entity.resourceName, entity.type && entity.bundle ? `${entity.type}--${entity.bundle}` : undefined]
       .find((name): name is string => typeof name === 'string' && !!name)
     if (!type) return undefined
 
@@ -594,7 +601,8 @@ class DruxtRouter {
     }
     if (!route.prefix && served && served === langcode) route.prefix = served
 
-    return storedRoute(route)
+    // The response's JSON:API data names the entity's resource type. Its links are left out.
+    return storedRoute({ ...route, jsonapi: data.jsonapi } as DruxtRouterRoute)
   }
 }
 

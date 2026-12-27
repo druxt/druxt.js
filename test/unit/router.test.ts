@@ -84,6 +84,20 @@ describe('DruxtRouter', () => {
       expect(await asked('/a%23b/recipes')).toEqual(['GET /a%23b/router/translate-path?path=/a%2523b/recipes'])
     })
 
+    it('asks for the language\'s front page under its prefix with a trailing slash, as with none', async () => {
+      const { asked } = prefixed({ en: '', es: 'spanish' })
+      expect(await asked('/spanish/')).toEqual(['GET /spanish/router/translate-path?path=/spanish/'])
+    })
+
+    it('finds a prefix percent-encoded in lower case, and none in text that is not valid percent-encoding', async () => {
+      const { asked } = prefixed({ en: '', fr: 'français' })
+      const lookup = ['GET /fran%C3%A7ais/router/translate-path?path=/fran%25C3%25A7ais/recipes']
+      expect(await asked('/fran%c3%a7ais/recipes')).toEqual(lookup)
+      expect(await asked('/fran%C3%A7ais')).toEqual(['GET /fran%C3%A7ais/router/translate-path?path=/fran%25C3%25A7ais'])
+      // `%E7` alone is not UTF-8, so this is no known prefix.
+      expect(await asked('/fran%E7ais/recipes')).toEqual(['GET /router/translate-path?path=/fran%2525E7ais/recipes'])
+    })
+
     // Decoupled Router reads the parameter's value as the path of a URL, and decodes it once more than the query.
     // So the lookup sends the path as Drupal writes it in a URL, encoded again for the query.
     //
@@ -114,6 +128,16 @@ describe('DruxtRouter', () => {
   it('reuses a given client', () => {
     const { druxtClient, router } = site()
     expect(router.druxt).toBe(druxtClient)
+  })
+
+  // Without a client of its own to reuse, the router makes one from the same arguments.
+  it('needs a base URL, and makes its own client from the options when given none', async () => {
+    expect(() => new DruxtRouter(undefined as unknown as string)).toThrow('The \'baseUrl\' parameter is required.')
+
+    const { fetch, calls } = drupal({ 'GET /router/translate-path?path=/about': translatePath(pageRoute) })
+    const router = new DruxtRouter(BASE_URL, { fetch, headers: { 'X-DruxtRouter': 'yes' } })
+    expect((await router.getRoute('/about')).label).toBe('About')
+    expect(new Headers(calls[0]!.headers).get('X-DruxtRouter')).toBe('yes')
   })
 
   it('resolves a Views route and an entity route, with their components and props', async () => {
@@ -266,6 +290,12 @@ describe('DruxtRouter', () => {
     expect(router.getRedirect('/old', { redirect: [{ from: '/old', to: '/new', status: '200' }] })).toEqual({ to: '/new', status: 302 })
   })
 
+  // A site's Redirect module saves one of these with each redirect, and Decoupled Router reports it as a string.
+  it.each(['301', '302', '303', '307', '308'])('keeps the status %s of a redirect saved in Drupal', (status) => {
+    const router = new DruxtRouter('https://drupal.test')
+    expect(router.getRedirect('/old', { redirect: [{ from: '/old', to: '/new', status }] })).toEqual({ to: '/new', status: Number(status) })
+  })
+
   it('redirects to the home path and the clean path permanently', () => {
     const router = new DruxtRouter('https://drupal.test')
     expect(router.getRedirect('/node/1', { isHomePath: true, props: {} })).toEqual({ to: '/', status: 301 })
@@ -392,6 +422,24 @@ describe('DruxtRouter', () => {
     expect(requested(calls)).toContain(`GET /jsonapi/node/recipe/${recipeRoute.entity.uuid}`)
   })
 
+  // A site that names its resource types itself: the name is not the entity's type and bundle, and 1.x read it.
+  it('getResourceByRoute() fetches the entity of a custom route type by the resource name Drupal gives it', async () => {
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', ['recipes']),
+      'GET /router/translate-path?path=/node/1': translatePath({ ...recipeRoute, jsonapi: { ...recipeRoute.jsonapi, resourceName: 'recipes' } }),
+      [`GET /jsonapi/recipes/${recipeRoute.entity.uuid}`]: { data: { type: 'recipes', id: recipeRoute.entity.uuid, attributes: { title: 'Borscht' } } },
+    })
+    const router = new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }), types: [{ type: 'entity', component: 'my-entity-component', property: 'entity', props: (route) => ({ uuid: route.entity?.uuid }) }] })
+    const route = await router.getRoute('/node/1')
+    // The name is kept with the entity, and Decoupled Router's links are not. The store keeps it too.
+    expect(route.entity?.resourceName).toBe('recipes')
+    expect(JSON.stringify(route)).not.toContain(BASE_URL)
+    const store = storeFor(router)
+    store.addRoute({ path: '/node/1', route })
+    expect((await router.getResourceByRoute(store.routes['/node/1'] as typeof route))?.attributes?.title).toBe('Borscht')
+    expect(requested(calls)).toContain(`GET /jsonapi/recipes/${recipeRoute.entity.uuid}`)
+  })
+
   it('getResourceByRoute() fetches the entity of Decoupled Router\'s own data, by the resource name it gives', async () => {
     // A site that names its resource types itself: the name is not the entity's type and bundle.
     const data = { ...recipeRoute, jsonapi: { ...recipeRoute.jsonapi, resourceName: 'recipes' } }
@@ -425,6 +473,62 @@ describe('DruxtRouter', () => {
     // A browser percent-encodes a prefix that the options write as text.
     expect(router.getRedirect('/fran%C3%A7ais', { isHomePath: true, props: { langcode: 'fr' } })).toBeUndefined()
     expect(router.getRedirect('/fran%C3%A7ais/', { isHomePath: true, props: { langcode: 'fr' } })).toBeUndefined()
+  })
+
+  it('does not redirect a home path for its trailing slash, its query or its hash', () => {
+    const router = new DruxtRouter('https://drupal.test', { prefixes: { en: '', es: 'spanish' } })
+    for (const props of [{}, { langcode: 'es' }]) {
+      for (const path of ['/spanish/', '/spanish/?page=2', '/spanish#top']) {
+        expect(router.getRedirect(path, { isHomePath: true, props }), path).toBeUndefined()
+      }
+    }
+    for (const props of [{}, { langcode: 'en' }]) {
+      expect(router.getRedirect('/?page=2', { isHomePath: true, props })).toBeUndefined()
+      expect(router.getRedirect('/#top', { isHomePath: true, props })).toBeUndefined()
+    }
+  })
+
+  // The clean path is one address. The same page under a slash more, at the end or within, redirects to it.
+  it('redirects a path with a trailing or a doubled slash to the clean path', () => {
+    const router = new DruxtRouter('https://drupal.test')
+    const route = { type: 'entity', resolvedPath: '/recipes/borscht', props: {} }
+    expect(router.getRedirect('/recipes/borscht/', route)).toEqual({ to: '/recipes/borscht', status: 301 })
+    expect(router.getRedirect('/recipes//borscht?page=2', route)).toEqual({ to: '/recipes/borscht?page=2', status: 301 })
+  })
+
+  it('redirects a front page under a prefix outside ASCII to its home path, however the prefix is spelled', () => {
+    const router = new DruxtRouter('https://drupal.test', { prefixes: { en: '', fr: 'français' } })
+    expect(router.getRedirect('/fran%C3%A7ais/node', { isHomePath: true, props: { langcode: 'fr' } })).toEqual({ to: '/français', status: 301 })
+    // A route with no langcode keeps the spelling of its path.
+    expect(router.getRedirect('/fran%C3%A7ais/node', { isHomePath: true, props: {} })).toEqual({ to: '/fran%C3%A7ais', status: 301 })
+    expect(router.getRedirect('/fran%C3%A7ais', { isHomePath: true, props: {} })).toBeUndefined()
+  })
+
+  it('asks for the front page for a root with a query', async () => {
+    const { calls, router } = site()
+    expect((await router.getRoute('/?backend=drupal')).isHomePath).toBe(true)
+    expect(requested(calls).filter((call) => call.includes('translate-path'))).toEqual(['GET /router/translate-path?path=/'])
+  })
+
+  // A router made by hand has no prefixes. A route's langcode is then its prefix, where its path starts with it.
+  it('gives a route the language its path starts with when the site\'s prefixes are not known', async () => {
+    const spanish = { ...recipeRoute, entity: { ...recipeRoute.entity, langcode: 'es' } }
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index(),
+      'GET /es/jsonapi': index('/es'),
+      'GET /router/translate-path?path=/es/node/1': translatePath(spanish),
+      'GET /router/translate-path?path=/node/1': translatePath(recipeRoute),
+      [`GET /es/jsonapi/node/recipe/${recipeRoute.entity.uuid}`]: { data: { type: 'node--recipe', id: recipeRoute.entity.uuid, attributes: { title: 'Borscht (es)' } } },
+    })
+    const router = new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {} }) })
+    const route = await router.getRoute('/es/node/1')
+    expect(route.prefix).toBe('es')
+    expect((await router.getResourceByRoute(route))?.attributes?.title).toBe('Borscht (es)')
+    expect(requested(calls)).toContain(`GET /es/jsonapi/node/recipe/${recipeRoute.entity.uuid}`)
+    // An older Decoupled Router names the default langcode for an unprefixed path, which gets no prefix.
+    const unprefixed = await router.getRoute('/node/1')
+    expect(unprefixed.props?.langcode).toBe('en')
+    expect(unprefixed).not.toHaveProperty('prefix')
   })
 
   it('asks Drupal for the path alone, without its query or hash', async () => {
@@ -617,14 +721,14 @@ describe('DruxtRouter path resolution', () => {
 })
 
 describe('DruxtRouter and the content cache', () => {
-  const cached = () => {
+  const cached = (cache: { content?: boolean } = { content: true }) => {
     const { fetch, calls } = drupal({
       'GET /jsonapi': index(),
       // Drupal lets a shared cache keep a route for five minutes, and a miss not at all.
       'GET /router/translate-path?path=/about': () => json(pageRoute, 200, { 'cache-control': 'public, max-age=300' }),
       'GET /router/translate-path?path=/missing': () => json({ message: 'Unable to resolve path /missing.', details: 'No match.' }, 404, { 'cache-control': 'public, max-age=300' }),
     })
-    const router = () => new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: { content: true } }) })
+    const router = () => new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache }) })
     return { calls, router, lookups: (path: string) => calls.filter((call) => call.url.includes(`path=${encodeURIComponent(path)}`) || call.url.includes(`path=${path}`)).length }
   }
 
@@ -637,6 +741,15 @@ describe('DruxtRouter and the content cache', () => {
     await expect(router().getRoute('/missing')).rejects.toThrow()
     await expect(router().getRoute('/missing')).rejects.toThrow()
     expect(lookups('/missing')).toBe(2)
+    clearHttpCache()
+  })
+
+  it('asks Drupal for a route on each server request unless cache.content is set', async () => {
+    clearHttpCache()
+    const { router, lookups } = cached({})
+    await router().getRoute('/about')
+    await router().getRoute('/about')
+    expect(lookups('/about')).toBe(2)
     clearHttpCache()
   })
 })
