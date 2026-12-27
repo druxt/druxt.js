@@ -231,6 +231,26 @@ const classes = ctx.classes
     expect(scanWrapperFields(source)).toEqual(['created', 'field_hero', 'field_summary', 'field_tags'])
   })
 
+  // A wrapper can give its props any name.
+  describe.each([
+    ['a defineProps() binding', (use: string) => `<script setup>\nconst p = defineProps(druxtEntityProps)\n</script>\n<template><p>${use}</p></template>`],
+    ['a typed withDefaults() binding', (use: string) => `<script setup lang="ts">\nconst p: Props = withDefaults(defineProps<Props>(), {})\n</script>\n<template><p>${use}</p></template>`],
+    ['a setup() argument', (use: string) => `export default { props: druxtEntityProps, setup(p, { slots }) { return () => h('p', ${use}) } }`],
+    ['a setup arrow function\'s argument', (use: string) => `export default { props: druxtEntityProps, setup: (p) => () => h('p', ${use}) }`],
+  ])('with the props under another name, by %s', (_name, wrapper) => {
+    it('names a field it reads directly', () => {
+      expect(scanWrapperFields(wrapper('p.entity.attributes.field_subtitle'))).toEqual(['field_subtitle'])
+    })
+    it.each(['p.entity?.attributes?.[key]', 'Object.keys(p.entity.attributes)', 'toCard(p.entity)'])('reads every field for %s', (use) => {
+      expect(scanWrapperFields(wrapper(use))).toBe('*')
+    })
+  })
+
+  it('names a field called value, and none for the bare value of the fields ref', () => {
+    expect(scanWrapperFields('<p>{{ entity.attributes.value }}</p>')).toEqual(['value'])
+    expect(scanWrapperFields('<script setup>\nconst { fields } = useDruxtEntity(props)\nconst a = fields.value.body\nconst b = fields.value?.summary\nconst all = fields.value\n</script>')).toEqual(['body', 'summary'])
+  })
+
   it('names nothing for a wrapper that never mentions its entity', () => {
     expect(scanWrapperFields('<template><article><slot /></article></template>')).toEqual([])
   })

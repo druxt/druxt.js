@@ -169,7 +169,7 @@ Renders a Drupal entity's form display, and saves the entity to Drupal as the si
 | `[field]` | One slot for each field in the display, named by its id. It renders the field's widget.  |
 | `buttons` | The buttons, `DruxtEntityFormButtons`.                                                   |
 
-`submit` has `undefined` when the destination staged the change elsewhere. `error` has `undefined` when no response came back. For an empty required field, which stops the save before anything is sent, it has a document of those fields' errors.
+`submit` has `undefined` when the destination staged the change elsewhere. `error` has `undefined` when no response came back. For an empty required field, which stops the save before anything is sent, it has a document of those fields' errors. It has the same for a field's own step that fails before the save, such as creating a tag.
 
 `dirty`, read through a template ref, says whether the form has unsaved edits, such as for a page's own notice:
 
@@ -265,7 +265,7 @@ Druxt logs these codes, each with a message that says what happened.
 | `DRUXT_E04008` | A component renders with `editing` set. In-place editing comes in 2.1.0.                          | Development    |
 | `DRUXT_E04009` | A reference widget's candidates could not be read, for a reason other than a refusal.             | Development    |
 
-`DRUXT_E04004` is logged on the server in production too. That way, a page that doesn't render anything always has a log entry.
+`DRUXT_E04004` is logged on the server in production too, for every 4xx. That way, an entity that Drupal refuses always has a log entry. A 5xx, or no answer, is the module's error instead.
 
 ## Wrapper components
 
@@ -330,11 +330,13 @@ const { entity } = useDruxtEntity(props)
 
 <template>
   <article>
-    <h1>{{ entity.attributes.title }}</h1>
+    <time :datetime="entity.attributes.created">{{ entity.attributes.created }}</time>
     <slot />
   </article>
 </template>
 ```
+
+The slot renders the title already. To render your own, set `druxt.entity.label` to `false`.
 
 ### A wrapper's references
 
@@ -419,6 +421,8 @@ With `auto`, the build reads each `Druxt*` component in the site. A wrapper name
 - A slot named by a field.
 - `fields.<name>`.
 - `related()` with a quoted name.
+
+The props can have a name of their own, as in `const p = defineProps(druxtEntityProps)`: `p.entity` is read as `props.entity` is.
 
 Any other mention makes its entity request every field. Examples are `:entity` handed to a child, `entity?.attributes` with no field after it, a cast, a computed or function holding the entity, or `{{ entity }}`. A registered wrapper the build didn't read, such as a layer's, does the same. Either one requests every field even when `fields` lists the entity's own. A map in `fields` for an included type still applies.
 
@@ -932,7 +936,7 @@ The save goes through the draft's destination, with the form's own client, and f
 - A destination that stages the change elsewhere answers no entity. The edits stay in place, the status reads `Staged`, and the form emits `submit` with `undefined`.
 - A save that fails emits `error` with Drupal's response, or with `undefined` when no response came back.
 - Its JSON:API errors are the form's `v-model:errors`, a new array for each save. Each reaches the field it names.
-- A failure that doesn't specify a field shows as the form error. That is the response's status text, such as `Forbidden`, or `Request failed`, and never Drupal's own detail.
+- A failure that doesn't specify a field shows as the form error. That is the standard text for the response's status, such as `Forbidden`, or `Request failed`. It is never Drupal's own detail.
 - Once another entity or translation loads, the errors, the form error and the status are cleared.
 
 Reset restores the entity as it was loaded or last saved. It discards the draft's edits and fires `druxt:edit:cancel`.
@@ -942,7 +946,8 @@ A save by another editor of the entity's draft counts as its last save.
 
 - A new entity's draft closes with its form, because nothing can find it again.
 - A navigation doesn't close a saved entity's draft. A form that comes back to it with unsaved edits shows them, and its status reads `Unsaved changes`. That lasts until a reset, a save, or a sign-in or sign-out, which close the drafts.
-- With `druxt.editing.persistDrafts: false`, the draft closes when the form unmounts.
+- A sign-in or sign-out ends the edits of a form that loads its entity by `uuid`. The form shows the entity without them. The form of a new entity, or one bound with `v-model`, keeps the values on screen. Its draft opens again on the next edit or submit, never by itself.
+- With `druxt.editing.persistDrafts: false`, the draft closes when the last form that shows it unmounts.
 
 ### The form's markup
 

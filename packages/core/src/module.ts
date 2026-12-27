@@ -88,7 +88,7 @@ export interface DruxtAuthModuleOptions extends DruxtAuthSessionOptions, DruxtAu
    */
   clientSecret?: string
   /** The scopes to ask for, separated by spaces. A list, as druxt-auth 0.x took one, is joined with a space. */
-  scope?: string
+  scope?: string | string[]
   authorizeUrl?: string
   /**
    * The path of the login page Druxt adds, `/user/login` by default. `true` is that path too, as in druxt-auth 0.x.
@@ -96,7 +96,7 @@ export interface DruxtAuthModuleOptions extends DruxtAuthSessionOptions, DruxtAu
    * The `druxt-auth` middleware sends a signed-out visitor to it. With `false`, Druxt adds no page, and the middleware
    * sends the visitor to `/login`, as druxt-auth 0.x did. The site provides that page itself.
    */
-  login?: string | false
+  login?: string | boolean
   /** The path of the callback page Druxt adds, `/callback` by default. */
   callback?: string
   /**
@@ -961,7 +961,7 @@ export default defineNuxtModule<DruxtOptions>({
     if (!nuxt.options._prepare && !nuxt.options.dev) await readSiteLanguages()
 
     // The site's languages and their prefixes, as read at build, for the app and the server. The default language is
-    // marked: it is the language of every unprefixed page, and it has a prefix when every language has one.
+    // marked: it is the language of a request without a langcode, and it has a prefix when every language has one.
     const languages = addTemplate({
       filename: 'druxt/languages.mjs',
       write: true,
@@ -999,9 +999,8 @@ export default defineNuxtModule<DruxtOptions>({
 
     // Drupal's decoupled settings, read at server start and on a cache clear, and the two files they name.
     const settingsAssets = options.decoupledSettings !== false && (typeof options.decoupledSettings !== 'object' || options.decoupledSettings.assets !== false)
-    if (options.decoupledSettings !== false) {
-      addServerPlugin(await resolvePath(resolve('./runtime/server/plugins/decoupledSettings')))
-    }
+    // With the read off, what an earlier build stored is dropped.
+    addServerPlugin(await resolvePath(resolve(options.decoupledSettings === false ? './runtime/server/plugins/decoupledSettingsOff' : './runtime/server/plugins/decoupledSettings')))
     // With `assets` off there is no route, so a URL an earlier run stored is never read through the site.
     if (settingsAssets) {
       addServerHandler({ route: `${DRUXT_SETTINGS_ASSETS_PATH}/:name`, method: 'get', handler: resolve('./runtime/server/routes/settingsAsset') })
@@ -1218,7 +1217,8 @@ export default defineNuxtModule<DruxtOptions>({
         const routes: NuxtPage[] = [
           { name: 'druxt-auth-callback', path: auth.callback || '/callback', file: await resolvePath(resolve('./runtime/pages/DruxtAuthCallback')) },
         ]
-        if (auth.login) routes.push({ name: 'druxt-auth-login', path: auth.login, file: await resolvePath(resolve('./runtime/pages/DruxtAuthLoginPage')) })
+        // The setup read `login: true` as its path, so what is left is a path, or `false` for no page.
+        if (typeof auth.login === 'string') routes.push({ name: 'druxt-auth-login', path: auth.login, file: await resolvePath(resolve('./runtime/pages/DruxtAuthLoginPage')) })
         // A site's page may be a child, such as pages/user/login.vue beside pages/user.vue, and its login page may be
         // under a language prefix. A router that reads a path's case is asked about the path as written.
         const sensitive = nuxt.options.router?.options?.sensitive === true

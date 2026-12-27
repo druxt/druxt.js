@@ -28,7 +28,7 @@ import { allowedChoices, loadLanguages, loadTransitions } from '../utils/choices
 import { DRUXT_WIDGETS } from '../field-plugins'
 import { isStandalone, linksToEntity, loadFieldSchema, loadFieldValue } from '../utils/standalone'
 import type { DruxtEntityModel, DruxtEntitySettings, DruxtStandaloneField } from '../types'
-import { isMultiple, itemsFor, kindOf, labelFor, labelKeyFor } from '../field'
+import { hasBuiltInLabel, isMultiple, itemsFor, kindOf, labelFor, labelKeyFor } from '../field'
 import { applyDisplay, resolveFormatterSettings } from '../formatters'
 import type { DruxtFieldDisplay } from '../formatters'
 import { dateOutput, textKey } from '../date-output'
@@ -181,7 +181,8 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
   // Counts the entries a picker offered to create. Each takes the next number, so it never names another, even after
   // a create of an earlier one failed.
   let creates = 0
-  let loadingChoices = false
+  // The targets the candidates are being listed for, while they are.
+  let listing: string | undefined
   // The last module context, for a save hook, which runs outside the hooks.
   let lastContext: DruxtModuleContext | undefined
   const formContext = inject(DRUXT_ENTITY_FORM, undefined)
@@ -365,18 +366,36 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       console.warn(`[druxt] ${DRUXT_E_CANDIDATES_UNREADABLE}: ${title} ${detail}`)
     }
   }
+  // What a reference's candidates depend on: the field, the targets its config allows and the language.
+  const targeted = computed(() => {
+    const field = schema.value
+    return relationship() && field ? JSON.stringify([field.id, field.settings?.storage, field.settings?.config, props.langcode]) : ''
+  })
+  // The same field component can show another bundle's field of the same id. The candidates it listed, a refusal and
+  // a search belong to the targets before, so a new list starts empty.
+  watch(targeted, () => {
+    choices.value = undefined
+    denied.value = false
+    searching.value = false
+    searches++
+    search.value = ''
+    results.value = []
+  }, { flush: 'sync' })
   /** Lists a select's or a set of buttons' candidates, or searches instead when there are too many. */
   const listChoices = async (ctx: DruxtModuleContext, field: DruxtFieldSchema) => {
-    if (choices.value || denied.value || searching.value || loadingChoices) return
-    loadingChoices = true
+    const asked = targeted.value
+    if (choices.value || denied.value || searching.value || listing === asked) return
+    listing = asked
     try {
       const found = await candidates(ctx, field, { limit: LISTED })
+      // The targets changed while the list was out, so the answer is for other ones.
+      if (targeted.value !== asked) return
       if (found.more) searching.value = true
       else choices.value = remember(found.items.map(({ id, label, thumbnail, type }) => ({ value: id, label, type, ...(thumbnail ? { thumbnail } : {}) })))
     } catch (err) {
-      unreadable(ctx, field, err)
+      if (targeted.value === asked) unreadable(ctx, field, err)
     } finally {
-      loadingChoices = false
+      if (listing === asked) listing = undefined
     }
   }
   /** Searches a picker's candidates as the user types. The latest search wins. */
@@ -384,6 +403,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
     search.value = text
     active.value = -1
     const turn = ++searches
+    const asked = targeted.value
     if (!text.trim()) {
       results.value = []
       return
@@ -395,7 +415,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       const found = await candidates(ctx, field, { search: text.trim(), limit })
       if (turn === searches) results.value = remember(found.items.map(({ id, label, thumbnail, type }) => ({ value: id, label, type, ...(thumbnail ? { thumbnail } : {}) })))
     } catch (err) {
-      unreadable(ctx, field, err)
+      if (targeted.value === asked) unreadable(ctx, field, err)
     }
   }
 
@@ -460,7 +480,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       // A field with no formatter renders nothing, so it reads nothing.
       if (standalone && loaded.value && schema.value?.type) {
         const link = linksToEntity(schema.value.settings?.display)
-        const result = await loadFieldValue(ctx.store, { ...props, schema: loaded.value, link, readLangcode: anchors.enabled }, ctx.lang.value)
+        const result = await loadFieldValue(ctx.store, { ...props, schema: loaded.value, link, readLangcode: anchors.enabled || hasBuiltInLabel(schema.value) }, ctx.lang.value)
         // The value of a field or an entity the module has moved on from is never set on the v-model.
         if (!run.current()) return
         value.value = result.value
@@ -627,8 +647,8 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
         slots.default = () => []
         return slots
       }
-      const owner = standalone ? linked.value : entity?.value
-      const label = labelFor(field, schemaType.value, { entityType: field.config?.entityType, langcode: typeof owner?.attributes?.langcode === 'string' ? owner.attributes.langcode : undefined })
+      const langcode = standalone ? entityLangcode.value : entity?.value?.attributes?.langcode
+      const label = labelFor(field, schemaType.value, { entityType: field.config?.entityType, langcode: typeof langcode === 'string' ? langcode : undefined })
       // A view leaves out a hidden label. It keeps a visually hidden one for screen readers, marked hidden. A form
       // keeps the label for its control, marked hidden for the site's styles.
       if (label.text && (form || label.position !== 'hidden' || label.visuallyHidden)) {
