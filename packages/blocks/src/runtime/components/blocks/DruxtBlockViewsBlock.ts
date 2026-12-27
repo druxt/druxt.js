@@ -1,108 +1,53 @@
-<template>
-  <div v-if="!$fetchState.pending">
-    <DruxtView v-bind="propsData" />
-  </div>
-</template>
-
-<script>
-import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
-import { mapActions } from 'vuex'
-import { DruxtBlocksBlockMixin } from 'druxt-blocks'
+import { defineComponent, h, resolveDynamicComponent } from 'vue'
+import type { Component } from 'vue'
+import { druxtBlockProps } from '../../props'
+import { pluginParts } from '../../visibility/plugin'
+import { useDruxtBlockLabel } from '../../utils/label'
 
 /**
- * Views block.
+ * Gets the view and the display that a Views block's plugin id names.
  *
- * _This component is intended to be rendered by the `<DruxtBlock />`
- * component._
+ * The id is `<view>-<display>`, such as `promoted_items-block_1`. A machine name has no hyphen, so the first hyphen
+ * separates the two.
  *
- * - Renders a Views block component.
- *
- * @example
- * <DruxtBlock
- *   uuid="43d613c6-ab66-453d-bce1-e1dfc990b4a1"
- * />
- *
- * @see {@link https://druxtjs.org/api/packages/blocks/components/DruxtBlock|DruxtBlock}
+ * @param pluginId - The plugin's derivative.
+ * @returns The view's id and the display's id, or undefined when the id does not name both.
  */
-export default {
-  name: 'DruxtBlockViewsBlock',
-
-  /**
-   * @see {@link https://druxtjs.org/api/packages/blocks/mixins/block|DruxtBlocksBlockMixin}
-   */
-  mixins: [DruxtBlocksBlockMixin],
-
-  /**
-   * Vue.js Data object.
-   *
-   * Used for on-demand JSON:API resource loading.
-   *
-   * @property {(string|boolean)} uuid - The Views JSON:API resource UUID.
-   */
-  data: () => ({
-    uuid: false,
-  }),
-
-  /**
-   * Nuxt fetch method.
-   */
-  async fetch() {
-    const results = await this.getCollection({
-      prefix: this.langcode,
-      query: new DrupalJsonApiParams()
-        .addFilter('drupal_internal__id', this.viewId)
-        .addFields('view--view', ['id']),
-      type: 'view--view',
-    })
-    this.uuid = results.data[0].id
-  },
-
-  /** */
-  computed: {
-    /**
-     * The View Display ID.
-     *
-     * @type {string}
-     */
-    displayId() {
-      return this.settings.id.match(/views_block:(.*?)-(.*)/)[2]
-    },
-
-    /**
-     * Properties to pass through to the `<DruxtViews />` component.
-     *
-     * @type {object}
-     *
-     * @see {@link ../DruxtView|DruxtView}
-     */
-    propsData() {
-      if (!this.uuid) return false
-
-      return {
-        displayId: this.displayId,
-        langcode: this.langcode,
-        uuid: this.uuid,
-        viewId: this.viewId,
-      }
-    },
-
-    /**
-     * The View ID.
-     *
-     * @type {string}
-     */
-    viewId() {
-      return this.settings.id.match(/views_block:(.*?)-(.*)/)[1]
-    },
-  },
-
-  methods: {
-    /**
-     * Maps Vuex action to methods.
-     */
-    ...mapActions({
-      getCollection: 'druxt/getCollection',
-    }),
-  },
+const viewDisplay = (pluginId?: string): { viewId: string, displayId: string } | undefined => {
+  const at = pluginId ? pluginId.indexOf('-') : -1
+  return pluginId && at > 0 ? { viewId: pluginId.slice(0, at), displayId: pluginId.slice(at + 1) } : undefined
 }
-</script>
+
+/**
+ * The default for a Views block, `views_block:<view>-<display>`.
+ *
+ * It renders `DruxtView`, resolved by name, for the view and the display the plugin names.
+ *
+ * The block's own `items_per_page` is not passed yet, because Drupal answers a size outside the display's exposed
+ * options with no rows. `DruxtBlock` notes it in development (`DRUXT_E08005`).
+ *
+ * An attachment display that is attached to the block's display is not rendered.
+ *
+ * It has no root element of its own. The block renders its element around it.
+ *
+ * A site without `@druxt/views` renders nothing (`DRUXT_E08004`).
+ */
+export default defineComponent({
+  name: 'DruxtBlockViewsBlock',
+  druxtBlockDefault: true,
+  druxtRootless: true,
+  props: {
+    ...druxtBlockProps,
+    /** The block's language. */
+    langcode: { type: String, default: undefined },
+  },
+  setup(props) {
+    const labelled = useDruxtBlockLabel()
+    return () => {
+      const view = resolveDynamicComponent('DruxtView')
+      const ids = viewDisplay(pluginParts(props.block?.attributes.plugin || '').pluginId)
+      if (!ids || typeof view === 'string') return null
+      return labelled(props.block, h(view as Component, { ...ids, langcode: props.langcode }))
+    }
+  },
+})

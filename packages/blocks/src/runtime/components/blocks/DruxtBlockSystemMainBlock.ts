@@ -1,36 +1,27 @@
-<template>
-  <div>
-    <Nuxt />
-  </div>
-</template>
-
-<script>
-import { DruxtBlocksBlockMixin } from 'druxt-blocks'
+import { defineComponent, h } from 'vue'
+import { NuxtPage } from '#components'
+import { druxtBlockProps } from '../../props'
+import { useDruxtBlockLabel } from '../../utils/label'
 
 /**
- * System Main block.
+ * The default for the main page content block, `system_main_block`. It renders the page, `NuxtPage`.
  *
- * _This component is intended to be rendered by the `<DruxtBlock />`
- * component._
+ * It has no root element of its own. The block renders its element around it.
  *
- * - Renders the `<Nuxt />` component.
+ * `NuxtPage` is imported, because Nuxt registers it for imports and never by name.
  *
- * @example
- * <DruxtBlock
- *   uuid="c8861445-0b31-4bb3-9fc3-0163e73cfe25"
- * />
+ * An app without pages renders Nuxt's placeholder here. The placeholder renders nothing, and warns in development.
  *
- * @see {@link ../DruxtBlock|DruxtBlock}
- * @see {@link https://nuxtjs.org/guides/features/nuxt-components/#the-nuxt-component|Nuxt}
+ * @example <caption>The page in a layout's content region</caption> @lang vue
+ * <DruxtBlockRegion name="content" theme="umami" />
  */
-export default {
+export default defineComponent({
   name: 'DruxtBlockSystemMainBlock',
-
-  /**
-   * Vue.js Mixins.
-   *
-   * @see {@link /api/packages/blocks/mixins/block|DruxtBlocksBlockMixin}
-   */
-  mixins: [DruxtBlocksBlockMixin],
-}
-</script>
+  druxtBlockDefault: true,
+  druxtRootless: true,
+  props: druxtBlockProps,
+  setup(props) {
+    const labelled = useDruxtBlockLabel()
+    return () => labelled(props.block, h(NuxtPage))
+  },
+})

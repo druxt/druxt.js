@@ -1,34 +1,34 @@
-<template>
-  <DruxtBreadcrumb :langcode="langcode" />
-</template>
-
-<script>
-import { DruxtBlocksBlockMixin } from 'druxt-blocks'
+import { defineComponent, h, resolveDynamicComponent } from 'vue'
+import type { Component } from 'vue'
+import { druxtBlockProps } from '../../props'
+import { useDruxtBlockLabel } from '../../utils/label'
 
 /**
- * System Breadcrumb block.
+ * The default for the breadcrumb block, `system_breadcrumb_block`.
  *
- * _This component is intended to be rendered by the `<druxt-block />`
- * component._
+ * It renders `DruxtBreadcrumb`, resolved by name, for the current page.
  *
- * - Renders the `<druxt-breadcrumb />` component.
+ * It has no root element of its own. The block renders its element around it.
  *
- * @example @lang vue
- * <druxt-block
- *   uuid="59121e44-e21b-4f53-b009-5225cd630145"
- * />
+ * A site without `@druxt/breadcrumb` renders nothing (`DRUXT_E08004`).
  *
- * @see {@link https://druxtjs.org/api/packages/blocks/components/DruxtBlock|DruxtBlock}
- * @see {@link ../DruxtBreadcrumb|DruxtBreadcrumb}
+ * @example <caption>The breadcrumb block alone, by its placement</caption> @lang vue
+ * <DruxtBlock id="umami_breadcrumbs" />
  */
-export default {
+export default defineComponent({
   name: 'DruxtBlockSystemBreadcrumbBlock',
-
-  /**
-   * Vue.js Mixins.
-   *
-   * @see {@link https://druxtjs.org/api/packages/blocks/mixins/block|DruxtBlocksBlockMixin}
-   */
-  mixins: [DruxtBlocksBlockMixin],
-}
-</script>
+  druxtBlockDefault: true,
+  druxtRootless: true,
+  props: {
+    ...druxtBlockProps,
+    /** The block's language. */
+    langcode: { type: String, default: undefined },
+  },
+  setup(props) {
+    const labelled = useDruxtBlockLabel()
+    return () => {
+      const breadcrumb = resolveDynamicComponent('DruxtBreadcrumb')
+      return typeof breadcrumb === 'string' ? null : labelled(props.block, h(breadcrumb as Component, { langcode: props.langcode }))
+    }
+  },
+})

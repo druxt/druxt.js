@@ -1,47 +1,51 @@
-<template>
-  <h1>{{ title }}</h1>
-</template>
-
-<script>
-import { mapState } from 'vuex'
-
-import { DruxtBlocksBlockMixin } from 'druxt-blocks'
+import { computed, defineComponent, h } from 'vue'
+import { useNuxtApp } from '#imports'
+import { getDruxtStores } from '@druxt/core/registry'
+import { useDruxtClasses, useDruxtPageTitle } from '@druxt/core/runtime'
+import { druxtBlockProps } from '../../props'
+import { useDruxtBlockLabel } from '../../utils/label'
 
 /**
- * Page Title block.
+ * The default for the page title block, `page_title_block`. It renders the route's label in an
+ * `h1.druxt-block__page-title`.
  *
- * _This component is intended to be rendered by the `<DruxtBlock />`
- * component._
+ * It claims the page's title first, through `useDruxtPageTitle()`. So a page with this block and a full-mode
+ * `DruxtEntity` renders one `h1`, whichever of the two renders first. When another component holds the title, the
+ * block renders nothing.
  *
- * - Renders the Page title using the DruxtJS Router label data.
+ * It has no root element of its own. The block renders its element around it.
  *
- * @example
- * <DruxtBlock
- *   uuid="59104acd-88e1-43c3-bd5f-35800f206394"
- * />
+ * @example <caption>A site's own page title for Umami, DruxtBlockPageTitleBlockUmami.vue</caption> @lang vue
+ * <script setup lang="ts">
+ * const props = defineProps(druxtBlockProps)
+ * const route = useDruxtRouterStore().route
+ * </script>
  *
- * @see {@link ../DruxtBlock|DruxtBlock}
- * @see {@link https://druxtjs.org/modules/router|DruxtJS Router}
+ * <template>
+ *   <h1 class="page-title">{{ route.label }}</h1>
+ * </template>
  */
-export default {
+export default defineComponent({
   name: 'DruxtBlockPageTitleBlock',
+  druxtBlockDefault: true,
+  druxtRootless: true,
+  props: druxtBlockProps,
+  setup(props) {
+    const nuxtApp = useNuxtApp()
+    const title = useDruxtPageTitle()
+    const classes = useDruxtClasses()
 
-  /**
-   * Vue.js Mixins.
-   *
-   * @see {@link /api/packages/blocks/mixins/block|DruxtBlocksBlockMixin}
-   */
-  mixins: [DruxtBlocksBlockMixin],
+    // The router's store, when @druxt/router is installed. It has the route's label. Blocks never depend on the
+    // router.
+    const useRouterStore = getDruxtStores().druxtRouter
+    const routerStore = useRouterStore ? useRouterStore(nuxtApp.$pinia) as { route?: { label?: string } } : undefined
+    const label = computed(() => routerStore?.route?.label)
+    const labelled = useDruxtBlockLabel()
 
-  /**
-   * Vue.js Computed properties.
-   *
-   * @vue-computed {string} title The current Route title.
-   */
-  computed: {
-    ...mapState('druxtRouter', {
-      title: (state) => state.route.label,
-    }),
+    return () => {
+      if (!label.value || !title.claim('page_title_block')) return null
+      const names = classes({ element: 'block', part: 'page-title' })
+      return labelled(props.block, h('h1', names.length ? { class: names } : {}, label.value))
+    }
   },
-}
-</script>
+})

@@ -1,98 +1,48 @@
-<template>
-  <div>
-    <DruxtEntity v-if="!$fetchState.pending && propsData" v-bind="propsData" />
-  </div>
-</template>
-
-<script>
-import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
-import { DruxtBlocksBlockMixin } from 'druxt-blocks'
+import { defineComponent, h, resolveDynamicComponent } from 'vue'
+import type { Component } from 'vue'
+import { druxtBlockProps } from '../../props'
+import { blockContentTarget } from '../../visibility/plugin'
+import { useDruxtBlockLabel } from '../../utils/label'
 
 /**
- * Block Content block.
+ * The default for a block content block, `block_content:<uuid>`.
  *
- * _This component is intended to be rendered by the `<DruxtBlock />`
- * component._
+ * It renders the block content entity through `DruxtEntity`, resolved by name. The entity is named by the placement's
+ * content dependency, `block_content:<bundle>:<uuid>`, so the default makes no read of its own. It claims no page
+ * title.
  *
- * - Renders Block Content JSON:API resources via the DruxtEntity component.
+ * The block's language is passed to the entity as its langcode.
  *
- * @example
- * <DruxtBlock
- *   uuid="baefa4d3-9517-4413-8b9e-975c8affb8ac"
- * />
+ * It has no root element of its own. The block renders its element around it.
  *
- * @see {@link ../DruxtBlock|DruxtBlock}
+ * It renders nothing in two cases, and the block then renders nothing too:
+ *
+ * - The placement has no content dependency.
+ * - The site does not have `@druxt/entity` (`DRUXT_E08004`).
+ *
+ * @example <caption>A site's own, for one bundle, DruxtBlockBlockContent.vue</caption> @lang vue
+ * <script setup lang="ts">
+ * defineOptions({ druxtRootless: true })
+ * const props = defineProps(druxtBlockProps)
+ * const { block } = useDruxtBlock(props)
+ * </script>
  */
-export default {
+export default defineComponent({
   name: 'DruxtBlockBlockContent',
-
-  /**
-   * Vue.js Mixins.
-   *
-   * @see {@link /api/packages/blocks/mixins/block|DruxtBlocksBlockMixin}
-   */
-  mixins: [DruxtBlocksBlockMixin],
-
-  async fetch() {
-    await this.$store.dispatch('druxt/getResource', {
-      prefix: this.langcode,
-      type: this.block.type,
-      id: this.block.id,
-      query: new DrupalJsonApiParams().addFields(this.block.type, [
-        'dependencies',
-      ]),
-    })
+  druxtBlockDefault: true,
+  druxtRootless: true,
+  props: {
+    ...druxtBlockProps,
+    /** The block's language, which the entity reads in. */
+    langcode: { type: String, default: undefined },
   },
-
-  /**
-   * Vue.js Computed properties.
-   */
-  computed: {
-    /**
-     * Properties to pass through to Druxt for the Entity module.
-     *
-     * @type {object}
-     *
-     * @see {@link /api/packages/entity/components/DruxtEntity|DruxtEntity}
-     */
-    propsData: ({ $fetchState, $store, block, langcode }) => {
-      if ($fetchState.pending) return false
-
-      // The store may not hold the resource yet, or hold it no longer.
-      const stored = ((($store.state.druxt.resources || {})[block.type] || {})[
-        block.id
-      ] || {})[langcode]
-      const data = (stored || {}).data
-      if (!((data || {}).attributes || {}).dependencies) return false
-
-      const parts = data.attributes.dependencies.content[0].split(':')
-
-      return {
-        key: data.attributes.dependencies.content[0],
-        langcode,
-        type: `${parts[0]}--${parts[1]}`,
-        uuid: parts[2],
-      }
-    },
+  setup(props) {
+    const labelled = useDruxtBlockLabel()
+    return () => {
+      const target = blockContentTarget(props.block?.attributes.dependencies)
+      const entity = resolveDynamicComponent('DruxtEntity')
+      if (!target || typeof entity === 'string') return null
+      return labelled(props.block, h(entity as Component, { type: target.type, uuid: target.uuid, pageTitle: false, langcode: props.langcode }))
+    }
   },
-
-  /**
-   * Vue.js Watch properties.
-   */
-  watch: {
-    /**
-     * Fetches the block in the new language. The component is reused when
-     * the page changes language, and the store keeps each language's copy
-     * apart, so the copy already fetched is for the old language only.
-     *
-     * Nuxt 2's `$fetch()` returns a fetch that is still running, and that
-     * fetch has the old language. The watcher waits for it to end first.
-     */
-    async langcode() {
-      if (this._fetchPromise) await this._fetchPromise
-      if (this._isDestroyed) return
-      return this.$fetch()
-    },
-  },
-}
-</script>
+})
