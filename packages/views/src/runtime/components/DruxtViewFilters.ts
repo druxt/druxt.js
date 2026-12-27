@@ -23,7 +23,12 @@ export default defineComponent({
   props: {
     /** The exposed filters, as `exposedFilters()` reads them from the view. */
     filters: { type: Array as PropType<DruxtViewExposedFilter[]>, default: () => [] },
-    /** The filter values, keyed by identifier. */
+    /**
+     * The filter values, keyed by identifier.
+     *
+     * @example @lang vue
+     * <DruxtViewFilters v-model="filters" :filters="exposedFilters(view, 'page_1')" />
+     */
     modelValue: { type: Object as PropType<Record<string, DruxtViewFilterValue>>, default: undefined },
     /** The submit button's text. */
     submitLabel: { type: String, default: 'Apply' },

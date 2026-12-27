@@ -1063,6 +1063,9 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
      * prop. Each replaces the arrays of the one before.
      *
      * A `bypassCache` function is called with the Nuxt app.
+     *
+     * @param _ctx - The module context, which the settings do not read.
+     * @param wrapperSettings - The wrapper component's `druxt` settings, such as `{ query: { include: ['uid'] } }`.
      */
     settings: (_ctx, wrapperSettings) => {
       const merged = mergeSettings({}, props.settings || {}, wrapperSettings || {}, (druxtSettings.entity as Partial<DruxtEntitySettings> | undefined) || {}) as Partial<DruxtEntitySettings>
@@ -1076,6 +1079,10 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
      * Loads the entity, unless a v-model value gives it. A form with neither starts a new entity.
      *
      * Then it sets what the payload holds of the entity and its schema.
+     *
+     * @param ctx - The module context: the language, the client and the model.
+     * @param settings - The merged settings, whose `query` names the fields and includes to ask for.
+     * @param run - This run of the module, which tells whether a newer one has started.
      */
     async fetchData(ctx, settings, run) {
       lastContext = ctx
@@ -1091,6 +1098,8 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
      * `mode` is the view mode the entity was asked for. The schema's `config.mode` is the mode of the display found,
      * which is `default` when the asked mode has no display of its own. A wrapper that declares a `mode` prop can tell
      * a routed page from a listed one with it.
+     *
+     * @param ctx - The module context: the language, the client and the model.
      *
      * @example @lang js
      * {
@@ -1118,6 +1127,8 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
      *
      * In any other view mode, a node's or a term's label renders as an `<h2 class="druxt-entity__label">` holding a
      * link to the entity's path.
+     *
+     * @param ctx - The module context: the language, the client and the model.
      *
      * @example <caption>A wrapper rendering the title above the other fields</caption> @lang vue
      * <template>
