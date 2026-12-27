@@ -25,5 +25,5 @@ export { druxtLink } from './link'
 // The page's title and the site's languages.
 export { DRUXT_PAGE_TITLE_STATE, useDruxtPageTitle } from './page'
 export type { DruxtPageTitle } from './page'
-export { DRUXT_LANGUAGES_STATE, useDruxtLanguages } from './languages'
+export { DRUXT_LANGUAGES_STATE, useDruxtLanguages, useDruxtPageLangcode } from './languages'
 export type { DruxtSiteLanguage, UseDruxtLanguages } from './languages'

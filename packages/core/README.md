@@ -209,7 +209,9 @@ One server handler serves them all. It reads the base URL for each request, so `
 - A redirect passes through to the browser. A `Location` on Drupal's base URL becomes the same path on the site, always a path that starts with one `/`. A `Location` on another host is left as it is, as any reverse proxy leaves it. The browser then follows Drupal's redirect off the site.
 - A cookie Drupal sets for its own host is set for the site's host.
 - On an app with a `baseURL` such as `/app/`, the moved `Location` starts with it, as in `/app/node/1`. So does the path of a cookie Drupal sets.
-- The response's encoding and length headers are recomputed. The others come back as Drupal sent them.
+- The response's encoding and length headers are recomputed.
+- A header whose value contains the access token the proxy added is left out, and so is a cookie that contains it.
+- The other headers, and the body, come back as Drupal sent them.
 
 #### Behind a front proxy
 

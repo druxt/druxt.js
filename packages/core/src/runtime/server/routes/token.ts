@@ -43,6 +43,9 @@ const GRANTS = new Map<string, string[]>([
   ['authorization_code', ['code', 'code_verifier', 'redirect_uri']],
 ])
 
+/** The fields of Drupal's answer that a browser that holds its own tokens is given. */
+const TOKEN_FIELDS = ['access_token', 'refresh_token', 'token_type', 'expires_in', 'scope'] as const
+
 /** Drupal's answer to a token request. */
 interface Redeemed {
   status: number
@@ -112,6 +115,9 @@ const endSession = async (event: H3Event): Promise<void> => {
  *
  * A confidential Consumer's secret is added here, where the browser never sees it. It comes from the private runtime
  * config or `DRUXT_AUTH_CLIENT_SECRET`. With no secret, as for a public Consumer, none is sent and Drupal decides.
+ *
+ * When the browser holds the tokens, the answer is the token fields of Drupal's: `access_token`, `refresh_token`,
+ * `token_type`, `expires_in` and `scope`.
  *
  * A refused request answers with Drupal's status, and only its error and message. With `auth.password: false` the
  * password grant is refused with a 400.
@@ -265,7 +271,7 @@ export default defineEventHandler(async (event) => {
   }
   if (response.ok) {
     if (opened && typeof data.access_token === 'string') keepDrupalSession(event, opened)
-    return data
+    return Object.fromEntries(TOKEN_FIELDS.filter((name) => data[name] !== undefined).map((name) => [name, data[name]]))
   }
   // A refresh token that Drupal refused is spent, so the session ends.
   if (session && body.grant_type === 'refresh_token' && (response.status === 400 || response.status === 401)) await endSession(event)
