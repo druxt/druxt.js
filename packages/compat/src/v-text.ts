@@ -20,8 +20,12 @@ const SELF_CLOSING = new RegExp(String.raw`<([A-Z][\w.]*|[a-z]\w*-[\w-]+)${ATTRS
 /** A component's opening and closing tags, with only white space between them. */
 const PAIRED_EMPTY = new RegExp(String.raw`<([A-Z][\w.]*|[a-z]\w*-[\w-]+)${ATTRS}\s*>\s*</\1\s*>`, 'g')
 
-/** A `v-text` attribute, with the white space before it. */
-const V_TEXT = /(\s+)v-text=(?:"([^"]*)"|'([^']*)'|([^\s"'<>=]+))/
+/**
+ * A `v-text` attribute, with the white space before it.
+ *
+ * It starts only where the white space does, so a long run of white space is read once, not once from each character.
+ */
+const V_TEXT = /(?<!\s)(\s+)v-text=(?:"([^"]*)"|'([^']*)'|([^\s"'<>=]+))/
 
 /** Rewrites one tag. It returns undefined when the tag has no `v-text`. */
 const rewriteTag = (tag: string, attrs: string): string | undefined => {
@@ -34,12 +38,23 @@ const rewriteTag = (tag: string, attrs: string): string | undefined => {
   return `<${tag}${rest}>{{ ${expression} }}</${tag}>`
 }
 
-/** Finds where the template block of a single-file component starts and ends in the source. */
+/** How the opening tag of a template block starts. */
+const OPEN = '<template'
+
+/**
+ * Finds where the template block of a single-file component starts and ends in the source.
+ *
+ * It is a scan, not an expression, so its time is in proportion to the length of the source.
+ */
 const templateBlock = (source: string): [number, number] | undefined => {
-  const open = source.match(/<template(?:\s[^>]*)?>/)
-  if (!open || open.index === undefined) return undefined
+  let open = source.indexOf(OPEN)
+  // Another tag can start with the name, such as `<template-note>`.
+  while (open !== -1 && !/[\s>]/.test(source.charAt(open + OPEN.length))) open = source.indexOf(OPEN, open + OPEN.length)
+  if (open === -1) return undefined
+  // With no `>` after this tag, no later tag has one either.
+  const start = source.indexOf('>', open) + 1
   const close = source.lastIndexOf('</template>')
-  return close > open.index ? [open.index + open[0].length, close] : undefined
+  return start && close > open ? [start, close] : undefined
 }
 
 /**

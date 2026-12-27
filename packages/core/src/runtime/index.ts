@@ -30,5 +30,5 @@ export type { DruxtSiteLanguage, UseDruxtLanguages } from './languages'
 
 // Sign-in, on a site with `druxt.auth`, where the build auto-imports `useDruxtAuth()`. A site's own callback page
 // finishes a sign-in with its `handleCallback()`.
-export { DRUXT_AUTH_CALLBACK_REFUSED, DRUXT_AUTH_SIGNED_IN, useDruxtAuth } from './auth'
+export { DRUXT_AUTH_CALLBACK_REFUSED, DRUXT_AUTH_SIGNED_IN, DRUXT_AUTH_SIGN_IN_REFUSED, useDruxtAuth } from './auth'
 export type { DruxtAuthComposable } from './auth'
