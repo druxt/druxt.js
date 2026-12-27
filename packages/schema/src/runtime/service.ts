@@ -7,7 +7,10 @@ export interface SchemaServiceOptions {
   /** The built schemas. Each is one lazy chunk. */
   chunks: Record<string, () => Promise<Schema>>
 
-  /** Each other language's built schemas, by prefix, where Drupal translates the config. The rest are in `chunks`. */
+  /**
+   * Each other language's built schemas, by prefix, where Drupal translates the config. The rest are in `chunks`. The
+   * empty prefix is a language served with no prefix, when the default language has one.
+   */
   localized?: Record<string, Record<string, () => Promise<Schema>>>
 
   /** The ids of the displays that Drupal has but the build's `druxt.schema.filter` excluded. */
@@ -57,7 +60,9 @@ export const createSchemaService = ({ chunks, localized = {}, excluded = [], ref
     //
     // An id and a prefix are a site's data, and either can be named after a member every object inherits, such as
     // `constructor`. So a chunk is one the build has under that very key.
-    const own = prefix ? ownValue(ownValue(localized, prefix), id) : undefined
+    // No prefix is the default language's. The empty prefix is the language served with none, which has chunks of its
+    // own only when the default language has a prefix.
+    const own = prefix !== undefined ? ownValue(ownValue(localized, prefix), id) : undefined
     const chunk = ownValue(chunks, id)
     if (own) {
       try {

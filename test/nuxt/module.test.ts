@@ -128,6 +128,30 @@ describe('useDruxtModule()', () => {
     expect(wrapper.text()).toContain('500: Internal Server Error')
   })
 
+  // Of Drupal's answer, the page is given the status's own reason phrase, and each error's status, title, detail and
+  // source, as 1.x's `error.response.data.errors` held them.
+  it('keeps the standard reason phrase and each error\'s status, title, detail and source, and nothing else of Drupal\'s answer', async () => {
+    const errors = [{ status: '403', title: 'Forbidden', detail: 'Denied.', source: { pointer: '/data' }, meta: { trace: ['frame'] }, links: { via: { href: 'https://drupal.test/x' } }, code: 7 }]
+    const failure = { response: { status: 403, statusText: 'Not allowed for you', data: { errors, meta: { omitted: 1 } } }, druxt: { url: 'https://drupal.test/jsonapi/node/article' } }
+    const wrapper = await mountSuspended(testModule({ ...article, fetchConfig: () => { throw failure } }))
+    await settle(() => expect(wrapper.text()).toContain('https://drupal.test/jsonapi/node/article'))
+    expect(wrapper.text()).toContain('403: Forbidden')
+    expect(wrapper.text()).not.toContain('Not allowed for you')
+    const held = useNuxtApp().payload._errors as Record<string, { message?: string, data?: unknown } | undefined>
+    const key = Object.keys(held).find((k) => k.startsWith('druxt:DruxtTest:') && (held[k]?.data as { url?: string } | undefined)?.url)
+    expect(held[key!]?.message).toBe('403: Forbidden')
+    expect(held[key!]?.data).toEqual({ url: 'https://drupal.test/jsonapi/node/article', errors: [{ status: '403', title: 'Forbidden', detail: 'Denied.', source: { pointer: '/data' } }] })
+  })
+
+  it('takes an error\'s title when Drupal answers a status with no standard reason phrase', async () => {
+    const failure = { response: { status: 499, statusText: 'Odd', data: { errors: [{ status: '499', title: 'Client Closed' }] } } }
+    const wrapper = await mountSuspended(testModule({ ...article, fetchData: () => { throw failure } }, {
+      DruxtTestDefault: defineComponent({ setup: () => () => h('p', 'x') }),
+    }))
+    await settle(() => expect(wrapper.text()).toContain('499: Client Closed'))
+    expect(wrapper.text()).not.toContain('Odd')
+  })
+
   it('passes through an error a module already shaped, keeping its status and data', async () => {
     const wrapper = await mountSuspended(testModule({
       ...article,

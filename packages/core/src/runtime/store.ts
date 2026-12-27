@@ -1,7 +1,7 @@
 import { consola } from 'consola'
 import { digest } from 'ohash'
 import { defineStore } from 'pinia'
-import { isMapKey, mergeDeep as merge, omittedResources, ownValue } from '@druxt/client'
+import { isMapKey, mergeDeep as merge, omittedResources, ownValue, reasonPhrase } from '@druxt/client'
 import type { DruxtClient, DruxtClientQuery, JsonApiCollection, JsonApiDocument, JsonApiLinks, JsonApiResource, JsonApiResourceIdentifier } from '@druxt/client'
 import type { ResourceError } from './types'
 import { getDrupalJsonApiParams } from './utils/getDrupalJsonApiParams'
@@ -920,9 +920,10 @@ export const useDruxtStore = defineStore('druxt', {
             return response
           })
         } catch (caught) {
-          const failure = caught as { message?: string, response?: { status?: number, statusText?: string } }
-          // The client's message names the backend URL and Drupal's detail. Only the status line reaches the result.
-          error = { statusCode: failure.response?.status ?? 500, message: failure.response?.statusText || 'Request failed', ...(failure.response ? {} : { network: true }) }
+          const failure = caught as { message?: string, response?: { status?: number } }
+          // The client's message names the backend URL and Drupal's detail. The result has the
+          // status and its standard reason phrase alone.
+          error = { statusCode: failure.response?.status ?? 500, message: reasonPhrase(failure.response?.status) || 'Request failed', ...(failure.response ? {} : { network: true }) }
           if (import.meta.dev) consola.withTag('DruxtStore').warn(`getResource(${type}, ${id}) failed:`, failure.message)
         }
       }

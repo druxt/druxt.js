@@ -492,6 +492,57 @@ describe('DruxtRouter', () => {
     expect((await router.getRoute('/spanish/recipes/2')).prefix).toBeUndefined()
   })
 
+  // A page's language is the one served at its URL. With Spanish the default under /spanish, an unprefixed path is
+  // English, whatever Decoupled Router reports for it: no langcode, as 2.1 and later, or the language it negotiated.
+  describe('a route on an unprefixed path, when the default language has a prefix', () => {
+    const site = (answer: Record<string, unknown>) => {
+      const { fetch, calls } = drupal({
+        'GET /jsonapi': index(),
+        'GET /router/translate-path?path=/how-to/troubleshooting': translatePath({ ...recipeRoute, entity: { ...recipeRoute.entity, ...answer } }),
+        'GET /spanish/router/translate-path?path=/spanish/node/48': translatePath({ ...recipeRoute, entity: { ...recipeRoute.entity, langcode: 'es' } }),
+      })
+      const router = new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {}, prefixes: { en: '', es: 'spanish', fr: 'fr' }, defaultLangcode: 'es' }) })
+      return { router, calls }
+    }
+
+    it('gives the route the language served with no prefix when Decoupled Router reports none', async () => {
+      const route = await site({ langcode: undefined }).router.getRoute('/how-to/troubleshooting')
+      expect(route.props?.langcode).toBe('en')
+      expect(route.prefix).toBe('en')
+    })
+
+    it('keeps the langcode Decoupled Router reports, and reads the page\'s entity in the language served there', async () => {
+      // An older Decoupled Router reported the negotiated default language, English here.
+      expect((await site({ langcode: 'en' }).router.getRoute('/how-to/troubleshooting'))).toMatchObject({ props: { langcode: 'en' }, prefix: 'en' })
+      // A Decoupled Router that negotiates from the request can report another language. Its langcode stays, and the
+      // route reads its entity in it, as for any route Decoupled Router names a language for.
+      const route = await site({ langcode: 'es' }).router.getRoute('/how-to/troubleshooting')
+      expect(route.props?.langcode).toBe('es')
+      expect(route).not.toHaveProperty('prefix')
+    })
+
+    it('reads the route\'s entity unprefixed, not under the default language\'s prefix', async () => {
+      const { router, calls } = site({ langcode: undefined })
+      const route = await router.getRoute('/how-to/troubleshooting')
+      await router.getResourceByRoute(route).catch(() => undefined)
+      expect(requested(calls).filter((call) => call.includes('/node/recipe/'))).toEqual([expect.stringMatching(/^GET \/jsonapi\/node\/recipe\//)])
+    })
+
+    it('leaves a path in the default language as it was', async () => {
+      const route = await site({}).router.getRoute('/spanish/node/48')
+      expect(route).toMatchObject({ props: { langcode: 'es' }, prefix: 'es' })
+    })
+  })
+
+  it('leaves an unprefixed route without a langcode or a prefix when every language has a prefix, or the default has none', async () => {
+    for (const options of [{ prefixes: { en: 'english', es: 'spanish' }, defaultLangcode: 'en' }, { prefixes: { en: '', es: 'spanish' }, defaultLangcode: 'en' }, { prefixes: { en: '', es: 'spanish' } }]) {
+      const { fetch } = drupal({ 'GET /jsonapi': index(), 'GET /router/translate-path?path=/how-to': translatePath({ ...recipeRoute, entity: { ...recipeRoute.entity, langcode: undefined } }) })
+      const route = await new DruxtRouter(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {}, ...options }) }).getRoute('/how-to')
+      expect(route.props?.langcode, JSON.stringify(options)).toBeUndefined()
+      expect(route, JSON.stringify(options)).not.toHaveProperty('prefix')
+    }
+  })
+
   // The client's map is the site's: the build's list with the site's options over it. The router's own is a
   // fallback, for a router made by hand.
   it('reads the client\'s prefixes before its own', () => {

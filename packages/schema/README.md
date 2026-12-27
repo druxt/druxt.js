@@ -204,13 +204,13 @@ The schema is marked `synthesized: true`, and the Entity module notes it in the 
 Drupal translates display and field config, such as a field's label or a number's suffix. The build reads each language's config under its URL prefix. A Spanish page then renders "Etiquetas" and " minutos" where an English one renders "Tags" and " minutes".
 
 - The default language is read under its own prefix, such as `/en`, so its labels are that language's whatever Drupal answers an unprefixed request in. A default language with no prefix, as on a site with one language, is read unprefixed. The refresh route reads it the same way.
-- `druxt.defaultLangcode` can choose a language under a prefix while another language has none. The default language's schemas are then read under its prefix, and the language with no prefix uses them, because the store keeps the default language's schemas under the empty prefix. 1.x read that language's labels unprefixed.
 - Another language's schema is kept only where Drupal translates something in it. The default language's schema serves it otherwise.
 - A language's own schema that fails to load gives the default language's, as the labels did on 1.x.
 - When the build can't read the languages from Drupal, it builds the schemas of the languages `druxt.prefixes` sets.
 - The refresh route compares a prefix decoded, so `/api/_druxt/schema/fran%C3%A7ais/<id>` answers for the prefix `français`.
 - 1.x overlaid a schema's labels by langcode. Its `DruxtSchema.getLabels()`, `getAllLabels()`, `getPrefixes()`, `$druxtSchema.labels()` and the labels route are gone. Call `getSchemaById(id, { langcode })`, or the store's `get({ resourceType, langcode })`, for a display's schema with that language's labels.
-- The store keys schemas by the URL prefix of their language, then by id.
+- The store keys schemas by the URL prefix of their language, then by id. The empty prefix is the language served with no prefix, which is the default language on most sites. A read without a language gets the default language's, under its own prefix.
+- A language served with no prefix has schemas of its own when it is not the default language. When `druxt.defaultLangcode` chooses a language under a prefix, as `es` at `/es`, a language served with no prefix is read unprefixed and kept under the empty prefix.
 - `get()` and `useDruxtSchema()` take a `langcode`, or a `prefix`. A langcode is turned into the prefix the site serves that language under, such as `spanish` for `es`. `useDruxtSchema()` defaults to the URL's language, and the Entity module passes the URL's.
 
 ## Filter schemas
@@ -320,7 +320,7 @@ const schema = await generator.getSchemaById('node--article--default--view')
 
 - `useDruxtSchema()` takes the place of `DruxtSchemaMixin`, and `useDruxtSchemaStore()` of the `druxtSchema` Vuex module. [`@druxt/compat`](https://druxtjs.org/modules/compat) keeps the mixin and `$store.dispatch('druxtSchema/get', …)` working.
 - `DruxtSchemaStore({ store })` is gone, as the module registers its Pinia store itself. The `druxtSchema/addSchema` mutation is gone too: `get()` fills the store.
-- The store's state is `schemas[prefix][id]`, with an empty prefix for the default language. 1.x had `schemas[id]`.
+- The store's state is `schemas[prefix][id]`, with an empty prefix for the language served with no prefix. 1.x had `schemas[id]`.
 - The store's `get()`, and the generator's `getSchema()` and `getSchemaById()`, answer `undefined` where 1.x answered `false`.
 - `DruxtSchema`, the generator class, is imported from `@druxt/schema/generator`.
 - A display that `druxt.schema.filter` left out never falls back to the `default` display. In 1.x it fell back, as a mode with no display does.

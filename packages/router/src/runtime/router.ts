@@ -5,7 +5,7 @@
  * ---
  */
 
-import { DruxtClient, ownValue } from '@druxt/client'
+import { DruxtClient, ownValue, servedLangcode } from '@druxt/client'
 import type { DruxtClientOptions, JsonApiError, JsonApiResource } from '@druxt/client'
 import { parsePath, parseURL } from 'ufo'
 import { MODULE_HINT } from './utils/errors'
@@ -577,13 +577,22 @@ class DruxtRouter {
       this.druxt.error({ response }, { url })
     }
 
+    // A page's language is the one served at its URL. Where that is not the default language, as for a path with no
+    // prefix beside a `defaultLangcode` under one, a route Decoupled Router gives no langcode is given it. Decoupled
+    // Router's own langcode stays.
+    const languages = { prefixes: this.druxt.options.prefixes || this.options.prefixes, defaultLangcode: this.druxt.options.defaultLangcode }
+    const served = servedLangcode(pathname, languages)
+    if (served && route.props && !route.props.langcode) route.props = { ...route.props, langcode: served }
+
     // A route under a language's prefix is that language's, and `getResourceByRoute()` reads its entity in it. An
-    // unprefixed path can report the default langcode, and gets no prefix.
+    // unprefixed path can report the default langcode, and gets no prefix, unless the route's language is the one served
+    // there and that is not the default language.
     const langcode = route.props?.langcode
     if (typeof langcode === 'string' && langcode) {
-      const languagePrefix = routePrefix(langcode, this.druxt.options.prefixes || this.options.prefixes)
+      const languagePrefix = routePrefix(langcode, languages.prefixes)
       if (languagePrefix && decodePrefix(pathname.split('/')[1] || '') === decodePrefix(languagePrefix)) route.prefix = langcode
     }
+    if (!route.prefix && served && served === langcode) route.prefix = served
 
     return storedRoute(route)
   }

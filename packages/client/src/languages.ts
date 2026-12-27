@@ -177,6 +177,28 @@ export const pathPrefix = (path: string, prefixes?: Record<string, string>): str
   return known ? segment : ''
 }
 
+/**
+ * Gets the language served at a path, when a read with no langcode would go to another language.
+ *
+ * The language of a page is the one served at its URL. A path under a language's prefix is that language's, and a path
+ * with none is the language served with no prefix. A read with no langcode goes to the default language, so the
+ * langcode is given only where the two differ, as on a site whose `defaultLangcode` names a language under a prefix.
+ *
+ * @param path - The page's path, such as `/how-to/troubleshooting`.
+ * @param options - The site's `prefixes` and `defaultLangcode`.
+ * @returns The langcode, or undefined when the path is in the default language or no language is served there.
+ *
+ * @example @lang ts
+ * servedLangcode('/how-to', { prefixes: { en: '', es: 'spanish' }, defaultLangcode: 'es' }) // 'en'
+ * servedLangcode('/how-to', { prefixes: { en: '', es: 'spanish' } }) // undefined
+ */
+export const servedLangcode = (path: string, options: DruxtLanguageOptions): string | undefined => {
+  if (!options.prefixes) return undefined
+  const langcode = langcodeOf(pathPrefix(path, options.prefixes), options)
+  if (!langcode) return undefined
+  return samePrefix(prefixOf(langcode, options), prefixOf(undefined, options)) ? undefined : langcode
+}
+
 // A path's first segment and what follows it: `/es/recipes?page=2` is `es` and `/recipes?page=2`.
 const firstSegment = (path: string): { segment: string, rest: string } => {
   const start = path.startsWith('/') ? 1 : 0
