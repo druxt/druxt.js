@@ -21,6 +21,14 @@ describe('useDruxtSettings() with the modules\' settings', () => {
     expect(useDruxtSettings().schema).toMatchObject({ refresh: false, filter: [] })
   })
 
+  it('resolves the views module\'s default below Drupal, so Drupal can add a views page', () => {
+    // As schema's: the views module registers its pages as a default, not in the public config.
+    expect(config().views).toBeUndefined()
+    expect(useDruxtSettings().views).toEqual({ pages: {} })
+    fromDrupal().value = { views: { pages: { '/news': { viewId: 'news', displayId: 'page_1' } } } }
+    expect(useDruxtSettings().views).toEqual({ pages: { '/news': { viewId: 'news', displayId: 'page_1' } } })
+  })
+
   it('uses a value only Drupal sets, and the config\'s value for a key both set', () => {
     fromDrupal().value = { fromDrupal: 'drupal', router: { wildcard: true, canonical: false } }
     const settings = useDruxtSettings()

@@ -1,130 +1,505 @@
-import 'regenerator-runtime/runtime'
-import { createLocalVue, mount } from '@vue/test-utils'
-import Vuex from 'vuex'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { enableAutoUnmount } from '@vue/test-utils'
+import { defineComponent, h } from 'vue'
+import type { Component } from 'vue'
+import { useRouter } from '#imports'
+import { useDruxtStore } from '@druxt/core/store'
+import { useDruxtViewsStore } from '../../packages/views/src/runtime/store'
+import { druxtViewProps } from '../../packages/views/src/runtime/props'
+import DruxtViewComponent from '../../packages/views/src/runtime/components/DruxtView'
+import DruxtViewFilters from '../../packages/views/src/runtime/components/DruxtViewFilters'
+import { BASE_URL, drupal, index, json, requested, viewConfig, viewResults } from '../unit/fake-drupal'
+import type { Call } from '../unit/fake-drupal'
+import { nest, settle } from './helpers'
+import { INHERITED_KEYS, UNKEPT_KEYS } from '../inherited'
 
-import { DruxtClient, DruxtStore } from '../../../druxt/src'
-import { DruxtViewsStore } from '../../src'
-import DruxtViewsFilter from '../../src/components/DruxtViewsFilter.vue'
-import DruxtViewsFilters from '../../src/components/DruxtViewsFilters.vue'
+enableAutoUnmount(afterEach)
 
-// Setup local vue instance.
-const localVue = createLocalVue()
-localVue.component(DruxtViewsFilter.name, DruxtViewsFilter)
-localVue.use(Vuex)
+const view = (components: Record<string, Component> = {}) =>
+  nest(defineComponent({ ...DruxtViewComponent, components }) as Component)
 
-// Setup mock Vuex store.
-let store
+let calls: Call[]
 
-const mocks = {
-  $fetch: jest.fn(),
-  $fetchState: {
-    pending: true,
-  },
-  $nuxt: {
-    context: {
-      isDev: false,
+/** The results requests, decoded, so a bracketed query reads as it was written. */
+const resultRequests = () =>
+  requested(calls)
+    .map((r) => decodeURIComponent(r))
+    .filter((r) => r.includes('/jsonapi/views/'))
+
+/** A view that exposes a filter and two sorts and has a pager, with results that link to a next page. */
+const site = (options: Record<string, unknown> = {}) => {
+  const config = viewConfig()
+  Object.assign(config.data.attributes.display.default.display_options, {
+    filters: { title: { id: 'title', exposed: true, expose: { identifier: 'title', label: 'Title' } } },
+    sorts: {
+      created: { id: 'created', exposed: true, expose: { label: 'Newest' } },
+      title: { id: 'title', exposed: true, expose: { label: 'By title' } },
     },
-  },
-  $route: {
-    query: {},
-  },
+    pager: { type: 'mini', options: { items_per_page: 2, tags: { previous: 'Back', next: 'More' } } },
+    ...options,
+  })
+  const fake = drupal({
+    'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+    'GET /jsonapi/view/view': () => json({ data: [config.data] }),
+    'GET /jsonapi/views/frontpage/page_1': () => json({
+      ...viewResults(),
+      links: { next: { href: `${BASE_URL}/jsonapi/views/frontpage/page_1?page=1` } },
+    }),
+  })
+  calls = fake.calls
+  vi.stubGlobal('fetch', fake.fetch)
 }
 
-const mountComponent = (propsData) => {
-  return mount(DruxtViewsFilters, { localVue, mocks, propsData })
+beforeEach(() => {
+  useDruxtViewsStore().flushResults()
+  useDruxtStore().clearCache()
+})
+
+const mount = async (props: Record<string, unknown> = {}, components: Record<string, Component> = {}) => {
+  const wrapper = await mountSuspended(view(components), { props: { viewId: 'frontpage', displayId: 'page_1', ...props } })
+  await settle()
+  return wrapper
 }
 
-describe('DruxtViewsFilters', () => {
-  beforeEach(() => {
-    store = new Vuex.Store()
+describe('DruxtView\'s default controls', () => {
+  it('renders a form for the exposed filters, and reads the results again when it is submitted', async () => {
+    site()
+    const wrapper = await mount()
 
-    DruxtStore({ store })
-    store.$druxt = new DruxtClient('https://api.umami.demo.druxtjs.org')
+    const form = wrapper.find('form.druxt-view-filters')
+    expect(form.find('label span').text()).toBe('Title')
+    expect(form.find('input[name="title"]').exists()).toBe(true)
 
-    DruxtViewsStore({ store })
+    await form.find('input[name="title"]').setValue('soup')
+    // Typing asks Drupal nothing: the form sends on submit.
+    expect(resultRequests()).toHaveLength(1)
+    await form.trigger('submit')
+    await settle()
 
-    store.app = { context: { error: jest.fn() }, store }
+    expect(resultRequests().at(-1)).toContain('views-filter[title]=soup')
+    expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:filters')?.at(-1)).toEqual([{ title: 'soup' }])
   })
 
-  test('Component', async () => {
-    const filter = {
-      id: 'test',
-      plugin_id: 'test',
-      expose: {
-        identifier: 'test',
-      },
-    }
-    const wrapper = mountComponent({ filters: [filter] })
-    await wrapper.vm.$options.fetch.call(wrapper.vm)
-
-    // Slots.
-    const slots = wrapper.vm.getScopedSlots()
-    expect(Object.keys(slots)).toStrictEqual(['test', 'default'])
-    expect(Object.entries(slots.default.call(wrapper.vm)).length).toBe(1)
-    expect(wrapper.vm.model).toStrictEqual({})
-    slots.test.call(wrapper.vm).componentOptions.listeners.input(1)
-    expect(wrapper.vm.model).toStrictEqual({ test: 1 })
-
-    // Ensure model change to emit input.
-    wrapper.vm.model = { test: 2 }
-    await localVue.nextTick()
-    expect(wrapper.emitted().input[0]).toStrictEqual([{ test: 2 }])
-
-    // DruxtModule.
-    expect(wrapper.vm.component.is).toBe('DruxtWrapper')
-    expect(wrapper.vm.component.options).toStrictEqual([
-      'DruxtViewsFiltersBasic',
-      'DruxtViewsFiltersDefault',
-    ])
+  it('sends one request when a submitted filter also takes the view back from a later page', async () => {
+    site()
+    const wrapper = await mount({ page: 1 })
+    const before = resultRequests().length
+    const form = wrapper.find('form.druxt-view-filters')
+    await form.find('input[name="title"]').setValue('soup')
+    await form.trigger('submit')
+    await settle()
+    expect(resultRequests().slice(before)).toEqual(['GET /jsonapi/views/frontpage/page_1?views-filter[title]=soup'])
   })
 
-  test('v-model', async () => {
-    const filter = {
-      id: 'test',
-      plugin_id: 'test',
-      expose: {
-        identifier: 'test',
-      },
+  // A page's query can hold keys that are nobody's filter, such as a campaign's. Drupal is asked only what the
+  // display exposes.
+  it('sends Drupal only the filters the display exposes', async () => {
+    site()
+    await mount({ filters: { title: 'soup', utm_source: 'news' } })
+    expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-filter[title]=soup')
+  })
+
+  // As 1.x did for a sort: a `sort` a parent passes, or binds, is sent only when the display exposes it.
+  it('sends Drupal only a sort the display exposes', async () => {
+    site()
+    const wrapper = await mount({ sort: 'nid' })
+    expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1')
+    await wrapper.setProps({ sort: 'created' })
+    await settle(() => expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-sort[sort_by]=created'))
+  })
+
+  // 0.26.0: an exposed operator and a grouped filter take values of their own, under the names Drupal reads them by.
+  describe('an exposed operator and a grouped filter', () => {
+    const filters = {
+      title: { id: 'title', exposed: true, expose: { identifier: 'title', label: 'Title', operator_id: 'title_op', use_operator: true } },
+      status: { id: 'status', exposed: true, expose: { identifier: 'status', label: 'Status' }, is_grouped: true, group_info: { identifier: 'published' } },
     }
 
-    const Component = {
-      template:
-        "<DruxtViewsFilters v-model='model' ref='module' v-bind='props' @input='onInput' />",
-      components: { DruxtViewsFilters },
-      data: () => ({ model: {} }),
-      computed: {
-        props: () => ({
-          filters: [filter],
-        }),
-      },
-      methods: {
-        onInput: jest.fn(),
-      },
+    it('are sent to Drupal with the filter\'s own value', async () => {
+      site({ filters })
+      await mount({ filters: { title: 'soup', title_op: 'contains', published: '1', utm_source: 'news' } })
+      expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-filter[title]=soup&views-filter[title_op]=contains&views-filter[published]=1')
+    })
+
+    it('are read from the URL of a page the view is placed on, and kept there when the form is sent', async () => {
+      site({ filters })
+      const router = useRouter()
+      if (!router.hasRoute('test-listing')) router.addRoute({ name: 'test-listing', path: '/listing', component: { render: () => null } })
+      const wrapper = await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1' }, route: '/listing?filter[title]=soup&filter[title_op]=contains&filter[published]=1' })
+      await settle()
+      expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-filter[title]=soup&views-filter[title_op]=contains&views-filter[published]=1')
+
+      const form = wrapper.find('form.druxt-view-filters')
+      await form.find('input[name="title"]').setValue('stew')
+      await form.trigger('submit')
+      await settle(() => expect(router.currentRoute.value.query).toEqual({ 'filter[title]': 'stew', 'filter[title_op]': 'contains', 'filter[published]': '1' }))
+    })
+  })
+
+  // 0.26.0: a filter with named parts, such as a range, or with several values kept its state in the URL.
+  describe('a filter with named parts, and one with several values', () => {
+    const filters = {
+      difficulty: { id: 'difficulty', exposed: true, expose: { identifier: 'difficulty', label: 'Difficulty' } },
+      tags: { id: 'tags', exposed: true, expose: { identifier: 'tags', label: 'Tags' } },
+      title: { id: 'title', exposed: true, expose: { identifier: 'title', label: 'Title' } },
     }
-    const wrapper = mount(Component, {
-      localVue,
-      mocks,
-      stubs: ['DruxtWrapper', 'NotDruxtWrapper'],
+
+    it('are read from the URL of a page the view is placed on, sent to Drupal, and kept when the form is sent', async () => {
+      site({ filters })
+      const router = useRouter()
+      if (!router.hasRoute('test-listing')) router.addRoute({ name: 'test-listing', path: '/listing', component: { render: () => null } })
+      const wrapper = await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1' }, route: '/listing?filter[difficulty][min]=1&filter[difficulty][max]=3&filter[tags][0]=4&filter[tags][1]=5' })
+      await settle()
+      expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-filter[difficulty][min]=1&views-filter[difficulty][max]=3&views-filter[tags][0]=4&views-filter[tags][1]=5')
+      // The default form has a text input for each filter. It shows nothing for a value that is not text.
+      const form = wrapper.find('form.druxt-view-filters')
+      expect((form.find('input[name="difficulty"]').element as HTMLInputElement).value).toBe('')
+
+      await form.find('input[name="title"]').setValue('soup')
+      await form.trigger('submit')
+      await settle(() => expect(router.currentRoute.value.query).toEqual({ 'filter[difficulty][min]': '1', 'filter[difficulty][max]': '3', 'filter[tags][0]': '4', 'filter[tags][1]': '5', 'filter[title]': 'soup' }))
+      expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-filter[difficulty][min]=1&views-filter[difficulty][max]=3&views-filter[tags][0]=4&views-filter[tags][1]=5&views-filter[title]=soup')
     })
 
-    // Default state.
-    expect(wrapper.vm.model).toStrictEqual({})
-    expect(wrapper.vm.$refs.module.component.props.value).toStrictEqual(
-      undefined,
-    )
-    expect(wrapper.vm.$refs.module.model).toStrictEqual({})
-    expect(wrapper.vm.$refs.module.value).toStrictEqual({})
-    expect(Component.methods.onInput).not.toHaveBeenCalled()
-
-    // Change model value.
-    await wrapper.setData({ model: { test: true } })
-    expect(wrapper.vm.model).toStrictEqual({ test: true })
-    expect(wrapper.vm.$refs.module.component.props.value).toStrictEqual({
-      test: true,
+    it('are written to the URL when a control of the site\'s sets them', async () => {
+      site({ filters })
+      const router = useRouter()
+      if (!router.hasRoute('test-listing')) router.addRoute({ name: 'test-listing', path: '/listing', component: { render: () => null } })
+      const wrapper = await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1' }, route: '/listing?utm_source=mail' })
+      await settle()
+      wrapper.findComponent(DruxtViewFilters).vm.$emit('update:modelValue', { difficulty: { min: '2' }, tags: ['7', '8'] })
+      await settle(() => expect(router.currentRoute.value.query).toEqual({ 'utm_source': 'mail', 'filter[difficulty][min]': '2', 'filter[tags][0]': '7', 'filter[tags][1]': '8' }))
+      expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-filter[difficulty][min]=2&views-filter[tags][0]=7&views-filter[tags][1]=8')
     })
-    expect(wrapper.vm.$refs.module.value).toStrictEqual({ test: true })
-    expect(wrapper.vm.$refs.module.model).toStrictEqual({ test: true })
-    // The parent set the value, so it does not hear it back.
-    expect(Component.methods.onInput).not.toHaveBeenCalled()
+  })
+
+  // A reader who may read a view's results and not the view itself: Drupal answers the configuration with no entity.
+  // Nothing in the URL is then known to be the view's own, and 1.x sent none of it.
+  it('sends Drupal nothing from the URL when the view\'s configuration cannot be read', async () => {
+    const fake = drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+      'GET /jsonapi/view/view': () => json({ data: [] }),
+      'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+    })
+    calls = fake.calls
+    vi.stubGlobal('fetch', fake.fetch)
+    const router = useRouter()
+    if (!router.hasRoute('test-listing')) router.addRoute({ name: 'test-listing', path: '/listing', component: { render: () => null } })
+    await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1' }, route: '/listing?filter[other]=x&sort=title&page=2' })
+    await settle()
+    expect([...new Set(resultRequests())]).toEqual(['GET /jsonapi/views/frontpage/page_1'])
+    expect(router.currentRoute.value.query).toEqual({ 'filter[other]': 'x', 'sort': 'title', 'page': '2' })
+  })
+
+  // 0.26.0: another display of a view can own another part of the URL, such as another pager's place in `page`.
+  describe('a display change, for a view placed on a page', () => {
+    /**
+     * A view whose `page_2` display has the pager ID 1 and no exposed filter, and whose `page_1` display has the
+     * default pager, 0, and the exposed title filter.
+     */
+    const twoDisplays = () => {
+      const config = viewConfig()
+      const displays = config.data.attributes.display as Record<string, unknown>
+      displays.page_2 = { id: 'page_2', display_plugin: 'page', display_options: { filters: {}, pager: { type: 'full', options: { id: 1, items_per_page: 10 } } } }
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+        'GET /jsonapi/view/view': () => json({ data: [config.data] }),
+        'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+        'GET /jsonapi/views/frontpage/page_2': () => json(viewResults()),
+      })
+      calls = fake.calls
+      vi.stubGlobal('fetch', fake.fetch)
+      const router = useRouter()
+      if (!router.hasRoute('test-listing')) router.addRoute({ name: 'test-listing', path: '/listing', component: { render: () => null } })
+      return router
+    }
+
+    // The page of the second pager, spelled with a first page after it. The view reads it, and leaves it as it is.
+    it('opens at a page the URL spells with a trailing first page, and does not rewrite it', async () => {
+      const router = twoDisplays()
+      await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_2' }, route: '/listing?page=0,1,0' })
+      await settle()
+      expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_2?page=0,1')
+      expect(router.currentRoute.value.query).toEqual({ page: '0,1,0' })
+    })
+
+    // Two views on one page write different keys of the URL. A navigation waits on its guards, and the second
+    // view's write starts from the first one's, which has not committed yet.
+    it('keeps the keys another view wrote in a write that is still held', async () => {
+      const router = twoDisplays()
+      const View = view()
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => [h('div', { class: 'first' }, h(View, { viewId: 'frontpage', displayId: 'page_1' })), h('div', { class: 'second' }, h(View, { viewId: 'frontpage', displayId: 'page_2' }))],
+      }), { route: '/listing' })
+      await settle(() => expect(wrapper.find('.first form.druxt-view-filters').exists()).toBe(true))
+
+      const held: Array<{ query: Record<string, string> }> = []
+      const wait = (to: unknown) => new Promise<void>(() => { held.push(to as { query: Record<string, string> }) })
+      const spies = [vi.spyOn(router, 'replace').mockImplementation(wait as never), vi.spyOn(router, 'push').mockImplementation(wait as never)]
+      try {
+        await wrapper.find('.first input[name="title"]').setValue('soup')
+        await wrapper.find('.first form.druxt-view-filters').trigger('submit')
+        await settle(() => expect(held.map((to) => to.query)).toEqual([{ 'filter[title]': 'soup' }]))
+        // The second view's pager moves on, in its own place in `page`.
+        wrapper.findAllComponents({ name: 'DruxtViewPager' }).at(-1)!.vm.$emit('update:modelValue', 1)
+        await settle(() => expect(held.at(-1)!.query).toEqual({ 'filter[title]': 'soup', 'page': '0,1' }))
+      } finally {
+        spies.forEach((spy) => spy.mockRestore())
+      }
+    })
+
+    it.each([
+      ['takes what the new display owns of the URL', {}],
+      ['opens at the new display\'s own page in the URL, with the route setting off', { settings: { route: false } }],
+    ])('on a change of its display, %s', async (_, props) => {
+      const router = twoDisplays()
+      const wrapper = await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1', ...props }, route: '/listing?page=3,2' })
+      await settle()
+      expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?page=3')
+
+      await wrapper.setProps({ displayId: 'page_2' })
+      await settle(() => expect(resultRequests().at(-1)).toContain('/jsonapi/views/frontpage/page_2'))
+      await settle()
+      // The second pager's page, in its place, and not the first pager's page moved there.
+      expect(resultRequests().filter((request) => request.includes('/page_2'))).toEqual(['GET /jsonapi/views/frontpage/page_2?page=0,2'])
+      // The URL is read, and left as it was.
+      expect(router.currentRoute.value.query).toEqual({ page: '3,2' })
+    })
+  })
+
+  it('clears a filter when its input is emptied', async () => {
+    site()
+    const wrapper = await mount({ filters: { title: 'soup' } })
+    const form = wrapper.find('form.druxt-view-filters')
+    expect((form.find('input[name="title"]').element as HTMLInputElement).value).toBe('soup')
+
+    await form.find('input[name="title"]').setValue('')
+    await form.trigger('submit')
+    await settle()
+
+    expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:filters')?.at(-1)).toEqual([{}])
+  })
+
+  it('renders a button for each exposed sort, marks the one in use, and sorts by it', async () => {
+    site()
+    const wrapper = await mount()
+
+    const buttons = wrapper.findAll('ul.druxt-view-sorts button')
+    expect(buttons.map((button) => button.text())).toEqual(['Newest', 'By title'])
+    await buttons[1]!.trigger('click')
+    await settle()
+
+    expect(resultRequests().at(-1)).toContain('views-sort[sort_by]=title')
+    expect(wrapper.findAll('ul.druxt-view-sorts button').map((button) => button.attributes('aria-pressed'))).toEqual(['false', 'true'])
+  })
+
+  // 1.x rendered the label the view's exposed form gives its sorts. It is the list's label here.
+  it('labels the sorts with the label the display\'s exposed form gives them', async () => {
+    site({ exposed_form: { type: 'basic', options: { exposed_sorts_label: 'Order by' } } })
+    const wrapper = await mount()
+    expect(wrapper.find('ul.druxt-view-sorts').attributes('aria-label')).toBe('Order by')
+  })
+
+  // The sort is the view's own key of the URL. A sort control adds a history entry, as the pager does.
+  it('writes a new sort to the URL of a page the view is placed on, and adds a history entry for it', async () => {
+    site()
+    const router = useRouter()
+    if (!router.hasRoute('test-listing')) router.addRoute({ name: 'test-listing', path: '/listing', component: { render: () => null } })
+    const wrapper = await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1' }, route: '/listing?utm_source=mail' })
+    await settle()
+    const push = vi.spyOn(router, 'push')
+    const replace = vi.spyOn(router, 'replace')
+    try {
+      await wrapper.findAll('ul.druxt-view-sorts button')[1]!.trigger('click')
+      await settle(() => expect(router.currentRoute.value.query).toEqual({ utm_source: 'mail', sort: 'title' }))
+      expect(push).toHaveBeenCalledTimes(1)
+      expect(replace).not.toHaveBeenCalled()
+      expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-sort[sort_by]=title')
+    } finally {
+      push.mockRestore()
+      replace.mockRestore()
+    }
+  })
+
+  // A link has a URL, so a crawler finds the next page, and a visitor can open it in a new tab.
+  it('renders the pager as links when the view is given its pages\' URLs, and still pages without a reload', async () => {
+    site()
+    const wrapper = await mount({ page: 1, pageUrl: (page: number) => `/recipes${page ? `?page=${page}` : ''}` })
+    const links = wrapper.findAll('nav.druxt-view-pager a')
+    expect(links.map((link) => [link.attributes('rel'), link.attributes('href'), link.text()])).toEqual([['prev', '/recipes', 'Back'], ['next', '/recipes?page=2', 'More']])
+    expect(wrapper.find('nav.druxt-view-pager button').exists()).toBe(false)
+
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+    links[1]!.element.dispatchEvent(click)
+    await settle()
+    expect(click.defaultPrevented).toBe(true)
+    expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')?.at(-1)).toEqual([2])
+
+    // A click meant for the browser, such as one that opens a new tab, is left to it: the page in this tab stays.
+    const pages = wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')!.length
+    const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })
+    wrapper.findAll('nav.druxt-view-pager a')[0]!.element.dispatchEvent(modified)
+    expect(modified.defaultPrevented).toBe(false)
+    await settle()
+    expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')).toHaveLength(pages)
+  })
+
+  // As on a static build, where only the first page was generated, or when Drupal is down.
+  it('keeps the rows and the page when the next page cannot be read', async () => {
+    site()
+    const config = viewConfig()
+    Object.assign(config.data.attributes.display.default.display_options, { pager: { type: 'mini', options: { items_per_page: 2 } } })
+    const fake = drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+      'GET /jsonapi/view/view': () => json({ data: [config.data] }),
+      'GET /jsonapi/views/frontpage/page_1': (call) => call.url.includes('page=1')
+        ? json({ errors: [{ status: '404', title: 'Not Found' }] }, 404)
+        : json({ ...viewResults(), links: { next: { href: `${BASE_URL}/jsonapi/views/frontpage/page_1?page=1` } } }),
+    })
+    calls = fake.calls
+    vi.stubGlobal('fetch', fake.fetch)
+    const wrapper = await mount()
+    const before = wrapper.html()
+    expect(before).toContain('druxt-view-pager')
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await wrapper.find('nav.druxt-view-pager [rel="next"]').trigger('click')
+      await settle()
+      expect(resultRequests().at(-1)).toContain('page=1')
+      expect(wrapper.html()).toBe(before)
+      expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')?.at(-1)).toEqual([0])
+      // In development the console says which page could not be read, and which one stays.
+      const said = warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('DruxtView could not read page'))
+      expect(said).toEqual(['[druxt] DruxtView could not read page 1 of frontpage, so it keeps page 0.'])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  // A static site has no Drupal at all: the view's own config cannot be read again either, nor the JSON:API index.
+  it('keeps the rows and the page when nothing can be read after the first render', async () => {
+    const config = viewConfig()
+    Object.assign(config.data.attributes.display.default.display_options, { pager: { type: 'mini', options: { items_per_page: 2 } } })
+    let down = false
+    const gone = () => json({ errors: [{ status: '404', title: 'Not Found' }] }, 404)
+    const fake = drupal({
+      'GET /jsonapi': () => down ? gone() : json(index('', ['view--view', 'node--article', 'user--user'])),
+      'GET /jsonapi/view/view': () => down ? gone() : json({ data: [config.data] }),
+      'GET /jsonapi/views/frontpage/page_1': () => down ? gone() : json({ ...viewResults(), links: { next: { href: `${BASE_URL}/jsonapi/views/frontpage/page_1?page=1` } } }),
+    })
+    calls = fake.calls
+    vi.stubGlobal('fetch', fake.fetch)
+    const wrapper = await mount()
+    const before = wrapper.html()
+    expect(before).toContain('druxt-view-pager')
+
+    down = true
+    useDruxtStore().clearCache()
+    await wrapper.find('nav.druxt-view-pager [rel="next"]').trigger('click')
+    await settle()
+    expect(wrapper.html()).toBe(before)
+    expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')?.at(-1)).toEqual([0])
+  })
+
+  it('renders a pager with the view\'s labels, and pages forward and back', async () => {
+    site()
+    const wrapper = await mount()
+
+    // The first page has no previous button.
+    expect(wrapper.findAll('nav.druxt-view-pager [rel]').map((control) => control.text())).toEqual(['More'])
+    await wrapper.find('nav.druxt-view-pager [rel="next"]').trigger('click')
+    await settle()
+    expect(resultRequests().at(-1)).toContain('page=1')
+    expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')?.at(-1)).toEqual([1])
+
+    expect(wrapper.findAll('nav.druxt-view-pager [rel]').map((control) => control.text())).toEqual(['Back', 'More'])
+    await wrapper.find('nav.druxt-view-pager [rel="prev"]').trigger('click')
+    await settle()
+    expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')?.at(-1)).toEqual([0])
+  })
+
+  // A shared link to a page the listing no longer has. 1.x rendered the pager with no rows, so a reader could go back.
+  it('keeps the pager on a page past the last, with no rows and nothing else to show', async () => {
+    const config = viewConfig()
+    config.data.attributes.display.default.display_options = { row: { type: 'entity:node' }, pager: { type: 'mini', options: { items_per_page: 2, tags: { previous: 'Back' } } } } as never
+    const fake = drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+      'GET /jsonapi/view/view': () => json({ data: [config.data] }),
+      'GET /jsonapi/views/frontpage/page_1': (call) => (call.url.includes('page=') ? json({ data: [], meta: { count: 0 }, links: {} }) : json(viewResults())),
+    })
+    calls = fake.calls
+    vi.stubGlobal('fetch', fake.fetch)
+    const wrapper = await mount({ page: 9 })
+    expect(resultRequests().at(-1)).toContain('page=9')
+    expect(wrapper.findAll('nav.druxt-view-pager [rel]').map((control) => [control.attributes('rel'), control.text()])).toEqual([['prev', 'Back']])
+
+    await wrapper.find('nav.druxt-view-pager [rel="prev"]').trigger('click')
+    await settle(() => expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')?.at(-1)).toEqual([8]))
+  })
+
+  it('goes back to the first page when a filter or the sort changes', async () => {
+    site()
+    const wrapper = await mount({ page: 3 })
+
+    await wrapper.findAll('ul.druxt-view-sorts button')[0]!.trigger('click')
+    await settle()
+
+    expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')?.at(-1)).toEqual([0])
+    expect(resultRequests().at(-1)).not.toContain('page=3')
+  })
+
+  it('renders no control a display does not have', async () => {
+    site({ filters: {}, sorts: {}, pager: { type: 'none' } })
+    const wrapper = await mount()
+
+    expect(wrapper.find('form.druxt-view-filters').exists()).toBe(false)
+    expect(wrapper.find('ul.druxt-view-sorts').exists()).toBe(false)
+    expect(wrapper.find('nav.druxt-view-pager').exists()).toBe(false)
+  })
+
+  it('gives a wrapper each control as a slot, and the rows alone as results', async () => {
+    site()
+    const DruxtViewFrontpage = defineComponent({
+      props: druxtViewProps,
+      setup: (_props, { slots }) => () => h('section', [
+        h('aside', [slots.filters?.(), slots.sorts?.()]),
+        h('main', slots.results?.()),
+        h('footer', slots.pager?.()),
+      ]),
+    })
+    const wrapper = await mount({}, { DruxtViewFrontpage })
+
+    expect(wrapper.find('aside form.druxt-view-filters').exists()).toBe(true)
+    expect(wrapper.find('aside ul.druxt-view-sorts').exists()).toBe(true)
+    expect(wrapper.find('footer nav.druxt-view-pager').exists()).toBe(true)
+    expect(wrapper.find('main form').exists()).toBe(false)
+  })
+})
+
+// An exposed filter's identifier is the view's own name in Drupal. It can be one every object inherits a member for,
+// such as `constructor`. The form can hold no text under `__proto__` or `hasOwnProperty`, so it shows no input for
+// either.
+describe.each(INHERITED_KEYS)('DruxtViewFilters, with a filter named %s', (name) => {
+  const shown = !UNKEPT_KEYS.includes(name)
+
+  it('starts that filter empty, and sends what is typed in it', async () => {
+    const sent: unknown[] = []
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(DruxtViewFilters, {
+        'filters': [{ id: name, identifier: name, label: 'Named' }, { id: 'title', identifier: 'title', label: 'Title' }],
+        'modelValue': { title: 'soup' },
+        'onUpdate:modelValue': (value: unknown) => sent.push(value),
+      }),
+    }))
+    expect(wrapper.findAll('label span').map((label) => label.text())).toEqual(shown ? ['Named', 'Title'] : ['Title'])
+    expect(wrapper.findAll('input').map((input) => (input.element as HTMLInputElement).value)).toEqual(shown ? ['', 'soup'] : ['soup'])
+
+    if (shown) await wrapper.find(`input[name="${name}"]`).setValue('easy')
+    await wrapper.find('form').trigger('submit')
+    expect(sent).toHaveLength(1)
+    expect(Object.entries(sent[0] as object)).toEqual(shown ? [['title', 'soup'], [name, 'easy']] : [['title', 'soup']])
+    expect(Object.getPrototypeOf(sent[0])).toBe(Object.prototype)
   })
 })

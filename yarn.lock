@@ -1447,6 +1447,21 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@druxt/views@workspace:packages/views":
+  version: 0.0.0-use.local
+  resolution: "@druxt/views@workspace:packages/views"
+  dependencies:
+    "@druxt/client": "workspace:^"
+    "@druxt/core": "workspace:^"
+    "@nuxt/kit": "npm:^4.4.4"
+    ohash: "npm:^2.0.11"
+    pinia: "npm:^4.0.3"
+  peerDependencies:
+    nuxt: ^4.4.4
+    pinia: ^4.0.3
+  languageName: unknown
+  linkType: soft
+
 "@dxup/nuxt@npm:^0.5.10":
   version: 0.5.10
   resolution: "@dxup/nuxt@npm:0.5.10"
@@ -6302,6 +6317,26 @@ __metadata:
   languageName: node
   linkType: hard
 
+"decoupled-drupal-mock-umami@npm:1.0.0-alpha.5":
+  version: 1.0.0-alpha.5
+  resolution: "decoupled-drupal-mock-umami@npm:1.0.0-alpha.5"
+  peerDependencies:
+    decoupled-drupal-mock: ^1.0.0-alpha.5
+  bin:
+    decoupled-drupal-mock-umami: bin.js
+  checksum: 10/2af3fae63c79ab9d3615b96d17f1c4e7ea9c053f4be2fc86a4b4adc3337983a8818cc9beb853bb9a7f14a926280fc366798c54be43dea34d45e6f00b1db19a75
+  languageName: node
+  linkType: hard
+
+"decoupled-drupal-mock@npm:1.0.0-alpha.5":
+  version: 1.0.0-alpha.5
+  resolution: "decoupled-drupal-mock@npm:1.0.0-alpha.5"
+  bin:
+    decoupled-drupal-mock: dist/cli.js
+  checksum: 10/b20b7b61989c02a1352fa664529bcf67758736aa55153435a0d6567df84cc3038b0dfbf983681519c4db486bc421a3190425b5a526edfa2dc951ead595036ab1
+  languageName: node
+  linkType: hard
+
 "deep-is@npm:^0.1.3":
   version: 0.1.4
   resolution: "deep-is@npm:0.1.4"
@@ -6515,6 +6550,8 @@ __metadata:
     "@vue/test-utils": "npm:^2.4.6"
     consola: "npm:^3.4.2"
     cspell: "npm:^7.3.9"
+    decoupled-drupal-mock: "npm:1.0.0-alpha.5"
+    decoupled-drupal-mock-umami: "npm:1.0.0-alpha.5"
     drupal-jsonapi-params: "npm:^2.3.2"
     eslint: "npm:^10.12.0"
     fast-check: "npm:4.11.0"
