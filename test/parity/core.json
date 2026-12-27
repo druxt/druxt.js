@@ -1,0 +1,1892 @@
+{
+  "$comment": "Test parity: each case of the 1.x druxt package's Nuxt module, components, mixins, store, development plugin and template middleware, mapped to the 2.x test that covers it, or the reason it has none. The baseline counts those eleven 1.x test files alone: the client and utils cases of the same package are in test/parity/client.json. test/unit/test-parity.test.ts checks the file.",
+  "baseline": {
+    "package": "druxt",
+    "version": "0.26.0",
+    "release": "2026-12-22",
+    "cases": 142
+  },
+  "cases": [
+    {
+      "file": "test/components/attrs.test.js",
+      "name": "an attribute set on the module reaches the markup once, on the module",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "puts every attribute the site sets on the module on the default output\\'s element, once"
+        }
+      ]
+    },
+    {
+      "file": "test/components/attrs.test.js",
+      "name": "propsData never reaches the markup, whatever its type",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "delivers only the props the wrapper declares"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "carries an attribute down to DruxtField, without the module data reaching the markup"
+        }
+      ]
+    },
+    {
+      "file": "test/components/attrs.test.js",
+      "name": "a class set on the module reaches its markup",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "DruxtWrapper renders an element only for the module\\'s own class"
+        }
+      ]
+    },
+    {
+      "file": "test/components/attrs.test.js",
+      "name": "propsData the wrapper declares is a prop, not an attribute",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "delivers only the props the wrapper declares"
+        },
+        {
+          "file": "test/nuxt/instances.test.ts",
+          "test": "receives the propsData it declares, the slots and their scoped props, unchanged"
+        }
+      ]
+    },
+    {
+      "file": "test/components/attrs.test.js",
+      "name": "a wrapper reads propsData it does not declare from its own attributes",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "delivers only the props the wrapper declares"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "lets a wrapper without props read the module context"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-druxt-contract-druxtwrapper-wrapper.md says \"A module does not render a wrapper element unless asked for one, and passes a wrapper only the data it declares.\" A wrapper that declares no props reads the module's data from its context."
+    },
+    {
+      "file": "test/components/attrs.test.js",
+      "name": "an attribute set on the module reaches a wrapper that declares no props",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt> puts its attributes on the module only, not on the element around it"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "lets a wrapper without props read the module context"
+        }
+      ],
+      "changed": "The attribute half holds: Vue passes the module's attributes to the wrapper's root. The propsData half changed on purpose: .changeset/core-druxt-contract-druxtwrapper-wrapper.md says a module \"passes a wrapper only the data it declares\"."
+    },
+    {
+      "file": "test/components/attrs.test.js",
+      "name": "the default wrapper hands the module attributes to the default slot",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "carries an attribute down to DruxtField, without the module data reaching the markup"
+        },
+        {
+          "file": "test/nuxt/instances.test.ts",
+          "test": "renders its default output with no element of its own, and an element only for what the site sets on it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/attrs.test.js",
+      "name": "the default slot gets the module attributes without the id",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "carries an attribute down to DruxtField, without the module data reaching the markup"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "falls back to DruxtWrapper, and renders a template slot with the propsData"
+        }
+      ]
+    },
+    {
+      "file": "test/components/attrs.test.js",
+      "name": "the fetch key stays on the module and is kept out of the wrapper",
+      "removed": "Nuxt 2's own machinery: its fetch() hook stamped data-fetch-key on the component. Druxt 2 loads a module through Nuxt 4's useAsyncData, which writes no attribute, so there is no key to keep out of the wrapper.",
+      "see": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "falls back to druxt:<Name>:<path>:<useId()> when the contract has no inputs"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "defaults",
+      "to": [
+        {
+          "file": "test/unit/candidates.test.ts",
+          "test": "has no candidates without option sets"
+        },
+        {
+          "file": "test/unit/wrapper.test.ts",
+          "test": "reads nothing from a component that is not registered"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders no element of its own"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-druxt-contract-druxtwrapper-wrapper.md says \"A module does not render a wrapper element unless asked for one, and passes a wrapper only the data it declares.\" A module with no contract and nothing to render leaves a comment where 1.x left an empty div."
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "defaults - v-model",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "follows a parent that binds v-model, both ways"
+        },
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "hands the wrapper the 1.x value as its modelValue, and takes the parent\\'s modelValue back as this.model"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "v-model - emits once per inner input and never echoes the parent",
+      "to": [
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "is emitted once for each update of the wrapper, and never for a value the parent set"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "takes the model from a wrapper that declares update:modelValue, and passes it up"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "v-model - a parent that normalizes the value hears the input once",
+      "to": [
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "is heard once by a parent that keeps the value changed"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "v-model - a value the module clears reaches the parent",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "passes a model the module clears up to the parent, as an update of undefined"
+        },
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "tells the parent of a value the module clears, as an input of undefined"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "value - an empty string stays an empty string",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "hands the wrapper an empty string as its model, never true"
+        },
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "reads an empty string given as the value as an empty string, never true"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "watch - lang",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "runs again when the language changes"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "watch - lang, while a fetch is running",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "shows the new language\\'s data when the language changes during a read, whichever read ends last"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "fetch - a fetch whose language changed while it ran leaves the component alone",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "shows the new language\\'s data when the language changes during a read, whichever read ends last"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "tells a hook whether its run is still the module\\'s newest, as 0.x\\'s isFetchCurrent() did"
+        },
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "tells a fetch whether its answer is still for the language it started with"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "fetch - a fetch dropped while its data loads leaves the wrapper props of the component it kept",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "keeps the current run\\'s state when an older run, overtaken by a changed input, ends after it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "fetch - a config fetched after the language changed leaves the component alone",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "shows the new language\\'s data when the language changes during a read, whichever read ends last"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "keeps the current run\\'s state when an older run, overtaken by a changed input, ends after it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "fetch - a wrapper that loads after the language changed leaves the component alone",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "shows the new language\\'s data when the language changes during a read, whichever read ends last"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "fetch - a %s that fails after the language changed leaves the component alone",
+      "rows": 2,
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "keeps what a refresh read when the read again it overtook ends after it and %s"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders DruxtDebug when fetchData fails"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders DruxtDebug with the status and URL when a request fails"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "error",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders DruxtDebug with the status and URL when a request fails"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders DruxtDebug when fetchData fails"
+        },
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "renders DruxtDebug when fetchData returns this.error(), as a thrown error"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "error - required props",
+      "to": [
+        {
+          "file": "test/nuxt/instances.test.ts",
+          "test": "renders the missing props, loading, error and quiet states as before"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "custom module - no wrapper",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders the module\\'s own slots when wrapper is false, even with a registered wrapper"
+        },
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "renders slots(h) through the 1.x h with Vue 2 data, with no wrapper of the site\\'s"
+        },
+        {
+          "file": "test/nuxt/instances.test.ts",
+          "test": "renders its default output with no element of its own, and an element only for what the site sets on it"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-druxt-contract-druxtwrapper-wrapper.md says \"A module does not render a wrapper element unless asked for one, and passes a wrapper only the data it declares.\" The slots render in place, with no DruxtWrapper element and no undeclared propsData as attributes."
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "pending - first fetch renders the bare wrapper",
+      "to": [
+        {
+          "file": "test/nuxt/instances.test.ts",
+          "test": "renders the missing props, loading, error and quiet states as before"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders no element of its own"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-druxt-contract-druxtwrapper-wrapper.md says \"A module does not render a wrapper element unless asked for one, and passes a wrapper only the data it declares.\" While the first read is out, the module leaves a comment where 1.x left an empty div."
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "pending - refetch keeps the rendered content",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "keeps its content while it reads again, for a changed input and for a refresh"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "pending - refetch does not keep an error",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders its loading state while it reads again after a failure in %s, not the earlier failure"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "pending - an error with no component context renders the wrapper",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders its loading state while it reads again after a failure in %s, not the earlier failure"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "custom module - wrapper",
+      "to": [
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "keeps this.component as 1.x built it, and the methods it was built with"
+        },
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "gives getScopedSlots() the default slot its parent passes, and this.component no candidates then"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders the most specific registered wrapper"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "delivers only the props the wrapper declares"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "component options",
+      "to": [
+        {
+          "file": "test/unit/candidates.test.ts",
+          "test": "lists the most specific first"
+        },
+        {
+          "file": "test/unit/candidates.test.ts",
+          "test": "adds a langcode variant of each name ahead of it"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "prefers a langcode-specific wrapper"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "dev mode slot",
+      "to": [
+        {
+          "file": "test/nuxt/devel.test.ts",
+          "test": "keeps a missing-wrapper message out of the page"
+        },
+        {
+          "file": "test/nuxt/devel.test.ts",
+          "test": "renders 1.x\\'s inline message when the site asks for it"
+        },
+        {
+          "file": "test/nuxt/devel.test.ts",
+          "test": "lists a module that rendered no wrapper, with its candidate names"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-druxt-inspector-timeline-layer.md says \"A module with no wrapper counts as a default there and isn't reported on the page. With `develMessages: 'inline'`, the page shows that message instead.\""
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "custom default slot",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "falls back to DruxtWrapper, and renders a template slot with the propsData"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "resolves the registered wrapper once the parent stops passing a default slot, and renders the slot when it returns"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "propsData follows a prop change without a refetch",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "swaps to the form widget when the schema changes, without a request"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders a field of a reactive v-model entity the parent changes in place"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "propsData JSON cannot compare rebuilds rather than assuming it matched",
+      "removed": "1.x's own machinery: the Vue 2 watcher that rebuilt `component.propsData` and compared it as JSON (DruxtModule.vue hasChanged and isComparable). Druxt 2 reads the contract's propsData as a Vue computed at render (packages/core/src/runtime/useDruxtModule.ts), so there is no rebuild to skip or to force.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "swaps to the form widget when the schema changes, without a request"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "a rebuild is still skipped when the values are known to match",
+      "removed": "1.x's own machinery: the Vue 2 watcher that rebuilt `component.propsData` and compared it as JSON (DruxtModule.vue hasChanged and isComparable). Druxt 2 reads the contract's propsData as a Vue computed at render (packages/core/src/runtime/useDruxtModule.ts), so there is no rebuild to skip or to force."
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "an undefined property compares, so an echoed value does not rebuild",
+      "removed": "1.x's own machinery: the Vue 2 watcher that rebuilt `component.propsData` and compared it as JSON (DruxtModule.vue hasChanged and isComparable). Druxt 2 reads the contract's propsData as a Vue computed at render (packages/core/src/runtime/useDruxtModule.ts), so there is no rebuild to skip or to force.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "settles when a wrapper echoes the entity it was handed as its model, as a 1.x wrapper did from a watcher"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "an undefined array item still rebuilds, because JSON writes it as null",
+      "removed": "1.x's own machinery: the Vue 2 watcher that rebuilt `component.propsData` and compared it as JSON (DruxtModule.vue hasChanged and isComparable). Druxt 2 reads the contract's propsData as a Vue computed at render (packages/core/src/runtime/useDruxtModule.ts), so there is no rebuild to skip or to force."
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "a rebuild splits new propsData across the wrapper props and attributes",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "delivers only the props the wrapper declares"
+        },
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "swaps to the form widget when the schema changes, without a request"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-druxt-contract-druxtwrapper-wrapper.md says \"A module does not render a wrapper element unless asked for one, and passes a wrapper only the data it declares.\" There are no attributes to split the rest into, and a changed prop reaches the wrapper through the same computed."
+    },
+    {
+      "file": "test/components/DruxtModule.test.js",
+      "name": "an errored module keeps its debug props when a prop changes",
+      "removed": "1.x's own machinery: the Vue 2 watcher that rebuilt `component.propsData` and compared it as JSON (DruxtModule.vue hasChanged and isComparable). Druxt 2 reads the contract's propsData as a Vue computed at render (packages/core/src/runtime/useDruxtModule.ts), so there is no rebuild to skip or to force. An errored module renders from the read's error, which a prop change does not touch.",
+      "see": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders DruxtDebug when fetchData fails"
+        }
+      ]
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "defaults",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt> renders a module by name, with modelValue only"
+        }
+      ],
+      "changed": "Changed on purpose: packages/core/README.md (Components) says of Druxt \"No element of its own unless `wrapper` names one.\", and .changeset/core-on-nuxt-4.md says \"v-model is `modelValue` only.\""
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "defaults - v-model",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt> renders a module by name, with modelValue only"
+        },
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "emits update:modelValue only, never input, when the wrapper updates the model"
+        }
+      ],
+      "changed": "Changed on purpose: packages/core/README.md (Components) says of Druxt \"No element of its own unless `wrapper` names one.\", and .changeset/core-on-nuxt-4.md says \"v-model is `modelValue` only.\""
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "v-model follows an input from the module component",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "emits update:modelValue only, never input, when the wrapper updates the model"
+        }
+      ]
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "v-model follows repeated inputs of the same object",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt> passes each update of its module up, in order, though two come in one tick or repeat one object"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "passes up each update of its wrapper, though the wrapper emits the object the module already holds"
+        },
+        {
+          "file": "test/nuxt/compat-module.test.ts",
+          "test": "is emitted for each update of a wrapper that edits the model in place and emits it again"
+        }
+      ]
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "a module input does not come back to the module as its value",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt> hands its module no model after the module emits one, when its parent binds none"
+        }
+      ]
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "each module input reaches @input, in order, within one tick",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt> passes each update of its module up, in order, though two come in one tick or repeat one object"
+        }
+      ]
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "v-model with a DruxtModule emits once per inner input and never echoes the parent",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "emits update:modelValue only, never input, when the wrapper updates the model"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "takes the model from a wrapper that declares update:modelValue, and passes it up"
+        }
+      ]
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "value - an empty string stays an empty string",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt> hands a module an empty string as its model, never true"
+        }
+      ]
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "missing module",
+      "to": [
+        {
+          "file": "test/unit/unknown-module.test.ts",
+          "test": "logs each unknown module name once"
+        },
+        {
+          "file": "test/standalone/shared.test.ts",
+          "test": "renders nothing in production for an unknown module name"
+        }
+      ]
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "wrapper",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt> puts its attributes on the module only, not on the element around it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/Druxt.test.js",
+      "name": "unwrapped",
+      "to": [
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt> renders its module alone for a wrapper of null, as for none"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/component.test.js",
+      "name": "data",
+      "removed": "DruxtComponentMixin was deprecated in druxt 0.17.0 with its removal announced for 2.0.0 (1.x src/deprecations.json, druxtcomponentmixin), and .changeset/core-on-nuxt-4.md says \"the options-API `DruxtModule` and the mixins are gone from core\". useDruxtModule() resolves the wrapper in its place.",
+      "see": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "falls back to DruxtWrapper, and renders a template slot with the propsData"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/component.test.js",
+      "name": "fetch",
+      "removed": "DruxtComponentMixin was deprecated in druxt 0.17.0 with its removal announced for 2.0.0 (1.x src/deprecations.json, druxtcomponentmixin), and .changeset/core-on-nuxt-4.md says \"the options-API `DruxtModule` and the mixins are gone from core\". useDruxtModule() resolves the wrapper in its place.",
+      "see": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "renders the most specific registered wrapper"
+        },
+        {
+          "file": "test/unit/candidates.test.ts",
+          "test": "marks the registered names"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/index.test.js",
+      "name": "druxt mixins index exports the component mixin",
+      "removed": "DruxtComponentMixin was deprecated in druxt 0.17.0 with its removal announced for 2.0.0 (1.x src/deprecations.json, druxtcomponentmixin), and .changeset/core-on-nuxt-4.md says \"the options-API `DruxtModule` and the mixins are gone from core\". useDruxtModule() resolves the wrapper in its place."
+    },
+    {
+      "file": "test/nuxt/cacheClear.test.js",
+      "name": "clears every cache area for the right secret",
+      "to": [
+        {
+          "file": "test/unit/cache-clear.test.ts",
+          "test": "resets the process cache, then the server clients, then tells the modules"
+        },
+        {
+          "file": "test/unit/cache-clear.test.ts",
+          "test": "answers 204 once the caches are cleared"
+        }
+      ],
+      "changed": "The route moved on purpose: .changeset/core-cache-clear-route.md says \"the cache clear route moved from `/_druxt/cache/clear` to `/api/_druxt/cache/clear`.\" The rule it enforces is the same."
+    },
+    {
+      "file": "test/nuxt/cacheClear.test.js",
+      "name": "refuses a missing, wrong or query-string secret",
+      "to": [
+        {
+          "file": "test/unit/cache-clear.test.ts",
+          "test": "answers 401 to a missing or a wrong secret, and to one sent in the query string, and clears nothing"
+        }
+      ],
+      "changed": "The route moved on purpose: .changeset/core-cache-clear-route.md says \"the cache clear route moved from `/_druxt/cache/clear` to `/api/_druxt/cache/clear`.\" The rule it enforces is the same."
+    },
+    {
+      "file": "test/nuxt/cacheClear.test.js",
+      "name": "accepts POST only",
+      "to": [
+        {
+          "file": "test/unit/cache-clear.test.ts",
+          "test": "answers 405 with an Allow header to any other method, and clears nothing"
+        }
+      ],
+      "changed": "The route moved on purpose: .changeset/core-cache-clear-route.md says \"the cache clear route moved from `/_druxt/cache/clear` to `/api/_druxt/cache/clear`.\" The rule it enforces is the same."
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Module options",
+      "to": [
+        {
+          "file": "test/unit/anchors-build.test.ts",
+          "test": "settles the same for a module that requires anchors before core reads the site\\'s config, and one after"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies one path for an endpoint however it is written, and gives the app that spelling"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "takes an option given with the module\\'s entry in modules, and the root druxt block\\'s where both set one"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Process cache defaults",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "puts content and maxSize in the public config, and keeps the secret private"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "gives the proxy the session cookie pattern in development, where the cache is off"
+        },
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "leaves each private key present and empty when nothing sets it"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "turns the server cache on in production when the site sets none, and leaves it off when the site sets false"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Cache clear endpoint",
+      "to": [
+        {
+          "file": "test/unit/cache-clear.test.ts",
+          "test": "answers 404 to every request with the secret %j, and clears nothing"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "puts content and maxSize in the public config, and keeps the secret private"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "registers them under /api/_druxt, beside a proxy for a JSON:API Drupal serves at /api"
+        },
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "puts no secret in the public config"
+        }
+      ],
+      "changed": "The route moved on purpose (.changeset/core-cache-clear-route.md: \"the cache clear route moved from `/_druxt/cache/clear` to `/api/_druxt/cache/clear`\"), and it is registered whenever the cache is on, answering 404 until a secret is set, so NUXT_DRUXT_CACHE_SECRET can turn it on at runtime (packages/core/README.md, Server cache)."
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Root options",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies one path for an endpoint however it is written, and gives the app that spelling"
+        },
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "puts no secret in the public config"
+        },
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "gives the browser the proxy and the password route, and no secret"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Default options",
+      "removed": "Nuxt 2's own machinery: the `components` and `store` options the 1.x module switched on. Nuxt 4 always scans components, and .changeset/core-on-nuxt-4.md says \"the store is Pinia\", which core installs itself.",
+      "see": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "auto-imports the store, as it does every other Druxt composable"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Axios transpile",
+      "removed": "Axios is gone on purpose: .changeset/client-on-fetch.md says \"The Axios instance and every `axios` option are gone, `axios.headers` among them: set headers in `headers`.\" Druxt 2 installs neither @nuxtjs/axios nor an axios transpile rule."
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Plugin order",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "runs before the site\\'s plugins and those of a module installed after core, so each finds $druxt"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "@nuxtjs/axios module",
+      "removed": "Axios is gone on purpose: .changeset/client-on-fetch.md says \"The Axios instance and every `axios` option are gone, `axios.headers` among them: set headers in `headers`.\" Druxt 2 installs neither @nuxtjs/axios nor an axios transpile rule."
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "API Proxy",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies one path for an endpoint however it is written, and gives the app that spelling"
+        },
+        {
+          "file": "test/standalone/proxy.test.ts",
+          "test": "serves the JSON:API under Drupal\\'s configured prefixes, and not under a langcode Drupal does not use"
+        },
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "proxies translate-path unprefixed and under each language prefix Drupal serves"
+        }
+      ],
+      "changed": "Core proxies the JSON:API under each prefix. The translate-path half moved on purpose: packages/core/README.md (Proxy) lists \"The router's `/router/translate-path`, when `@druxt/router` is installed. It is also proxied under each language's prefix, such as `/es/router/translate-path`.\""
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - the proxies and the client follow each language's prefix",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads a language\\'s configured prefix from decoupled settings, such as spanish for es, with no probe"
+        },
+        {
+          "file": "test/standalone/proxy.test.ts",
+          "test": "serves the JSON:API under Drupal\\'s configured prefixes, and not under a langcode Drupal does not use"
+        },
+        {
+          "file": "test/unit/router-module.test.ts",
+          "test": "proxies translate-path unprefixed and under each language prefix Drupal serves"
+        },
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "gives a client each langcode\\'s prefix as the build read it"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - a prefix a URL percent-encodes is proxied as the request writes it",
+      "to": [
+        {
+          "file": "test/unit/proxy.test.ts",
+          "test": "sends a request below the prefix to Drupal, however its path is written"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - a prefix written partly percent-encoded is proxied as written and as a request writes it",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies a prefix written partly percent-encoded, or with a stray percent sign, in both spellings"
+        },
+        {
+          "file": "test/standalone/proxy-languages.test.ts",
+          "test": "sends %s on to Drupal, with the path it came with"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - a prefix with a character a URL reserves is proxied as one path segment",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies a prefix with a character a URL reserves once, as the one path segment it is"
+        },
+        {
+          "file": "test/unit/proxy.test.ts",
+          "test": "sends on a prefix with a character a URL reserves, with the path it came with"
+        },
+        {
+          "file": "test/standalone/proxy-languages.test.ts",
+          "test": "sends %s on to Drupal, with the path it came with"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - the client gets the prefixes without the API proxy too",
+      "to": [
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "gives a client each langcode\\'s prefix as the build read it"
+        },
+        {
+          "file": "test/unit/client-prefixes.test.ts",
+          "test": "reads a langcode under its configured prefix, the default language unprefixed, and an unknown langcode as itself"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - prefixes in the options override the ones read, language by language",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "takes a language\\'s prefix from the prefixes option, over the one it reads, with no probe and no warning"
+        },
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "puts the site\\'s prefixes option over them, language by language"
+        },
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "puts the prefixes option over the build\\'s, language by language, and keeps the build\\'s default language"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - prefixes in the options are used alone when Drupal does not answer",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies and lists the languages the option names, with one warning and no refusal"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - the client gets the default language read from Drupal",
+      "to": [
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "gives a client the build\\'s prefixes and the default language Drupal answers in"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "marks the default language, which has a prefix when every language has one"
+        },
+        {
+          "file": "test/unit/core-client-languages.test.ts",
+          "test": "asks for the default language under its prefix, on a site with every language under one"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - the default language is read when the prefixes in the options don't show it",
+      "to": [
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "puts the prefixes option over the build\\'s, language by language, and keeps the build\\'s default language"
+        },
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "takes the language Drupal answers an unprefixed request in, beside a partial prefixes option"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "languages under configured prefixes - a default language in the options is used as it is",
+      "to": [
+        {
+          "file": "test/unit/core-config.test.ts",
+          "test": "takes the defaultLangcode option as it is, over the language Drupal answers in"
+        },
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "takes the defaultLangcode option as it is, over both"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "File Proxy",
+      "to": [
+        {
+          "file": "test/unit/site-module.test.ts",
+          "test": "proxies Drupal\\'s files, %s"
+        },
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "keeps a path in the proxied files directory on the site, with proxy.files on"
+        },
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies nothing until druxt.proxy turns it on, and then the JSON:API and the files directory it names"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Proxy - disabled",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "proxies nothing until druxt.proxy turns it on, and then the JSON:API and the files directory it names"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Proxy - merge options",
+      "removed": "1.x's own machinery: merging its paths into the `proxy` option of @nuxtjs/proxy, as an array or an object. Druxt 2 serves its paths from one Nitro handler (packages/core/README.md, Proxy: \"One server handler serves them all.\") and writes to no proxy option of the site's.",
+      "see": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "registers them under /api/_druxt, beside a proxy for a JSON:API Drupal serves at /api"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Devel - Server middleware",
+      "to": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "registers the template route on the development server, and on no production server"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Components register synchronously",
+      "to": [
+        {
+          "file": "test/standalone/instances.test.ts",
+          "test": "wraps none of Druxt\\'s components in an async wrapper"
+        },
+        {
+          "file": "test/standalone/instances.test.ts",
+          "test": "loads Druxt\\'s components with the entry chunk"
+        },
+        {
+          "file": "test/standalone/instances.test.ts",
+          "test": "keeps the components few pages render out of the entry chunk"
+        },
+        {
+          "file": "test/nuxt/wrapper.test.ts",
+          "test": "<Druxt>\\'s own definition declares no value prop and no input emit"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-druxt-druxtwrapper-register-globally.md says \"`Druxt` and `DruxtWrapper` register globally and sync, so neither renders inside an async wrapper instance.\" and \"`DruxtDebug`, `DruxtAuthLogin` and a site's own `Druxt*` components stay lazy.\""
+    },
+    {
+      "file": "test/peers.test.js",
+      "name": "every published package asks for axios in a satisfiable way",
+      "removed": "The case is about the axios ranges of the published packages. Axios is gone on purpose: .changeset/client-on-fetch.md says \"The Axios instance and every `axios` option are gone, `axios.headers` among them: set headers in `headers`.\" Druxt 2 installs neither @nuxtjs/axios nor an axios transpile rule. No Druxt 2 package declares axios.",
+      "see": [
+        {
+          "file": "test/unit/nuxt-ranges.test.ts",
+          "test": "declares a nuxt peer and a @nuxt/kit range the same as core\\'s, on one floor"
+        }
+      ]
+    },
+    {
+      "file": "test/peers.test.js",
+      "name": "the druxt peer range admits the axios the workspace installs",
+      "removed": "The case is about the axios ranges of the published packages. Axios is gone on purpose: .changeset/client-on-fetch.md says \"The Axios instance and every `axios` option are gone, `axios.headers` among them: set headers in `headers`.\" Druxt 2 installs neither @nuxtjs/axios nor an axios transpile rule. No Druxt 2 package declares axios."
+    },
+    {
+      "file": "test/peers.test.js",
+      "name": "the druxt peer range keeps the CVE-era releases out",
+      "removed": "The case is about the axios ranges of the published packages. Axios is gone on purpose: .changeset/client-on-fetch.md says \"The Axios instance and every `axios` option are gone, `axios.headers` among them: set headers in `headers`.\" Druxt 2 installs neither @nuxtjs/axios nor an axios transpile rule. No Druxt 2 package declares axios."
+    },
+    {
+      "file": "test/plugins/devtools.test.js",
+      "name": "does nothing outside of development",
+      "to": [
+        {
+          "file": "test/unit/devel-css.test.ts",
+          "test": "is left out of production, with the create action that renders nothing, and no DevTools tab"
+        },
+        {
+          "file": "test/standalone/core.test.ts",
+          "test": "builds none of the development tools into production"
+        }
+      ]
+    },
+    {
+      "file": "test/plugins/devtools.test.js",
+      "name": "registers the Druxt inspector",
+      "to": [
+        {
+          "file": "test/unit/devtools-vue.test.ts",
+          "test": "registers a Druxt inspector and a Druxt requests timeline layer for the app"
+        }
+      ]
+    },
+    {
+      "file": "test/plugins/devtools.test.js",
+      "name": "lists the component options of a Druxt component",
+      "to": [
+        {
+          "file": "test/unit/devtools-vue.test.ts",
+          "test": "shows a selected module\\'s candidates, wrapper, key, props, state and settings, and points at its component"
+        },
+        {
+          "file": "test/nuxt/devel.test.ts",
+          "test": "reports the module to the tools, with its candidates, status, data key and the files to create"
+        }
+      ],
+      "changed": "Changed on purpose: packages/core/README.md (Development tools) says \"Vue DevTools gets a Druxt inspector of the page's modules, and a Druxt requests timeline layer.\" The 1.x `$theme` component state, its tree tags and its Connection details node are not part of it."
+    },
+    {
+      "file": "test/plugins/devtools.test.js",
+      "name": "leaves a component that is not a Druxt component alone",
+      "to": [
+        {
+          "file": "test/unit/devtools-vue.test.ts",
+          "test": "shows the modules as a tree, each under the module it renders within, named then described"
+        }
+      ],
+      "changed": "Changed on purpose: packages/core/README.md (Development tools) says \"Vue DevTools gets a Druxt inspector of the page's modules, and a Druxt requests timeline layer.\" The 1.x `$theme` component state, its tree tags and its Connection details node are not part of it."
+    },
+    {
+      "file": "test/plugins/devtools.test.js",
+      "name": "asks the template middleware for a missing component",
+      "to": [
+        {
+          "file": "test/nuxt/devel.test.ts",
+          "test": "gives the DevTools tab the channel and the create endpoint, and adds nothing to the page"
+        },
+        {
+          "file": "test/nuxt/devel-tools.test.ts",
+          "test": "is busy while the request is in flight, then announces done as a status"
+        },
+        {
+          "file": "test/unit/template-route.test.ts",
+          "test": "writes the wrapper for a request from this machine\\'s own origin"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-development-druxt-tab-nuxt.md says the Druxt tab \"offers to create a missing wrapper from its candidate names, written to `components/druxt/` and opened in the editor.\" The request goes to /api/_druxt/template, with the module, the name, the props and the slots."
+    },
+    {
+      "file": "test/plugins/devtools.test.js",
+      "name": "asks with no props for a component that has none",
+      "to": [
+        {
+          "file": "test/unit/template-route.test.ts",
+          "test": "writes the wrapper for a request from this machine\\'s own origin"
+        },
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "places the file where Nuxt names it the wrapper again"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-development-druxt-tab-nuxt.md says the Druxt tab \"offers to create a missing wrapper from its candidate names, written to `components/druxt/` and opened in the editor.\" The request goes to /api/_druxt/template, with the module, the name, the props and the slots."
+    },
+    {
+      "file": "test/plugins/devtools.test.js",
+      "name": "shows the connection details in its own inspector",
+      "to": [
+        {
+          "file": "test/nuxt/devel.test.ts",
+          "test": "reports the resolved settings with the tier each came from"
+        },
+        {
+          "file": "test/unit/devtools-vue.test.ts",
+          "test": "shows a module\\'s section as a node with its blocks as state, and its events on the timeline"
+        }
+      ],
+      "changed": "Changed on purpose: packages/core/README.md (Development tools) says \"Vue DevTools gets a Druxt inspector of the page's modules, and a Druxt requests timeline layer.\" The 1.x `$theme` component state, its tree tags and its Connection details node are not part of it. The tools' Settings section lists the resolved settings, which leave out the client's options, so the base URL and the endpoint are not shown."
+    },
+    {
+      "file": "test/plugins/devtools.test.js",
+      "name": "leaves another inspector, and another node, alone",
+      "to": [
+        {
+          "file": "test/unit/devtools-vue.test.ts",
+          "test": "leaves another inspector\\'s tree and state alone, and a node that is no module of the page"
+        }
+      ]
+    },
+    {
+      "file": "test/plugins/devtools.test.js",
+      "name": "tags the Druxt components in the component tree",
+      "to": [
+        {
+          "file": "test/unit/devtools-vue.test.ts",
+          "test": "shows the modules as a tree, each under the module it renders within, named then described"
+        }
+      ],
+      "changed": "Changed on purpose: packages/core/README.md (Development tools) says \"Vue DevTools gets a Druxt inspector of the page's modules, and a Druxt requests timeline layer.\" The 1.x `$theme` component state, its tree tags and its Connection details node are not part of it."
+    },
+    {
+      "file": "test/server-middleware/template.test.js",
+      "name": "writes a wrapper with the module mixin and its named slots",
+      "to": [
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "writes a script setup wrapper with the module\\'s props, settings and named slots"
+        },
+        {
+          "file": "test/unit/template-route.test.ts",
+          "test": "writes the wrapper for a request from this machine\\'s own origin"
+        }
+      ],
+      "changed": "Changed on purpose: the tool writes a `<script setup>` wrapper on the module's props object and composable, since the wrapper mixins are gone (.changeset/core-on-nuxt-4.md: \"the options-API `DruxtModule` and the mixins are gone from core\"), and the route is /api/_druxt/template (.changeset/core-api-druxt-holds-druxt.md: \"`/api/_druxt` holds Druxt's own server routes\")."
+    },
+    {
+      "file": "test/server-middleware/template.test.js",
+      "name": "writes the props, the only slot and the Druxt settings",
+      "to": [
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "declares the props by name when the module has no props object"
+        },
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "writes a script setup wrapper with the module\\'s props, settings and named slots"
+        },
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "keeps the default slot when the only other slot is the debug slot"
+        }
+      ],
+      "changed": "Changed on purpose: the tool writes a `<script setup>` wrapper on the module's props object and composable, since the wrapper mixins are gone (.changeset/core-on-nuxt-4.md: \"the options-API `DruxtModule` and the mixins are gone from core\"), and the route is /api/_druxt/template (.changeset/core-api-druxt-holds-druxt.md: \"`/api/_druxt` holds Druxt's own server routes\")."
+    },
+    {
+      "file": "test/server-middleware/template.test.js",
+      "name": "imports each mixin on a line of its own",
+      "removed": "The wrapper mixins are gone from the modules (packages/compat/src/removed.ts lists each one, DRUXT_D12001 to DRUXT_D12016), so a created wrapper imports its module's props object and composable in one line, and no mixin.",
+      "see": [
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "writes a script setup wrapper with the module\\'s props, settings and named slots"
+        },
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "imports no composable when it declares nothing to use"
+        }
+      ]
+    },
+    {
+      "file": "test/server-middleware/template.test.js",
+      "name": "writes a slot named by a string",
+      "removed": "1.x's own machinery: the request format of the 1.x template middleware. Druxt 2's own tools are the route's only callers, and they send a checked request: the module's component name starting with Druxt, a candidate name, and the props and slots as lists (packages/core/src/runtime/utils/template.ts validateTemplateRequest). A slot given as a string is refused.",
+      "see": [
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "refuses %s"
+        }
+      ]
+    },
+    {
+      "file": "test/server-middleware/template.test.js",
+      "name": "takes a component named in kebab case",
+      "removed": "1.x's own machinery: the request format of the 1.x template middleware. Druxt 2's own tools are the route's only callers, and they send a checked request: the module's component name starting with Druxt, a candidate name, and the props and slots as lists (packages/core/src/runtime/utils/template.ts validateTemplateRequest). A kebab-case component is refused.",
+      "see": [
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "refuses %s"
+        }
+      ]
+    },
+    {
+      "file": "test/server-middleware/template.test.js",
+      "name": "writes a wrapper with no slots, props or settings",
+      "to": [
+        {
+          "file": "test/unit/template-route.test.ts",
+          "test": "writes the wrapper for a request from this machine\\'s own origin"
+        },
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "places the file where Nuxt names it the wrapper again"
+        }
+      ]
+    },
+    {
+      "file": "test/server-middleware/template.test.js",
+      "name": "refuses %s and writes nothing",
+      "rows": 5,
+      "to": [
+        {
+          "file": "test/unit/template.test.ts",
+          "test": "refuses %s"
+        },
+        {
+          "file": "test/unit/template-route.test.ts",
+          "test": "refuses %s with a 400 and writes nothing"
+        }
+      ]
+    },
+    {
+      "file": "test/server-middleware/template.test.js",
+      "name": "answers an error when the file cannot be written",
+      "to": [
+        {
+          "file": "test/unit/template-route.test.ts",
+          "test": "leaves no file behind when the write fails part way, so the next request can make it"
+        },
+        {
+          "file": "test/unit/template-route.test.ts",
+          "test": "answers 409 for a file that exists, and for the second of two requests made at once"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "init",
+      "removed": "1.x's own machinery: the Vuex module installer and its \"Vuex store not found.\" error. .changeset/core-store-runs-pinia-usedruxtclient.md says \"the store runs on Pinia\", and useDruxtStore() needs no store passed in.",
+      "see": [
+        {
+          "file": "test/unit/core-module.test.ts",
+          "test": "auto-imports the store, as it does every other Druxt composable"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "addCollection",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "replaces a stored collection\\'s data, not appending to it"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "answers a collection again from the store, with its included resources"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "addResource",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "keeps no backend link on a resource, its relationships or a collection, so the payload names no backend"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "reads a held resource under its prefix with no request, and undefined for one the store does not hold"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "a request that starts after it is stored as before, and no resource stores nothing"
+        }
+      ],
+      "changed": "Changed on purpose: packages/core/README.md (DruxtStore) says \"The store does not keep Drupal's `links`, on a resource, its relationships or a collection, so the page payload does not contain a backend URL.\" The deprecated `hash` argument is ignored without the 1.x warning."
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "loads a resource with its includes"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "tells partial from full after the payload is restored into a new store"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "a bypass reaches the client, so the server process cache is skipped too, and is its own request"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "returns the stored resource beside the error when a bypass fails"
+        }
+      ],
+      "changed": "The reads are as in 1.x. The failed refresh's error changed on purpose: .changeset/core-store-getresource-throws-typeerror.md says \"The error has the response's status code and status text, never Drupal's own detail.\""
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource - filter",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "records a resource seeded as partial by its own fields: a read of another field fetches, a seeded one does not"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "waits on a sparse request in flight, then asks only for the fields it lacks"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "tells partial from full after the payload is restored into a new store"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "reads a resource with an empty fieldset as a partial copy with no fields, and asks only once"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource - includes",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "loads a resource with its includes"
+        },
+        {
+          "file": "test/unit/store-includes.test.ts",
+          "test": "fieldsWithIncludes() adds the included relationships to a fieldset, once each"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "takes from each related resource only the includes its type has, and asks a flushed one for none its fields lack"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "reads an include given as an array, as its query type allows"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource - bypassCache returns only the includes the fresh response has",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "a bypass returns only the includes the fresh response has"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getCollection",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "answers a collection again from the store, with its included resources"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "hasCollection says whether getCollection would answer from the store",
+      "removed": "Getters are gone on purpose: packages/compat/src/removed.ts lists `this.$store.getters` (DRUXT_D12019, \"read the store's state, since 2.x stores have no getters\"), and packages/compat/README.md says a read of one gives undefined and warns.",
+      "see": [
+        {
+          "file": "test/unit/compat-vuex.test.ts",
+          "test": "mapGetters reads the getters object, which 2.x leaves empty"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "answers a collection again from the store, with its included resources"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getCollection cache hit re-hydrates included data",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "answers a collection again from the store, with its included resources"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getCollection fetches again after flushResource",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "answers a collection again from the store, with its included resources"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getCollection shares an in-flight request",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "shares one request between identical collection reads, and makes another for any other read"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "a flush drops the requests in flight, for the store and for later dispatches",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "drops the requests in flight at a flush: a later read starts its own, and the earlier answers are not stored"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "returns the stored shape, without links, from a read a flush overtook"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "a bypass reaches the client, so the server process cache is skipped too",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "a bypass reaches the client, so the server process cache is skipped too, and is its own request"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "an ordinary request that resolves after a bypass does not replace its answer",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "an ordinary request that resolves after a bypass does not replace its answer"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "an ordinary collection request that resolves after a bypass does not replace its answer"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "a request that started before storeResource does not replace what it stored",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "a request that started before it does not replace what it stored"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "a request that starts after it is stored as before, and no resource stores nothing"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "a collection that started before storeResource does not replace what it stored",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "a collection that started before it does not replace what it stored"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "an include that started before storeResource does not replace what it stored",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "an include that started before it does not replace what it stored"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "a revisit takes from each related resource only the includes its type has",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "takes from each related resource only the includes its type has, and asks a flushed one for none its fields lack"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "a nested include path rebuilds the relationships along it",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "rebuilds the relationships along a nested include path"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "a related resource whose fields name an include it lacks is still fetched",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "asks a flushed related resource for the include its fields name"
+        },
+        {
+          "file": "test/unit/store-includes.test.ts",
+          "test": "includesFor() keeps the paths whose relationship the fields or the resource name"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getCollection retries after a failed request",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "shares one request between identical collection reads, and makes another for any other read"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource shares an in-flight request",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "shares one failed request between readers with the same query, and repeats it for neither"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "answers a sparse request from a full request for the same resource still in flight, with no second request"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource retries after a failed request",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "returns data with no error once a later request for the same id succeeds"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource reports the failure status",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "reports a refused or missing resource as error, with no data, and does not store it"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-store-getresource-throws-typeerror.md says \"The error has the response's status code and status text, never Drupal's own detail. Without a response, it is a 500 with `network: true`.\""
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource reports the JSON:API error detail Drupal sends",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "reports a refused or missing resource as error, with no data, and does not store it"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-store-getresource-throws-typeerror.md says \"The error has the response's status code and status text, never Drupal's own detail. Without a response, it is a 500 with `network: true`.\""
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource reports 500 when the request never reached Drupal",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "reports a request that never reached Drupal as a 500 with no status text of Drupal\\'s"
+        }
+      ],
+      "changed": "Changed on purpose: .changeset/core-store-getresource-throws-typeerror.md says \"The error has the response's status code and status text, never Drupal's own detail. Without a response, it is a 500 with `network: true`.\""
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource reports the failure to every sharer",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "shares one failed request between readers with the same query, and repeats it for neither"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource reports a failed refresh beside the cached resource",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "returns the stored resource beside the error when a bypass fails"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource leaves a failed include out of a cached resource",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "leaves no empty entry among the includes when Drupal refuses one of them"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "answers included as an empty list to a read whose include brings nothing, fresh or stored"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "in-flight requests are not shared between stores",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "keeps the requests in flight of each store to that store, and out of its state"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "addCollection drops included when the response omits it",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "keeps no included resource of an earlier answer when the same query is stored again without any"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "flushCollection",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "stores a collection under a stable key for its query, ignoring fields and includes"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "flushes a type in one language across every stored query, and leaves the other language"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "drops the requests in flight at a flush: a later read starts its own, and the earlier answers are not stored"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "flushCollection treats an empty string as a selector, not as omitted",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "takes an empty prefix as a prefix of its own, and something never stored as nothing to flush"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "takes an empty query as the default collection alone, and an empty prefix as a prefix of its own, at a collection flush"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "flushCollection by type and prefix, by query, and for nothing stored",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "flushes a type in one language across every stored query, and leaves the other language"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "stores a collection under a stable key for its query, ignoring fields and includes"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "takes an empty prefix as a prefix of its own, and something never stored as nothing to flush"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getCollection fetches again after the collection is flushed",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "reads a collection again once it is flushed by its query and prefix"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "flushResource",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "takes an empty prefix as a prefix of its own, and something never stored as nothing to flush"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "flushes a type in one language across every stored query, and leaves the other language"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "a flush forgets it, so a request that starts after the flush is stored"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "forgets a denial once the resource itself is stored, and keeps it through a flush of another resource"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "flushResource by type and prefix, and for nothing stored",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "flushes a type in one language across every stored query, and leaves the other language"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "takes an empty prefix as a prefix of its own, and something never stored as nothing to flush"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "getResource with an include fetches again after the resource is flushed",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "a flush forgets it, so a request that starts after the flush is stored"
+        },
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "asks a flushed related resource for the include its fields name"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "clearCache clears the client and flushes every registered Druxt store",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "empties the other Druxt stores in its Pinia, and makes none that was not there"
+        },
+        {
+          "file": "test/unit/menu-store.test.ts",
+          "test": "is flushed by core\\'s clearCache()"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "reads again for an instance mounted after a cache clear, though the entry came from this app"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/druxt.test.js",
+      "name": "clearCache skips stores that are not registered",
+      "to": [
+        {
+          "file": "test/unit/store.test.ts",
+          "test": "empties the other Druxt stores in its Pinia, and makes none that was not there"
+        }
+      ]
+    }
+  ]
+}

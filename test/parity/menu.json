@@ -1,0 +1,251 @@
+{
+  "menu.test.js: constructor": {
+    "reason": "Removed: the DruxtMenu class is gone (.changeset/menu-class-and-store-gone.md). readMenu() takes the client it is given, and core requires druxt.baseUrl."
+  },
+  "menu.test.js: buildQuery": {
+    "to": "test/unit/menu-fetch.test.ts: filters menu_link_content by menu and enabled, with the fields the settings ask for"
+  },
+  "menu.test.js: get - getMenuLinkContent": {
+    "to": "test/unit/menu-fetch.test.ts: reads menu_link_content, every page, with the query its key was built from"
+  },
+  "menu.test.js: get - getMenuLinkContent without the resource in the index": {
+    "to": "test/unit/menu-fetch.test.ts: gives no links for a refused read, and rejects for one that fails"
+  },
+  "menu.test.js: get - getJsonApiMenuItems": {
+    "to": "test/unit/menu-fetch.test.ts: reads JSON:API Menu Items, and no links for a menu Drupal does not have"
+  },
+  "menu.test.js: get - concurrent requests share one fetch": {
+    "to": "test/unit/menu-fetch.test.ts: shares one fetch between reads that start together"
+  },
+  "menu.test.js: get - settings that build the same query share one fetch": {
+    "to": "test/unit/menu-fetch.test.ts: shares one fetch between settings that build the same query"
+  },
+  "menu.test.js: get - the fetch sends the query the key was built from, whatever the settings become meanwhile": {
+    "to": "test/unit/menu-fetch.test.ts: sends the query its key was built from, whatever the settings become meanwhile"
+  },
+  "menu.test.js: get - JSON:API Menu Items settings key on the filters they add": {
+    "reason": "Changed: a read sends no max_depth, min_depth or parent filter. DruxtMenu reads a whole menu once and each instance cuts the tree (.changeset/menu-druxtmenu-reads-whole-menu.md). test/unit/menu-fetch.test.ts: asks JSON:API Menu Items only for fields, and linkset for nothing."
+  },
+  "menu.test.js: get - cached per client and method": {
+    "to": "test/unit/menu-fetch.test.ts: caches per client and per source"
+  },
+  "menu.test.js: get - cached per process": {
+    "to": "test/unit/menu-fetch.test.ts: caches per process, for a later request's client"
+  },
+  "menu.test.js: get - in a browser, a menu is shared only while its request is in flight": {
+    "to": "test/unit/menu-fetch.test.ts: in a browser, shares a read only while it is in flight"
+  },
+  "menu.test.js: get - in a browser, a failed request is dropped without an unhandled rejection": {
+    "to": "test/unit/menu-fetch.test.ts: in a browser, drops a failed read without an unhandled rejection"
+  },
+  "menu.test.js: get - fetches again after the client cache is cleared": {
+    "to": "test/unit/menu-fetch.test.ts: fetches again after the client cache is cleared"
+  },
+  "stores/menu.test.js: init": {
+    "reason": "Removed: the Vuex store is gone (.changeset/menu-class-and-store-gone.md), and with it the error for a missing Vuex store."
+  },
+  "stores/menu.test.js: get": {
+    "to": "test/nuxt/compat-site.test.ts: reads a menu named by a string, and with its query as settings, as 1.x's druxtMenu/get took them"
+  },
+  "stores/menu.test.js: get - a flush during the request fetches the menu again": {
+    "to": "test/unit/menu-store.test.ts: reads again, fresh, when a flush lands during the request"
+  },
+  "stores/menu.test.js: get - a clear during the request fetches past the real menu cache": {
+    "to": "test/unit/menu-store.test.ts: reads past the real client's caches when the cache is cleared during the request"
+  },
+  "stores/menu.test.js: get - a flush during every attempt stores and returns nothing": {
+    "to": "test/unit/menu-store.test.ts: stores and returns nothing when a flush lands during every attempt"
+  },
+  "stores/menu.test.js: get skips the request for a loaded menu": {
+    "to": "test/unit/menu-store.test.ts: answers a loaded menu from the store without a request"
+  },
+  "stores/menu.test.js: get fetches again after a login or logout in the browser": {
+    "to": "test/unit/menu-store.test.ts: in a browser, flushes the menus at a login or a logout, before the next read"
+  },
+  "stores/menu.test.js: get keeps a loaded menu through a login during a server render": {
+    "to": "test/unit/menu-store.test.ts: keeps a loaded menu through a login during a server render"
+  },
+  "stores/menu.test.js: get fetches again after flushEntities": {
+    "to": "test/unit/menu-store.test.ts: reads again after a flush of its prefix or of everything"
+  },
+  "stores/menu.test.js: get shares an in-flight request": {
+    "to": "test/unit/menu-store.test.ts: shares a request in flight"
+  },
+  "stores/menu.test.js: get stores only the menu fetched after a flush of its prefix": {
+    "to": "test/unit/menu-store.test.ts: stores only the menu read after a flush of its prefix"
+  },
+  "stores/menu.test.js: get during a flushed request joins its retry": {
+    "to": "test/unit/menu-store.test.ts: joins a read that starts during a flushed request to its retry"
+  },
+  "stores/menu.test.js: get keeps a request a flush for another prefix does not name": {
+    "to": "test/unit/menu-store.test.ts: keeps a request that a flush of another prefix does not name"
+  },
+  "stores/menu.test.js: get retries after a failed request": {
+    "to": "test/unit/menu-store.test.ts: tries again after a failed request"
+  },
+  "stores/menu.test.js: get keeps the fields each menu asked for when items are shared": {
+    "to": "test/unit/menu-store.test.ts: merges the fields each menu asked for into the links they share"
+  },
+  "stores/menu.test.js: AddEntities": {
+    "to": "test/unit/menu-store.test.ts: stores what the parsers give, by prefix and by a key built from name and query"
+  },
+  "stores/menu.test.js: getEntitiesByFilter survives a full flush": {
+    "to": "test/unit/menu-store.test.ts: leaves no prefix after a full flush, so a read of one asks again"
+  },
+  "stores/menu.test.js: flushEntities": {
+    "to": "test/unit/menu-store.test.ts: flushes one prefix, or every prefix"
+  },
+  "components/DruxtMenu.test.js: default": {
+    "to": "test/nuxt/menu.test.ts: reads the whole menu once, and renders every level in a nav, with the trail marked"
+  },
+  "components/DruxtMenu.test.js: depth": {
+    "to": "test/nuxt/menu.test.ts: renders the depth asked for"
+  },
+  "components/DruxtMenu.test.js: default slot": {
+    "to": "test/nuxt/menu.test.ts: hands the default slot the items, the parent and the name"
+  },
+  "components/DruxtMenu.test.js: a flush during the fetch renders the menu fetched after it": {
+    "to": "test/nuxt/menu.test.ts: renders the menu read after a flush that lands during the read"
+  },
+  "components/DruxtMenu.test.js: a menu unmounted during a flushed fetch builds no model": {
+    "to": "test/nuxt/menu.test.ts: builds no model for a menu unmounted during a flushed read"
+  },
+  "components/DruxtMenu.test.js: getEntitiesByFilter": {
+    "reason": "Changed: 1.x's store getter is gone. buildTree() cuts the tree, in test/unit/menu-tree.test.ts, and test/nuxt/menu.test.ts: cuts the tree to minDepth, maxDepth and parentId."
+  },
+  "components/DruxtMenuItem.test.js: default": {
+    "to": "test/nuxt/menu-item.test.ts: renders a parent with its link and its children, internal through NuxtLink and external as an a"
+  },
+  "components/DruxtMenuItem.test.js: unwrapped": {
+    "to": "test/nuxt/menu-item.test.ts: renders nothing outside a DruxtMenu"
+  },
+  "components/DruxtMenuItem.test.js: external": {
+    "to": "test/nuxt/menu-item.test.ts: renders an external link as an a with its whole URL, and an item component the menu names"
+  },
+  "components/blocks/DruxtBlockSystemMenuBlock.test.js: default": {
+    "to": "test/nuxt/block-plugins.test.ts: renders the menu block's menu by name, from level 1 to its depth, labelled by the block"
+  },
+  "nuxtModule.test.js: Nuxt module": {
+    "to": "test/unit/menu-module.test.ts: installs core"
+  },
+  "nuxtModule.test.js: Components register synchronously": {
+    "to": "test/unit/menu-module.test.ts: registers DruxtMenu and DruxtMenuItem globally and sync"
+  },
+  "nuxtStorybook.test.js: Nuxt Storybook": {
+    "reason": "Removed: 2.x has no Storybook integration (.changeset/menu-storybook-gone.md; packages/menu/README.md, Coming from 1.x)."
+  },
+  "templates/plugin.test.js: in the browser, a client built by the plugin sends its requests through the proxy": {
+    "to": "test/unit/core-config.test.ts: gives the browser the proxy and the password route, and no secret"
+  },
+  "templates/plugin.test.js: on the server, the client talks to the backend directly": {
+    "to": "test/unit/core-config.test.ts: sends the server straight to Drupal, with the secret"
+  },
+  "templates/plugin.test.js: without the proxy, the browser talks to the backend directly": {
+    "reason": "Changed: the menu builds no client. It reads through core's client, whose options druxtClientOptions() builds, with the proxy only when druxt.proxy.api is set (test/unit/core-config.test.ts)."
+  },
+  "templates/plugin.test.js: the druxt module client is reused when present": {
+    "reason": "Changed: the menu has no client of its own to build, so there is nothing to reuse. Its store reads through core's $druxt (test/unit/menu-store.test.ts: reads with the client, the source and the menu, prefix and query asked for)."
+  },
+  "components/DruxtMenu.store.integration.test.js: a mounted menu fetches once": {
+    "to": "test/nuxt/menu.test.ts: reads the whole menu once, and renders every level in a nav, with the trail marked"
+  },
+  "components/DruxtMenu.store.integration.test.js: clearCache fetches the menu again": {
+    "to": "test/nuxt/menu.test.ts: reads again when a browser login or logout flushes the menus"
+  },
+  "components/DruxtMenu.store.integration.test.js: the menu keeps its items while it fetches again": {
+    "reason": "Changed: a menu on the page is empty while it reads again after its store is flushed, where 1.x kept the links until the answer arrived (.changeset/menu-flush-empties-menu-on-page.md). test/nuxt/menu.test.ts: shows no link of the last visitor while the read after a flush is out."
+  },
+  "components/DruxtMenu.store.integration.test.js: a menu given by v-model fetches nothing after a flush": {
+    "to": "test/nuxt/menu.test.ts: reads nothing after a flush for a menu given by v-model, and keeps its items"
+  },
+  "components/DruxtMenu.store.integration.test.js: a sign-out fetches the menu again": {
+    "to": "test/unit/menu-store.test.ts: in a browser, flushes the menus at a login or a logout, before the next read"
+  },
+  "components/DruxtMenu.test.js: a fetch whose language changed while it ran leaves the menu alone": {
+    "to": "test/nuxt/module.test.ts: shows the new language's data when the language changes during a read, whichever read ends last"
+  },
+  "components/DruxtMenu.test.js: items - warns that the computed property is deprecated when it is read": {
+    "reason": "Removed: the items property of a DruxtMenu instance, deprecated in 0.26.0, is gone (.changeset/menu-items-computed-gone.md), so nothing is left to warn about."
+  },
+  "components/DruxtMenuItem.test.js: routes an unrouted internal path through the frontend router": {
+    "to": "test/nuxt/menu-item.test.ts: renders a parent with its link and its children, internal through NuxtLink and external as an a"
+  },
+  "components/DruxtMenuItem.test.js: keeps routed and external links as they were": {
+    "to": "test/nuxt/menu-item.test.ts: renders an external link as an a with its whole URL, and an item component the menu names"
+  },
+  "components/DruxtMenuItem.test.js: renders <nolink> as text": {
+    "to": "test/nuxt/menu-item.test.ts: renders a link to %j as text, never as an href"
+  },
+  "components/DruxtMenuItem.test.js: renders %s as text": {
+    "to": "test/nuxt/menu-item.test.ts: renders a link to %j as text, never as an href"
+  },
+  "components/DruxtMenuItem.test.js: routes core JSON:API links by resolvable_uri, not the entity URI": {
+    "to": "test/unit/menu-sources.test.ts: builds the same tree as the other sources for the links an editor added, which are all it can read"
+  },
+  "components/DruxtMenuItem.test.js: routes an absolute URL on the Drupal host by path": {
+    "to": "test/nuxt/menu-item.test.ts: renders an absolute URL on Drupal's host as a page of the site"
+  },
+  "components/DruxtMenuItem.test.js: routes an absolute URL on the frontend host by path, query and hash": {
+    "to": "test/unit/files.test.ts: routes an absolute URL on Drupal's host or the site's own, with its query and hash"
+  },
+  "components/DruxtMenuItem.test.js: keeps Drupal file URLs as plain links": {
+    "to": "test/unit/files.test.ts: keeps an absolute link to a file as it is"
+  },
+  "components/DruxtMenuItem.test.js: links a root-relative file to Drupal, unless the files proxy serves it": {
+    "to": "test/nuxt/menu-item.test.ts: renders a link to a Drupal file as a plain link to Drupal"
+  },
+  "components/DruxtMenuItem.test.js: reads the frontend host from the request during server rendering": {
+    "reason": "Changed: useDruxtSiteLink() in @druxt/core gives a menu item the site's own hosts. It takes the forwarded host on the server only with druxt.proxy.trustForwarded, as for the canonical link, where 1.x read X-Forwarded-Host from any request (packages/core/README.md, Links from Drupal). test/unit/site-hosts.test.ts: names the forwarded host on the server, with druxt.proxy.trustForwarded."
+  },
+  "menu.cache.test.js: a menu survives between requests": {
+    "to": "test/unit/menu-fetch.test.ts: keeps a menu's documents between server requests, without cache.content"
+  },
+  "menu.cache.test.js: a menu asked without a langcode is kept by the language it resolves to": {
+    "to": "test/unit/menu-fetch.test.ts: keeps a menu asked without a langcode by the language it resolves to"
+  },
+  "menu.cache.test.js: a menu of menu_link_content entities is kept too": {
+    "to": "test/unit/menu-fetch.test.ts: reads its documents in the menu's own cache area, and past it for a fresh read"
+  },
+  "menu.cache.test.js: off without the cache option": {
+    "to": "test/unit/menu-fetch.test.ts: keeps nothing between requests when the cache option is not set"
+  },
+  "menu.cache.test.js: a signed-in request neither reads nor fills it": {
+    "to": "test/unit/menu-fetch.test.ts: keeps a signed-in read out of the cache"
+  },
+  "menu.cache.test.js: an interceptor that signs menu requests only keeps them out": {
+    "reason": "Removed: the client has no Axios instance, so no interceptor (.changeset/client-on-fetch.md). Credentials on one request keep it out: test/unit/client-content-cache.test.ts: keeps a credentialed client out: a token, a session cookie, Druxt's own token cookie, or credentials on the request."
+  },
+  "menu.cache.test.js: a failed fetch leaves an earlier menu in place": {
+    "reason": "Changed: a read that fails other than by a 403 or a 404 rejects, where 1.x's JSON:API Menu Items read gave no entities (.changeset/menu-class-and-store-gone.md; packages/menu/README.md, Coming from 1.x). test/unit/menu-fetch.test.ts: gives no links for a refused read, and rejects for one that fails. The earlier menu stays kept: test/unit/http-cache.test.ts: leaves the answer that is kept when the request fails before Drupal answers."
+  },
+  "menu.cache.test.js: a menu fetched before a clear is not kept after it": {
+    "to": "test/unit/http-cache.test.ts: a clear while a request is in flight keeps its answer out"
+  },
+  "menu.cache.test.js: a clear while the index is fetched does not fail the menu": {
+    "to": "test/unit/jsonapi-index.test.ts: hands an index fetched before clear() to its callers, and keeps it nowhere"
+  },
+  "menu.cache.test.js: a prefix that names the prototype adds nothing to every object": {
+    "reason": "Removed: the menu no longer writes its resource into the client's index, so a prefix is never an object key of the menu's. The client reads a prefix with hasOwnProperty: test/unit/jsonapi-index.test.ts: fetches the index for a prefix that every object has a member named after."
+  },
+  "menu.cache.test.js: a prefix of %s fails like any prefix Drupal lacks": {
+    "reason": "Removed: the menu no longer writes its resource into the client's index. A prefix Drupal lacks answers a 404, which reads as no links (test/unit/menu-fetch.test.ts: gives no links for a refused read, and rejects for one that fails)."
+  },
+  "menu.cache.test.js: a client without the cache area option still works": {
+    "to": "test/unit/menu-fetch.test.ts: reads its documents in the menu's own cache area, and past it for a fresh read"
+  },
+  "menu.test.js: get - getMenuLinkContent sets url from link.resolvable_uri": {
+    "to": "test/unit/menu-sources.test.ts: builds the same tree as the other sources for the links an editor added, which are all it can read"
+  },
+  "menu.test.js: get - getMenuLinkContent keeps <nolink> empty": {
+    "to": "test/unit/menu-sources.test.ts: turns the URI %s into %s under the es prefix"
+  },
+  "menu.test.js: get - getJsonApiMenuItems keeps the url Drupal generated": {
+    "to": "test/unit/menu-sources.test.ts: builds the same tree as the linkset, with the resource kept"
+  },
+  "menu.test.js: get - keeps valid items from incomplete collections (jsonApiMenuItems: %s)": {
+    "to": "test/unit/menu-sources.test.ts: reads the links of the pages that have them, from %s"
+  },
+  "utils/link.test.js: reads %s": {
+    "reason": "Removed: getMenuLinkUrl() is gone, and each source sets a link's url (packages/menu/README.md, Coming from 1.x; DRUXT_D12092 in packages/compat/src/removed.ts). Its rules hold in the parsers: test/unit/menu-sources.test.ts: turns the URI %s into %s under the es prefix, and test/unit/menu-sources.test.ts: takes an empty resolvable URI as Drupal's answer, whatever the link's own URI is."
+  }
+}

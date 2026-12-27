@@ -1,0 +1,1484 @@
+{
+  "$comment": "Test parity: each case of the 1.x package mapped to the 2.x test that covers it, or the reason it has none. test/unit/test-parity.test.ts checks the file.",
+  "baseline": {
+    "package": "druxt-views",
+    "version": "0.24.0",
+    "release": "2026-12-22",
+    "cases": 114
+  },
+  "cases": [
+    {
+      "file": "test/components/DruxtRouterView.test.js",
+      "name": "DruxtRouterView renders the view its route names",
+      "to": [
+        {
+          "file": "test/nuxt/views-router.test.ts",
+          "test": "renders the view a Drupal Views page route names"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "clearCache fetches the results again",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again after the Druxt store\\'s clearCache(), as a sign-out does, and keeps its rows meanwhile"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a server-rendered view fetches its results again after a flush",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again after a flush when it hydrated from a server render"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a view whose refetch Drupal refused fetches again on the next clear",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "drops its rows when Drupal refuses the read after a clear, and reads again at the next clear"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a server-rendered view Drupal refused fetches on the next clear",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again at the next clear after hydrating a view the server was refused"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again at the next clear, and renders the rows"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a flush of its language fetches the results again",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again after a flush of its own language, and not after a flush of another"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a flush of its query fetches the results again",
+      "to": [
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "empties one language of one display"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again after a flush of its own view, and not after a flush of another"
+        }
+      ],
+      "changed": "2.x has no flush of one query: `flushResults({ viewId?, displayId?, prefix? })` takes no `hash`, and a 1.x call that gives one empties that display's whole language. The README's section on coming from 1.x, the changeset views-on-nuxt-4.md and DRUXT_REMOVED (DRUXT_D12077) say so."
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a flush while the results load fetches them again",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again for a flush while its results load, and once more for a second flush"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a second clearCache while the results load again fetches them once more",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again for a flush while its results load, and once more for a second flush"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a flush while a fetch waits out its delay fetches again",
+      "removed": "Tested Nuxt 2's `fetchDelay`, which held a fetch open for 200ms after its results arrived. Nuxt 4's useAsyncData has no such hold, so there is no delay for a flush to fall into.",
+      "see": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again after the Druxt store\\'s clearCache(), as a sign-out does, and keeps its rows meanwhile"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a view that bypasses the cache fetches once per fetch",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "asks Drupal once for each read of a view that reads past the store, and once for two such views"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "two views that bypass the cache fetch once each",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "asks Drupal once for each read of a view that reads past the store, and once for two such views"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "shows the newer results another view of the same query stores when it reads past the store"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a flush after switching languages and back fetches again",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again under the language it is back in, after a switch to another and back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a row follows a stored change",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "keeps a rendered entity when the store gets copies with fewer fields after a cache clear"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a language switch fetches the results once",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "runs again when the language changes"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again under the language it is back in, after a switch to another and back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.store.integration.test.js",
+      "name": "a generated page opened at a page of the view shows that page",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "shows the page the URL names on a generated page, which carries the first page"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "featured_articles",
+      "changed": "The `header`, `attachments_before` and `attachments_after` slots are gone, as the changeset views-view-header-attachment-slots.md says, and the wrapper is handed `resources` where 1.x handed `results`. The rest is as on 1.x: the read, the rows in the display's view mode, the empty area's custom text, and the five wrapper names.",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads the view config and its results"
+        },
+        {
+          "file": "test/nuxt/views-rows.test.ts",
+          "test": "renders each row through a registered DruxtEntity, with the four props named"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "renders the area\\'s custom text in place of the rows, in a div of its own"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "gives a wrapper the custom text in the rows\\' slot, under its 1.x name"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "are the view\\'s, its uuid\\'s and the display\\'s, most specific first, as on 1.x"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "render a wrapper named for %s"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again when %s changes with no listener bound"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again when the arguments change, with the new contextual filter"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "a results request that fails leaves no resource, not false",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "renders its wrapper with no rows for a %s, and says so in development"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "fetch by uuid",
+      "to": [
+        {
+          "file": "test/nuxt/instances.test.ts",
+          "test": "renders the missing props, loading, error and quiet states as before"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads the view\\'s configuration by its uuid when it is given one"
+        }
+      ],
+      "changed": "2.x needs `viewId`: a view given its `uuid` alone, as 1.x allowed, does not render. The README's section on coming from 1.x, the changeset views-on-nuxt-4.md and DRUXT_REMOVED (DRUXT_D12076) say so. With a `viewId`, the view's configuration is read by the uuid."
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "getQuery",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "asks for query.fields of each of query.resourceTypes"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads the resource types from the display\\'s bundle filter with query.bundleFilter"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "limits nothing for query.fields alone, or for a bundle filter with query.bundleFilter off"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "v-model",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a form for the exposed filters, and reads the results again when it is submitted"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a button for each exposed sort, marks the one in use, and sorts by it"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a pager with the view\\'s labels, and pages forward and back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "the pager gets the route setting",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "links the pager to the next page with the rest of its state, and adds a history entry for it"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "leaves the URL alone for every view with druxt.views.route off"
+        }
+      ],
+      "changed": "The pager is a plain component with no `route` prop. DruxtView gives it `pageUrl` where the page is kept in the URL, and 'each is a link to that page … Elsewhere each is a button' (packages/views/README.md, 'Default controls')."
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "the sorts get the route setting",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a button for each exposed sort, marks the one in use, and sorts by it"
+        }
+      ],
+      "changed": "DruxtViewSorts has no `route` prop and renders no links: it 'is a list with one button for each exposed sort' (packages/views/README.md, 'Default controls'), and DruxtView writes the sort to the URL itself."
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "error - missing required props",
+      "to": [
+        {
+          "file": "test/nuxt/instances.test.ts",
+          "test": "renders the missing props, loading, error and quiet states as before"
+        }
+      ],
+      "changed": "`viewId` is a required prop in 2.x (the README's props table), and core renders 'Missing required props' for it in development. 1.x asked for either `uuid` or `viewId`, and said so in a DruxtDebug."
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "a fetch whose language changed while it ran leaves the view and results alone",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "shows the new language\\'s data when the language changes during a read, whichever read ends last"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "keeps the newer rows when the read before them answers later"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "what a view owns of the URL query - filterKeys",
+      "to": [
+        {
+          "file": "test/unit/views-exposed.test.ts",
+          "test": "lists each exposed filter\\'s identifier, with its exposed operator\\'s and its group\\'s"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "are sent to Drupal with the filter\\'s own value"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "what a view owns of the URL query - pagerId",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "asks for a page in the place of its pager\\'s ID"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "passes the display\\'s pager to its wrapper, so a wrapper can read count"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "what a view owns of the URL query - fromRoute",
+      "to": [
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "reads the view\\'s own filters, and leaves another view\\'s and the page\\'s other keys"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "reads a sort the display exposes, and no other"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "reads its page from its pager\\'s place in page"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "says which of its filters the URL holds, an empty one included, which clears it"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "reads the parts and the values from the keys under the filter\\'s own"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "what a view owns of the URL query - an empty URL filter clears a value a parent binds",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "leaves the URL to a parent that binds one of its models"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "says which of its filters the URL holds, an empty one included, which clears it"
+        }
+      ],
+      "changed": "A parent that binds or passes `filters`, `sort` or `page` 'keeps that state itself. The view then leaves the URL alone' (packages/views/README.md, 'The URL'), where a 1.x view bound with `v-model` still read and wrote the URL. So no URL value clears a parent's filter. `viewRouteState()` still returns `held`, which nothing reads."
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "what a view owns of the URL query - getQuery",
+      "to": [
+        {
+          "file": "test/unit/views-query.test.ts",
+          "test": "sends the page in its pager\\'s place when the pager\\'s ID is not 0"
+        },
+        {
+          "file": "test/unit/views-query.test.ts",
+          "test": "leaves an empty exposed filter value out"
+        },
+        {
+          "file": "test/unit/views-query.test.ts",
+          "test": "sends the exposed sort as views-sort[sort_by]"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "sends Drupal only the filters the display exposes"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "sends Drupal only a sort the display exposes"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "what a view owns of the URL query - updateRoute - the page goes in the pager's place",
+      "to": [
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "writes its page in its pager\\'s place, and keeps the other pagers\\' pages"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "what a view owns of the URL query - updateRoute - a view with no pager leaves the page alone",
+      "to": [
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "leaves page alone for a display with no pager"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "what a view owns of the URL query - updateRoute - only the view's own filters are written",
+      "to": [
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "writes the view\\'s keys, and keeps the rest of the query as it is"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "removes a value back at its default"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtView.test.js",
+      "name": "what a view owns of the URL query - updateRoute - a sort the view exposes, and no other",
+      "to": [
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "writes the view\\'s keys, and keeps the rest of the query as it is"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "removes a value back at its default"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "leaves a sort that is not the view\\'s own"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilter.test.js",
+      "name": "Component",
+      "removed": "DruxtViewsFilter, the wrapper-resolving module for one exposed filter, is gone. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'. DruxtViewFilters renders one text input per filter, and compat keeps DruxtViewsFilterMixin.",
+      "see": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a form for the exposed filters, and reads the results again when it is submitted"
+        },
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "the views filter, pager and sorts mixins: value in, input and update:modelValue out"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "renders recipes page_1 with no filter, from one request",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "renders recipes page_1 with no filter, from one request"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "auto apply, with the default DruxtWrapper - one request per filter change",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "sends one request per filter change"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "sends one request when it is submitted"
+        }
+      ],
+      "changed": "1.x applied a filter as its wrapper emitted `input`. The 2.x default, DruxtViewFilters, 'sends the values when it is submitted' (packages/views/README.md, 'Default controls'); a page's own control bound with `v-model:filters` still applies on each change."
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "auto apply, with the default DruxtWrapper - through a select",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "sends one request per filter change"
+        }
+      ],
+      "changed": "A per-filter wrapper such as DruxtViewsFilterFieldDifficultyValue is no longer resolved. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'. A select of the page's own binds `v-model:filters` on DruxtView."
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "auto apply, with the default DruxtWrapper - back to any",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "goes back to any"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "manual apply, with a DruxtViewsFiltersBasic wrapper - no request until Apply",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "sends no request until it is submitted"
+        }
+      ],
+      "changed": "A DruxtViewsFiltersBasic wrapper is no longer resolved. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'. The default form itself now waits: it 'sends the values when it is submitted'."
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "manual apply, with a DruxtViewsFiltersBasic wrapper - Apply sends one request",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "sends one request when it is submitted"
+        }
+      ],
+      "changed": "A DruxtViewsFiltersBasic wrapper is no longer resolved. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'. The default form's own submit sends the one request."
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "filters from the URL - the first request carries the filter, and the parent sees no input",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "opens with the filter and the page the URL holds, in one request"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "sends the filter in the first request, and the page hears no change"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "filters from the URL - clearing the URL sends one request with no filter",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "sends one request with no filter when the URL is cleared"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "follows the URL when it changes, as the back button changes it"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "is reset by a URL that is cleared after the view wrote it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "a filter change on page 2 returns to the first page",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "returns to the first page for a filter change on page 2, with one request"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "returns to the first page when the page\\'s own control changes the filter on page 2"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - a filter change on page 2 drops the page from the URL, and writes the filter",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "follows a filter change: the filter it holds changes, and the page goes"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "writes a filter to the URL as it changes, keeps the rest of the query, and adds no history entry"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "removes a value back at its default"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - a URL cleared after the view wrote it still resets the view",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "is reset by a URL that is cleared after the view wrote it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - a link that changes only the hash keeps the filter",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "keeps the filter when a link changes only the hash"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "keeps the hash of the URL in what it writes, and in its pager\\'s links"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - a filter the URL holds follows the filter, and the page goes",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "follows a filter change: the filter it holds changes, and the page goes"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "writes a filter to the URL as it changes, keeps the rest of the query, and adds no history entry"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - back to any drops the filter from the URL",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "removes a value back at its default from the URL"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "drops the filter when the form goes back to any"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - the page the URL holds follows the pager",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "links the pager to the next page with the rest of its state, and adds a history entry for it"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "follows the pager"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "removes a value back at its default"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - a filter the URL did not hold is added, and the rest of the query kept",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "writes a filter to the URL as it changes, keeps the rest of the query, and adds no history entry"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - opening the view writes nothing, with or without a query",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "writes nothing to the URL as it opens, with %s"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - a URL another link changes is read, not rewritten",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "reads a URL another link changes, and does not rewrite it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - the page is added as the pager moves, and removed on the first page",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "links the pager to the next page with the rest of its state, and adds a history entry for it"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "follows the pager"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "removes a value back at its default"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - a filter change after paging writes the filter and drops the page",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "follows a filter change: the filter it holds changes, and the page goes"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "sends one request when a submitted filter also takes the view back from a later page"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - the written URL opens the same results",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "opens with the filter and the page the URL holds, in one request"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "writes what viewRouteState() reads back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - a sort the view does not expose is not added",
+      "to": [
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "adds no sort the view does not expose, and leaves the one the URL has"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - with the route setting off - in the view's settings, the URL is left alone",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "opens with the URL\\'s values and then leaves the URL alone, with the route setting off"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - with the route setting off - a URL emptied elsewhere keeps the view's own values",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "opens with the URL\\'s values and then leaves the URL alone, with the route setting off"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - with the route setting off - in the Nuxt config, the URL is left alone",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "leaves the URL alone for every view with druxt.views.route off"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "the URL - with the route setting off - a view's own setting wins over the Nuxt config",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "writes the URL for a view with the route setting on, where druxt.views.route is off"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "two views on one page - a filter one changes reaches the other",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "keeps two views with the same filter in step, through the URL"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "two views on one page - a view with the route setting off keeps its own values",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "opens with the URL\\'s values and then leaves the URL alone, with the route setting off"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "two views on one page - two writes in flight at once keep each other's keys",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "keeps the keys another view wrote in a write that is still held"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "a display change takes what the new display owns of the URL",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "on a change of its display, %s"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "a URL that changes while results load is fetched for, and its results shown",
+      "to": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "keeps the newer rows when the read before them answers later"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "a change made after the results arrive, while Nuxt still holds the fetch, is fetched for",
+      "removed": "Tested Nuxt 2's `fetchDelay`, which held a fetch open after its results arrived, so a change in that time joined it. Nuxt 4's useAsyncData has no such hold: each change of an input starts a read.",
+      "see": [
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again when %s changes with no listener bound"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "keeps the newer rows when the read before them answers later"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "clearing a filter while its URL write is pending leaves the URL clear",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "writes a cleared filter over the write still held, and leaves the URL clear"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "a write that a committed navigation overtook leaves no query behind",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "starts its next write from the query another navigation committed meanwhile"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "follows a navigation that commits in place of its own write"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "a view leaves the keys it does not own",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "sends Drupal only the filters the display exposes"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "reads the view\\'s own filters, and leaves another view\\'s and the page\\'s other keys"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "reads a sort the display exposes, and no other"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "writes the view\\'s keys, and keeps the rest of the query as it is"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "leaves a sort that is not the view\\'s own"
+        },
+        {
+          "file": "test/standalone/views.test.ts",
+          "test": "renders a view on the server when the URL holds %s"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "hydrates beside another view\\'s filter in the URL, with no results request and the URL as it was"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "a parent changing the page alone keeps the filter and the page",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "keeps the filter and the page when the page alone changes"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "a parent binding DruxtViewsFilters with v-model",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "shows a value its parent sets, and does not send it back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "opening a view - a page the URL spells with trailing first pages is not rewritten",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "opens at a page the URL spells with a trailing first page, and does not rewrite it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "opening a view - a filter a parent binds is kept when the URL has none",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "leaves the URL to a parent that binds one of its models"
+        },
+        {
+          "file": "test/nuxt/views.test.ts",
+          "test": "reads again when %s changes with a listener bound"
+        }
+      ],
+      "changed": "A parent that binds or passes `filters`, `sort` or `page` 'keeps that state itself. The view then leaves the URL alone' (packages/views/README.md, 'The URL'), where a 1.x view bound with `v-model` still read and wrote the URL."
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "opening a view - a filter a parent binds stays through URL changes that never held it",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "leaves the URL to a parent that binds one of its models"
+        }
+      ],
+      "changed": "A parent that binds or passes `filters`, `sort` or `page` 'keeps that state itself. The view then leaves the URL alone' (packages/views/README.md, 'The URL'), where a 1.x view bound with `v-model` still read and wrote the URL. So the page such a view shows no longer follows the URL either."
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "opening a view - a filter a parent binds stays through a display change",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "leaves the URL to a parent that binds one of its models"
+        }
+      ],
+      "changed": "A parent that binds or passes `filters`, `sort` or `page` 'keeps that state itself. The view then leaves the URL alone' (packages/views/README.md, 'The URL'), where a 1.x view bound with `v-model` still read and wrote the URL. So a display change keeps the parent's filter, and reads no page from the URL."
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "opening a view - with the route setting off, a display change opens at its own page in the URL",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "on a change of its display, %s"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "opening a view - a filter the URL drops while the view loads is not kept",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "does not keep a filter the URL drops while the view loads"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.integration.test.js",
+      "name": "opening a view - with the route setting off, a parent's change during the first request leaves the URL alone",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "leaves the URL to a parent that binds one of its models"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "opens with the URL\\'s values and then leaves the URL alone, with the route setting off"
+        }
+      ],
+      "changed": "A parent that binds or passes `filters`, `sort` or `page` 'keeps that state itself. The view then leaves the URL alone' (packages/views/README.md, 'The URL'), where a 1.x view bound with `v-model` still read and wrote the URL. The `route` setting is read from the `settings` prop before any read, so no first request has to publish it."
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.test.js",
+      "name": "Component",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a form for the exposed filters, and reads the results again when it is submitted"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "clears a filter when its input is emptied"
+        }
+      ],
+      "changed": "DruxtViewsFilters resolved a wrapper and gave it a slot per filter. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'. DruxtViewFilters is one form, with a text input per exposed filter, that emits the values on submit."
+    },
+    {
+      "file": "test/components/DruxtViewsFilters.test.js",
+      "name": "v-model",
+      "to": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "shows a value its parent sets, and does not send it back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsPager.test.js",
+      "name": "Component",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a pager with the view\\'s labels, and pages forward and back"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders the pager as links when the view is given its pages\\' URLs, and still pages without a reload"
+        }
+      ],
+      "changed": "DruxtViewsPager resolved a wrapper and read the pages from `resource.links`. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'. DruxtViewPager takes `hasNext`, `labels` and `pageUrl`, and emits the page."
+    },
+    {
+      "file": "test/components/DruxtViewsPager.test.js",
+      "name": "a link leaves the page to the URL it opens",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders the pager as links when the view is given its pages\\' URLs, and still pages without a reload"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "links the pager to the next page with the rest of its state, and adds a history entry for it"
+        }
+      ],
+      "changed": "A 1.x pager link only navigated, and the view followed the URL. A 2.x pager link is a real `href` whose plain click changes the page in place: the README says the controls 'are links to their pages', and a click meant for the browser is left to it."
+    },
+    {
+      "file": "test/components/DruxtViewsPager.test.js",
+      "name": "a wrapper gets the route setting",
+      "removed": "The pager's wrapper, and the `route` prop it was handed, are gone. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'.",
+      "see": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "leaves the URL alone for every view with druxt.views.route off"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsPager.test.js",
+      "name": "a pager used alone takes its page from the URL its link opens",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a pager with the view\\'s labels, and pages forward and back"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "reads its page from its pager\\'s place in page"
+        }
+      ],
+      "changed": "DruxtViewPager used alone is a plain `v-model` control: it reads no URL. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'. DruxtView reads the page from its pager's place in `page` itself."
+    },
+    {
+      "file": "test/components/DruxtViewsPager.test.js",
+      "name": "a pager with the route setting off changes the page without navigating",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a pager with the view\\'s labels, and pages forward and back"
+        },
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "leaves the URL alone for every view with druxt.views.route off"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsPager.test.js",
+      "name": "a pager whose ID is not 0 reads and writes its own place in the page",
+      "to": [
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "reads its page from its pager\\'s place in page"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "writes its page in its pager\\'s place, and keeps the other pagers\\' pages"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsSorts.test.js",
+      "name": "Component",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a button for each exposed sort, marks the one in use, and sorts by it"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "labels the sorts with the label the display\\'s exposed form gives them"
+        }
+      ],
+      "changed": "DruxtViewsSorts resolved a wrapper and rendered a link per sort, under the display's label. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone', and that each sort is a button. DruxtViewSorts 'is a list with one button for each exposed sort' (packages/views/README.md), labelled with the display's label."
+    },
+    {
+      "file": "test/components/DruxtViewsSorts.test.js",
+      "name": "a wrapper gets the route setting",
+      "removed": "The sorts' wrapper, and the `route` prop it was handed, are gone. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'.",
+      "see": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a button for each exposed sort, marks the one in use, and sorts by it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtViewsSorts.test.js",
+      "name": "sorts used alone take the sort from the URL a link opens",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a button for each exposed sort, marks the one in use, and sorts by it"
+        },
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "reads a sort the display exposes, and no other"
+        }
+      ],
+      "changed": "DruxtViewSorts used alone is a plain `v-model` control: it reads no URL. 1.x's control wrappers are gone: the changeset views-view-renders-default-controls.md says the three controls 'are plain components, and 1.x's wrappers for each of them are gone'. DruxtView reads `sort` from the URL itself, when the display exposes that sort."
+    },
+    {
+      "file": "test/components/DruxtViewsSorts.test.js",
+      "name": "sorts with the route setting off change the sort without navigating",
+      "to": [
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "renders a button for each exposed sort, marks the one in use, and sorts by it"
+        },
+        {
+          "file": "test/nuxt/views-controls.test.ts",
+          "test": "writes a new sort to the URL of a page the view is placed on, and adds a history entry for it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/blocks/DruxtBlockViewsBlock.test.js",
+      "name": "default",
+      "to": [
+        {
+          "file": "test/nuxt/block-plugins.test.ts",
+          "test": "renders the Views block\\'s view and display from the plugin id"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/filter.test.js",
+      "name": "DruxtViewsFilterMixin",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "the views filter, pager and sorts mixins: value in, input and update:modelValue out"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/filter.test.js",
+      "name": "DruxtViewsFilterMixin - an empty string value stays an empty string",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "the views filter, pager and sorts mixins: value in, input and update:modelValue out"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/filters.test.js",
+      "name": "DruxtViewsFiltersMixin",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "DruxtViewsFiltersMixin: the model changes with no input, and the wrapper emits its own"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/pager.test.js",
+      "name": "DruxtViewsPagerMixin",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "the views filter, pager and sorts mixins: value in, input and update:modelValue out"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/sorts.test.js",
+      "name": "DruxtViewsSortsMixin",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "the views filter, pager and sorts mixins: value in, input and update:modelValue out"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/view.test.js",
+      "name": "DruxtViewsViewMixin",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "DruxtViewsViewMixin: the results, the display and the model, and a page change reaches the module"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Nuxt module",
+      "to": [
+        {
+          "file": "test/unit/views-module.test.ts",
+          "test": "adds no route with no pages"
+        },
+        {
+          "file": "test/nuxt/views-rows.test.ts",
+          "test": "renders nothing, and warns nothing, when DruxtEntity is not registered"
+        }
+      ],
+      "changed": "1.x installed druxt, druxt-entity and druxt-schema. 2.x 'installs `@druxt/core` itself', and of `@druxt/entity` the README says 'This package does not depend on it or import it': without it, an entity row's default output is empty."
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "Components register synchronously",
+      "to": [
+        {
+          "file": "test/unit/views-module.test.ts",
+          "test": "registers DruxtView and DruxtRouterView globally and sync, and the default controls by name"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "the router query string - leaves brackets readable",
+      "removed": "Tested the `router.stringifyQuery` the 1.x module set for Vue Router 3, which encoded `[` and `]`. Nuxt 4 runs Vue Router 4, which writes `?filter[difficulty]=easy&page=0,1` itself, so 2.x sets no query writer.",
+      "see": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "links the pager to the next page with the rest of its state, and adds a history entry for it"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "the router query string - keeps a site's own",
+      "removed": "Tested the `router.stringifyQuery` the 1.x module set for Vue Router 3, which encoded `[` and `]`. Nuxt 4 runs Vue Router 4, which writes `?filter[difficulty]=easy&page=0,1` itself, so 2.x sets no query writer. A site's own Vue Router 3 `stringifyQuery` has no counterpart to keep."
+    },
+    {
+      "file": "test/nuxt/index.test.js",
+      "name": "the router query string - is left alone with the route setting off",
+      "removed": "Tested the `router.stringifyQuery` the 1.x module set for Vue Router 3, which encoded `[` and `]`. Nuxt 4 runs Vue Router 4, which writes `?filter[difficulty]=easy&page=0,1` itself, so 2.x sets no query writer. So `druxt.views.route: false` has no query writer to leave unset."
+    },
+    {
+      "file": "test/nuxt/storybook.test.js",
+      "name": "Nuxt Storybook",
+      "removed": "2.x has no Storybook integration: the changeset views-storybook-gone.md says 'the Storybook integration is gone', packages/views/README.md has a Storybook section that says the same, and DRUXT_REMOVED lists it (DRUXT_D12073)."
+    },
+    {
+      "file": "test/nuxt/stringifyQuery.test.js",
+      "name": "encodes %j as Vue Router 3 does",
+      "rows": 7,
+      "removed": "Tested the `router.stringifyQuery` the 1.x module set for Vue Router 3, which encoded `[` and `]`. Nuxt 4 runs Vue Router 4, which writes `?filter[difficulty]=easy&page=0,1` itself, so 2.x sets no query writer. The seven rows compared it with Vue Router 3's own encoding."
+    },
+    {
+      "file": "test/nuxt/stringifyQuery.test.js",
+      "name": "leaves brackets readable, as Vue Router 4 does",
+      "removed": "Tested the `router.stringifyQuery` the 1.x module set for Vue Router 3, which encoded `[` and `]`. Nuxt 4 runs Vue Router 4, which writes `?filter[difficulty]=easy&page=0,1` itself, so 2.x sets no query writer.",
+      "see": [
+        {
+          "file": "test/nuxt/views-recorded-filters.test.ts",
+          "test": "links the pager to the next page with the rest of its state, and adds a history entry for it"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/stringifyQuery.test.js",
+      "name": "a query Vue Router reads back is the same query",
+      "removed": "Tested the `router.stringifyQuery` the 1.x module set for Vue Router 3, which encoded `[` and `]`. Nuxt 4 runs Vue Router 4, which writes `?filter[difficulty]=easy&page=0,1` itself, so 2.x sets no query writer. What a view writes and reads back is asserted on its own helpers.",
+      "see": [
+        {
+          "file": "test/unit/views-pages.test.ts",
+          "test": "writes what viewRouteState() reads back"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxt/stringifyQuery.test.js",
+      "name": "no query at all",
+      "removed": "Tested the `router.stringifyQuery` the 1.x module set for Vue Router 3, which encoded `[` and `]`. Nuxt 4 runs Vue Router 4, which writes `?filter[difficulty]=easy&page=0,1` itself, so 2.x sets no query writer. The function's answer for no query went with it."
+    },
+    {
+      "file": "test/stores/views.test.js",
+      "name": "init",
+      "removed": "Tested the Vuex plugin's guard for a missing Vuex store. The 2.x store is the Pinia store `useDruxtViewsStore()` (packages/views/README.md, 'The store'), which has no Vuex store to be missing.",
+      "see": [
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "starts empty"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/views.test.js",
+      "name": "addResults",
+      "removed": "The `addResults` mutation is gone: DRUXT_REMOVED (packages/compat/src/removed.ts, DRUXT_D12025) lists `druxt/views/addResults` and says 'the views store fills results on `getResults()`; there is nothing to add'. The compat `$store` refuses the call with that sentence.",
+      "see": [
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "reads a view from Drupal and stores it"
+        },
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "flushes with flushResults, and refuses addResults by its 1.x name"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/views.test.js",
+      "name": "flushResults",
+      "to": [
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "empties everything when it names nothing"
+        },
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "empties one view, leaving the others"
+        },
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "empties one display of one view"
+        },
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "empties one language of one display"
+        },
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "flushes with flushResults, and refuses addResults by its 1.x name"
+        },
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "reads the state by view, display, language and query, each with Drupal\\'s document"
+        }
+      ],
+      "changed": "2.x flushes everything, a view, a display or a display's language: `flushResults({ viewId?, displayId?, prefix? })`. The flush of one query by its `hash` is gone (DRUXT_REMOVED, DRUXT_D12077), and the state is one flat record keyed `view:display:prefix:hash`. The compat `$store` keeps the 1.x call and the nested state under `druxt/views`."
+    },
+    {
+      "file": "test/stores/views.test.js",
+      "name": "getResults - a flushed query is fetched again",
+      "to": [
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "starts a request of its own for a bypass, and for a read after a flush"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/views.test.js",
+      "name": "getResults - a flush during the request drops the results",
+      "to": [
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "drops a response that arrives after a flush, rather than storing it stale"
+        },
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "starts a request of its own for a bypass, and for a read after a flush"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/views.test.js",
+      "name": "getResults",
+      "to": [
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "reads a view from Drupal and stores it"
+        },
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "answers a second read from the store without asking Drupal again"
+        },
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "reads past the store when told to bypass it"
+        },
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "hands a bypass to the client, so the server process cache is skipped too"
+        },
+        {
+          "file": "test/unit/views-store.test.ts",
+          "test": "answers the stored results when a read past the store fails, and nothing when the store has none"
+        },
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "answers getResults with Drupal\\'s document, and false for a request that fails"
+        }
+      ]
+    }
+  ]
+}
