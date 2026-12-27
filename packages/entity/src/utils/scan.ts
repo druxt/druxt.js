@@ -37,6 +37,10 @@ const BINDING = new RegExp(/\b(?:const|let|var)\s*\{([^}]*)\}/.source + BOUND.so
 // The composable's result bound to one name, as in `const ctx = useDruxtEntity(props)`.
 const RESULT = new RegExp(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)/.source + BOUND.source, 'g')
 
+// The component's props bound to one name: `const p = defineProps(druxtEntityProps)`, with or without
+// `withDefaults()`, and the first argument of `setup()`.
+const PROPS = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]*)?=\s*(?:withDefaults\s*\(\s*)?defineProps\b|\bsetup\s*(?::\s*(?:async\s*)?(?:function\s*)?)?\(\s*([A-Za-z_$][\w$]*)\s*[,:)]/g
+
 // `related` or `loadRelated` as a name of its own, in any use but a call with a quoted name. The quoted name is the
 // whole argument: `related('field_' + kind)` is no such call.
 const HELPER = /(?<![\w$])(?<!(?<!\.)\.)(?:related|loadRelated)\b(?!\(\s*['"`]\w+['"`]\s*[,)])/g
@@ -215,7 +219,8 @@ const codeOf = (source: string): string => {
  *
  * A wrapper yields a field list only when every mention of its entity is a direct field read.
  *
- * - A mention is `entity`, `props.entity`, `model`, `attributes`, `relationships` or `$props`.
+ * - A mention is `entity`, `props.entity`, `model`, `attributes`, `relationships` or `$props`. The props can have
+ *   another name, by `const p = defineProps(…)` or `setup(p)`.
  * - A direct field read is one such as `entity.attributes.field_x`, `entity.value?.attributes?.field_x` or
  *   `relationships.field_x`.
  *
@@ -289,6 +294,10 @@ export function scanWrapperFields(source: string): DruxtWrapperFields {
     const other = new RegExp(`${result}(?<!\\b(?:const|let|var)\\s+${own})(?![\\w$])(?!\\??\\.(?:fields|schema|langcode|classes|headings)\\b|\\??\\.(?:related|loadRelated)\\()`)
     if (other.test(source)) return '*'
   }
+  // Props bound to a name such as `p` are read as `props` is, so `p.entity` is a mention of the entity.
+  for (const name of new Set([...source.matchAll(PROPS)].map((match) => (match[1] ?? match[2])!))) {
+    if (name !== 'props') source = source.replace(new RegExp(`(?<![\\w$])(?<!(?<!\\.)\\.)${name.replaceAll('$', '\\$')}(?=\\??\\.entity\\b)`, 'g'), 'props')
+  }
   // A relationship read by a computed name could be any field. So could one read by a name with a quoted part.
   if (/\b(?:loadRelated|related)\(\s*(?!['"`]\w+['"`]\s*[,)])/.test(source)) return '*'
   // The spans every mention must fall in: the direct reads, and the composable's plain bindings.
@@ -300,7 +309,7 @@ export function scanWrapperFields(source: string): DruxtWrapperFields {
   }
   // Whether a binding gives the wrapper `related` or `loadRelated` under its own name.
   let helpers = false
-  // The result's own name is gone from its reads, so the code is read again: an index in it is one in the source.
+  // The result's own name is gone from its reads, and the props have one name, so the code is read again: an index in it is one in the source.
   code = codeOf(source)
   // A binding that a comment holds is followed as the code's own are, so a mention inside it is still accounted for.
   for (const match of [...source.matchAll(BINDING), ...code.matchAll(BINDING)]) {
@@ -326,15 +335,14 @@ export function scanWrapperFields(source: string): DruxtWrapperFields {
     [/<DruxtField\b[^>]*\sfield=["']([a-z_]\w*)["']/gi, (name) => name],
     // A slot named by a field, `#field_tags` or `v-slot:field-tags`.
     [/(?:#|v-slot:)(field[_-][\w-]+)/g, (name) => name.replaceAll('-', '_')],
-    // `fields.name`, `fields.value.name`, as a useDruxtEntity() destructure reads it.
-    [/\bfields(?:\.value)?\??\.([a-z_]\w*)/gi, (name) => name],
+    // `fields.name`, `fields.value.name`, as a useDruxtEntity() destructure reads it. A bare `fields.value` is the
+    // computed ref's own property, and names no field.
+    [/\bfields(?:\.value\??\.|\??\.(?!value\b))([a-z_]\w*)/gi, (name) => name],
     // `related('name')` and `loadRelated('name')`.
     [/\b(?:loadRelated|related)\(\s*['"`]([a-z_]\w*)['"`]/gi, (name) => name],
   ]
   for (const [pattern, map] of named) {
     for (const match of source.matchAll(pattern)) fields.add(map(match[1]!))
   }
-  // `fields.value` is the computed ref's own property, not a field.
-  fields.delete('value')
   return [...fields].sort()
 }

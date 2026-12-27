@@ -457,6 +457,38 @@ describe('the schema template, on a site with languages', () => {
     }
   })
 
+  // The client takes a value that is a langcode for that language, so a build that names a language by its prefix can
+  // read another one.
+  it('builds a language under its own prefix when that prefix is another language\'s langcode', async () => {
+    const at = `${root}/swapped`
+    const types = ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config', 'configurable_language--configurable_language']
+    const content = { field_tags: { type: 'entity_reference_label', label: 'above', weight: 0, settings: {} } }
+    const article = { data: [{ ...display('node', 'article', 'default'), attributes: { ...display('node', 'article', 'default').attributes, content } }] }
+    // English is served under /english, and French under /en.
+    const labels: Record<string, string> = { '/english': 'Tags', '/en': 'French tags' }
+    const { fetch } = drupal({
+      [`GET ${at}/jsonapi`]: () => json(index(at, types), 200, { 'Content-Language': 'en' }),
+      [`GET ${at}/jsonapi/configurable_language/configurable_language`]: () => json({ data: ['en', 'fr'].map((langcode) => ({ type: 'configurable_language--configurable_language', id: langcode, attributes: { drupal_internal__id: langcode } })) }),
+      ...Object.fromEntries(Object.entries(labels).flatMap(([prefix, label]) => [
+        [`GET ${at}${prefix}/jsonapi`, () => json(index(`${at}${prefix}`, types), 200, { 'Content-Language': prefix === '/en' ? 'fr' : 'en' })],
+        [`GET ${at}${prefix}/jsonapi/entity_view_display/entity_view_display`, () => json(article)],
+        [`GET ${at}${prefix}/jsonapi/field_config/field_config`, () => json({ data: [{ type: 'field_config--field_config', id: 'f1', attributes: { field_name: 'field_tags', label, settings: {} } }] })],
+      ])),
+    })
+    const swapped = await load({ baseUrl: `${BASE_URL}${at}`, prefixes: { en: 'english', fr: 'en' }, defaultLangcode: 'en' })
+    try {
+      vi.stubGlobal('fetch', fetch)
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const contents = await compileOn(swapped)
+      expect(contents).toContain(`export const localized = {\n  "en": {\n    "node--article--default--view": () => import("./schemas/en/node--article--default--view.json")`)
+      const read = async (file: string) => JSON.parse(await readFile(join(swapped.options.buildDir, 'druxt', file), 'utf8'))
+      expect((await read('schemas/node--article--default--view.json')).fields[0].label.text).toBe('Tags')
+      expect((await read('schemas/en/node--article--default--view.json')).fields[0].label.text).toBe('French tags')
+    } finally {
+      await swapped.close()
+    }
+  })
+
   // A site with one language, or a default language served with no prefix, reads as it always has: unprefixed.
   it('reads a site whose default language has no prefix with the same requests as before, all unprefixed', async () => {
     const at = `${root}/no-prefix`

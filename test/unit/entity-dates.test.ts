@@ -1,6 +1,6 @@
 // cspell:ignore octubre días hace Adak Kiritimati Kolkata AEDT (Spanish test content, and time zone names)
 import { describe, expect, it } from 'vitest'
-import { formatInterval, formatNamedDate, formatPhpDate, HTML_DATE_FORMATS, parseDate, timeAgo } from '../../packages/entity/src/runtime/date-output'
+import { dateOutput, formatInterval, formatNamedDate, formatPhpDate, HTML_DATE_FORMATS, parseDate, timeAgo } from '../../packages/entity/src/runtime/date-output'
 
 // A Monday: 11:48:44 in Sydney (UTC+11 in October), and 17:48:44 on the Sunday before in Los Angeles (UTC-7).
 const date = new Date('2021-10-25T00:48:44Z')
@@ -112,6 +112,13 @@ describe('formatPhpDate()', () => {
     expect(formatPhpDate(new Date('0004-02-29T12:00:00Z'), 'Y-m-d D t L z')).toBe('0004-02-29 Sun 29 1 59')
   })
 
+  // PHP's own output for each. The year before 1 is 0, and the ones before it are negative.
+  it('formats a year before 1 as PHP counts it', () => {
+    const pattern = 'Y|y|o|W|c|r|D|z|L'
+    expect(formatPhpDate(new Date('0000-01-01T00:00:00Z'), pattern)).toBe('0000|00|-1|52|0000-01-01T00:00:00+00:00|Sat, 01 Jan 0000 00:00:00 +0000|Sat|0|1')
+    expect(formatPhpDate(new Date('-000043-03-15T10:20:30Z'), pattern)).toBe('-0043|-43|-43|11|-043-03-15T10:20:30+00:00|Fri, 15 Mar -043 10:20:30 +0000|Fri|73|0')
+  })
+
   // T is the offset where Intl's English has no abbreviation, as for Sydney above: PHP's own names (AEDT, IST) are not in Intl.
   it('writes a half-hour offset', () => {
     expect(formatPhpDate(date, 'H:i P O T', { timeZone: 'Asia/Kolkata' })).toBe('06:18 +05:30 +0530 +0530')
@@ -165,6 +172,12 @@ describe('parseDate()', () => {
     expect(parseDate('2021-10-25T00:48:44').date?.toISOString()).toBe('2021-10-25T00:48:44.000Z')
     expect(parseDate(1635122924).date?.toISOString()).toBe('2021-10-25T00:48:44.000Z')
     expect(parseDate('not a date')).toEqual({ date: undefined, dateOnly: false, raw: 'not a date' })
+  })
+})
+
+describe('dateOutput()', () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, 1e15])('writes %s, a number that is no date, as it is', (value) => {
+    expect(dateOutput(value, { schema: { type: 'timestamp', settings: {} } as never, settings: {} })).toEqual({ datetime: String(value), text: String(value) })
   })
 })
 

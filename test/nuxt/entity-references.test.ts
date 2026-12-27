@@ -508,6 +508,23 @@ describe('denied and missing references', () => {
     expect(wrapper.find('.druxt-field__item--field-media-image').exists()).toBe(false)
   })
 
+  // The parent holds the entity, so a later read changes nothing of it but what Drupal denied.
+  it('leaves out a target that a later read finds denied, for an entity the parent gave', async () => {
+    SCHEMAS['node--recipe--teaser--view'] = display('node--recipe', 'teaser', [{ ...tags, label: { text: 'Tags', position: 'above' } } as SchemaField])
+    const entity = { ...recipe, relationships: { field_tags: { data: [{ type: 'taxonomy_term--tags', id: TAG }, { type: 'taxonomy_term--tags', id: OTHER_TAG }] } } }
+    fake(entity, [])
+    const store = useDruxtStore()
+    for (const data of RESOURCES.filter((item) => item.type === 'taxonomy_term--tags')) store.addResource({ resource: { data } as never })
+    store.addResource({ resource: { data: entity } as never })
+    const wrapper = await mountSuspended(Entity, { props: { type: 'node--recipe', modelValue: entity, mode: 'teaser' } })
+    await settle(() => expect(wrapper.findAll('ul > li')).toHaveLength(2))
+    // The entity renders again with the same inputs.
+    await wrapper.setProps({ 'data-again': 'yes' } as never)
+    await settle()
+    store.addResource({ resource: { data: entity, meta: { omitted: { links: { item: { href: `${BASE_URL}/jsonapi/taxonomy_term/tags/${OTHER_TAG}` } } } } } as never })
+    await settle(() => expect(wrapper.findAll('ul > li')).toHaveLength(1))
+  })
+
   it('renders one list item of three when one target is denied and one is missing', async () => {
     SCHEMAS['node--recipe--teaser--view'] = display('node--recipe', 'teaser', [{ ...tags, label: { text: 'Tags', position: 'above' } } as SchemaField])
     fake({ ...recipe, relationships: { field_tags: { data: [{ type: 'taxonomy_term--tags', id: DENIED }, { type: 'taxonomy_term--tags', id: TAG }, { type: 'taxonomy_term--tags', id: 'missing' }] } } }, [{ type: 'taxonomy_term--tags', id: DENIED }])

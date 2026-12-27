@@ -684,6 +684,38 @@ describe('form widget defaults', () => {
       await settle(() => expect(moderation(wrapper, 0)).toEqual(['Published', 'Draft', 'Archived']))
     })
 
+    it('lists the other bundle\'s candidates when a form\'s type changes under a field of the same id', async () => {
+      const entity = ref({ type: 'node--recipe', uuid: RECIPE })
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(DruxtEntityFormComponent as Component, entity.value)]) }))
+      const labels = () => widget(wrapper, 'field_category').findAll('label').map((label) => label.text())
+      await settle(() => expect(labels()).toEqual(['N/A', 'Desserts', 'Main courses']))
+      entity.value = { type: 'node--article', uuid: ARTICLE }
+      await settle(() => expect(labels()).toEqual(['N/A', 'Pastry', 'Egg']))
+    })
+
+    it('lists a select\'s candidates again when its targets change, and drops an answer for the targets before', async () => {
+      const terms = (type: string, name: string) => json({ data: [term(`taxonomy_term--${type}`, `c0c0c0c0-0000-4000-8000-0000000000${type.length}`, name)] })
+      let release: ((response: Response) => void) | undefined
+      site({
+        'GET /jsonapi/taxonomy_term/cuisine': () => new Promise<Response>((resolve) => { release = resolve }),
+        'GET /jsonapi/taxonomy_term/recipe_category': () => terms('recipe_category', 'Desserts'),
+      })
+      const select = (bundle: string) => ({ ...field('field_cuisine', 'options_select', {}, reference('taxonomy_term', [bundle])), config: recipeForm.config })
+      const schema = ref(select('cuisine'))
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(DruxtFieldComponent as Component, { schema: schema.value, relationship: true, modelValue: { data: null } })]) }))
+      const options = () => wrapper.findAll('option').map((option) => option.text())
+      await settle(() => expect(wrapper.find('select').exists()).toBe(true))
+      await wrapper.find('select').trigger('focus')
+      await settle(() => expect(release).toBeDefined())
+      schema.value = select('recipe_category')
+      await settle()
+      await wrapper.find('select').trigger('focus')
+      await settle(() => expect(options()).toEqual(['- None -', 'Desserts']))
+      release!(terms('cuisine', 'French'))
+      await settle()
+      expect(options()).toEqual(['- None -', 'Desserts'])
+    })
+
     it('gives two bundles\' fields of one id their own candidates', async () => {
       const wrapper = await mountSuspended(defineComponent({
         setup: () => () => h('main', [h(DruxtEntityFormComponent as Component, { type: 'node--recipe', uuid: RECIPE }), h(DruxtEntityFormComponent as Component, { type: 'node--article', uuid: ARTICLE })]),

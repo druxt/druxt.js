@@ -84,4 +84,18 @@ describe('writtenResource()', () => {
       expect(stale(key('https://drupal.test/jsonapi/node/views')), written).toBe(false)
     }
   })
+
+  // The written path is read as a URL writes it, so the endpoint is too, however the site wrote it.
+  it('finds the written resource under an endpoint that a URL percent-encodes', () => {
+    for (const endpoint of ['/français', '/fran%C3%A7ais', '/fran%c3%a7ais']) {
+      for (const written of [`/français/node/recipe/${RECIPE}`, `/es/fran%C3%A7ais/node/recipe/${RECIPE}`]) {
+        const stale = writtenResource(written, endpoint)
+        expect(stale, `${endpoint} ${written}`).toBeTypeOf('function')
+        expect(stale!(key('https://drupal.test/français/node/recipe?sort=title'))).toBe(true)
+        expect(stale!(key('https://drupal.test/fran%C3%A7ais/views/recipes/page_1'))).toBe(true)
+        expect(stale!(key('https://drupal.test/fran%c3%a7ais/node/recipe'))).toBe(true)
+        expect(stale!(key('https://drupal.test/français/node/article'))).toBe(false)
+      }
+    }
+  })
 })
