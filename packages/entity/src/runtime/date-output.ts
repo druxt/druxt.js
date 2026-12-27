@@ -94,6 +94,7 @@ const wallClock = (date: Date, timeZone: string): WallClock => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
     timeZone,
     hourCycle: 'h23',
+    era: 'short',
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
@@ -102,7 +103,8 @@ const wallClock = (date: Date, timeZone: string): WallClock => {
     second: 'numeric',
   }).formatToParts(date).map((part) => [part.type, part.value]))
   const clock = {
-    year: Number(parts.year),
+    // Intl counts the years before 1 back from 1 BC. PHP, as JavaScript, counts them on as 0, -1 and so on.
+    year: parts.era === 'BC' ? 1 - Number(parts.year) : Number(parts.year),
     month: Number(parts.month),
     day: Number(parts.day),
     hour: Number(parts.hour) % 24,
@@ -114,6 +116,8 @@ const wallClock = (date: Date, timeZone: string): WallClock => {
 }
 
 const pad = (value: number, length = 2): string => String(Math.abs(value)).padStart(length, '0')
+// A number as PHP's `%0<length>d` writes it: the sign of a negative one is part of the length.
+const signed = (value: number, length: number): string => (value < 0 ? `-${pad(value, length - 1)}` : pad(value, length))
 const offsetText = (minutes: number, colon: boolean): string =>
   `${minutes < 0 ? '-' : '+'}${pad(Math.trunc(Math.abs(minutes) / 60))}${colon ? ':' : ''}${pad(Math.abs(minutes) % 60)}`
 
@@ -202,7 +206,7 @@ export function formatPhpDate(date: Date, pattern: string, locale: DateLocale = 
     L: () => (isLeap(c.year) ? '1' : '0'),
     o: () => String(isoWeek(c.year, c.month, c.day).year),
     Y: () => `${c.year < 0 ? '-' : ''}${pad(c.year, 4)}`,
-    y: () => pad(c.year % 100),
+    y: () => signed(c.year % 100, 2),
     a: () => (c.hour < 12 ? 'am' : 'pm'),
     A: () => (c.hour < 12 ? 'AM' : 'PM'),
     g: () => String(hour12),
@@ -216,8 +220,8 @@ export function formatPhpDate(date: Date, pattern: string, locale: DateLocale = 
     P: () => offsetText(c.offset, true),
     O: () => offsetText(c.offset, false),
     Z: () => String(c.offset * 60),
-    c: () => `${pad(c.year, 4)}-${pad(c.month)}-${pad(c.day)}T${pad(c.hour)}:${pad(c.minute)}:${pad(c.second)}${offsetText(c.offset, true)}`,
-    r: () => `${ENGLISH_DAYS[weekday(c.year, c.month, c.day)]}, ${pad(c.day)} ${ENGLISH_MONTHS[c.month - 1]} ${pad(c.year, 4)} ${pad(c.hour)}:${pad(c.minute)}:${pad(c.second)} ${offsetText(c.offset, false)}`,
+    c: () => `${signed(c.year, 4)}-${pad(c.month)}-${pad(c.day)}T${pad(c.hour)}:${pad(c.minute)}:${pad(c.second)}${offsetText(c.offset, true)}`,
+    r: () => `${ENGLISH_DAYS[weekday(c.year, c.month, c.day)]}, ${pad(c.day)} ${ENGLISH_MONTHS[c.month - 1]} ${signed(c.year, 4)} ${pad(c.hour)}:${pad(c.minute)}:${pad(c.second)} ${offsetText(c.offset, false)}`,
     U: () => String(unix),
   }
 
@@ -245,7 +249,10 @@ export function formatPhpDate(date: Date, pattern: string, locale: DateLocale = 
  * @returns The date, whether it holds a date only, and its raw text. `date` is undefined when the value is not a date.
  */
 export function parseDate(value: unknown): { date?: Date, dateOnly: boolean, raw: string } {
-  const raw = typeof value === 'number' ? new Date(value * 1000).toISOString() : String(value ?? '')
+  // A number that no Date can hold, such as NaN, has no ISO text. It is no date, and stays as it is.
+  const stamp = typeof value === 'number' ? new Date(value * 1000) : undefined
+  if (stamp && Number.isNaN(stamp.getTime())) return { date: undefined, dateOnly: false, raw: String(value) }
+  const raw = stamp ? stamp.toISOString() : String(value ?? '')
   const dateOnly = /^\d{4}-\d\d-\d\d$/.test(raw)
   const timed = /T|\d:\d/.test(raw)
   const text = dateOnly ? `${raw}T12:00:00Z` : timed && !/(?:[+-]\d\d:?\d\d|Z)$/i.test(raw) ? `${raw}Z` : raw

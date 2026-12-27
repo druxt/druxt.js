@@ -122,6 +122,26 @@ describe('the decoupled settings plugin', () => {
     expect(answers).toHaveLength(0)
   })
 
+  // Nitro calls a plugin and does not wait for it, so the site takes requests while the first read runs.
+  it.each([true, false])('reads again after a cache clear that arrives while the first read runs, with assets: %s', async (assets) => {
+    runtime.storage = createStorage()
+    runtime.config = { public: { decoupledSettings: { assets } } }
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    runtime.answer = async () => {
+      if (runtime.urls.length === 1) await held
+      return read
+    }
+    const clears: Array<() => Promise<void>> = []
+    const plugin = (await import('../../packages/core/src/runtime/server/plugins/decoupledSettings')).default as unknown as (nitro: unknown) => Promise<void>
+    const started = plugin({ hooks: { hook: (_name: string, handler: () => Promise<void>) => { clears.push(handler) } } })
+    await vi.waitFor(() => expect(runtime.urls).toHaveLength(1))
+    const cleared = clears.map((clear) => clear())
+    release()
+    await Promise.all([started, ...cleared])
+    expect(runtime.urls).toHaveLength(2)
+  })
+
   it('keeps the files with the settings they came with when the settings cannot be stored', async () => {
     const inner = createStorage()
     let full = true
@@ -191,5 +211,91 @@ describe('the decoupled settings plugin, with `assets` turned off over what an e
     const site = await logoOf(storage)
     expect(site?.name).toBe('Partner Portal')
     expect(String(site?.logo)).not.toMatch(/^\/api\/_druxt\/settings\/assets\//)
+  })
+})
+
+describe('the decoupled settings plugin, with an object taken out of `public` over what an earlier run stored', () => {
+  const publishing = async (storage: Storage, objects: string[] | undefined, answer: unknown) => {
+    runtime.config = { public: { decoupledSettings: { public: objects } } }
+    runtime.answer = answer
+    await start(storage)
+    return (await storage.getItem('settings:default')) as { public: { site?: unknown, decoupled?: { settings: object } }, server: { decoupled?: unknown } }
+  }
+
+  it('publishes only the objects it still names, though Drupal does not answer at the restart', async () => {
+    const storage = createStorage()
+    const both = await publishing(storage, ['system.site', 'olivero.settings'], read)
+    expect(Object.keys(both.public.decoupled!.settings)).toEqual(['system.site', 'olivero.settings'])
+
+    const one = await publishing(storage, ['olivero.settings'], new Error('fetch failed'))
+    expect(Object.keys(one.public.decoupled!.settings)).toEqual(['olivero.settings'])
+    const none = await publishing(storage, undefined, new Error('fetch failed'))
+    expect(none.public).toEqual({ site: both.public.site })
+    // The server's own tier keeps the whole document.
+    expect(none.server).toEqual(both.server)
+  })
+
+  it('leaves the public tier of another fetcher alone, whatever it names there', async () => {
+    const storage = createStorage()
+    const own = { public: { decoupled: { settings: { 'their.settings': { a: 1 } } } }, server: {} }
+    await storage.setItem('settings:default', own)
+    expect(await publishing(storage, [], new Error('fetch failed'))).toEqual(own)
+  })
+})
+
+describe('the decoupled settings, turned off over what an earlier run stored', () => {
+  const earlier = async () => {
+    const storage = createStorage()
+    runtime.answer = read
+    await start(storage)
+    runtime.urls = []
+    return storage
+  }
+  /** The plugin of a build with `decoupledSettings: false`. */
+  const off = async () => (await import('../../packages/core/src/runtime/server/plugins/decoupledSettingsOff')).default as unknown as () => Promise<void>
+  const startOff = async (storage: Storage) => {
+    runtime.storage = storage
+    await (await off())()
+  }
+  /** What a page's render is given of the stored settings. */
+  const rendered = async () => (await import('../../packages/core/src/runtime/server/storage')).storedDrupalSettings({ path: '/' } as never)('default')
+
+  it('gives a render of the site built with the read off none of them, and no logo on a route it does not have', async () => {
+    const storage = await earlier()
+    expect((await rendered())?.public).toMatchObject({ site: { logo: '/api/_druxt/settings/assets/logo.svg' } })
+    await startOff(storage)
+    expect(await rendered()).toEqual({ public: {}, server: {} })
+    expect(await storage.getItem('decoupled-settings:assets')).toBeNull()
+  })
+
+  it('leaves the settings of the site\'s own fetcher, stored before the start or as the server starts', async () => {
+    const own = { public: { siteUrl: 'https://site.test' }, server: { apiKey: 'k' } }
+    const before = createStorage()
+    await before.setItem('settings:default', own)
+    await startOff(before)
+    expect(await before.getItem('settings:default')).toEqual(own)
+
+    // The site moves from Druxt's reader to its own, whose plugin Nitro starts after core's and does not wait for.
+    const moved = await earlier()
+    const { storeDrupalSettings } = await import('../../packages/core/src/runtime/server/storage')
+    const plugin = await off()
+    runtime.storage = moved
+    await Promise.all([plugin(), storeDrupalSettings('default', own)])
+    expect(await moved.getItem('settings:default')).toEqual(own)
+    expect(await moved.getItem('decoupled-settings:assets')).toBeNull()
+  })
+
+  it('warns, and lets the server start, when the storage does not answer', async () => {
+    await expect(startOff({ getItem: async () => { throw new Error('storage away') } } as unknown as Storage)).resolves.toBeUndefined()
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('storage away'))
+  })
+
+  // `NUXT_PUBLIC_DRUXT_DECOUPLED_SETTINGS=false` over a build with the read on.
+  it('asks Drupal nothing, and drops them, when the environment turns the read off as the server starts', async () => {
+    const storage = await earlier()
+    runtime.config = { public: { decoupledSettings: false } }
+    expect(await start(storage)).toBeUndefined()
+    expect(runtime.urls).toEqual([])
+    expect(await rendered()).toEqual({ public: {}, server: {} })
   })
 })

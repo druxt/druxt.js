@@ -240,7 +240,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * after a navigation finds them. `reset` drops them and creates the draft again.
    *
    * A `staged` draft that is given another destination, prefix or set of fields is `idle` again, so it is sent once
-   * more. Opened with the ones it has, it stays `staged`.
+   * more. Opened with the ones it has, it stays `staged`. The same goes for a draft opened while its save runs.
    *
    * A reset does not undo a write in flight. The draft stays `saving` until that write ends, as a discarded one
    * does, so no second save starts beside it. The write's result then becomes the draft's pristine resource.
@@ -430,6 +430,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     const prefix = options.prefix ?? draft.prefix
     const context = { payload, client: options.client ?? nuxtApp?.$druxt, prefix }
     const saving = startSave(draft, name, payload, options.origin)
+    const sentWith = saveSettings(draft)
     // The draft this save began on, while it is still open. It is undefined once an editor closed it, and when the
     // key holds a draft opened since.
     const opening = openings.get(key)
@@ -463,7 +464,10 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
       else if (data) store.flushResource({ type: data.type, id: data.id, prefix })
       // A draft that an editor closed while the write ran stays closed. The result never brings it back.
       const current = own()
-      const next = applySaved(current || saving, payload, data, options.fields)
+      const applied = applySaved(current || saving, payload, data, options.fields)
+      // An editor opened the draft with other save settings while the write ran. The destination took the change under
+      // the old ones, so it is still to be sent under the new, as when a staged draft is opened that way.
+      const next: DruxtDraft = current && applied.status === 'staged' && saveSettings(current) !== sentWith ? { ...applied, status: 'idle' } : applied
       if (current) {
         if (next.key !== key) {
           delete drafts[key]
@@ -501,7 +505,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * Each draft is read again when its turn comes. With no `keys`, one that another save has sent by then is left out,
    * so two batches that overlap send it once. A draft named in `keys` is not left out for that.
    *
-   * A draft closed and opened again since the batch began is another draft, which the batch does not send. With no
+   * A draft opened since the batch began, such as one closed and opened again, is not sent by the batch. With no
    * `keys` it is left out, and a key named in `keys` answers `skipped: 'missing'`.
    *
    * @param keys - The drafts' keys. Every changed draft when not given.
@@ -517,8 +521,8 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     for (const [key, opening] of chosen) {
       // The draft is read when its turn comes. Its last editor may have left while an earlier draft was written.
       const draft = draftOf(key)
-      // The draft the batch chose was closed, and the one opened since is another.
-      if (draft && opening !== undefined && openings.get(key) !== opening) {
+      // The draft was opened after the batch began: the one the batch chose was closed, or the key had none.
+      if (draft && openings.get(key) !== opening) {
         if (keys) outcomes.push({ ok: false, key, errors: [], skipped: 'missing' })
         continue
       }

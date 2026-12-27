@@ -191,7 +191,7 @@ async function batchedRead(store: DruxtStore, { type, id, fields, include, prefi
  * - The read is batched with the entity's other standalone fields read in the same tick.
  * - A relationship is included, so its entity is in the store when it renders.
  * - A formatter that links to the entity adds the entity's path and internal id.
- * - The anchors add the entity's langcode.
+ * - The anchors add the entity's langcode, and so does a built-in label, which shows for an English entity alone.
  *
  * A field Drupal does not return gives no value, and a reason in `missing`.
  *

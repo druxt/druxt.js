@@ -272,11 +272,12 @@ describe('forwardRequestHeaders(), on a server render', () => {
     expect(lookups()[0]!.headers).not.toHaveProperty('accept-language')
   })
 
-  // Nitro marks the requests it prerenders. A prerendered page is served to every visitor.
-  it('forwards nothing for a prerender', async () => {
+  // Nitro sends this header with the requests it prerenders, and any visitor can send it too. The build says whether a
+  // page is prerendered, and the plugin forwards nothing then.
+  it('forwards a visitor\'s header, and says so with Vary, when they send X-Nitro-Prerender', async () => {
     served = await site(['accept-language'])
     const response = await fetch(`${served.origin}/about`, { headers: { 'accept-language': 'es', 'x-nitro-prerender': '/about' } })
-    expect(await response.json()).toEqual({ label: 'About en' })
-    expect(response.headers.get('vary')).toBeNull()
+    expect(await response.json()).toEqual({ label: 'About es' })
+    expect(response.headers.get('vary')).toBe('accept-language')
   })
 })

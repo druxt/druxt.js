@@ -4,15 +4,18 @@ import { enableAutoUnmount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import type { Component, Ref } from 'vue'
-import { useNuxtApp } from '#imports'
+import { useNuxtApp, useState } from '#imports'
 import { useDruxtStore } from '@druxt/core/store'
 import { useDruxtEditStore } from '@druxt/core/edit-store'
+import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
 import type { Schema } from '@druxt/schema/types'
 import DruxtEntityComponent from '../../packages/entity/src/runtime/components/DruxtEntity'
 import DruxtEntityFormComponent from '../../packages/entity/src/runtime/components/DruxtEntityForm'
 import DruxtEntityFormButtonsComponent from '../../packages/entity/src/runtime/components/DruxtEntityFormButtons'
 import DruxtFieldComponent from '../../packages/entity/src/runtime/components/DruxtField'
 import { druxtEntityProps } from '../../packages/entity/src/runtime/props'
+import { useDruxtEntityForm } from '../../packages/entity/src/runtime/form'
+import type { DruxtEntityFormContext } from '../../packages/entity/src/runtime/form'
 import { drupal, index, individual, json, PAGE_UUID, pageNode } from '../unit/fake-drupal'
 import type { Call, FakeResource } from '../unit/fake-drupal'
 import { settle } from './helpers'
@@ -589,3 +592,189 @@ describe('a rendered entity and a cache clear', () => {
   })
 })
 
+
+// A form stays on the page while the store is cleared under it, and while its own save or another form's runs.
+describe('a form\'s draft and a cache clear', () => {
+  const statusOf = (wrapper: VueWrapper) => wrapper.find('.druxt-form__status').text()
+  const draftOf = (uuid: string) => Object.values(useDruxtEditStore().drafts).find((draft) => draft.id === uuid)
+  const loadForm = async () => {
+    const mounted = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
+    await settle(() => expect(title(mounted.wrapper)).toBe('First page'))
+    return mounted
+  }
+
+  it('keeps what the user types while the entity is read again', async () => {
+    const { wrapper } = await loadForm()
+    await typeTitle(wrapper, 'Before the clear')
+    pages[PAGE_UUID]!.hold()
+    useDruxtStore().clearCache()
+    await pages[PAGE_UUID]!.hit()
+    await typeTitle(wrapper, 'Typed during the read')
+    pages[PAGE_UUID]!.release()
+    await settle()
+    expect(title(wrapper)).toBe('Typed during the read')
+    expect(statusOf(wrapper)).toBe('Unsaved changes')
+    await wrapper.find('form').trigger('submit')
+    await settle(() => expect(writes()).toHaveLength(1))
+    expect(sent(writes()[0]).data.attributes).toEqual({ title: 'Typed during the read' })
+  })
+
+  it('ends the edits from before a sign-out, and keeps what is typed after it', async () => {
+    const { wrapper } = await loadForm()
+    await typeTitle(wrapper, 'Before the sign-out')
+    pages[PAGE_UUID]!.hold()
+    useDruxtStore().clearCache({ drafts: true })
+    await pages[PAGE_UUID]!.hit()
+    // The earlier edit is gone at once, and no draft opens by itself.
+    expect(title(wrapper)).toBe('First page')
+    expect(draftOf(PAGE_UUID)).toBeUndefined()
+    await typeTitle(wrapper, 'Typed after the sign-out')
+    expect(draftOf(PAGE_UUID)?.edits.attributes).toEqual({ title: 'Typed after the sign-out' })
+    pages[PAGE_UUID]!.release()
+    await settle()
+    expect(title(wrapper)).toBe('Typed after the sign-out')
+    expect(statusOf(wrapper)).toBe('Unsaved changes')
+  })
+
+  it('saves a new entity whose draft a sign-in closed, with the values on screen', async () => {
+    site({ 'POST /jsonapi/node/page': (call) => json({ data: { ...sent(call).data, id: THIRD_UUID } }, 201) })
+    const { wrapper } = await mountForm({ type: 'node--page' })
+    await typeTitle(wrapper, 'Typed before the sign-in')
+    useDruxtStore().clearCache({ drafts: true })
+    await settle()
+    // It opens no draft by itself.
+    expect(Object.keys(useDruxtEditStore().drafts)).toEqual([])
+    expect(title(wrapper)).toBe('Typed before the sign-in')
+    await wrapper.find('form').trigger('submit')
+    await settle(() => expect(statusOf(wrapper)).toBe('Saved'))
+    expect(sent(writes()[0]).data.attributes?.title).toBe('Typed before the sign-in')
+  })
+
+  it('opens a new entity\'s draft again on the next edit, and a batch save sends it', async () => {
+    site({ 'POST /jsonapi/node/page': (call) => json({ data: { ...sent(call).data, id: THIRD_UUID } }, 201) })
+    const { wrapper } = await mountForm({ type: 'node--page' })
+    await typeTitle(wrapper, 'Before')
+    useDruxtStore().clearCache({ drafts: true })
+    await settle()
+    await typeTitle(wrapper, 'After')
+    const edits = useDruxtEditStore()
+    expect(Object.values(edits.drafts).map((draft) => draft.edits.attributes.title)).toEqual(['After'])
+    await settle()
+    expect(title(wrapper)).toBe('After')
+    // The form holds the draft again, so a batch save doesn't skip it as one that no editor shows.
+    expect((await edits.saveAll()).map(({ ok }) => ok)).toEqual([true])
+  })
+
+  it('saves an entity the parent gave after its draft was closed', async () => {
+    const { wrapper } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { bind: true, model: JSON.parse(JSON.stringify(first)) as Record<string, unknown> })
+    await typeTitle(wrapper, 'Edited by the parent')
+    useDruxtStore().clearCache({ drafts: true })
+    await settle()
+    expect(title(wrapper)).toBe('Edited by the parent')
+    await wrapper.find('form').trigger('submit')
+    await settle(() => expect(statusOf(wrapper)).toBe('Saved'))
+    expect(sent(writes()[0]).data.attributes).toEqual({ title: 'Edited by the parent' })
+  })
+
+  it('holds the draft it opens after a clear, so another form that unmounts leaves it open', async () => {
+    const settings = useState<Record<string, unknown>>(DRUXT_SETTINGS_DRUPAL_KEY('default'))
+    settings.value = { editing: { persistDrafts: false } }
+    try {
+      const Form = defineComponent({ ...DruxtEntityFormComponent, components: {} }) as Component
+      const both = ref(true)
+      const given = { type: 'node--page', uuid: PAGE_UUID }
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(Form, { ...given, key: 'kept' }), both.value ? h(Form, { ...given, key: 'other' }) : null]) }), { attachTo: document.body })
+      await settle(() => expect(wrapper.findAll('.druxt-form__widget--string input')).toHaveLength(2))
+      useDruxtStore().clearCache({ drafts: true })
+      await settle()
+      await typeTitle(wrapper, 'Mine')
+      both.value = false
+      await settle()
+      expect(draftOf(PAGE_UUID)?.edits.attributes).toEqual({ title: 'Mine' })
+    } finally {
+      settings.value = {}
+    }
+  })
+})
+
+describe('a save that waits on a field\'s step', () => {
+  /** Mounts a form and submits it. The save waits on a step until the test ends it. */
+  const submitWaiting = async (given: Record<string, unknown>) => {
+    let form: DruxtEntityFormContext | undefined
+    let finish: ((errors: never[]) => void) | undefined
+    const Probe = defineComponent({
+      setup(_props, { slots }) {
+        form = useDruxtEntityForm()
+        form.beforeSave!(() => new Promise((resolve) => {
+          finish = resolve
+        }))
+        return () => h('form', slots.default?.())
+      },
+    })
+    const Form = defineComponent({ ...DruxtEntityFormComponent, components: { DruxtEntityFormNodePage: Probe } }) as Component
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(Form, given)]) }), { attachTo: document.body })
+    await settle(() => expect(wrapper.find('.druxt-form__widget--string input').exists()).toBe(true))
+    await typeTitle(wrapper, 'From the first form')
+    const saving = form!.submit()
+    await settle(() => expect(finish).toBeDefined())
+    return { wrapper, saving, finish: () => finish!([]) }
+  }
+  /** Submits a form, and takes it off the page while its save waits. */
+  const leaveWhileSaving = async () => {
+    const { wrapper, ...rest } = await submitWaiting({ type: 'node--page', uuid: PAGE_UUID })
+    wrapper.unmount()
+    return rest
+  }
+
+  it.each([true, false])('leaves a newer form\'s edits alone once its form unmounts, with persistDrafts %s', async (persistDrafts) => {
+    const settings = useState<Record<string, unknown>>(DRUXT_SETTINGS_DRUPAL_KEY('default'))
+    settings.value = { editing: { persistDrafts } }
+    try {
+      const { saving, finish } = await leaveWhileSaving()
+      const { wrapper } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
+      await settle(() => expect(title(wrapper)).toBe(persistDrafts ? 'From the first form' : 'First page'))
+      await typeTitle(wrapper, 'From the second form')
+      finish()
+      expect(await saving).toBe(false)
+      await settle()
+      expect(writes()).toEqual([])
+      expect(title(wrapper)).toBe('From the second form')
+      expect(wrapper.find('.druxt-form__status').text()).toBe('Unsaved changes')
+    } finally {
+      settings.value = {}
+    }
+  })
+
+  it('leaves the edits of a newer form that has also unmounted alone', async () => {
+    const { saving, finish } = await leaveWhileSaving()
+    const { wrapper } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
+    await settle(() => expect(title(wrapper)).toBe('From the first form'))
+    await typeTitle(wrapper, 'From the second form')
+    wrapper.unmount()
+    finish()
+    expect(await saving).toBe(false)
+    expect(writes()).toEqual([])
+    expect(Object.values(useDruxtEditStore().drafts).map((draft) => draft.edits.attributes.title)).toEqual(['From the second form'])
+  })
+
+  it('still saves once its form unmounts, when no one changed the draft since', async () => {
+    const { saving, finish } = await leaveWhileSaving()
+    finish()
+    expect(await saving).toMatchObject({ id: PAGE_UUID })
+    expect(sent(writes()[0]).data.attributes).toEqual({ title: 'From the first form' })
+  })
+
+  it.each([
+    ['a loaded entity', { type: 'node--page', uuid: PAGE_UUID }],
+    ['a new entity', { type: 'node--page' }],
+  ])('sends nothing for %s when a sign-out closes the draft meanwhile', async (_name, given) => {
+    const { wrapper, saving, finish } = await submitWaiting(given)
+    useDruxtStore().clearCache({ drafts: true })
+    await settle()
+    await typeTitle(wrapper, 'Typed after the sign-out')
+    finish()
+    expect(await saving).toBe(false)
+    expect(writes()).toEqual([])
+    expect(Object.values(useDruxtEditStore().drafts).map((draft) => draft.edits.attributes.title)).toEqual(['Typed after the sign-out'])
+  })
+})

@@ -127,9 +127,9 @@ export const reasonPhrase = (status: number | undefined): string | undefined =>
  * failureSummary(error) // '503: Service Unavailable (https://drupal.example/jsonapi)'
  */
 export const failureSummary = (error: unknown): string => {
-  const { message, response, druxt } = (error ?? {}) as { message?: string, response?: { status?: number, url?: string }, druxt?: { url?: string } }
+  const { message, response, druxt } = (error ?? {}) as { message?: string, response?: { status?: number, url?: string, config?: { url?: string } }, druxt?: { url?: string } }
   if (!response?.status) return message || String(error)
   const line = [response.status, reasonPhrase(response.status)].filter(Boolean).join(': ')
-  const url = response.url || druxt?.url
+  const url = response.url || druxt?.url || response.config?.url
   return url ? `${line} (${url})` : line
 }

@@ -33,7 +33,7 @@ const readError = (error: unknown): string => {
  * A wrapper component replaces the markup. `propsData` carries the state and the actions, as in 0.x.
  *
  * With `auth.passwordReset`, the form has a button that asks Drupal to mail a password reset link for the name
- * typed. The form then says the same whether or not the account exists, and emits `reset`. A wrapper gets `reset`,
+ * typed. Where the site takes no username and password, a form with the username alone has it. The form then says the same whether or not the account exists, and emits `reset`. A wrapper gets `reset`,
  * which is true from then on, and the `resetPassword` action.
  *
  * While the visitor is signed in:
@@ -182,6 +182,11 @@ export default defineComponent({
       }),
     ])
 
+    // The reset in a form: its button, or once a link has been asked for, the message in its place.
+    const resetControl = (button: Record<string, unknown>) => reset.value
+      ? h('p', { class: 'druxt-auth-login__reset-sent' }, 'If that account exists, a reset link is on its way.')
+      : h('button', { class: 'druxt-auth-login__reset', disabled: busy.value, ...button }, 'Reset password')
+
     const alert = () => errorMessage.value && h('p', { role: 'alert' }, errorMessage.value)
     const signedIn = () => h('div', { class: 'druxt-auth-login druxt-auth-login--signed-in' }, [
       h('p', { class: 'druxt-auth-login__user' }, userName.value ? `Signed in as ${userName.value}.` : 'You are signed in.'),
@@ -213,9 +218,13 @@ export default defineComponent({
             field('text', 'name', 'Username'),
             field('password', 'pass', 'Password'),
             h('button', { type: 'submit', disabled: busy.value }, 'Sign in'),
-            capabilities.value.resetPassword && (reset.value
-              ? h('p', { class: 'druxt-auth-login__reset-sent' }, 'If that account exists, a reset link is on its way.')
-              : h('button', { type: 'button', class: 'druxt-auth-login__reset', disabled: busy.value, onClick: () => resetPassword() }, 'Reset password')),
+            capabilities.value.resetPassword && resetControl({ type: 'button', onClick: () => resetPassword() }),
+          ]),
+          // A site that takes no username and password here can still offer the reset, which needs the username. The Enter
+          // key submits it too, so it asks nothing once a link is on its way, when the button is gone.
+          !capabilities.value.credentials && capabilities.value.resetPassword && h('form', { method: 'post', onSubmit: (event: Event) => { event.preventDefault(); if (!reset.value) resetPassword() } }, [
+            field('text', 'name', 'Username'),
+            resetControl({ type: 'submit' }),
           ]),
           capabilities.value.drupal && h('button', { type: 'button', class: 'druxt-auth-login__drupal', disabled: busy.value, onClick: () => signInWithDrupal() }, 'Sign in with Drupal'),
           alert(),

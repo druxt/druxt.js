@@ -17,11 +17,22 @@ let hold: DateFormatHold | undefined
  */
 export const SIGN_IN_RETRY = 60
 
+/**
+ * A date format as the hold keeps it: its type, id, machine name and pattern, which is what the formatters read.
+ *
+ * A server render puts a held format in the core store, and the page's payload carries the store. So the hold keeps
+ * no other attribute, such as one that only a user who may read the configuration sees.
+ */
+const formatOf = ({ type, id, attributes }: JsonApiResource): JsonApiResource => {
+  const { drupal_internal__id: name, pattern } = (attributes || {}) as { drupal_internal__id?: unknown, pattern?: unknown }
+  return { type, id, attributes: { ...(name !== undefined ? { drupal_internal__id: name } : {}), ...(pattern !== undefined ? { pattern } : {}) } }
+}
+
 /** Reads Drupal's date formats for a language prefix, through a client. Empty when the index does not list them. */
 const readWith = async (client: DruxtClient, prefix: string): Promise<JsonApiResource[]> => {
   if (!await client.getIndex(DATE_FORMAT_TYPE, prefix)) return []
   const pages = await client.getCollectionAll(DATE_FORMAT_TYPE, undefined, prefix)
-  return pages.flatMap((page) => page.data as JsonApiResource[])
+  return pages.flatMap((page) => (page.data as JsonApiResource[]).map(formatOf))
 }
 
 /**
