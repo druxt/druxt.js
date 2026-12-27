@@ -1,66 +1,58 @@
 {
-  "name": "druxt-menu",
-  "version": "0.23.0",
-  "description": "Drupal Menu and Menu item Druxt components, with support for the JSON:API Menu Items module.",
-  "keywords": [
-    "cms",
-    "decoupled",
-    "drupal",
-    "druxt",
-    "druxtjs",
-    "headless",
-    "jsonapi",
-    "json:api",
-    "menu",
-    "menus",
-    "nuxt",
-    "nuxtjs",
-    "module",
-    "storybook",
-    "vue"
+  "name": "@druxt/menu",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "description": "Druxt menu for Nuxt 4: renders Drupal menus from linkset, JSON:API Menu Items or menu link content as themeable Vue components.",
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || ^24.11.0 || >=26.0.0"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/module.ts",
+      "types": "./dist/module.d.mts",
+      "import": "./dist/module.mjs"
+    },
+    "./runtime": {
+      "source": "./src/runtime/index.ts",
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./tree": {
+      "source": "./src/runtime/tree/index.ts",
+      "types": "./dist/runtime/tree/index.d.ts",
+      "import": "./dist/runtime/tree/index.js"
+    },
+    "./types": {
+      "source": "./src/runtime/types.ts",
+      "types": "./dist/runtime/types.d.ts",
+      "import": "./dist/runtime/types.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/module.d.mts",
+  "files": [
+    "dist"
   ],
-  "homepage": "https://druxtjs.org",
-  "bugs": {
-    "url": "https://github.com/druxt/druxt.js/issues"
+  "scripts": {
+    "build": "nuxt-module-build build --sourcemap"
+  },
+  "dependencies": {
+    "@druxt/client": "workspace:^",
+    "@druxt/core": "workspace:^",
+    "@nuxt/kit": "^4.4.4"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.4.4",
+    "pinia": "^4.0.3"
+  },
+  "devDependencies": {
+    "pinia": "^4.0.3"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/druxt/druxt.js",
     "directory": "packages/menu"
   },
-  "license": "MIT",
-  "author": "Stuart Clark <stuart@druxtjs.org>",
-  "exports": {
-    "./package.json": "./package.json",
-    ".": {
-      "require": "./dist/druxt-menu.ssr.js",
-      "import": "./dist/druxt-menu.esm.js"
-    },
-    "./components/*": "./dist/components/*"
-  },
-  "main": "dist/druxt-menu.ssr.js",
-  "module": "dist/druxt-menu.esm.js",
-  "files": [
-    "dist",
-    "templates",
-    "icon.svg",
-    "banner.svg"
-  ],
-  "dependencies": {
-    "deepmerge": "^4.3.1",
-    "drupal-jsonapi-params": "^2.3.2",
-    "druxt": "^0.26.0",
-    "druxt-blocks": "^0.19.0"
-  },
-  "devDependencies": {
-    "axios": "0.35.0",
-    "lodash": "^4.18.1"
-  },
-  "peerDependencies": {
-    "vue": "^2.7.14",
-    "vuex": "^3.6.2"
-  },
-  "publishConfig": {
-    "access": "public"
-  }
+  "license": "MIT"
 }

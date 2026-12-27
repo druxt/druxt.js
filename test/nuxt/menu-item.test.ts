@@ -1,315 +1,100 @@
-import { config, createLocalVue, shallowMount } from '@vue/test-utils'
-import Vuex from 'vuex'
+import { afterEach, describe, expect, it } from 'vitest'
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { enableAutoUnmount } from '@vue/test-utils'
+import { computed, defineComponent, h, provide, ref } from 'vue'
+import type { Slots } from 'vue'
+import { DRUXT_MENU } from '../../packages/menu/src/runtime/composables'
+import type { DruxtMenuContext } from '../../packages/menu/src/runtime/composables'
+import DruxtMenuItem from '../../packages/menu/src/runtime/components/DruxtMenuItem'
+import type { DruxtMenuLink } from '../../packages/menu/src/runtime/types'
 
-import { DruxtMenu, DruxtMenuStore } from '../..'
-import DruxtMenuComponent from '../../src/components/DruxtMenu.vue'
-import DruxtMenuItemComponent from '../../src/components/DruxtMenuItem.vue'
-import { recordedMenu } from '../helpers/recordedMenus'
+enableAutoUnmount(afterEach)
 
-jest.mock('axios')
+const link = (id: string, title: string, url: string, fields: Partial<DruxtMenuLink> = {}): DruxtMenuLink =>
+  ({ id, title, url, external: false, weight: 0, depth: 1, active: false, activeTrail: false, children: [], ...fields })
 
-const baseUrl = 'https://api.umami.demo.druxtjs.org'
-
-const propsData = {
-  item: {
-    entity: {
-      attributes: {
-        title: 'Parent',
-        link: { uri: 'internal:/parent' },
-        route: { name: 'test' },
-      },
-    },
-    children: [
-      {
-        entity: {
-          attributes: {
-            title: 'Child - Internal',
-            link: { uri: 'entity:node/1' },
-            route: { name: 'test-child' },
-          },
-        },
-        children: [],
-      },
-      {
-        entity: {
-          attributes: {
-            title: 'Child - External',
-            link: { uri: 'entity:https://druxtjs.org' },
-            route: { name: '' },
-          },
-        },
-        children: [],
-      },
-    ],
-  },
-}
-
-const stubs = ['nuxt-link']
-
-// Setup local vue instance.
-const localVue = createLocalVue()
-localVue.use(Vuex)
-
-const mountComponent = (options) => {
-  config.mocks.$route = {
-    path: '/',
-  }
-
-  return shallowMount(DruxtMenuItemComponent, {
-    localVue,
-    propsData,
-    parentComponent: DruxtMenuComponent,
-    stubs,
-    ...options,
-  })
-}
-
-let store
-
-describe('DruxtMenuItem', () => {
-  beforeEach(() => {
-    // Setup vuex store.
-    store = new Vuex.Store()
-    store.$druxtMenu = new DruxtMenu(baseUrl, {})
-    DruxtMenuStore({ store })
-    config.mocks.$store = store
-  })
-
-  test('default', () => {
-    const wrapper = mountComponent()
-    // Ensure we get sane default HTML.
-    expect(wrapper.html()).toMatchSnapshot()
-    expect(wrapper.vm.to).toStrictEqual({ path: '/parent' })
-  })
-
-  test('unwrapped', () => {
-    const wrapper = mountComponent({ parentComponent: null })
-    // Ensure unwrapped instance of `<druxt-menu-item />` doesn't render.
-    expect(wrapper.html()).toBe('')
-  })
-
-  test('external', () => {
-    const wrapper = mountComponent({
-      propsData: {
-        item: {
-          entity: {
-            attributes: {
-              title: 'External',
-              url: 'https://druxtjs.org',
-              route: { name: '' },
-            },
-          },
-        },
-      },
-    })
-
-    // Ensure we get sane default HTML.
-    expect(wrapper.html()).toMatchSnapshot()
-    expect(wrapper.vm.to).toStrictEqual(false)
-  })
+// A parent with an internal and an external child, as 1.x's test had.
+const parent = link('parent', 'Parent', '/parent', {
+  activeTrail: true,
+  children: [
+    link('internal', 'Child - Internal', '/node/1', { depth: 2, active: true, activeTrail: true }),
+    link('external', 'Child - External', 'https://druxtjs.org', { depth: 2, external: true }),
+  ],
 })
 
-describe('DruxtMenuItem link resolution', () => {
-  // Renders the route it was given, so tests can read it back.
-  const NuxtLink = {
-    name: 'NuxtLink',
-    props: ['to'],
-    render(h) {
-      return h(
-        'a',
-        { attrs: { 'data-to': JSON.stringify(this.to) } },
-        this.$slots.default,
-      )
-    },
-  }
-
-  const jsonApiMenuItems = { jsonApiMenuItems: true }
-  const coreJsonApi = { jsonApiMenuItems: false }
-
-  // Loads one menu item from the recorded menus, through the real source.
-  const getEntity = async (options, menuName, title) => {
-    const { entities } = await recordedMenu(options).get(menuName)
-    return entities.find((entity) => entity.attributes.title === title)
-  }
-
-  const renderItem = (entity, mocks = {}) =>
-    shallowMount(DruxtMenuItemComponent, {
-      localVue,
-      mocks: { $route: { path: '/' }, ...mocks },
-      parentComponent: DruxtMenuComponent,
-      propsData: { item: { entity, children: [] } },
-      stubs: { 'nuxt-link': NuxtLink },
-    })
-
-  // Describes the rendered link element inside the menu item.
-  const rendered = (wrapper) => {
-    const [element] = wrapper.element.children
-    if (element.dataset.to)
-      return { to: JSON.parse(element.dataset.to), text: element.textContent }
-    if (element.tagName === 'A')
-      return { href: element.getAttribute('href'), text: element.textContent }
-    return { tag: element.tagName.toLowerCase(), text: element.textContent }
-  }
-
-  beforeEach(() => {
-    store = new Vuex.Store()
-    store.$druxtMenu = new DruxtMenu(baseUrl, {})
-    DruxtMenuStore({ store })
-    config.mocks.$store = store
-  })
-
-  test('routes an unrouted internal path through the frontend router', async () => {
-    // The cms.druxtjs.org footer links internal:/api, which only the Nuxt
-    // frontend serves, so Drupal reports an empty route name.
-    const wrapper = renderItem(
-      await getEntity(jsonApiMenuItems, 'footer', 'API reference'),
-    )
-    expect(rendered(wrapper)).toStrictEqual({
-      to: { path: '/api' },
-      text: 'API reference',
-    })
-    expect(wrapper.vm.to).toStrictEqual({ path: '/api' })
-  })
-
-  test('keeps routed and external links as they were', async () => {
-    expect(
-      rendered(
-        renderItem(await getEntity(jsonApiMenuItems, 'footer', 'Tutorials')),
-      ),
-    ).toStrictEqual({ to: { path: '/tutorials' }, text: 'Tutorials' })
-    expect(
-      rendered(
-        renderItem(await getEntity(jsonApiMenuItems, 'footer', 'GitHub')),
-      ),
-    ).toStrictEqual({
-      href: 'https://github.com/druxt/druxt.js',
-      text: 'GitHub',
-    })
-  })
-
-  test('renders <nolink> as text', async () => {
-    const wrapper = renderItem(
-      await getEntity(jsonApiMenuItems, 'probe', 'Section heading'),
-    )
-    expect(rendered(wrapper)).toStrictEqual({
-      tag: 'span',
-      text: 'Section heading',
-    })
-    expect(wrapper.vm.to).toBe(false)
-  })
-
-  test.each(['<none>', '<button>'])('renders %s as text', (route) => {
-    const entity = {
-      attributes: {
-        title: 'Heading',
-        url: '',
-        route: { name: route, parameters: [] },
-      },
+/** DruxtMenuItem inside a menu context, as DruxtMenu provides it. */
+const inMenu = (item: DruxtMenuLink, options: { collapsible?: boolean, slots?: Slots, parentClass?: string, itemComponent?: string } = {}) => defineComponent({
+  setup() {
+    const open = ref<string[]>([])
+    const context: DruxtMenuContext = {
+      props: { name: 'main', collapsible: !!options.collapsible, itemComponent: options.itemComponent || 'li', parentComponent: 'li', parentWrapperComponent: 'ul', parentClass: options.parentClass },
+      id: 'druxt-menu-test',
+      lang: computed(() => 'en'),
+      tree: computed(() => [item]),
+      open,
+      isOpen: (id) => open.value.includes(id),
+      toggle: (id) => { open.value = open.value.includes(id) ? open.value.filter((other) => other !== id) : [...open.value, id] },
+      toggleLabel: (title) => `Show ${title} submenu`,
+      slots: options.slots || {},
     }
-    expect(rendered(renderItem(entity))).toStrictEqual({
-      tag: 'span',
-      text: 'Heading',
-    })
+    provide(DRUXT_MENU, context)
+    return () => h('ul', [h(DruxtMenuItem, { item })])
+  },
+})
+
+describe('DruxtMenuItem', () => {
+  it('renders a parent with its link and its children, internal through NuxtLink and external as an a', async () => {
+    const wrapper = await mountSuspended(inMenu(parent, { parentClass: 'site-parent' }))
+    expect(wrapper.html().replace(/>\s+</g, '><')).toBe([
+      '<ul>',
+      '<li class="druxt-menu__item druxt-menu__item--active-trail druxt-menu__item--expanded site-parent"><a href="/parent" class="druxt-menu__link">Parent</a>',
+      '<ul class="druxt-menu__items">',
+      '<li class="druxt-menu__item druxt-menu__item--active druxt-menu__item--active-trail"><a href="/node/1" class="druxt-menu__link druxt-menu__link--active" aria-current="page">Child - Internal</a></li>',
+      '<li class="druxt-menu__item"><a class="druxt-menu__link" href="https://druxtjs.org">Child - External</a></li>',
+      '</ul></li></ul>',
+    ].join(''))
   })
 
-  test('routes core JSON:API links by resolvable_uri, not the entity URI', async () => {
-    expect(
-      rendered(renderItem(await getEntity(coreJsonApi, 'footer', 'Tutorials'))),
-    ).toStrictEqual({ to: { path: '/tutorials' }, text: 'Tutorials' })
-    expect(
-      rendered(
-        renderItem(await getEntity(coreJsonApi, 'footer', 'API reference')),
-      ),
-    ).toStrictEqual({ to: { path: '/api' }, text: 'API reference' })
-    expect(
-      rendered(renderItem(await getEntity(coreJsonApi, 'probe', 'GitHub'))),
-    ).toStrictEqual({
-      href: 'https://github.com/druxt/druxt.js',
-      text: 'GitHub',
-    })
-    expect(
-      rendered(
-        renderItem(await getEntity(coreJsonApi, 'probe', 'Section heading')),
-      ),
-    ).toStrictEqual({ tag: 'span', text: 'Section heading' })
+  // 0.26.0's menu link rules (#1165).
+  it('renders a link to a Drupal file as a plain link to Drupal', async () => {
+    const wrapper = await mountSuspended(inMenu(link('guide', 'Guide', '/sites/default/files/guide.pdf')))
+    expect(wrapper.find('a').attributes('href')).toBe('https://drupal.test/sites/default/files/guide.pdf')
   })
 
-  test('routes an absolute URL on the Drupal host by path', () => {
-    const entity = {
-      attributes: {
-        title: 'Tutorials',
-        url: `${baseUrl}/tutorials`,
-        route: { name: '' },
-        options: { external: true },
-      },
-    }
-    const wrapper = renderItem(entity, { $druxt: { settings: { baseUrl } } })
-    expect(rendered(wrapper)).toStrictEqual({
-      to: { path: '/tutorials' },
-      text: 'Tutorials',
-    })
+  it('renders an absolute URL on Drupal\'s host as a page of the site', async () => {
+    const wrapper = await mountSuspended(inMenu(link('tutorials', 'Tutorials', 'https://drupal.test/tutorials?page=2', { external: true })))
+    expect(wrapper.find('a').attributes('href')).toBe('/tutorials?page=2')
   })
 
-  test('routes an absolute URL on the frontend host by path, query and hash', () => {
-    // jsdom serves the test page from http://localhost.
-    const entity = {
-      attributes: {
-        title: 'How-to guides',
-        url: 'http://localhost/how-to?tab=all#top',
-        route: { name: '' },
-      },
-    }
-    expect(rendered(renderItem(entity))).toStrictEqual({
-      to: { path: '/how-to', query: { tab: 'all' }, hash: '#top' },
-      text: 'How-to guides',
-    })
+  it('renders nothing outside a DruxtMenu', async () => {
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('div', [h(DruxtMenuItem, { item: parent })]) }))
+    expect(wrapper.html()).toBe('<div>\n  <!---->\n</div>')
   })
 
-  test('keeps Drupal file URLs as plain links', () => {
-    const url = `${baseUrl}/sites/default/files/guide.pdf`
-    const entity = { attributes: { title: 'Guide', url, route: { name: '' } } }
-    const wrapper = renderItem(entity, { $druxt: { settings: { baseUrl } } })
-    expect(rendered(wrapper)).toStrictEqual({ href: url, text: 'Guide' })
+  it('renders an external link as an a with its whole URL, and an item component the menu names', async () => {
+    const wrapper = await mountSuspended(inMenu(link('external', 'External', 'https://druxtjs.org', { external: true }), { itemComponent: 'div' }))
+    expect(wrapper.find('div.druxt-menu__item > a').attributes('href')).toBe('https://druxtjs.org')
   })
 
-  test('links a root-relative file to Drupal, unless the files proxy serves it', () => {
-    const entity = {
-      attributes: {
-        title: 'Guide',
-        url: '/sites/default/files/guide.pdf',
-        route: { name: '' },
-      },
-    }
-    expect(
-      rendered(renderItem(entity, { $druxt: { settings: { baseUrl } } })),
-    ).toStrictEqual({
-      href: `${baseUrl}/sites/default/files/guide.pdf`,
-      text: 'Guide',
-    })
-    expect(
-      rendered(
-        renderItem(entity, {
-          $druxt: { settings: { baseUrl, proxy: { files: true } } },
-        }),
-      ),
-    ).toStrictEqual({ href: '/sites/default/files/guide.pdf', text: 'Guide' })
+  it.each(['javascript:alert(1)', ' JavaScript:alert(1)', 'java\tscript:alert(1)', 'java\nscript:alert(1)', '\u0001javascript:alert(1)', 'data:text/html,<p>hi</p>', 'blob:https://example.com/0', ''])('renders a link to %j as text, never as an href', async (url) => {
+    const wrapper = await mountSuspended(inMenu(link('unsafe', 'Unsafe', url, { external: !!url })))
+    expect(wrapper.find('a').exists()).toBe(false)
+    expect(wrapper.find('li').text()).toBe('Unsafe')
+    expect(wrapper.html()).not.toMatch(/script|blob:|data:/)
   })
 
-  test('reads the frontend host from the request during server rendering', () => {
-    const { frontendUrl } = DruxtMenuItemComponent.computed
-    const request = (headers) => ({ $ssrContext: { req: { headers } } })
-
-    expect(
-      frontendUrl(
-        request({
-          'x-forwarded-host': 'www.example.com, proxy.internal',
-          host: 'localhost:3000',
-        }),
-      ),
-    ).toBe('//www.example.com')
-    expect(frontendUrl(request({ host: 'localhost:3000' }))).toBe(
-      '//localhost:3000',
-    )
-    expect(frontendUrl(request({}))).toBe(undefined)
+  it('renders the menu\'s item and parent slots in place of its own markup', async () => {
+    const slots = {
+      item: ({ item }: { item: DruxtMenuLink }) => h('li', { class: 'site-item' }, item.title),
+      parent: ({ item, open, toggle }: { item: DruxtMenuLink, open: boolean, toggle: () => void }) => h('li', { class: 'site-parent' }, [
+        h('button', { onClick: toggle }, `${item.title} ${open ? 'open' : 'closed'}`),
+        h('ul', item.children.map((child) => h(DruxtMenuItem, { item: child }))),
+      ]),
+    } as unknown as Slots
+    const wrapper = await mountSuspended(inMenu(parent, { slots }))
+    expect(wrapper.find('.site-parent button').text()).toBe('Parent closed')
+    expect(wrapper.findAll('.site-item').map((item) => item.text())).toEqual(['Child - Internal', 'Child - External'])
+    await wrapper.find('button').trigger('click')
+    expect(wrapper.find('.site-parent button').text()).toBe('Parent open')
   })
 })
