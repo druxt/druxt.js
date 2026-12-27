@@ -1,49 +1,12 @@
-import { DruxtSiteNuxtModule } from './nuxtModule'
+// The runtime exports. They are kept apart from the Nuxt module, so the browser bundle never imports @nuxt/kit.
 
-/**
- * Vue.js Mixin.
- *
- * Registers props for use by Druxt slot theme components.
- *
- * @type {object}
- * @exports DruxtSiteMixin
- * @see {@link ./mixins/site|DruxtSiteMixin}
- * @example @lang vue
- * <template>
- *   <div>
- *     <slot v-for="region of regions" :key="region" :name="region" />
- *   </div>
- * </template>
- *
- * <script>
- * import { DruxtSiteMixin } from 'druxt-site'
- *
- * export default {
- *   mixins: [DruxtSiteMixin],
- * }
- * </script>
- */
-export { DruxtSiteMixin } from './mixins/site'
+// Types: the site's settings and the module's options.
+export type * from './types'
 
-/**
- * The Nuxt.js module functions.
- *
- * Installs and configures all DruxtJS Site modules.
- *
- * @type {Function}
- * @exports default
- * @name DruxtSiteNuxtModule
- * @see {@link ./nuxtModule|DruxtSiteNuxtModule}
- * @see {@link https://druxtjs.org/modules/site|Site module guide}
- *
- * @example <caption>nuxt.config.js</caption> @lang js
- * module.exports = {
- *   modules: [
- *     'druxt-site'
- *   ],
- *   druxt: {
- *     baseUrl: 'https://api.umami.demo.druxtjs.org'
- *   }
- * }
- */
-export default DruxtSiteNuxtModule
+// The error codes.
+export { DRUXT_E11001, DRUXT_E11002, DRUXT_E11003, DRUXT_E11004 } from './errors'
+
+// For a wrapper: its props and its composable.
+export { druxtSiteProps } from './props'
+export { useDruxtSite } from './composables'
+export type { DruxtSiteWrapperProps, UseDruxtSite } from './composables'
