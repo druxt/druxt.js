@@ -98,6 +98,8 @@ Translated routes need Decoupled Router 2.1.0 or later. See the [multilingual gu
 
 The options go in the `druxt` block of `nuxt.config.ts`. Options given with the module's entry in `modules`, as `['@druxt/core', { … }]`, are read too. Where both set a key, the `druxt` block's value is used, as in 1.x. Core then writes the merged options to the `druxt` block, which the other Druxt modules read. The order of the Druxt modules in `modules` does not matter. A module listed before core sets core up first, with the options of core's entry.
 
+A module's own settings, such as `druxt.menu`, can also go in the options of core's entry or of the module's own. The module's own entry takes precedence over the `druxt` block, and the block over core's entry.
+
 | Option                 | Type                   | Default                 | Description                                                                                                                                     |
 | ---------------------- | ---------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `baseUrl`              | `string`               |                         | The Drupal backend URL. **Required.**                                                                                                           |
@@ -182,7 +184,7 @@ These entry points do not import a framework, so they run on the server, in the 
 | `@druxt/core/markup`  | `filterFieldMarkup()`                                                         |
 | `@druxt/core/routes`  | `DRUXT_API_BASE`, the path of Druxt's own server routes                       |
 
-`@druxt/core/kit` has the build-time helpers for Druxt modules, such as `addDruxtDefaults()`, `addDruxtProxy()`, `druxtPrefixPaths()` and `requireDruxtAnchors()`. `@druxt/core/server` has the server's helpers.
+`@druxt/core/kit` has the build-time helpers for Druxt modules, such as `addDruxtDefaults()`, `addDruxtProxy()`, `druxtPrefixPaths()`, `installWithSettings()` and `requireDruxtAnchors()`. `@druxt/core/server` has the server's helpers.
 
 ## Configuration
 
@@ -524,7 +526,7 @@ With the address left out:
 | `static.enabled` | `boolean`                        | Follows `nitro.static` | Turns the static mode on or off, whatever the build.                                   |
 | `static.routes`  | `boolean\|Array<string\|RegExp>` | `true`                 | Prerender Drupal's published pages. A list gives the resource types to prerender.      |
 | `static.files`   | `boolean`                        | `false`                | Keep a public file's URL on the site, and copy each file a page names into the output. |
-| `static.hybrid`  | `boolean`                        | `false`                | With `@druxt/router`, ask Drupal about a page the build did not generate.              |
+| `static.hybrid`  | `boolean`                        | `false`                | The site is beside a live Drupal, which the router and the views may ask at run time.  |
 
 The mode switches these together:
 
@@ -554,7 +556,16 @@ Core writes the manifest, and `@druxt/router` reads it. With the router:
 - A page the build did not generate answers 404, also with no request to Drupal. The manifest decides, because a static site's visitors may not reach Drupal at all. The build writes the app's `404.html`. Set the static host to serve that file for a path it has no file for. Some hosts do so by default, and others serve a 404 page of their own, which the router never sees. With it, the router gives the 404 on a hard load and on client navigation alike.
 - `hybrid: true` has the router ask Drupal about such a page instead, for a static site beside a live Drupal. It answers 404 when Drupal cannot be reached.
 
-Without the router, the site's own pages decide what an unbuilt path shows, and `hybrid` doesn't change anything.
+Without the router, the site's own pages decide what an unbuilt path shows, whatever `hybrid` is.
+
+#### A static site beside a live Drupal
+
+`hybrid: true` is for a static site whose visitors can reach Drupal. The browser then asks Drupal for these:
+
+- A page the build did not generate, with `@druxt/router`.
+- The results of a view with `query.bypassCache`, with `@druxt/views`. The view reads them again once a generated page has hydrated, and keeps the build's rows when that read fails.
+
+A `DruxtEntity` on a generated page is not read again when the page mounts. It renders what the build read, whatever `hybrid` is.
 
 #### Copying the files
 
@@ -698,6 +709,7 @@ export default defineNuxtConfig({
 | `auth.authorizeUrl`        | `string`          | `/oauth/authorize` on `baseUrl` | Where a visitor is sent to sign in on Drupal.                                                                                                                                       |
 | `auth.login`               | `string\|boolean` | `'/user/login'`                 | The path of the login page the build adds. `false` adds none, and `true` is the default path. See [Signed-in pages](#signed-in-pages).                                              |
 | `auth.callback`            | `string`          | `'/callback'`                   | The path of the authorization code grant's callback page.                                                                                                                           |
+| `auth.guard`               | `boolean`         | `false`                         | Keep every page behind sign-in. See [Signed-in pages](#signed-in-pages).                                                                                                            |
 | `auth.home`                | `string`          | `'/'`                           | Where a visitor goes after a sign-in that has no return address.                                                                                                                    |
 | `auth.logout`              | `string`          | `'/'`                           | Where a visitor goes after a sign-out without a path.                                                                                                                               |
 | `auth.tokenUrl`            | `string`          | `/oauth/token`                  | The token endpoint the browser asks. The site's own route replaces it when the server has the sign-in.                                                                              |
@@ -778,6 +790,27 @@ definePageMeta({ middleware: 'druxt-auth' })
 ```
 
 A signed-out visitor goes to the login page instead, with the page they asked for in the `redirect` query. They come back there once signed in.
+
+To keep every page behind sign-in, set `auth.guard`:
+
+```ts
+export default defineNuxtConfig({
+  druxt: {
+    baseUrl: 'https://drupal.example',
+    auth: { clientId: 'my-site', scope: 'editor', guard: true },
+  },
+})
+```
+
+A page then says who else may see it, in its page meta. The `auth` key means the same on a page with the middleware in its own page meta, and on a parent page it counts for its children:
+
+| Page meta                           | A signed-out visitor   | A signed-in visitor                                         |
+| ----------------------------------- | ---------------------- | ----------------------------------------------------------- |
+| None                                | Goes to the login page | Sees the page                                               |
+| `definePageMeta({ auth: false })`   | Sees the page          | Sees the page                                               |
+| `definePageMeta({ auth: 'guest' })` | Sees the page          | Goes to the page in the `redirect` query, or to `auth.home` |
+
+The login page is a guest page without its page meta, and the callback page is open to everyone. An unknown path gives the site's not found page.
 
 A sign-in with no page to come back to goes to `auth.home`, and `useDruxtAuth().logout()` with no path goes to `auth.logout`. Both are `/` unless set. They are nuxt/auth's `redirect.home` and `redirect.logout`.
 
@@ -1029,8 +1062,14 @@ What a 0.x site's own code called has a 2.x name:
 | `$auth.loginWith('drupal-authorization_code', { credentials })` | `useDruxtAuth().loginWithCredentials({ username, password })`, with `auth.credentials` |
 | `$auth.strategy.resetPassword()`                                | `useDruxtAuth().resetPassword()`, with `auth.passwordReset`                            |
 | `middleware: 'auth'` on a page                                  | `definePageMeta({ middleware: 'druxt-auth' })`                                         |
+| `router: { middleware: ['auth'] }` in `nuxt.config`             | `druxt.auth.guard: true`                                                               |
+| `auth: false` or `auth: 'guest'` on a page's component          | `definePageMeta({ auth: false })` or `definePageMeta({ auth: 'guest' })`               |
 
 `@druxt/compat` keeps `$auth` and the `auth` middleware working while a site moves. Without it, Nuxt fails a route whose page has `middleware: 'auth'` with `Unknown route middleware: 'auth'`, and does not render the page.
+
+The username and password sign-in sends `auth.scope`. In 0.x it left the scope out, whatever the `scope` option was. Simple OAuth 6 falls back to a Consumer's own scopes for the authorization code grant, but not for the password grant. A password sign-in without a scope then gets a token with no roles. For each scope in `auth.scope`, turn on the password grant in Drupal, or the sign-in is refused.
+
+Nuxt 4 does not read `router.middleware`. A build whose `nuxt.config` still has `auth` in it warns, and names `druxt.auth.guard`. Nuxt 4 does not read an `auth` key on a page's component either, so move each one into `definePageMeta()`.
 
 ### Scope
 
@@ -1038,6 +1077,7 @@ Set `auth.scope` to the scopes a signed-in visitor needs, separated by spaces.
 
 On Simple OAuth 6, a token has the roles its scopes name, and no others. Each scope grants one role, so the scope list is the role list. A sign-in with no scope gets a token with no roles. Drupal then refuses the signed-in editor what it gives an anonymous visitor, so the site can go blank with a 403.
 
+- Both sign-ins send `auth.scope`. In Drupal, turn on the grant of each sign-in the site offers for every scope in it, or the sign-in is refused with `invalid_scope`.
 - The build warns with `DRUXT_E01004` when browser sign-in is on and `auth.scope` is empty.
 - In development, after a sign-in, a read that Drupal refuses the editor and gives an anonymous visitor adds a note to the Druxt DevTools tab. The note names `druxt.auth.scope`.
 
@@ -1671,6 +1711,7 @@ A development error Druxt reports names its code, `DRUXT_E` and five digits, so 
 
 - `$druxt.settings` is gone. Read a module's settings from `useDruxtSettings()`, and the client's own options, such as `baseUrl`, from `$druxt.options`. `@druxt/compat` keeps `$druxt.settings` answering.
 - A stored collection's key is no longer the md5 of its query. `flushCollection({ type, hash })` with a hash a 1.x site computed doesn't remove the collection. Flush by the `query` the collection was fetched with, or by `query: ''` for one fetched with no query. With no `query`, every collection of the type is flushed. `addResource()` takes no `hash`.
+- The `druxt/hasCollection` getter is gone, and nothing takes its place. Call `getCollection()`, which answers from the store when it holds the collection, and asks Drupal when it does not.
 - `getLinkUrl()`, `resolveLink()` and `getFrontendUrl()` are gone. `useDruxtSiteLink()` answers a Drupal file and a URL on the site's own hosts, as [Links from Drupal](#links-from-drupal) describes. For a link item's `uri`, call `linkTarget()` from `@druxt/entity/runtime`.
 - The Storybook stories are gone, as 2.0 has no Storybook integration. 1.x registered a README, a `DruxtModule` and a `DruxtDebug` story. The Druxt tab in Nuxt DevTools lists a page's modules and their wrapper candidates in development.
 - A module finds its wrappers among the components registered globally, and core registers a site's `Druxt*` components. Nuxt 2 registered every component. A module with another name, such as `MyCustomModule`, lists its wrappers in its own `components` option, or the site sets `global: true` on their directory.
