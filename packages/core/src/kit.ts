@@ -165,6 +165,27 @@ export const addDruxtDefaults = (nuxt: Nuxt, defaults: Record<string, unknown>):
   options._druxtDefaults = defu(options._druxtDefaults || {}, defaults)
 }
 
+// A module's entry in the site's `modules`: its name, or the name with options.
+const listedEntry = (nuxt: Nuxt, name: string): unknown =>
+  (nuxt.options.modules as unknown[]).find((listed) => (Array.isArray(listed) ? listed[0] : listed) === name)
+
+/**
+ * Gets the options a site gives a module with its entry in `modules`, as `['@druxt/core', { baseUrl }]`.
+ *
+ * This is for Druxt modules, not for a site.
+ *
+ * @param nuxt - The Nuxt instance.
+ * @param name - The module's package name, such as `@druxt/core`.
+ * @returns The options, or undefined when the site lists the module without any or does not list it.
+ *
+ * @example @lang ts
+ * const proxy = listedOptions(nuxt, '@druxt/core')?.proxy
+ */
+export const listedOptions = (nuxt: Nuxt, name: string): Record<string, unknown> | undefined => {
+  const entry = listedEntry(nuxt, name)
+  return Array.isArray(entry) ? entry[1] as Record<string, unknown> | undefined : undefined
+}
+
 /**
  * Sets up a Druxt module that another one builds on, such as core, unless it is set up already.
  *
@@ -183,14 +204,54 @@ export const addDruxtDefaults = (nuxt: Nuxt, defaults: Record<string, unknown>):
 export const installDruxtModule = async (nuxt: Nuxt, name: string): Promise<void> => {
   // Nuxt records each module it has set up by name, and sets none up twice.
   if ((nuxt.options as unknown as { _requiredModules?: Record<string, boolean> })._requiredModules?.[name]) return
-  const entry = (nuxt.options.modules as unknown[]).find((listed) => (Array.isArray(listed) ? listed[0] : listed) === name)
-  await installModule(name, Array.isArray(entry) ? entry[1] : undefined, nuxt)
+  const entry = listedEntry(nuxt, name)
+  await installModule(name, listedOptions(nuxt, name), nuxt)
   // Nuxt records the skipped entry as installed too. The list of installed modules keeps the module once.
   if (entry) nuxt.hook('modules:done', () => {
     const installed = nuxt.options._installedModules
     const first = installed.findIndex((module) => module.meta?.name === name)
     nuxt.options._installedModules = installed.filter((module, index) => module.meta?.name !== name || index === first)
   })
+}
+
+/**
+ * Sets up the modules a Druxt module builds on, then gets that module's own settings.
+ *
+ * A site can set a module's settings in three places. In order of precedence:
+ *
+ * - The options of the module's own entry in `modules`, as `['@druxt/menu', { source: 'linkset' }]`.
+ * - The module's key in the `druxt` block, such as `druxt.menu`.
+ * - The same key in the options of core's entry, as `['@druxt/core', { menu: { source: 'linkset' } }]`.
+ *
+ * Core merges the last two when it is set up, and it is set up here. So the settings are the same whichever module
+ * the site lists first. They are written to the `druxt` block, and hold only what the site set, with no default.
+ *
+ * A `baseUrl` in the module's own entry is Drupal's, as in 1.x. It is used when neither the `druxt` block nor core's
+ * entry has one.
+ *
+ * This is for Druxt modules, not for a site.
+ *
+ * @param nuxt - The Nuxt instance.
+ * @param key - The module's settings key, such as `menu`.
+ * @param inline - The options of the module's own entry, as its `setup()` gets them.
+ * @param modules - The modules it builds on, by package name, in the order they are set up.
+ * @returns The settings, or undefined when the site set none.
+ *
+ * @example @lang ts
+ * const own = await installWithSettings<DruxtMenuModuleOptions>(nuxt, 'menu', inline)
+ */
+export const installWithSettings = async <T extends object>(nuxt: Nuxt, key: string, inline: object | undefined, modules: readonly string[] = ['@druxt/core']): Promise<T | undefined> => {
+  // Read through a plain type, because Nuxt types `druxt` from whichever app was prepared.
+  const options = nuxt.options as unknown as { druxt?: Record<string, unknown> }
+  const druxt = options.druxt ||= {}
+  const { baseUrl, ...given } = (inline || {}) as Record<string, unknown>
+  // Core requires a `baseUrl` when it is set up.
+  if (baseUrl && !druxt.baseUrl && !listedOptions(nuxt, '@druxt/core')?.baseUrl) druxt.baseUrl = baseUrl
+
+  for (const name of modules) await installDruxtModule(nuxt, name)
+
+  if (Object.keys(given).length) druxt[key] = { ...druxt[key] as object | undefined, ...given }
+  return (druxt[key] || undefined) as T | undefined
 }
 
 /**
