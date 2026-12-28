@@ -1,4 +1,4 @@
-// cspell:ignore Crème brûlée (an accented title, in an example)
+// cspell:ignore Crème brûlée strasse Straße (accented titles, in examples)
 // The menu as a flat index, and the sectional helpers that a breadcrumb-style menu or a menu search is built on.
 //
 // The helpers are pure, so the server and the browser give the same answers. A search needs no request, because the
@@ -43,7 +43,7 @@ export const flatten = (tree: DruxtMenuLink[]): DruxtMenuIndexEntry[] => {
  * Finds the entries of an index whose title holds the term, or that sit below a link whose title does.
  *
  * The match ignores case and accents, as the language compares them. So `creme` finds `Crème brûlée`, and `RECIPES`
- * finds `Recipes`.
+ * finds `Recipes`. A letter that the language writes as two matches both, so `strasse` finds `Straße`.
  *
  * @param index - The index, from `flatten()`.
  * @param term - The text to look for. A blank term finds nothing.
@@ -67,12 +67,18 @@ export const findLinks = (index: DruxtMenuIndexEntry[], term: string, langcode?:
     collator = new Intl.Collator(undefined, { sensitivity: 'base', usage: 'search' })
   }
 
-  const holds = (text: string): boolean => {
-    for (let at = 0; at + wanted.length <= text.length; at += 1) {
-      if (collator.compare(text.slice(at, at + wanted.length), wanted) === 0) return true
+  // A match can be shorter or longer than the term, as one letter equals two in some languages: `ß` is `ss`, and `œ`
+  // is `oe`. So a part of the title is compared at the term's own length first, then from half of it to twice.
+  const lengths = [wanted.length]
+  for (let length = Math.ceil(wanted.length / 2); length <= wanted.length * 2; length += 1) {
+    if (length !== wanted.length) lengths.push(length)
+  }
+  const holds = (text: string): boolean => lengths.some((length) => {
+    for (let at = 0; at + length <= text.length; at += 1) {
+      if (collator.compare(text.slice(at, at + length), wanted) === 0) return true
     }
     return false
-  }
+  })
   const composed = (text: string): boolean => holds(text.normalize('NFC'))
   return index.filter((entry) => composed(entry.title) || entry.ancestors.some(composed))
 }

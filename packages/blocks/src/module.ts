@@ -2,7 +2,7 @@
 import { addComponent, addImports, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, resolvePath, useLogger } from '@nuxt/kit'
 import { createBuildClient } from '@druxt/core'
 import type { DruxtOptions } from '@druxt/core'
-import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE, installDruxtModule } from '@druxt/core/kit'
+import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE, installWithSettings } from '@druxt/core/kit'
 import { DRUXT_E08001 } from './runtime/errors'
 import { readBlockIndex, servedIndex } from './runtime/server/placements'
 import type { DruxtBlockIndex } from './runtime/server/placements'
@@ -81,22 +81,16 @@ export default defineNuxtModule({
     // Core is installed below, and it requires the `baseUrl`.
     nuxtOptions.druxt = nuxtOptions.druxt || {} as DruxtOptions
 
-    // Options given inline in the `modules` list go over those under `druxt.blocks`, as in 1.x. An inline `baseUrl`
-    // is the site's when `druxt` names none.
-    const { baseUrl, ...given } = inline as DruxtBlocksModuleOptions & { baseUrl?: string }
-    if (baseUrl && !nuxtOptions.druxt.baseUrl) nuxtOptions.druxt.baseUrl = baseUrl
-    if (Object.keys(given).length) nuxtOptions.druxt.blocks = { ...nuxtOptions.druxt.blocks, ...given }
-
-    // The site's own options. `themes` is the module's option, and the rest are settings. The defaults are resolved
-    // below Drupal's settings, so the site or Drupal can change them.
-    const { themes: served, ...own } = nuxtOptions.druxt.blocks || {}
+    // The defaults are resolved below Drupal's settings, so the site or Drupal can change them.
     addDruxtDefaults(nuxt, { blocks: { query: {}, visibility: { unknown: 'hide' } } satisfies DruxtBlocksSettings })
 
     // Adds core's CommonJS browser dependencies to the prebundle. They are chained through this module, for an app
     // that does not list core.
     await addPrebundle(nuxt, corePrebundle('@druxt/blocks'))
 
-    await installDruxtModule(nuxt, '@druxt/core')
+    // The site's own options, once core has merged those of its own entry. `themes` is the module's option, and the
+    // rest are settings.
+    const { themes: served, ...own } = await installWithSettings<DruxtBlocksModuleOptions>(nuxt, 'blocks', inline) || {}
 
     // The public config gets the site's own options only, without `themes`. Core may have copied `druxt.blocks`
     // there already, so it is set again.

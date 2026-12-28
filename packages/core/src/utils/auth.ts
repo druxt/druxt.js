@@ -135,6 +135,20 @@ export const legacyAuthOptions = (legacy: unknown): { options: Record<string, un
 }
 
 /**
+ * Gets the warning for nuxt/auth's guard on every page, `router: { middleware: ['auth'] }`, which Nuxt 4 does not read.
+ *
+ * @param router - The `router` key of nuxt.config, as the site wrote it.
+ * @param guard - The site's `druxt.auth.guard`. A site that set it has moved, and gets no warning.
+ * @returns The warning, or undefined when there is nothing to say.
+ * @internal
+ */
+export const legacyGuardWarning = (router: unknown, guard?: boolean): string | undefined => {
+  const middleware = isRecord(router) ? router.middleware : undefined
+  if (guard || !(Array.isArray(middleware) ? middleware : [middleware]).includes('auth')) return
+  return '`router.middleware` in nuxt.config is not read by Nuxt 4, so its `auth` keeps no page behind sign-in. Set `druxt.auth.guard: true` to keep every page behind it, as nuxt/auth did. A page opts out with `definePageMeta({ auth: false })`, or is for signed-out visitors alone with `auth: \'guest\'`.'
+}
+
+/**
  * Reads the two `druxt.auth` options that druxt-auth 0.x typed another way.
  *
  * - `login` was a string or a boolean. Any value but `false` and a path is `/user/login`, as in 0.x.

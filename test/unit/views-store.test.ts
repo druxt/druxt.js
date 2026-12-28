@@ -117,6 +117,51 @@ describe('useDruxtViewsStore()', () => {
     await Promise.all([plain, bypass, later])
   })
 
+  describe('two reads of the same results that overlap', () => {
+    const context = { viewId: 'frontpage', displayId: 'page_1' }
+    let answers: Array<{ resolve: (title: string) => void, reject: (error: unknown) => void }>
+    beforeEach(() => {
+      answers = []
+      get.mockImplementation(() => new Promise((resolve, reject) => {
+        answers.push({ resolve: (title) => resolve({ data: { data: [{ type: 'node--article', id: '1', attributes: { title } }] } }), reject })
+      }))
+    })
+    const title = async (read: ReturnType<ReturnType<typeof useDruxtViewsStore>['getResults']>) => (await read)?.resources[0]?.attributes?.title
+
+    it('keep the later read\'s results when the earlier one answers last, and give both callers those', async () => {
+      const store = useDruxtViewsStore()
+      const older = store.getResults(context)
+      const newer = store.getResults({ ...context, bypassCache: true })
+      answers[1]!.resolve('New')
+      expect(await title(newer)).toBe('New')
+      answers[0]!.resolve('Old')
+      expect(await title(older)).toBe('New')
+      expect(await title(store.getResults(context))).toBe('New')
+    })
+
+    it('keep the later read\'s results when it answers last', async () => {
+      const store = useDruxtViewsStore()
+      const older = store.getResults(context)
+      const newer = store.getResults({ ...context, bypassCache: true })
+      answers[0]!.resolve('Old')
+      expect(await title(older)).toBe('Old')
+      answers[1]!.resolve('New')
+      await newer
+      expect(await title(store.getResults(context))).toBe('New')
+    })
+
+    it('keep the earlier read\'s results when the later one fails', async () => {
+      const store = useDruxtViewsStore()
+      const older = store.getResults(context)
+      const newer = store.getResults({ ...context, bypassCache: true })
+      answers[1]!.reject(new Error('Away'))
+      expect(await newer).toBeUndefined()
+      answers[0]!.resolve('Old')
+      expect(await title(older)).toBe('Old')
+      expect(await title(store.getResults(context))).toBe('Old')
+    })
+  })
+
   it('reads past the store when told to bypass it', async () => {
     const store = useDruxtViewsStore()
     await store.getResults({ viewId: 'frontpage', displayId: 'page_1' })

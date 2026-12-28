@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
-import { clearNuxtData, useNuxtApp, useState } from '#imports'
+import { clearNuxtData, useNuxtApp, useRouter, useRuntimeConfig, useState } from '#imports'
 import type { Pinia } from 'pinia'
 import type { Component } from 'vue'
 import { missingWrappers } from '@druxt/core/devel'
@@ -55,6 +55,45 @@ const resultRequests = () =>
   requested(calls)
     .map((r) => decodeURIComponent(r))
     .filter((r) => r.includes('/jsonapi/views/'))
+
+/** The rows' titles, in a list, for a test that reads them on the page. */
+const Rows = defineComponent({
+  props: druxtViewProps,
+  setup: (props) => () => h('ol', { class: 'rows' }, (props.resources as unknown as Array<{ attributes: { title: string } }>).map((row) => h('li', row.attributes.title))),
+})
+const titles = (wrapper: { findAll: (selector: string) => Array<{ text: () => string }> }) => wrapper.findAll('.rows li').map((row) => row.text())
+
+/**
+ * Replays what a server render sent, as the browser hydrates it.
+ *
+ * @param View - The view's component.
+ * @param first - The mounted view that stands for the server's render. It is unmounted.
+ * @param options - The options the view mounts with in the browser.
+ * @param between - What happens between the server's render and the view's own setup.
+ * @returns The hydrated view.
+ */
+const hydrate = async (View: Component, first: Awaited<ReturnType<typeof mountSuspended>>, options: Record<string, unknown>, between = async () => {}) => {
+  const nuxtApp = useNuxtApp()
+  const data = JSON.parse(JSON.stringify(nuxtApp.payload.data)) as Record<string, unknown>
+  const pinia = JSON.parse(JSON.stringify((nuxtApp.$pinia as Pinia).state.value)) as Record<string, unknown>
+  first.unmount()
+  await settle()
+  clearNuxtData()
+  useDruxtViewsStore().flushResults()
+  useDruxtStore().clearCache()
+  Object.assign(nuxtApp.payload.data, data)
+  useDruxtViewsStore().$patch(pinia.druxtViews as never)
+  useDruxtStore().$patch(pinia.druxt as never)
+  await between()
+  nuxtApp.isHydrating = true
+  try {
+    const wrapper = await mountSuspended(View, options)
+    await settle()
+    return wrapper
+  } finally {
+    nuxtApp.isHydrating = false
+  }
+}
 
 beforeEach(() => {
   site()
@@ -335,6 +374,137 @@ describe('DruxtView', () => {
     })
   })
 
+  // DruxtEntity and DruxtField read a row from the core store, so it has the rows the view shows.
+  describe('the core store, when a view takes newer results than its own', () => {
+    const props = { viewId: 'frontpage', displayId: 'page_1' }
+    const id = 'a0a0a0a0-0000-4000-8000-000000000009'
+    let version: number
+    const seeded = () => useDruxtStore().peekResource({ type: 'node--article', id })?.attributes?.title
+    /** Drupal's content changes, and something reads the view past the store. */
+    const newer = async () => {
+      version = 2
+      await useDruxtViewsStore().getResults({ ...props, query: {}, bypassCache: true })
+    }
+    beforeEach(() => {
+      version = 1
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article']),
+        'GET /jsonapi/view/view': () => json({ data: [viewConfig().data] }),
+        'GET /jsonapi/views/frontpage/page_1': () => json({ data: [{ type: 'node--article', id, attributes: { title: `Version ${version}` }, links: { self: { href: `https://drupal.test/jsonapi/node/article/${id}` } } }] }),
+      })
+      calls = fake.calls
+      vi.stubGlobal('fetch', fake.fetch)
+    })
+
+    it('has the newer row once the view on the page follows them', async () => {
+      const wrapper = await mountSuspended(view({ DruxtViewFrontpagePage1: Rows }), { props })
+      await settle(() => expect(titles(wrapper)).toEqual(['Version 1']))
+      expect(seeded()).toBe('Version 1')
+      await newer()
+      await settle(() => expect(titles(wrapper)).toEqual(['Version 2']))
+      expect(seeded()).toBe('Version 2')
+    })
+
+    it('has the newer row once a hydrating view takes them', async () => {
+      const View = view({ DruxtViewFrontpagePage1: Rows })
+      const first = await mountSuspended(View, { props })
+      await settle(() => expect(titles(first)).toEqual(['Version 1']))
+      const wrapper = await hydrate(View, first, { props }, newer)
+      expect(titles(wrapper)).toEqual(['Version 2'])
+      expect(seeded()).toBe('Version 2')
+    })
+  })
+
+  // 1.x sent the `route` setting with the server's render, and the browser read it from there.
+  it('leaves the URL alone after it hydrates, when its wrapper sets route off', async () => {
+    const router = useRouter()
+    if (!router.hasRoute('test-listing')) router.addRoute({ name: 'test-listing', path: '/listing', component: { render: () => null } })
+    const Wrapper = defineComponent({
+      props: druxtViewProps,
+      druxt: { route: false },
+      setup: (props, { slots }) => () => h('section', [slots.filters?.(), slots.pager?.(), h('ol', { class: 'rows' }, props.resources.map((row) => h('li', String(row.attributes?.title))))]),
+    })
+    const View = view({ DruxtViewFrontpagePage1: Wrapper })
+    const options = { props: { viewId: 'frontpage', displayId: 'page_1' }, route: '/listing' }
+    const first = await mountSuspended(View, options)
+    await settle(() => expect(titles(first)).toEqual(['First', 'Second']))
+
+    const wrapper = await hydrate(View, first, options)
+    expect(titles(wrapper)).toEqual(['First', 'Second'])
+    expect(resultRequests()).toHaveLength(1)
+    await wrapper.find('form.druxt-view-filters input[name="title"]').setValue('soup')
+    await wrapper.find('form.druxt-view-filters').trigger('submit')
+    await settle(() => expect(resultRequests()).toHaveLength(2))
+    await settle()
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  // 1.x read such a view again as a static page mounted, "allowing for cache-bypass". Any other view had its results in
+  // the page.
+  describe('on a page a static build generated', () => {
+    const id = 'a0a0a0a0-0000-4000-8000-000000000009'
+    let version: number
+    let down: boolean
+    const druxt = () => useRuntimeConfig().public.druxt as { staticBuild?: boolean, staticHybrid?: boolean }
+    beforeEach(() => {
+      version = 1
+      down = false
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article']),
+        'GET /jsonapi/view/view': () => json({ data: [viewConfig().data] }),
+        'GET /jsonapi/views/frontpage/page_1': () => (down ? json({}, 500) : json({ data: [{ type: 'node--article', id, attributes: { title: `Version ${version}` } }] })),
+      })
+      calls = fake.calls
+      vi.stubGlobal('fetch', fake.fetch)
+    })
+    afterEach(() => { Object.assign(druxt(), { staticBuild: false, staticHybrid: false }) })
+
+    /** Generates a page with the view, changes Drupal's content, and opens the page in a browser. */
+    const visit = async (hybrid: boolean, settings: Record<string, unknown>, before = () => {}) => {
+      Object.assign(druxt(), { staticBuild: true, staticHybrid: hybrid })
+      const View = view({ DruxtViewFrontpagePage1: Rows })
+      const options = { props: { viewId: 'frontpage', displayId: 'page_1', settings } }
+      const first = await mountSuspended(View, options)
+      await settle(() => expect(titles(first)).toEqual(['Version 1']))
+      version = 2
+      const built = resultRequests().length
+      const wrapper = await hydrate(View, first, options)
+      expect(titles(wrapper)).toEqual(['Version 1'])
+      before()
+      // Nuxt is ready once the page has hydrated.
+      await useNuxtApp().callHook('app:suspense:resolve')
+      await settle()
+      return { titles: titles(wrapper), reads: resultRequests().length - built }
+    }
+
+    it.each([
+      ['is set', { query: { bypassCache: true } }],
+      ['is a function that answers true', { query: { bypassCache: () => true } }],
+    ])('reads its results again on a hybrid site when query.bypassCache %s', async (_name, settings) => {
+      expect(await visit(true, settings)).toEqual({ titles: ['Version 2'], reads: 1 })
+    })
+
+    it('keeps the rows of the page when that read fails', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(await visit(true, { query: { bypassCache: true } }, () => { down = true })).toEqual({ titles: ['Version 1'], reads: 1 })
+    })
+
+    it.each([
+      ['with no query.bypassCache', true, {}],
+      ['on a site that is not hybrid, which has no Drupal at run time', false, { query: { bypassCache: true } }],
+    ])('asks for no results %s', async (_name, hybrid, settings) => {
+      expect(await visit(hybrid, settings)).toEqual({ titles: ['Version 1'], reads: 0 })
+    })
+
+    it('reads once for a view that opens in the browser', async () => {
+      Object.assign(druxt(), { staticBuild: true, staticHybrid: true })
+      const wrapper = await mountSuspended(view({ DruxtViewFrontpagePage1: Rows }), { props: { viewId: 'frontpage', displayId: 'page_1', settings: { query: { bypassCache: true } } } })
+      await settle()
+      expect(titles(wrapper)).toEqual(['Version 1'])
+      expect(resultRequests()).toHaveLength(1)
+    })
+  })
+
   it('asks for a page in the place of its pager\'s ID', async () => {
     // The display's pager has the ID 1, as a second view on a Drupal page is given.
     const config = viewConfig()
@@ -583,6 +753,30 @@ describe('DruxtView', () => {
       await settle(() => expect(resultRequests().length).toBeGreaterThan(before))
       await settle()
       expect(rows()).toBe(2)
+    })
+
+    // 1.x took any answer of Drupal's as the results, and one with no rows of its own rendered none.
+    it('drops its rows when the read after a clear answers with no data', async () => {
+      let empty = false
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+        'GET /jsonapi/view/view': () => json({ data: [viewConfig().data] }),
+        'GET /jsonapi/views/frontpage/page_1': () => json(empty ? { meta: {} } : viewResults()),
+      })
+      calls = fake.calls
+      vi.stubGlobal('fetch', fake.fetch)
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const wrapper = await mountSuspended(view({ DruxtViewFrontpagePage1: Rows }), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+      await settle(() => expect(titles(wrapper)).toEqual(['First', 'Second']))
+
+      empty = true
+      useDruxtStore().clearCache()
+      await settle(() => expect(resultRequests()).toHaveLength(2))
+      await settle(() => expect(titles(wrapper)).toEqual([]))
+
+      empty = false
+      useDruxtStore().clearCache()
+      await settle(() => expect(titles(wrapper)).toEqual(['First', 'Second']))
     })
 
     // A view the server rendered reads nothing as it hydrates. It still reads again when its results are flushed.

@@ -312,6 +312,46 @@ describe('the core module, for a site with nuxt/auth\'s options under the top-le
   }, 120_000)
 })
 
+// nuxt/auth guarded every page of a site with `router: { middleware: ['auth'] }`.
+describe('the core module\'s guard on every page', () => {
+  const loadWith = async (config: Record<string, unknown>) => {
+    const written: string[] = []
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    try {
+      const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), ready: true, overrides: { _prepare: true, ...config, druxt: { baseUrl: 'https://drupal.test', ...config.druxt as object } } as Record<string, unknown> })
+      loaded.push(nuxt)
+      const app = { middleware: [] as Array<{ name: string, path: string, global?: boolean }> }
+      await nuxt.callHook('app:resolve', app as never)
+      return {
+        middleware: Object.fromEntries(app.middleware.filter(({ name }) => name.startsWith('druxt')).map(({ name, global }) => [name, !!global])),
+        warnings: written.filter((line) => line.includes('router.middleware')),
+      }
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }
+  const auth = { clientId: 'site', scope: 'editor' }
+
+  it('runs the druxt-auth middleware on every page with auth.guard, and leaves the name for a page to use', async () => {
+    expect((await loadWith({ druxt: { auth } })).middleware).toEqual({ 'druxt-auth': false })
+    expect((await loadWith({ druxt: { auth: { ...auth, guard: true } } })).middleware).toEqual({ 'druxt-auth': false, 'druxt-auth-guard': true })
+  }, 120_000)
+
+  it('warns at build of a router.middleware that has auth, naming auth.guard, until the site sets it', async () => {
+    for (const middleware of [['auth'], ['i18n', 'auth'], 'auth']) {
+      const { warnings } = await loadWith({ router: { middleware }, druxt: { auth } })
+      expect(warnings, JSON.stringify(middleware)).toHaveLength(1)
+      expect(warnings[0]).toContain('druxt.auth.guard: true')
+    }
+    // A site whose sign-in is not set up yet reads it too.
+    expect((await loadWith({ router: { middleware: ['auth'] } })).warnings).toHaveLength(1)
+    expect((await loadWith({ router: { middleware: ['auth'] }, druxt: { auth: { ...auth, guard: true } } })).warnings).toEqual([])
+    expect((await loadWith({ router: { middleware: ['i18n'] }, druxt: { auth } })).warnings).toEqual([])
+  }, 120_000)
+})
+
 describe('the core module\'s client headers', () => {
   // `druxt.headers` is a client option. Both sides' clients are built from the public config, so every page holds it.
   it('warns at build with DRUXT_E01009 when druxt.headers names a credential, and still gives the client its headers', async () => {
