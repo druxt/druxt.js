@@ -410,7 +410,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * - `druxt:edit:save` fires either way.
    *
    * Nothing is sent when there is no such draft, a save of it is already running, or no module added its
-   * destination. The outcome's `skipped` says which.
+   * destination. The outcome's `skipped` says which. A draft closed while `canSave()` decided is no such draft.
    *
    * @param key - The draft's key.
    * @param options - The client to write with, the prefix, the fields it may send, and who saves.
@@ -441,7 +441,10 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     drafts[key] = saving
     // A `canSave()` that rejects decided nothing. It is reported as a save that failed, and nothing is sent.
     try {
-      if (destination.canSave && !(await destination.canSave(draft, context))) {
+      // Only a promise is waited for. A write that needs no wait starts before `save()` returns, so an editor can save a
+      // draft and close it at once.
+      const answer = destination.canSave ? destination.canSave(draft, context) : true
+      if (!(typeof answer === 'boolean' ? answer : await answer)) {
         // Nothing was sent, so the draft leaves `saving`. It goes back to what it was before. When an edit was made
         // meanwhile, that edit is kept, unsent.
         const current = own()
@@ -453,6 +456,8 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
         await call('druxt:edit:save', { ...event(draft, Object.keys({ ...payload.attributes, ...payload.relationships })), destination: name, payload, ok: false, reason: 'refused', errors: [] })
         return { ok: false, key, errors: [], reason: 'refused' }
       }
+      // An editor, a sign-in or a sign-out closed the draft while `canSave()` decided. There is no such draft to send.
+      if (!own()) return { ok: false, key, errors: [], skipped: 'missing' }
       const result = (await destination.save(saving, context)) || {}
       const data = result.data?.type && result.data.id ? result.data : undefined
       // Drupal's answer is published, so every reader of the entity renders it. The core store holds the one copy of

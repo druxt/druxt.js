@@ -4,7 +4,7 @@ import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { catchAllPages, catchAllPrefix, dropSitePages, routerPages } from '../../packages/router/src/utils/pages'
-import { druxtDefaults, druxtProxyRoutes } from '../../packages/core/src/kit'
+import { druxtDefaults, druxtPrefixPaths, druxtProxyRoutes } from '../../packages/core/src/kit'
 import { index, json } from './fake-drupal'
 import { loadNuxt } from './offline-nuxt'
 
@@ -142,6 +142,18 @@ describe('routerPages', () => {
     for (const path of ['/français-%C3%A9', '/français-é', '/fran%C3%A7ais-%C3%A9', '/fran%C3%A7ais-%C3%A9/article']) {
       expect(routeFor(path)).toEqual(['druxt-router__fr', 'fr'])
     }
+  })
+
+  // The client writes a prefix as one path segment, so `a#b` is `a%23b` in a URL, and `fr:ca` is `fr%3Aca`.
+  it('matches a prefix with a character a URL reserves as the path segment a URL writes', () => {
+    const { routeFor } = matcher([{ langcode: 'en', prefix: '' }, { langcode: 'de', prefix: 'a#b' }, { langcode: 'fr', prefix: 'fr:ca' }])
+    for (const path of ['/a%23b', '/a%23b/article']) expect(routeFor(path), path).toEqual(['druxt-router__de', 'de'])
+    for (const path of ['/fr:ca/article', '/fr%3Aca/article']) expect(routeFor(path), path).toEqual(['druxt-router__fr', 'fr'])
+  })
+
+  // A module can ask for the path of the language Drupal serves with no prefix.
+  it('leaves a path as it is for a language with no prefix', () => {
+    expect(druxtPrefixPaths('', '/recipes')).toEqual({ path: '/recipes' })
   })
 
   // Vue Router builds the path again from the route's name and params for a navigation that gives either, as a
