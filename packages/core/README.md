@@ -262,12 +262,13 @@ The default output identifies the entities and fields it renders with data attri
 | `data-druxt-field`    | The field's public name, on each item                                                       |
 | `data-druxt-delta`    | The item's index, on each item of a multi-value field                                       |
 
-`entityAnchors()` and `fieldAnchors()` write them. `findAnchor()` finds an element again. Where there is nothing to search, it gives `null`, never an error:
+`entityAnchors()` and `fieldAnchors()` write them. `findAnchor()` finds an element again, by anchors that are all on that one element. An entity's anchors are on its root, and a field's are on the items inside it, so find the entity first. Where there is nothing to search, it gives `null`, never an error:
 
 ```ts
 import { findAnchor } from '@druxt/core/anchors'
 
-const item = findAnchor(document, { entity: uuid, field: 'field_tags', delta: 1 })
+const root = findAnchor(document, { entity: uuid })
+const item = findAnchor(root, { field: 'field_tags', delta: 1 })
 ```
 
 `druxt.anchors` has three values:
@@ -633,7 +634,7 @@ Core keeps the settings in two tiers:
 - **Public**: settings for the browser. `useDruxtSettings()` reads them from Nuxt state, so they reach the payload.
 - **Server**: settings Drupal marks server only. They stay in Nitro's `druxt` storage and on the request, and never reach the browser.
 
-`useDruxtSettings()` resolves the defaults, then the public tier, then the config, so `nuxt.config.ts` and the environment always win over Drupal. A config key left `undefined` or empty does not erase a value from Drupal. With nothing read from Drupal, both tiers are empty and nothing changes.
+`useDruxtSettings()` resolves the defaults, then the public tier, then the config, so `nuxt.config.ts` and the environment always win over Drupal. A config key left `undefined`, or set to an empty string, does not erase a value from Drupal. An array in the config replaces Drupal's whole, an empty one too. With nothing read from Drupal, both tiers are empty and nothing changes.
 
 A module can store settings from another source in the same tiers.
 
@@ -889,9 +890,11 @@ The site's server then opens a Drupal session with the password sign-in, and ask
 - The token route signs in to Drupal's JSON login first, with the same username and password. Drupal refuses wrong credentials there, before any token request.
 - The browser gets Drupal's session cookie, on the site's own host. The logout token stays in an `httpOnly` cookie, `druxt.auth.logout_token`. Scripts cannot read that cookie, and the proxy does not send it to Drupal.
 - A sign-in that Drupal's token endpoint then refuses closes the session again. When Drupal can't be reached for that, the session is left open there, and the next sign-in asks again.
-- `useDruxtAuth().logout()` asks Drupal to close the session, through `POST /api/_druxt/auth/logout`. The visitor is signed out of the site whatever Drupal answers.
-- When the site's server has the sign-in, a refresh that Drupal refuses closes the Drupal session with it. With the tokens in the browser, the Drupal session closes at the sign-out, or at the next sign-in.
-- The token route then sets cookies, so it only takes a sign-in from the site's own pages, as in [Token cookies](#token-cookies).
+- `useDruxtAuth().logout()` asks Drupal to close the session, through `POST /api/_druxt/auth/logout`. The visitor is signed out of the site whatever Drupal answers. The server logs a Drupal session it could not close.
+- When the site's server has the sign-in, a sign-in by code closes the Drupal session the site opened for the sign-in before it. So does a password sign-in without `auth.passwordSession`. A session that `auth.credentials` opened for the code closes only when that sign-in fails.
+- `useDruxtAuth().loginWithDrupal()` closes a Drupal session the site still has open, such as after a sign-out that Drupal didn't answer. It asks before the visitor goes to Drupal's own sign-in page.
+- A refresh that Drupal refuses signs the visitor out, and closes the Drupal session with it. With the tokens in the browser, that goes for a refresh through the token route, as `auth.passwordSession` makes it. One that the browser sends to Drupal itself leaves the Drupal session open until the sign-out or the next sign-in.
+- The token route then sets cookies, so it only takes a sign-in or a refresh from the site's own pages, as in [Token cookies](#token-cookies).
 
 The server opens the session as the proxy asks Drupal. `Host` is Drupal's own. The visitor's address, and the site's host and scheme, go in the forwarding headers. Drupal names its session cookie from the host and the scheme it sees, so each later request through the proxy finds the session. With the site's server listed in Drupal's `reverse_proxy_addresses`, those are the forwarded ones, and the cookie is `SSESS…` for https and `SESS…` for http.
 
@@ -924,7 +927,7 @@ A Drupal session that is already open in the browser is never reused. On a share
 - Drupal core cannot end a session it gave no logout token for. Add a route to Drupal that can, and set `auth.sessionLogout` to its path. The server then ends that session and signs in.
 - The logout_token module gives an open session the token Drupal's own JSON logout reads, at `/session/logout/token`. With it, set `sessionLogout: '/user/logout?_format=json'` and `csrfToken: '/session/logout/token'`. The server sends the token in that route's `token` query, where Drupal reads it, as well as in `X-CSRF-Token`, which a route protected as core's writes reads. A `token` query already in the path is kept.
 
-`auth.drupalLogin`, `auth.drupalLogout`, `auth.sessionLogout` and `auth.csrfToken` are in the options table of [Signing in](#signing-in). Each is a path on Drupal's base URL that starts with one slash. A request with the visitor's session cookie goes to no other host: the token route answers 500 with the option's name for any other value.
+`auth.drupalLogin`, `auth.drupalLogout`, `auth.sessionLogout` and `auth.csrfToken` are in the options table of [Signing in](#signing-in). Each is a path on Drupal's base URL that starts with one slash. A request with the visitor's session cookie goes to no other host: the token route answers 500 with the option's name for any other value. For `auth.drupalLogout`, the build already stops with the option's name and its value. One that is set wrong at runtime keeps no one signed in: the sign-out answers 204, and the server logs the option's name.
 
 ### A username and password through Drupal's authorize step
 
@@ -1086,7 +1089,7 @@ On Simple OAuth 6, a token has the roles its scopes name, and no others. Each sc
 With `proxy.api` on and `auth.exposeToken` off, the browser never has a token:
 
 - The token route keeps the access and refresh tokens in `httpOnly` cookies, which no script on the page can read.
-- The proxy turns the access token into the `Authorization` header on each request it sends to Drupal.
+- The proxy turns the access token into the `Authorization` header on the requests it sends to Drupal. Some go without it, such as `/oauth/token` and a request with `X-Druxt-Auth: none`: see [Proxy](#proxy).
 - The browser reads only `druxt.auth.session`, which holds the access token's expiry and no token.
 - `useDruxtAuth()` gives the signed-in state and the user, as before.
 
@@ -1374,7 +1377,7 @@ useDruxtEditStore().addDestination(
 - A discard while a write runs clears the edits and leaves the draft `saving` until that write ends, so a new entity is never sent twice. The draft is then clean.
 - `saveAll()` sends a new entity's draft only while an editor holds it. One that no editor holds when its turn comes is skipped, with `skipped: 'unheld'`.
 - A draft opened while `saveAll()` runs, such as one closed and opened again, is one the batch doesn't send. A key given to it answers `skipped: 'missing'`.
-- `canSave()` may answer with a promise.
+- `canSave()` may answer with a promise. A draft closed before the answer, as a sign-out closes it, isn't sent. The save answers `skipped: 'missing'`, without a call to the `druxt:edit:save` hook.
 - A draft specifies its destination when it is opened. Otherwise `druxt.editing.destination` names the default.
 - A save to a destination that was not added does not run, and development logs `DRUXT_E01003`.
 

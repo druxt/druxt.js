@@ -3,6 +3,7 @@
 
 import { addPlugin, directoryToURL, installModule, tryResolveModule, useLogger } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
+import { prefixSpellings } from '@druxt/client'
 import { defu } from 'defu'
 import { resolveDruxtAnchors } from './anchors'
 import type { DruxtAnchorsState } from './anchors'
@@ -19,10 +20,12 @@ const literal = (text: string): string => text.replace(/[\\:*?+()]/g, '\\$&')
  * - The prefix is text in the path, never route syntax, so `fr:ca` names no parameter.
  * - A browser percent-encodes a prefix outside ASCII, and Vue Router matches a path as it is written. So `français`
  *   is also `fran%C3%A7ais`, and a prefix that Drupal wrote percent-encoded is also its decoded text.
+ * - The client writes a prefix as one path segment, so `a#b` is also `a%23b`.
+ * - A language with no prefix has the path below alone.
  *
  * This is for Druxt modules, not for a site.
  *
- * @param prefix - The language's URL prefix, as the site writes it.
+ * @param prefix - The language's URL prefix, as the site writes it, or an empty string for none.
  * @param below - The route path below the prefix, starting with `/`, such as `/:pathMatch(.*)*`.
  * @returns The path, and the aliases when the prefix has other spellings.
  *
@@ -30,14 +33,9 @@ const literal = (text: string): string => text.replace(/[\\:*?+()]/g, '\\$&')
  * druxtPrefixPaths('français', '/recipes') // { path: '/français/recipes', alias: ['/fran%C3%A7ais/recipes'] }
  */
 export const druxtPrefixPaths = (prefix: string, below: string): { path: string, alias?: string[] } => {
-  let decoded = prefix
-  try {
-    decoded = decodeURIComponent(prefix)
-  } catch {
-    // Not percent-encoded text, so it is used as written.
-  }
-  const alias = [...new Set([decoded, encodeURI(decoded)])].filter((spelling) => spelling !== prefix).map((spelling) => `/${literal(spelling)}${below}`)
-  return { path: `/${literal(prefix)}${below}`, ...(alias.length ? { alias } : {}) }
+  if (!prefix) return { path: below }
+  const [path, ...alias] = prefixSpellings(prefix).map((spelling) => `/${literal(spelling)}${below}`)
+  return { path: path!, ...(alias.length ? { alias } : {}) }
 }
 
 // The CommonJS packages that core's browser runtime imports. Vite's development server pre-bundles a dependency its
