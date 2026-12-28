@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { fetch, setup } from '@nuxt/test-utils/e2e'
+import { fetch, setup, startServer } from '@nuxt/test-utils/e2e'
 import { backend } from './proxy-backends'
 import type { Answer } from './proxy-backends'
 
@@ -42,5 +42,16 @@ describe('a server render with no druxt.forwardHeaders', async () => {
     expect(label(await (await render('fr-FR')).text())).toBe(first)
     expect(lookups()).toHaveLength(1)
     expect(lookups()[0]!.headers['accept-language']).not.toMatch(/es-ES|fr-FR/)
+  })
+
+  // Nuxt sets the build's empty list from the environment when the server starts.
+  it('sends the headers NUXT_DRUXT_FORWARD_HEADERS names at runtime, keeps an answer for each value, and names them in Vary', async () => {
+    drupal.received.length = 0
+    await startServer({ env: { NUXT_DRUXT_FORWARD_HEADERS: 'Accept-Language, x-site-region' } })
+    const spanish = await render('es-ES')
+    expect(label(await spanish.text())).toBe('About es')
+    expect(spanish.headers.get('vary')).toMatch(/accept-language, x-site-region/)
+    expect(label(await (await render('fr-FR')).text())).toBe('About fr')
+    expect(lookups().map((request) => request.headers['accept-language'])).toEqual(['es-ES', 'fr-FR'])
   })
 })

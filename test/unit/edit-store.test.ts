@@ -127,6 +127,30 @@ describe('useDruxtEditStore().save() while canSave() decides', () => {
     expect(edits.get(key)).toBeUndefined()
   })
 
+  it.each([
+    ['closed', false],
+    ['closed and opened again', true],
+  ])('sends nothing for a draft %s while canSave() decided, when it agrees', async (_how, reopened) => {
+    const { edits, hooked } = setup()
+    const answer = deferred<boolean>()
+    const save = vi.fn()
+    edits.addDestination(defineDruxtEditDestination({ name: 'review', canSave: () => answer.promise, save }))
+    const key = edits.open(target, pristine, { destination: 'review' })
+    edits.edit(key, 'title', 'First')
+    const saving = edits.save(key)
+    edits.close(key)
+    if (reopened) {
+      edits.open(target, pristine, { destination: 'review' })
+      edits.edit(key, 'title', 'Second')
+    }
+    hooked.length = 0
+    answer.settle(true)
+    expect(await saving).toEqual({ ok: false, key, errors: [], skipped: 'missing' })
+    expect(save).not.toHaveBeenCalled()
+    expect(hooked).toEqual([])
+    expect(edits.get(key)?.edits.attributes).toEqual(reopened ? { title: 'Second' } : undefined)
+  })
+
   it('reports a canSave() that rejects as a failed save, with nothing sent, and saves again', async () => {
     const { edits, hooked } = setup()
     const save = vi.fn(async () => ({}))
