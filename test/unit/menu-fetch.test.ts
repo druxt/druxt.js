@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DruxtClient, clearHttpCache } from '../../packages/client/src'
 import type { DruxtClientOptions } from '../../packages/client/src'
-import { DRUXT_E09001, DRUXT_E09002, menuKey, menuLifetime, menuQuery, readMenu, resolveSource, runtime } from '../../packages/menu/src/runtime/fetch'
+import { DRUXT_E09001, DRUXT_E09002, forgetSource, menuKey, menuLifetime, menuQuery, readMenu, resolveSource, runtime } from '../../packages/menu/src/runtime/fetch'
 import type { DruxtMenuSourceName } from '../../packages/menu/src/runtime/types'
 import { BASE_URL, drupal, index, json, requested } from './fake-drupal'
 import type { Call } from './fake-drupal'
@@ -153,6 +153,27 @@ describe('resolveSource()', () => {
   })
 
   // A cold process asks the source once: the read takes the document detection already has.
+  it.each([
+    ['linkset', '/system/menu/main/linkset', 'linkset.main.en.json'],
+    ['jsonapi_menu_items', '/jsonapi/menu_items/main', 'menu_items.main.en.json'],
+  ] as const)('hands on no %s answer it asked for before a cache clear or a reset of the source', async (name, path, answer) => {
+    for (const overtake of [(druxt: DruxtClient) => druxt.clearCache(), forgetSource]) {
+      let asked = 0
+      const { fetch } = backend({
+        ...(name === 'linkset' ? {} : { 'GET /system/menu/main/linkset': refuse(404) }),
+        [`GET ${path}`]: () => {
+          asked += 1
+          if (asked === 1) overtake(druxt)
+          return json(fixture(answer))
+        },
+      })
+      const druxt: DruxtClient = client(fetch)
+      expect(await resolveSource(druxt, 'auto')).toBe(name)
+      await readMenu(druxt, { name: 'main', source: name })
+      expect(asked).toBe(2)
+    }
+  })
+
   it('hands the answer it read to the read that follows, so a cold read asks the source once', async () => {
     const { fetch, calls } = backend()
     const druxt = client(fetch)
@@ -236,6 +257,23 @@ describe('resolveSource()', () => {
     await resolveSource(client(fetch), 'auto', '')
     expect(await resolveSource(client(fetch, { headers: { Authorization: 'Bearer signed-in' } }), 'auto', '')).toBe('linkset')
     expect(calls).toHaveLength(1)
+  })
+
+  // A signed-in visitor may read a source others cannot, so a held "none" is no answer for them.
+  it('detects for a signed-in visitor when the process holds that no source is readable', async () => {
+    const anonymous = refuse(403)
+    const { fetch, calls } = backend({
+      'GET /system/menu/main/linkset': (call) => (call.headers.Authorization ? json(fixture('linkset.main.en.json')) : (anonymous as () => Response)()),
+      'GET /jsonapi/menu_items/main': anonymous,
+      [`GET ${MLC}`]: anonymous,
+    })
+    expect(await resolveSource(client(fetch), 'auto', '')).toBeUndefined()
+    const request = client(fetch, { headers: { Authorization: 'Bearer signed-in' } })
+    expect(await Promise.all([resolveSource(request, 'auto', '', 'main'), resolveSource(request, 'auto', '', 'footer')])).toEqual(['linkset', 'linkset'])
+    // One for the anonymous visitor, and one that the signed-in visitor's menus share.
+    expect(to(calls, '/system/menu/main/linkset')).toHaveLength(2)
+    // The answer is not everyone's.
+    expect(await resolveSource(client(fetch), 'auto', '')).toBeUndefined()
   })
 
   it('detects once per request for a signed-in visitor when the process holds none, shared by its menus', async () => {
@@ -410,6 +448,22 @@ describe('readMenu()', () => {
     fail = false
     await Promise.all([readMenu(druxt, { name: 'main', source: 'linkset' }), readMenu(druxt, { name: 'main', source: 'linkset' })])
     expect(calls).toHaveLength(2)
+  })
+
+  // 1.x dropped a failed read of menu link content too.
+  it.each([403, 404])('drops a read Drupal refused with a %s, so the next one fetches again, and keeps an empty menu', async (status) => {
+    let refusing = true
+    const { fetch, calls } = backend({
+      'GET /system/menu/main/linkset': () => (refusing ? json({}, status) : json(fixture('linkset.main.en.json'))),
+      'GET /system/menu/empty/linkset': () => json({ linkset: [] }),
+    })
+    const druxt = client(fetch)
+    expect(await readMenu(druxt, { name: 'main', source: 'linkset' })).toEqual([])
+    refusing = false
+    expect((await readMenu(druxt, { name: 'main', source: 'linkset' })).length).toBeGreaterThan(0)
+    expect(await readMenu(druxt, { name: 'empty', source: 'linkset' })).toEqual([])
+    expect(await readMenu(druxt, { name: 'empty', source: 'linkset' })).toEqual([])
+    expect(to(calls, '/system/menu/empty/linkset')).toHaveLength(1)
   })
 
   it('shares one fetch between settings that build the same query', async () => {

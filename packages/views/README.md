@@ -157,6 +157,7 @@ Notes on the rows:
 
 - `langcode` is the URL's language, not the row resource's langcode. A row arrives in the default language, so passing its own langcode loads the wrong translation.
 - A fields row doesn't get a `mode`. It has no view mode, and its formatter is the one configured in the view, which arrives as `display`.
+- A `type` field, which is the row's bundle, goes to `DruxtField` as `node_type` for a node, the name JSON:API gives it. The bundle's label is read from Drupal, for a reader who may see the content type.
 - An excluded field doesn't render anything. The field order is the display's.
 - A display inherits its row plugin and its field list from the `default` display when it does not override them.
 - Each row with a self link is put in the Druxt store, so a `DruxtField` in a fields row doesn't request it again.
@@ -178,6 +179,8 @@ A wrapper renders the whole view with `<slot />`: the default controls around th
 | `filters` | The form of the display's exposed filters.                    |
 | `sorts`   | The list of the display's exposed sorts.                      |
 | `pager`   | The display's pager.                                          |
+
+Attributes on a slot go to what it renders, as on 1.x. `<slot name="results" class="card" />` puts the class on each row, and `<slot name="pager" class="card" />` puts it on the pager. The custom text of an empty area doesn't take them.
 
 A wrapper that renders its own listing does not render the slot.
 
@@ -225,6 +228,8 @@ A listing often needs an include. A row's taxonomy terms and its referenced cont
 A row rendered through `DruxtEntity` or `DruxtField` reads the fields it lacks from Drupal. Leave these settings off for the default row output: each row is put in the Druxt store with the fields it arrives with.
 
 `query.bypassCache` can be a function, in a wrapper's settings or in the `settings` prop. It is called with the Nuxt app for each read, and reads past the store when it answers `true`. 1.x called it with the component.
+
+A page that `nuxt generate` made has the results the build read. With [`druxt.static.hybrid`](https://druxtjs.org/modules/core#static-builds), for a static site beside a live Drupal, a view that sets `query.bypassCache` reads its results again once the page has hydrated. The page's rows stay when that read fails. On any other static site the view shows what the build read, because the site is served with no Drupal at run time.
 
 A wrapper sets its own with `defineOptions`:
 
@@ -418,6 +423,8 @@ The routes are built from `nuxt.config`. A page that Drupal's settings add is no
 - The `header`, `attachments_before` and `attachments_after` slots are gone. A wrapper renders that markup from the `view` it is handed.
 - The store is `useDruxtViewsStore()`. `getResults()` returns `{ resources, included, count, links }`, where 1.x returned Drupal's document. `flushResults()` takes no `hash`, and empties the whole language of a display. `@druxt/compat` keeps `druxt/views/getResults` and `$store.state['druxt/views']` as they were.
 - A `query.bypassCache` function is called with the Nuxt app, not the component.
+- A view with `query.bypassCache` on a generated page reads its results again in the browser only with `druxt.static.hybrid`. 1.x did so on every static site.
+- `DruxtView` has no `type` prop. 1.x's was the resource type of the view's configuration, which is always `view--view`.
 
 ## Links
 

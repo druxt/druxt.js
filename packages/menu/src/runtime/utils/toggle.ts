@@ -23,5 +23,6 @@ export const toggleLabel = (setting: string | Record<string, string> | undefined
   // A langcode is the site's own. One every object inherits a member for, such as `constructor`, has a label only
   // when the setting gives it one.
   const label = typeof setting === 'string' ? setting : (langcode && ownValue(setting, langcode)) || DRUXT_MENU_TOGGLE_LABEL
-  return label.replaceAll('%title', title)
+  // A function gives the title as it is. In a text, `$&` and `$$` stand for something else.
+  return label.replaceAll('%title', () => title)
 }

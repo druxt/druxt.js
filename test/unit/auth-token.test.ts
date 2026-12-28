@@ -309,6 +309,64 @@ describe('POST /api/_druxt/auth/token, holding the session', () => {
   })
 
   // A list coerces to its one item as a string, and would pass for the grant while skipping every check on it.
+  // The answer's cookies would replace the newer session's, as a browser has one of each.
+  describe('with a refresh that Drupal answers after its session was replaced', () => {
+    type Handler = (event: unknown) => Promise<unknown>
+    const refused = () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 401, headers: { 'Content-Type': 'application/json' } })
+    const renewed = () => new Response(JSON.stringify({ access_token: 'late-access', refresh_token: 'late-refresh', expires_in: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    const event = (token?: string) => ({ context: {}, node: { req: { headers: { host: 'site.test', ...(token ? { cookie: `druxt.auth.refresh_token=${token}; druxt.auth.client_id=site` } : {}) } } } })
+
+    /** Starts a refresh that Drupal has not answered, and gives what answers it. A sign-in is answered at once. */
+    const pending = async () => {
+      let answer!: (response: Response) => void
+      const drupal = vi.fn((_url: string, init: { body: URLSearchParams }) => init.body.get('grant_type') === 'refresh_token'
+        ? new Promise<Response>((resolve) => { answer = resolve })
+        : Promise.resolve(new Response(JSON.stringify(tokens.body), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+      vi.stubGlobal('fetch', drupal)
+      const token = (await import('../../packages/core/src/runtime/server/routes/token')).default as unknown as Handler
+      const logout = (await import('../../packages/core/src/runtime/server/routes/logout')).default as unknown as Handler
+      state.body = { grant_type: 'refresh_token' }
+      const refresh = event('replaced')
+      const late = token(refresh)
+      await vi.waitFor(() => expect(drupal).toHaveBeenCalledTimes(1))
+      return { refresh, late, token, logout, answer: (response: Response) => answer(response) }
+    }
+
+    it.each([['refuses', refused], ['makes', renewed]])('sets and clears no cookie when Drupal %s it after a sign-in', async (_kind, response) => {
+      const { refresh, late, token, answer } = await pending()
+      state.body = { ...credentials }
+      const signIn = event('replaced')
+      await token(signIn)
+      expect(state.setBy.get(signIn)?.['druxt.auth.access_token']?.value).toBe('access-secret')
+      answer(response())
+      // Not a 400 or a 401, on which the client would forget the newer session's marker.
+      expect(await late).toMatchObject({ error: 'session_ended' })
+      expect(state.status).toBe(409)
+      expect(state.setBy.get(refresh)).toBeUndefined()
+    })
+
+    it.each([['refuses', refused], ['makes', renewed]])('sets and clears no cookie when Drupal %s it after a sign-out, and a sign-in after that', async (_kind, response) => {
+      const { refresh, late, token, logout, answer } = await pending()
+      await logout(event('replaced'))
+      state.body = { ...credentials }
+      await token(event())
+      answer(response())
+      // Not a 400 or a 401, on which the client would forget the newer session's marker.
+      expect(await late).toMatchObject({ error: 'session_ended' })
+      expect(state.status).toBe(409)
+      expect(state.setBy.get(refresh)).toBeUndefined()
+    })
+
+    it('still ends its session after a sign-in in another browser', async () => {
+      const { refresh, late, token, answer } = await pending()
+      state.body = { ...credentials }
+      await token(event('another-browser'))
+      answer(refused())
+      await late
+      expect(state.setBy.get(refresh)?.['druxt.auth.session']).toEqual({ options: expect.any(Object) })
+    })
+  })
+
   it.each([[['password']], [{ toString: 'password' }], [7]])('refuses a grant type that is not a string, %j, before any secret is attached', async (grant) => {
     state.config = { public: { druxt: { ...publicConfig.druxt, auth: { ...publicConfig.druxt.auth, password: false } } }, druxt: { auth: { clientSecret: 'runtime-secret' } } }
     state.body = { ...credentials, grant_type: grant as never }

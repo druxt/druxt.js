@@ -870,6 +870,7 @@ const tag = findAnchor(document, { entity: uuid, field: 'field_tags', delta: 1 }
 - Its value comes from one request for that field alone, under the URL's language.
 - Standalone fields of one entity that render together, such as a views fields row's, share one request for all their fields.
 - Beside a `DruxtEntity` of the same entity, the store already holds it, so the field doesn't need a request.
+- In the browser, the field follows the store's copy of its own value. When a view reads its rows again, or an editor saves the entity, the field renders the new value. It keeps its value while the store has no copy.
 - A relationship field, known by its storage's target type, includes its entity and renders it in the display's view mode.
 - A formatter that links to the entity, such as `link_to_entity`, requests the entity's path too.
 - The field renders as it does inside the entity, with the same wrapper names and default output. Its `v-model` holds the value.
@@ -918,10 +919,12 @@ A loaded form follows the core store in the browser, as `DruxtEntity` does:
 
 Without a `uuid` or a `v-model` value, the form starts a new entity. Submitting saves it through the Druxt client.
 
-- A new entity is a POST with every field. An entity with an id is a PATCH with only the fields the user changed.
+- A new entity is a POST with every value in the form's model. An entity with an id is a PATCH with only the values that changed since it was loaded or last saved.
+- Both include a field the form display doesn't show, once the site sets it. Set one through `v-model`, such as a new page's parent or its `status`, or through `useDruxtEntityForm().model` in a wrapper.
 - An emptied field is sent as `null`, or an empty list, so Drupal validates it.
 - The client sends the token the visitor signed in with, through the site's proxy when `proxy.api` is on. Drupal then saves as that user, and no token is ever in the markup or the payload.
-- The form sends the fields its display shows. A field it never rendered stays as Drupal holds it.
+- A field nobody changed is never in a PATCH, so it stays as Drupal has it.
+- The first copy of a saved entity that `v-model` gives the form is where its changes are counted from. Set a value once the form has it, and not before.
 - It saves to its `type`'s endpoint. A `v-model` of another type is never saved, and development logs `DRUXT_E04001` naming both types.
 - Without a form display, it renders no buttons and saves nothing.
 
@@ -1247,10 +1250,11 @@ For more details, see the [Druxt Router module](https://druxtjs.org/modules/rout
 - `DruxtField`'s `options` prop, deprecated in 0.5.0 with no effect, is gone. A site that still passes one gets it as an attribute on the field's element, so drop it.
 - A template ref to a `DruxtEntityForm` has `dirty` alone. `onSubmit()` and `onReset()` are `submit()` and `reset()` from `useDruxtEntityForm()` in a component inside the form, and `storedEntity` is the store's copy, `useDruxtStore().peekResource()`.
 - A routed entity whose bundle has no `full` display renders the `default` display, and names its wrappers from `default`, such as `DruxtEntityNodePageDefault`. 1.x named them from the mode asked for, and its 0.23.0 release told sites to name the wrapper `DruxtEntityNodePageFull`. Rename such a wrapper, and declare a `mode` prop in it to tell a router page from a listed one.
-- On a static build, an entity is not read again in the browser when the page mounts, with `query.bypassCache` or without. 1.x read each one again, so a generated page beside a live Drupal could show Drupal's current copy. A static build renders what the build read. For content newer than the build, serve the site with Nuxt's server.
+- On a static build, an entity is not read again in the browser when the page mounts, with `query.bypassCache` or without. 1.x read each one again, so a generated page beside a live Drupal could show Drupal's current copy. A static build renders the entity the build read, with `druxt.static.hybrid` too. For content newer than the build, serve the site with Nuxt's server.
 - A resource type with no schema doesn't render anything of its own, in development too. 1.x showed the resource in a development panel. Its wrapper or template renders it.
 - A plain string, a number and a raw `value` render as text, where 1.x wrote them into the page as HTML. A text field's processed HTML still renders as HTML.
 - A view's label is `<span>Label</span>`, where 1.x wrote `<strong>Label:</strong>`. A field wrapper can render the label another way.
+- A form's save of an entity with an id sends only the values that changed. 1.x sent the whole model, unchanged values and all. A value changed before `v-model` first gives the form the entity counts as Drupal's own, so change it once the form has the entity.
 - Reset on a form given a value puts the value back as it was given. 1.x left the parent's edits in it.
 
 ## Links

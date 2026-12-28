@@ -18,8 +18,17 @@ export interface DruxtMenuTreeOptions {
   depth?: number
 }
 
-/** Siblings in Drupal's order: by weight, then by title. */
-const byWeight = (a: DruxtMenuLink, b: DruxtMenuLink): number => a.weight - b.weight || a.title.localeCompare(b.title)
+/** Compares text by its characters' codes, as Drupal compares it. It gives one answer in every language. */
+const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * Siblings in Drupal's order: by weight, then by title, then by id.
+ *
+ * Drupal compares titles by their characters' codes, so `Zebra` is before `apple`. The server and the browser each
+ * build the tree. A comparison by the rules of a language would differ between a server in one and a visitor in
+ * another.
+ */
+const byWeight = (a: DruxtMenuLink, b: DruxtMenuLink): number => a.weight - b.weight || byCode(a.title, b.title) || byCode(a.id, b.id)
 
 /**
  * Builds the tree of a menu's links, or of part of it.
@@ -42,7 +51,9 @@ export const buildTree = (links: DruxtMenuLink[], { parentId, minDepth = 0, maxD
   const ids = new Map<string, DruxtMenuLink>()
   for (const link of links) {
     ids.set(link.id, link)
-    children.set(link.parent, [...children.get(link.parent) || [], link])
+    const siblings = children.get(link.parent)
+    if (siblings) siblings.push(link)
+    else children.set(link.parent, [link])
   }
 
   if (parentId !== undefined && !ids.has(parentId)) return []
