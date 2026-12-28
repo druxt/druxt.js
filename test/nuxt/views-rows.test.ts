@@ -216,6 +216,26 @@ describe('a fields row', () => {
     expect(seen.every((one) => one.langcode === 'es')).toBe(true)
   })
 
+  // The view's handler has Drupal's `nid`, and JSON:API has a node's ID under a name of its own.
+  it('hands an ID handler\'s DruxtField the name JSON:API gives the ID, and renders it with no request', async () => {
+    const config = viewConfigFields()
+    // A title that links to its entity would read the entity's path.
+    const { fields } = config.data.attributes.display.default.display_options
+    Object.assign(fields.nid, { exclude: false })
+    fields.title.settings.link_to_entity = false
+    // A row has its langcode, which a field on its own reads too.
+    const results = viewResultsFields()
+    for (const { attributes } of results.data) Object.assign(attributes, { langcode: 'en' })
+    const fake = site(config, results)
+    const { default: DruxtField } = await import('../../packages/entity/src/runtime/components/DruxtField')
+
+    const wrapper = await mountSuspended(view({ DruxtField: DruxtField as Component }), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+    await settle(() => expect(wrapper.text()).toContain('Second'))
+    const ids = wrapper.findAllComponents({ name: 'DruxtField' }).filter((one) => one.props('field') === 'drupal_internal__nid')
+    expect(ids.map((one) => one.text())).toEqual(['1', '2'])
+    expect(fake.calls.filter((call) => call.url.includes('/node/article'))).toEqual([])
+  })
+
   it('renders the raw field values, in the same order, when DruxtField is absent', async () => {
     site(viewConfigFields(), viewResultsFields())
 
