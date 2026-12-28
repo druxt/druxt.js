@@ -235,6 +235,29 @@ describe('the decoupled settings plugin, with an object taken out of `public` ov
     expect(none.server).toEqual(both.server)
   })
 
+  // The storage is away as the server starts, and Drupal does not answer any read.
+  it('takes them out at the next cache clear when the storage failed at the start, and points the logo at Drupal', async () => {
+    const storage = createStorage()
+    await publishing(storage, ['system.site', 'olivero.settings'], read)
+    let away = true
+    const failing = {
+      getItem: (key: string) => storage.getItem(key),
+      setItem: async (key: string, value: never) => { if (away) throw new Error('storage away'); return storage.setItem(key, value) },
+      removeItem: (key: string) => storage.removeItem(key),
+    } as unknown as Storage
+    runtime.config = { public: { decoupledSettings: { public: ['olivero.settings'], assets: false } } }
+    runtime.answer = new Error('fetch failed')
+    const again = await start(failing)
+    type Stored = { public: { site: { logo: string }, decoupled: { settings: object } } }
+    const stored = async () => ((await storage.getItem('settings:default')) as Stored).public
+    expect(Object.keys((await stored()).decoupled.settings)).toEqual(['system.site', 'olivero.settings'])
+
+    away = false
+    await again()
+    expect(Object.keys((await stored()).decoupled.settings)).toEqual(['olivero.settings'])
+    expect((await stored()).site.logo).toBe('https://drupal.test/logo.svg')
+  })
+
   it('leaves the public tier of another fetcher alone, whatever it names there', async () => {
     const storage = createStorage()
     const own = { public: { decoupled: { settings: { 'their.settings': { a: 1 } } } }, server: {} }
