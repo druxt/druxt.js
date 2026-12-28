@@ -13,7 +13,7 @@ import type { DruxtAnchorsSetting, DruxtAnchorsState } from './anchors'
 import type { DruxtClassPolicy } from './classes'
 import { serverAuthOptions, signedInClient } from './runtime/server/signIn'
 import { DRUXT_API_BASE, normalEndpoint, trimEndSlashes } from './routes'
-import { authOptionShapes, authProxyPaths, hasPage, legacyAuthOptions, legacyGuardWarning } from './utils/auth'
+import { authOptionShapes, authProxyPaths, drupalLogoutError, hasPage, legacyAuthOptions, legacyGuardWarning } from './utils/auth'
 import { druxtApiConflict, proxyMounts } from './utils/routes'
 import { templateRoute } from './utils/template-route'
 import { DRUXT_PRERENDER_MANIFEST, copyFiles, fileCollector, prerenderCollector, prerenderPaths, readPrerenderPages, resolveStatic } from './utils/static'
@@ -855,6 +855,9 @@ export default defineNuxtModule<DruxtOptions>({
         // are then out of the browser's reach.
         session: !!options.proxy?.api && !options.auth.exposeToken,
       } as typeof options.auth
+
+      const logoutError = drupalLogoutError(options.auth)
+      if (logoutError) throw new Error(`[druxt] ${logoutError}`)
 
       // On Simple OAuth 6, a token holds the roles its scopes name. With no scope it holds none.
       if (!options.auth.scope) {
