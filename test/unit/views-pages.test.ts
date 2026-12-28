@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { viewPageQuery, viewPageState, viewRouteGuess, viewRouteQuery, viewRouteState } from '../../packages/views/src/runtime/page-state'
+import { viewPageChange, viewPageQuery, viewPageState, viewRouteGuess, viewRouteQuery, viewRouteState } from '../../packages/views/src/runtime/page-state'
 import { INHERITED_KEYS } from '../inherited'
 import { viewPageRoutes } from '../../packages/views/src/utils/pages'
 
@@ -47,6 +47,30 @@ describe('viewPageQuery()', () => {
 
   it('never writes a filter over the sort or the page', () => {
     expect(viewPageQuery({ filters: { page: '9', sort_by: 'x', title: 'soup' }, sort: undefined, page: 0 })).toEqual({ title: 'soup' })
+  })
+})
+
+// 1.x wrote a view's change over the query the URL had, and left what was not the view's own.
+describe('viewPageChange()', () => {
+  const change = (query: Parameters<typeof viewPageState>[2], next: Partial<ReturnType<typeof viewPageState>>) =>
+    viewPageChange(query, { ...viewPageState(recipes, {}, query), ...next })
+
+  it('keeps a flag, an empty value and a repeated key that are nobody\'s when it writes a page', () => {
+    const query = { preview: null, empty: '', campaign: ['a', 'b'], utm_source: 'mail' }
+    expect(change(query, { page: 1 })).toEqual({ ...query, page: '1' })
+  })
+
+  it('writes a changed filter in place of every key it had, and keeps an unchanged one as the URL spells it', () => {
+    const query = { 'title': ['soup', 'stew'], 'price[min]': '5', 'price[max]': '20', 'tags[]': ['12', '15'], 'preview': null }
+    expect(change(query, { filters: { title: 'pasta', price: { min: '6' }, tags: ['12', '15'] } })).toEqual({ 'title': 'pasta', 'price[min]': '6', 'tags[]': ['12', '15'], 'preview': null })
+  })
+
+  it('drops a filter the state no longer has, and gives a flag the value the state has for it', () => {
+    expect(change({ title: 'soup', preview: null, category: '' }, { filters: { category: 'pasta' } })).toEqual({ preview: null, category: 'pasta' })
+  })
+
+  it('takes the sort and the page from the state alone', () => {
+    expect(change({ sort_by: 'created', page: ['2', '3'], title: 'soup' }, { sort: undefined, page: 0 })).toEqual({ title: 'soup' })
   })
 })
 

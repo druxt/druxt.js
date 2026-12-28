@@ -117,10 +117,11 @@ export const MOVED_STORE_STATE: Readonly<Record<string, MovedStoreState>> = {
     state: (state) => {
       const results: Record<string, Record<string, Record<string, Record<string, unknown>>>> = {}
       for (const [key, value] of Object.entries((state as { results?: Record<string, ViewResults> } | undefined)?.results || {})) {
+        // The key is `<view>:<display>:<prefix>:<hash>`. Its prefix is percent-encoded, and empty for none.
         const [view, display, prefix, hash] = key.split(':') as [string, string, string, string]
+        const language = prefix ? decodeURIComponent(prefix) : 'undefined'
         // A view's and a display's machine names are Drupal's. One a map keeps no value under is left out.
-        if (![view, display, prefix, hash].every((part) => part && isMapKey(part))) continue
-        const language = prefix === '_none' ? 'undefined' : prefix
+        if (![view, display, language, hash].every((part) => part && isMapKey(part))) continue
         const displays = ownValue(results, view) || (results[view] = {})
         const languages = ownValue(displays, display) || (displays[display] = {})
         const queries = ownValue(languages, language) || (languages[language] = {})
