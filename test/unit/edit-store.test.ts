@@ -370,6 +370,49 @@ describe('useDruxtEditStore()', () => {
     expect(await edits.saveAll([key], { client })).toMatchObject([{ ok: false, skipped: 'unheld' }])
   })
 
+  // The destination can show the entity before it answers, so another editor can open it by its id meanwhile.
+  describe('when another editor opened the created entity before its save answered', () => {
+    const resource = { type: 'node--page', id: ID, attributes: { title: 'New', status: true, langcode: 'en' }, relationships: {} }
+    const race = () => {
+      const { edits } = setup()
+      const created = deferred<{ data: { data: DruxtEditResource } }>()
+      const local = edits.open({ type: 'node--page', local: 'form-1' }, { type: 'node--page' })
+      edits.hold(local, 'form')
+      edits.edit(local, 'title', 'New')
+      const saving = edits.save(local, { client: writer(() => created.promise) })
+      const key = edits.open(target, { ...resource, attributes: { ...resource.attributes, field_summary: 'Drupal\'s' } })
+      edits.hold(key, 'inline')
+      return { edits, local, key, answer: () => { created.settle({ data: { data: resource } }); return saving } }
+    }
+
+    it('keeps that editor\'s edits, with the ones made in the first since the save was sent', async () => {
+      const { edits, local, key, answer } = race()
+      edits.edit(key, 'title', 'Theirs')
+      edits.edit(key, 'status', false)
+      edits.edit(local, 'title', 'Ours')
+      edits.edit(local, 'field_summary', 'Ours')
+      expect(await answer()).toMatchObject({ ok: true, key })
+      expect(edits.get(local)).toBeUndefined()
+      // An edit both made keeps the value the saved entity's editor gave it.
+      expect(edits.get(key)!.edits.attributes).toEqual({ title: 'Theirs', status: false, field_summary: 'Ours' })
+      // Both hold the one draft.
+      expect(edits.release(key, 'form')).toBe(true)
+      expect(edits.release(key, 'inline')).toBe(false)
+    })
+
+    it('lets that editor\'s own save take its answer', async () => {
+      const { edits, key, answer } = race()
+      const updated = deferred<{ data: { data: DruxtEditResource } }>()
+      edits.edit(key, 'title', 'Theirs')
+      const second = edits.save(key, { client: writer(() => updated.promise) })
+      await answer()
+      expect(edits.get(key)!.status).toBe('saving')
+      updated.settle({ data: { data: { ...resource, attributes: { ...resource.attributes, title: 'Theirs' } } } })
+      expect(await second).toMatchObject({ ok: true, key })
+      expect(edits.get(key)).toMatchObject({ status: 'saved', dirty: [], pristine: { attributes: { title: 'Theirs' } } })
+    })
+  })
+
   it('sends a staged draft again once an editor opens it with other save settings, and not for the same ones', async () => {
     const { edits } = setup()
     const save = vi.fn(async () => {})
@@ -595,6 +638,35 @@ describe('useDruxtEditStore()', () => {
     // The copy from before the save is not left for a reader to render.
     expect(store.peekResource({ type: 'node--page', id: ID, prefix: 'en' })).toBeUndefined()
     expect(edits.get(key)).toMatchObject({ status: 'saved', pristine: { attributes: { title: 'Saved' } } })
+  })
+
+  // The first save's draft was closed and opened again, so the second save runs beside it. Which of the two Drupal wrote
+  // last can't be told from the answers when the first one's comes last.
+  it.each([
+    ['in the order they were sent', ['Old', 'Newer'], 'Newer'],
+    ['the other way round', ['Newer', 'Old'], undefined],
+  ])('stores no older save over a newer one when two of an entity answer %s', async (_, order, held) => {
+    const { edits, store } = setup()
+    const start = (title: string) => {
+      const written = deferred<unknown>()
+      const key = edits.open(target, pristine, { prefix: 'en' })
+      edits.edit(key, 'title', title)
+      const saving = edits.save(key, { client: writer(() => written.promise) })
+      return async () => {
+        written.settle({ data: { data: { ...pristine, attributes: { title } } } })
+        expect(await saving).toMatchObject({ ok: true })
+      }
+    }
+    const old = start('Old')
+    edits.close(draftKey(target))
+    const answers: Record<string, () => Promise<void>> = { Old: old, Newer: start('Newer') }
+    await answers[order[0]!]!()
+    expect(store.peekResource({ type: 'node--page', id: ID, prefix: 'en' })?.attributes?.title).toBe(order[0])
+    await answers[order[1]!]!()
+    // No copy is left when the order is unknown, so the next read asks Drupal.
+    expect(store.peekResource({ type: 'node--page', id: ID, prefix: 'en' })?.attributes?.title).toBe(held)
+    // The draft that is open has its own save's answer either way.
+    expect(edits.get(draftKey(target))).toMatchObject({ status: 'saved', dirty: [], pristine: { attributes: { title: 'Newer' } } })
   })
 
   it('leaves a draft that was closed and opened again while a save ran as it is, whatever that save answers', async () => {

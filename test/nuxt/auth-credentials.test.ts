@@ -102,11 +102,15 @@ describe('useDruxtAuth().loginWithCredentials()', () => {
 
   // As druxt-auth 0.x, whose change of strategy ended the Drupal session of the one before it.
   it('has the site close a Drupal session it opened before it sends the visitor to Drupal\'s own page', async () => {
-    const { asked } = serve(undefined, { [`POST ${LOGOUT_URL}`]: () => { expect(assign).not.toHaveBeenCalled(); return json({}, 500) } })
+    // The sign-in ignores a sign-out that fails, a failed assertion in the answer included. So the count is read here
+    // and checked below.
+    let leftBefore: number | undefined
+    const { asked } = serve(undefined, { [`POST ${LOGOUT_URL}`]: () => { leftBefore = assign.mock.calls.length; return json({}, 500) } })
     useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL
     const auth = await composable()
     await auth.loginWithDrupal()
     expect(asked(LOGOUT_URL)).toHaveLength(1)
+    expect(leftBefore).toBe(0)
     // A sign-out that fails keeps no one from signing in.
     expect(assign).toHaveBeenCalledTimes(1)
   })
@@ -141,6 +145,42 @@ describe('useDruxtAuth().loginWithCredentials()', () => {
     }
     expect(asked(SESSION_URL)).toEqual([])
     expect(assign).not.toHaveBeenCalled()
+  })
+
+  // Two forms on one page have a `busy` each, so one sign-in can start while the other waits on the site's server.
+  it.each(['loginWithDrupal', 'loginWithCredentials'] as const)('keeps the flow of the address the visitor goes to when two sign-ins overlap, with %s', async (method) => {
+    const answers: Array<() => void> = []
+    const waiting = () => new Promise<Response>((resolve) => { answers.push(() => resolve(new Response(null, { status: 204 }))) }) as unknown as Response
+    serve(waiting, { [`POST ${LOGOUT_URL}`]: waiting })
+    useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL
+    const auth = await composable()
+    const signIn = (redirect: string) => method === 'loginWithDrupal' ? auth.loginWithDrupal(redirect) : auth.loginWithCredentials({ username: 'editor', password: 'sesame' }, redirect)
+    /** The flow in the browser's storage, as the callback reads it. */
+    const flow = () => JSON.parse(sessionStorage.getItem(FLOW_KEY) || '{}') as { state?: string, redirect?: string }
+    const first = signIn('/first')
+    await vi.waitFor(() => expect(answers).toHaveLength(1))
+    const second = signIn('/second')
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    for (const [index, [done, redirect]] of ([[first, '/first'], [second, '/second']] as const).entries()) {
+      answers[index]!()
+      await done
+      const state = new URL(String(assign.mock.calls[index]![0])).searchParams.get('state')
+      expect(flow()).toMatchObject({ state, redirect })
+    }
+  })
+
+  it('leaves the flow of a sign-in that is on its way to Drupal when an earlier one is refused', async () => {
+    let refuse!: () => void
+    serve(() => new Promise<Response>((resolve) => { refuse = () => resolve(json({ error: 'drupal_login_refused' }, 400)) }) as unknown as Response)
+    const auth = await composable()
+    const refused = auth.loginWithCredentials({ username: 'editor', password: 'wrong' })
+    await vi.waitFor(() => expect(refuse).toBeDefined())
+    await auth.loginWithDrupal('/account')
+    const flow = sessionStorage.getItem(FLOW_KEY)
+    refuse()
+    await expect(refused).rejects.toMatchObject({ response: { status: 400 } })
+    expect(sessionStorage.getItem(FLOW_KEY)).toBe(flow)
+    expect(JSON.parse(flow!)).toMatchObject({ redirect: '/account' })
   })
 
   it('flags a Drupal session already open in the browser, and never takes the authorize step as its owner', async () => {

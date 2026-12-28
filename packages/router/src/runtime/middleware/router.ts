@@ -1,4 +1,4 @@
-import { abortNavigation, createError, defineNuxtRouteMiddleware, navigateTo, prerenderRoutes, useNuxtApp, useRuntimeConfig } from '#app'
+import { abortNavigation, addRouteMiddleware, createError, defineNuxtRouteMiddleware, navigateTo, prerenderRoutes, useNuxtApp, useRouter, useRuntimeConfig } from '#app'
 import { loadPayload } from '#imports'
 import { useDruxtSettings, useDruxtStaticBuild } from '@druxt/core/settings'
 import { REASONS } from '../utils/errors'
@@ -25,8 +25,19 @@ const routeKey = (path: string): string => `druxt:route:${druxtRoutePath(path)}`
  */
 const notFound = () => createError({ statusCode: 404, statusMessage: REASONS[404], message: REASONS[404], fatal: import.meta.client })
 
-// Counts the runs of each app's middleware. A run that a newer navigation overtook sets nothing.
+// Counts each navigation of an app, and each run of this middleware. A run that a newer navigation overtook sets
+// nothing.
 const started = new WeakMap<object, number>()
+
+// Vue Router's `NavigationFailureType.duplicated`: a navigation to the page that is on screen already.
+const DUPLICATED = 16
+
+/** Counts a navigation or a run, and gives its number. */
+const nextTurn = (nuxtApp: object): number => {
+  const turn = (started.get(nuxtApp) || 0) + 1
+  started.set(nuxtApp, turn)
+  return turn
+}
 
 // The pages a static build is known to have generated, by store key, for each app: the one the browser opened, and
 // each one whose payload gave its route.
@@ -47,7 +58,8 @@ const generated = new WeakMap<object, Set<string>>()
  *
  * On a static build, the prerender manifest names two things:
  *
- * - The redirect pages the build wrote, such as the front page's alias. They redirect with no backend.
+ * - The redirect pages the build wrote, such as the front page's alias. They redirect with no backend, whatever
+ *   answer of Drupal's the store has for the path.
  * - The pages the build generated. A page it did not generate, with Drupal out of reach, is a 404 and not a backend
  *   error. That holds for a page whose route the store has from Drupal too, unless the build is hybrid.
  *
@@ -74,9 +86,18 @@ const druxtRouterMiddleware = defineNuxtRouteMiddleware(async (to) => {
   const store = useDruxtRouterStore(nuxtApp.$pinia)
 
   // The visitor can go on to another page while this one waits for its payload, the manifest or Drupal. The active
-  // route is then the newer page's, and an error of this one is not shown over it.
-  const turn = (started.get(nuxtApp) || 0) + 1
-  started.set(nuxtApp, turn)
+  // route is then the newer page's. An error of this one is not shown over it, and a redirect is not followed.
+  //
+  // A page of the site's own can be without this middleware. So the first run in the browser adds a global one, which
+  // counts each navigation from then on. A link to the page on screen also ends the navigation that is out, and Vue
+  // Router runs no middleware for it.
+  if (import.meta.client && !started.has(nuxtApp)) {
+    addRouteMiddleware('druxt-router-turn', () => { nextTurn(nuxtApp) }, { global: true })
+    useRouter().afterEach((_to, _from, failure) => {
+      if (failure?.type === DUPLICATED) nextTurn(nuxtApp)
+    })
+  }
+  const turn = nextTurn(nuxtApp)
   const overtaken = () => started.get(nuxtApp) !== turn
 
   // Whether the static build generated no page at this path. Drupal out of reach then makes it a 404.
@@ -87,15 +108,17 @@ const druxtRouterMiddleware = defineNuxtRouteMiddleware(async (to) => {
   // it holds.
   //
   // A route in the store can also be Drupal's own answer, such as one that a `DruxtRouter` with a path of its own
-  // looked up. On a static build that is not hybrid, it does not add a page to the site, so the manifest still
-  // decides.
+  // looked up. On a static build the manifest still decides. The answer adds no page to a build that is not hybrid,
+  // and a redirect page is followed on a hybrid one too. An error among those answers takes no page out of the build:
+  // the page's payload is read as if the store had nothing.
   const { enabled: staticBuild, hybrid } = useDruxtStaticBuild()
   const key = druxtRoutePath(to.fullPath)
-  const held = store.routes[key] !== undefined
+  const stored = store.routes[key]
+  const held = stored !== undefined && !(staticBuild && stored.error && !nuxtApp.isHydrating)
   if (import.meta.client && !generated.has(nuxtApp)) generated.set(nuxtApp, new Set())
   const pages = generated.get(nuxtApp)
   if (held && nuxtApp.isHydrating) pages?.add(key)
-  if (import.meta.client && (!held || (staticBuild && !hybrid && !pages!.has(key)))) {
+  if (import.meta.client && (!held || (staticBuild && !pages!.has(key)))) {
     const payload = held ? null : await loadPayload(to.path).catch(() => null) as { data?: Record<string, unknown> } | null
     const route = payload?.data?.[routeKey(to.path)] as DruxtStoredRoute | undefined
     if (route) {

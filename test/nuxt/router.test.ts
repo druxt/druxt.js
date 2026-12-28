@@ -187,6 +187,30 @@ describe('DruxtRouter', () => {
     expect(useDruxtRouterStore().route.label).toBe('Borscht')
   })
 
+  // The parent sets a second route while the wrapper of its first one loads.
+  it('renders the route a parent gives while the wrapper of its first route loads', async () => {
+    const { fetch, calls } = drupal({ 'GET /jsonapi': index() })
+    vi.stubGlobal('fetch', fetch)
+    const label = (name: string) => defineComponent({ props: { route: { type: Object, default: undefined } }, setup: (p) => () => h('h1', `${name}: ${(p.route as { label?: string } | undefined)?.label}`) })
+    let load = () => {}
+    const slow = defineAsyncComponent(() => new Promise<Component>((resolve) => { load = () => resolve(label('View')) }))
+    const given = (component: string, text: string) => ({ type: 'entity', component, label: text, props: {}, isHomePath: false })
+    const value = ref<unknown>(given('druxt-view', 'First'))
+    const Router = defineComponent({ ...DruxtRouterComponent, components: { DruxtRouterEntity: label('Entity'), DruxtRouterView: slow } }) as Component
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(Router, { 'modelValue': value.value, 'onUpdate:modelValue': (next: unknown) => { value.value = next } }),
+    }))
+    await settle()
+    value.value = given('druxt-entity', 'Second')
+    await settle()
+    load()
+    await settle(() => expect(wrapper.find('h1').exists()).toBe(true))
+    await settle()
+    expect(wrapper.find('h1').text()).toBe('Entity: Second')
+    expect((value.value as { label: string }).label).toBe('Second')
+    expect(calls.filter((c) => c.url.includes('translate-path'))).toHaveLength(0)
+  })
+
   it('gives two routers at one path, each given its own route, their own data', async () => {
     vi.stubGlobal('fetch', drupal({ 'GET /jsonapi': index() }).fetch)
     const Label = defineComponent({ props: { route: { type: Object, default: undefined } }, setup: (p) => () => h('h1', (p.route as { label?: string } | undefined)?.label ?? 'none') })
