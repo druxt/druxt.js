@@ -592,6 +592,34 @@ describe('form widget defaults', () => {
       expect(saved).toEqual([PASTRY, ids.First, ids.Second, ids.Third])
     })
 
+    it('creates an entry added while an earlier one is being created, before the save', async () => {
+      const ids: Record<string, string> = { First: 'c0c0c0c0-0000-4000-8000-0000000000e1', Second: 'c0c0c0c0-0000-4000-8000-0000000000e2' }
+      let release: (() => void) | undefined
+      site({
+        'POST /jsonapi/taxonomy_term/tags': (call) => {
+          const name = String((sent(call).data.attributes as { name: string }).name)
+          const created = json({ data: { ...sent(call).data, id: ids[name] } }, 201)
+          return name === 'First' ? new Promise<Response>((resolve) => { release = () => resolve(created) }) : created
+        },
+      })
+      const wrapper = await mountRecipe()
+      const tagsWidget = widget(wrapper, 'field_tags')
+      const add = async (text: string) => {
+        await tagsWidget.find('input[role="combobox"]').setValue(text)
+        await settle(() => expect(tagsWidget.findAll('[role="option"]').map((option) => option.text())).toContain(`Add “${text}”`))
+        await tagsWidget.findAll('[role="option"]').find((option) => option.text() === `Add “${text}”`)!.trigger('click')
+      }
+      await add('First')
+      await submit(wrapper)
+      await settle(() => expect(release).toBeDefined())
+      await add('Second')
+      release!()
+      await settle(() => expect(writes().map((call) => call.method)).toContain('PATCH'))
+      expect(writes().map((call) => call.method)).toEqual(['POST', 'POST', 'PATCH'])
+      const saved = (sent(writes().at(-1)).data.relationships as { field_tags: { data: Array<{ id: string }> } }).field_tags.data.map((item) => item.id)
+      expect(saved).toEqual([PASTRY, ids.First, ids.Second])
+    })
+
     it('picks media by name, with each one\'s thumbnail', async () => {
       const wrapper = await mountRecipe()
       const media = widget(wrapper, 'field_media_image')

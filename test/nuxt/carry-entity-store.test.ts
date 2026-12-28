@@ -316,6 +316,26 @@ describe('an entity whose read a cache clear overtook, as in 1.x', () => {
     await settle(() => expect(titles(wrapper)).toEqual(['Stored']))
   })
 
+  it('reads the entity again for each clear, when a second one arrives as the second answer does', async () => {
+    let answers = 0
+    site({
+      [`GET /jsonapi/node/page/${PAGE_UUID}`]: ((call: Call) => {
+        answers++
+        const title = `Answer ${answers}`
+        const response = (individual({ ...first, attributes: { ...first.attributes, title } }) as (call: Call) => Response)(call)
+        if (answers < 3) useDruxtStore().flushResource({})
+        return response
+      }) as Reply,
+    })
+    const { wrapper } = await mountOne()
+    await settle(() => expect(titles(wrapper)).toEqual(['Answer 3']))
+    await settle()
+    expect(reads()).toBe(3)
+
+    stored(first, 'Stored')
+    await settle(() => expect(titles(wrapper)).toEqual(['Stored']))
+  })
+
   it('shows a newer copy stored while its read was out, in place of the answer from before the clear', async () => {
     const page = holdable(individual(first) as Reply)
     site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: page.reply })
@@ -399,6 +419,26 @@ describe('an entity with unsaved edits, as in 1.x', () => {
     await settle()
     expect(titleOf(wrapper, 'a')).toBe('Edited in A')
     expect(titleOf(wrapper, 'b')).toBe('First page')
+  })
+
+  it('keeps an edit made while the entity is read again, and not in another that shows it', async () => {
+    const page = holdable(individual(first) as Reply)
+    site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: page.reply })
+    const { wrapper } = await mountPair()
+    page.hold()
+    useDruxtStore().clearCache()
+    await page.hit()
+    const [a, b] = ['a', 'b'].map((name) => wrapper.find(`article[data-name="${name}"]`))
+    a!.findComponent({ name: 'DruxtField' }).vm.$emit('update:modelValue', { value: 'Typed', format: 'basic_html', processed: 'Typed' })
+    await settle(() => expect(a!.text()).toContain('Typed'))
+    page.release()
+    await settle(() => expect(useDruxtStore().peekResource({ type: 'node--page', id: PAGE_UUID })).toBeTruthy())
+    await settle()
+    expect(a!.text()).toContain('Typed')
+    expect(b!.text()).toContain('First page body.')
+    // One that appears later takes the data the page holds.
+    const { wrapper: later } = await mountOne()
+    await settle(() => expect(later.text()).toContain('First page body.'))
   })
 
   it('drops the edit when its uuid changes, and shows the entity as stored when the uuid changes back', async () => {

@@ -3,6 +3,7 @@ import type { IncomingHttpHeaders } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { isIP } from 'node:net'
 import type { AddressInfo } from 'node:net'
+import { pipeline } from 'node:stream'
 
 const BASE_URL = process.env.DRUXT_BASE_URL || 'http://127.0.0.1:8888'
 
@@ -26,8 +27,10 @@ export const drupalFront = async (answer: (request: FrontRequest) => Promise<Fro
   const received: FrontRequest[] = []
   const backend = new URL(BASE_URL)
   const send = backend.protocol === 'https:' ? httpsRequest : httpRequest
+  // A URL writes an IPv6 address in brackets, and a socket takes it without them.
+  const host = backend.hostname.replace(/^\[|\]$/g, '')
   // The forwarded `Host` is the front's, and Node would take the name it asks TLS for from it. An address has none.
-  const servername = isIP(backend.hostname) ? '' : backend.hostname
+  const servername = isIP(host) ? '' : host
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(chunk as Buffer)
@@ -40,11 +43,13 @@ export const drupalFront = async (answer: (request: FrontRequest) => Promise<Fro
       response.end(JSON.stringify(own.body ?? {}))
       return
     }
-    const forward = send({ host: backend.hostname, servername, port: backend.port, method: request.method, path: `${backend.pathname.replace(/\/$/, '')}${request.url}`, headers: request.headers }, (answered) => {
+    const forward = send({ host, servername, port: backend.port, method: request.method, path: `${backend.pathname.replace(/\/$/, '')}${request.url}`, headers: request.headers }, (answered) => {
       response.writeHead(answered.statusCode!, answered.rawHeaders)
-      answered.pipe(response)
+      // An answer Drupal stops part way ends the front's answer too, as a pipe alone would leave it open.
+      pipeline(answered, response, () => {})
     })
     forward.on('error', () => {
+      if (response.headersSent) return response.destroy()
       response.writeHead(502)
       response.end()
     })

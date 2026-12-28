@@ -77,7 +77,12 @@ interface Flow {
 export interface DruxtAuthComposable {
   /** Whether the visitor is signed in. */
   loggedIn: ComputedRef<boolean>
-  /** The signed-in user, or null when there is none or it has not been fetched. It is null once the session has ended. */
+  /**
+   * The signed-in user, or null when there is none or it has not been fetched. It is null once the session has ended.
+   *
+   * It is the user as this page last read them. When another tab signs in as someone else, `fetchUser()` or a reload
+   * gives the new user. The browser can't tell that sign-in from another tab's refresh, which keeps the user.
+   */
   user: Ref<UserInfo | null>
   /** Whether the password grant is offered. */
   password: boolean
@@ -297,12 +302,14 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
       const { auth, settings } = requireSignedOut()
       const redirectUri = `${window.location.origin}${router.resolve(settings.callback).href}`
       const { url, state, verifier } = await auth.authorize({ redirectUri })
-      sessionStorage.setItem(STATE, JSON.stringify({ state, verifier, redirect, redirectUri } satisfies Flow))
       // The site may still hold a Drupal session it opened for the last visitor, as after a sign-out Drupal did not
       // answer. It ends here, as the next visitor may be someone else. Its failure keeps no one from signing in.
       if (auth.options.logoutUrl && opensDrupalSession(settings)) {
         await nuxtApp.$druxt.request(auth.options.logoutUrl, { method: 'POST', auth: false }).catch(() => undefined)
       }
+      // The flow is stored with nothing to wait for before the visitor leaves. Another sign-in started meanwhile, as by
+      // a second form on the page, then never leaves its own flow behind this one's address.
+      sessionStorage.setItem(STATE, JSON.stringify({ state, verifier, redirect, redirectUri } satisfies Flow))
       window.location.assign(url)
     },
 
@@ -314,16 +321,20 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
       const redirectUri = `${window.location.origin}${router.resolve(settings.callback).href}`
       // The flow is made and stored first, so a browser that cannot do either opens no Drupal session.
       const { url, state, verifier } = await auth.authorize({ redirectUri, authorizeUrl: `${window.location.origin}${site}/oauth/authorize` })
-      sessionStorage.setItem(STATE, JSON.stringify({ state, verifier, redirect, redirectUri, session: true } satisfies Flow))
+      const flow = JSON.stringify({ state, verifier, redirect, redirectUri, session: true } satisfies Flow)
+      sessionStorage.setItem(STATE, flow)
       await nuxtApp.$druxt.request(`${window.location.origin}${routes}/auth/session`, {
         method: 'POST',
         auth: false,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: credentials.username, password: credentials.password }),
       }).catch((error: unknown) => {
-        sessionStorage.removeItem(STATE)
+        // Another sign-in can have stored its own flow meanwhile, and that one stays.
+        if (sessionStorage.getItem(STATE) === flow) sessionStorage.removeItem(STATE)
         return signedOut(error)
       })
+      // Stored again for the same reason: the callback needs the flow of the address the visitor goes to.
+      sessionStorage.setItem(STATE, flow)
       window.location.assign(url)
     },
 

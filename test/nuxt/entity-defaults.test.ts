@@ -395,6 +395,53 @@ describe('heading ids across the route entity\'s subtree', () => {
     await settle(() => expect(listed()).toEqual(['intro', 'method', 'tips', 'other']))
   })
 
+  // The server's list and ids come from the plan it made as the page loaded, so the browser keeps to the same one.
+  it('leaves a paragraph the page\'s request did not bring out of the list, and gives it ids the subtree has not used', async () => {
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index('', ['node--page', 'paragraph--text']),
+      [`GET /jsonapi/node/page/${PAGE}`]: individual(page, [sections[0]!]),
+      [`GET /jsonapi/paragraph/text/${SECOND_SECTION}`]: individual(sections[1]!),
+    }).fetch)
+    const { wrapper, listed } = await mountRoutePage()
+    await settle()
+    expect(listed()).toEqual(['intro', 'method', 'tips'])
+    expect(ids(wrapper)).toEqual(['intro', 'method', 'tips', 'method-1', 'intro-1'])
+  })
+
+  // The page's own answer names one paragraph inside its section, and the store's newer section another.
+  it('lists the headings a given page renders when the store has a newer copy of its paragraph', async () => {
+    const INNER = 'f2f2f2f2-0000-4000-8000-00000000000b'
+    const OTHER = 'f2f2f2f2-0000-4000-8000-00000000000c'
+    const bare = ({ links: _links, ...resource }: FakeResource) => resource
+    const refers = (id: string) => bare({ ...sections[0]!, relationships: { field_sections: { data: [{ type: 'paragraph--text', id }] } } })
+    vi.mocked(useNuxtApp().$druxtSchema.import).mockImplementation(async (id: string) => (id.startsWith('node--page--') ? pageView : { ...sectionView, fields: [...sectionView.fields, pageView.fields[1]] } as Schema))
+    const inner = bare(section(INNER, '<h2>Inner</h2>'))
+    const other = bare(section(OTHER, '<h2>Other</h2>'))
+    const store = useDruxtStore()
+    for (const resource of [refers(OTHER), inner, other]) store.addResource({ resource: { data: resource as never } })
+    useDruxtRouterStore().route = { props: { type: 'node--page', uuid: PAGE } }
+    let listed: string[] = []
+    let related: unknown
+    const Wrapper = defineComponent({
+      props: druxtEntityProps,
+      setup(props, { slots }) {
+        const context = useDruxtEntity(props)
+        return () => {
+          listed = context.headings.value.map((heading) => heading.id)
+          related = context.related('field_sections')[0]?.relationships
+          return h('article', slots.default?.())
+        }
+      },
+    })
+    const Entity = defineComponent({ ...DruxtEntityComponent, components: { DruxtEntityNodePageDefaultView: Wrapper } }) as Component
+    const modelValue = { ...bare(page), relationships: { field_sections: { data: [{ type: 'paragraph--text', id: SECTION }] } }, included: [refers(INNER), inner] }
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(Entity, { type: 'node--page', uuid: PAGE, modelValue })]) }))
+    await settle(() => expect(wrapper.findAll('.druxt-field__item--text')).toHaveLength(3))
+    expect(related).toEqual(refers(INNER).relationships)
+    expect(ids(wrapper)).toEqual(['intro', 'method', 'tips', 'other'])
+    expect(listed).toEqual(['intro', 'method', 'tips', 'other'])
+  })
+
   // A prerendered page's payload has no store. Each state has its own copy of what it renders instead.
   it('lists the paragraphs\' headings on a prerendered page, whose payload has no store', async () => {
     const first = await mountRoutePage()
