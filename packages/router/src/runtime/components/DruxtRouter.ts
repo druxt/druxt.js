@@ -147,15 +147,19 @@ export default defineComponent({
     // A route the parent sets while hydration is still pending, such as in `onMounted`, is a given route. The watcher
     // below marks it as owned, and the model is then the parent's.
     const serverSet = (): boolean => !!nuxtApp.isHydrating && givenOnServer.value !== true && !owned.value
+    // The module's context, from the last read or the last restore. A flush, and a given route, read again through it.
+    let context: DruxtModuleContext | undefined
+
     watch(() => props.modelValue, (value) => {
       if (value && toRaw(value) !== toRaw(fetched)) {
+        const sameKey = owned.value
         owned.value = true
         given.value++
+        // The data of a new key has a run of its own. For the same key, a run that waits, such as for a wrapper to
+        // load, would answer for this route too, with the route before it. A refresh takes that run's place.
+        if (sameKey) void context?.refresh()
       }
     })
-
-    // The module's context, from the last read or the last restore. A flush reads again through it.
-    let context: DruxtModuleContext | undefined
 
     // The flushes of the routes this instance has seen. The store keeps no answer that was asked for before a flush,
     // so a lookup that a flush overtook is made again.

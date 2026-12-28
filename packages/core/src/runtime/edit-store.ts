@@ -153,6 +153,25 @@ export interface DruxtEditOpenOptions {
 /** The code that development logs when a save names a destination no module added. */
 const DRUXT_E_EDIT_DESTINATION = 'DRUXT_E01003'
 
+/**
+ * Adds a draft's edits to another draft of the same entity.
+ *
+ * @param draft - The draft that stays. Its own edits and pristine values win.
+ * @param added - The draft whose edits, and pristine values the other lacks, are added.
+ * @returns The new draft.
+ */
+const joinDrafts = (draft: DruxtDraft, added: DruxtDraft): DruxtDraft => {
+  const pristine = {
+    ...draft.pristine,
+    attributes: { ...added.pristine.attributes, ...draft.pristine.attributes },
+    relationships: { ...added.pristine.relationships, ...draft.pristine.relationships },
+  }
+  return added.dirty.filter((field) => !draft.dirty.includes(field)).reduce((joined, field) => {
+    const relationship = Object.hasOwn(added.edits.relationships, field)
+    return editDraft(joined, field, added.edits[relationship ? 'relationships' : 'attributes'][field], { relationship, origin: added.origin })
+  }, rebaseDraft(draft, pristine))
+}
+
 /** A plain deep copy. */
 const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)) as T)
 
@@ -200,6 +219,10 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
   // began on the first never touches the second.
   const openings = new Map<string, number>()
   let opened = 0
+  // The number of the last save sent, and for each saved resource, the newest save whose answer was published. Two saves
+  // of one entity can overlap, as when its draft is closed and opened again while the first runs.
+  let sent = 0
+  const published = new Map<string, number>()
   // The resolved `druxt.editing` settings. They are read in setup, where the Nuxt app is reachable.
   const resolved = nuxtApp ? nuxtApp.runWithContext(() => useDruxtSettings()) as DruxtSettings : undefined
   const settings = (): DruxtEditingSettings => (resolved?.editing as DruxtEditingSettings | undefined) || {}
@@ -405,7 +428,8 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
    * The destination is the draft's own, else the `druxt.editing.destination` setting, else JSON:API.
    *
    * - When the destination answers a resource, it becomes the draft's pristine resource. It is also published into
-   *   the core store, so every module reading the entity renders it.
+   *   the core store, so every module reading the entity renders it. When a save of the same entity that was sent
+   *   later has answered first, the entity is flushed from the core store instead, and its next read asks Drupal.
    * - A failure keeps the edits, and puts Drupal's errors on the draft, keyed by their pointer.
    * - `druxt:edit:save` fires either way.
    *
@@ -458,14 +482,21 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
       }
       // An editor, a sign-in or a sign-out closed the draft while `canSave()` decided. There is no such draft to send.
       if (!own()) return { ok: false, key, errors: [], skipped: 'missing' }
+      const turn = ++sent
       const result = (await destination.save(saving, context)) || {}
       const data = result.data?.type && result.data.id ? result.data : undefined
       // Drupal's answer is published, so every reader of the entity renders it. The core store holds the one copy of
       // each resource. It is stored as newer than every read already started, so a slower one cannot put the old copy
       // back.
-      if (data && since === flushGeneration(store)) store.storeResource({ prefix, resource: { data: copy(data) as never } })
+      const resource = data && JSON.stringify([data.type, data.id, prefix])
+      const newest = !resource || (published.get(resource) ?? 0) < turn
+      if (data && newest && since === flushGeneration(store)) {
+        store.storeResource({ prefix, resource: { data: copy(data) as never } })
+        published.set(resource!, turn)
+      }
       // A flush overtook the write, as a sign-out's does, so its answer is not stored. Any copy the store still holds
-      // is from before the write, so it goes too.
+      // is from before the write, so it goes too. The same goes when a save sent later has answered first: which of the
+      // two Drupal wrote last is not known, so the next read asks Drupal.
       else if (data) store.flushResource({ type: data.type, id: data.id, prefix })
       // A draft that an editor closed while the write ran stays closed. The result never brings it back.
       const current = own()
@@ -474,16 +505,19 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
       // the old ones, so it is still to be sent under the new, as when a staged draft is opened that way.
       const next: DruxtDraft = current && applied.status === 'staged' && saveSettings(current) !== sentWith ? { ...applied, status: 'idle' } : applied
       if (current) {
+        // Another editor can have opened the entity by its new id before the save answered. That draft stays, with its
+        // edits and any save of its own, and takes this one's.
+        const other = next.key === key ? undefined : draftOf(next.key)
         if (next.key !== key) {
           delete drafts[key]
           openings.delete(key)
-          openings.set(next.key, opening!)
+          if (!other) openings.set(next.key, opening!)
           // The editors that hold it hold it under its new key.
           const held = holders.get(key)
           holders.delete(key)
           for (const holder of held || []) hold(next.key, holder)
         }
-        drafts[next.key] = next
+        drafts[next.key] = other ? joinDrafts(other, next) : next
       }
       await call('druxt:edit:save', { ...event(next, Object.keys({ ...payload.attributes, ...payload.relationships })), destination: name, payload, ok: true, ...(data ? { data: copy(data) } : { status: 'staged' as const }), errors: [] })
       return { ok: true, key: next.key, ...(data ? { data } : { status: 'staged' as const }), response: result.response, errors: [] }
