@@ -1,3 +1,4 @@
+import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -22,6 +23,43 @@ describe('drupalFront()', () => {
       expect((await fetch(`${front.origin}/jsonapi`)).status).toBe(502)
       expect(first).toEqual([expected])
     } finally {
+      await front.close()
+      await new Promise((done) => backend.close(done))
+    }
+  })
+
+  it('reaches a backend whose DRUXT_BASE_URL is an IPv6 address', async ({ skip }) => {
+    const backend = createHttpServer((_, response) => response.end('from Drupal'))
+    const listens = await new Promise<boolean>((done) => backend.once('error', () => done(false)).listen(0, '::1', () => done(true)))
+    skip(!listens, 'This machine has no IPv6.')
+    vi.stubEnv('DRUXT_BASE_URL', `http://[::1]:${(backend.address() as AddressInfo).port}`)
+    const { drupalFront } = await import('../standalone/drupal-front')
+    const front = await drupalFront()
+    try {
+      const response = await fetch(`${front.origin}/jsonapi`)
+      expect([response.status, await response.text()]).toEqual([200, 'from Drupal'])
+    } finally {
+      await front.close()
+      await new Promise((done) => backend.close(done))
+    }
+  })
+
+  it('ends an answer that Drupal stops part way, and does not leave the site waiting for the rest', async () => {
+    const backend = createHttpServer((_, response) => {
+      response.writeHead(200, { 'content-length': '100' })
+      response.write('the first part', () => response.destroy())
+    })
+    await new Promise<void>((done) => backend.listen(0, '127.0.0.1', done))
+    vi.stubEnv('DRUXT_BASE_URL', `http://127.0.0.1:${(backend.address() as AddressInfo).port}`)
+    const { drupalFront } = await import('../standalone/drupal-front')
+    const front = await drupalFront()
+    const stop = new AbortController()
+    try {
+      const read = fetch(`${front.origin}/jsonapi`, { signal: stop.signal }).then((response) => response.text()).then(() => 'read whole', () => 'cut short')
+      const waited = new Promise((done) => { setTimeout(done, 1000, 'still waiting') })
+      expect(await Promise.race([read, waited])).toBe('cut short')
+    } finally {
+      stop.abort()
       await front.close()
       await new Promise((done) => backend.close(done))
     }

@@ -643,6 +643,38 @@ describe('DruxtEntity', () => {
     expect(received.field_body!.props.modelValue).toEqual({ value: 'Edited' })
   })
 
+  // A wrapper's own control writes to the entity it was handed.
+  it('keeps an edit set in place in the one instance of a prerendered entity it was made in', async () => {
+    const key = `druxt:DruxtEntity:${JSON.stringify(['node--page', PAGE_UUID, 'default', undefined, undefined, 0])}:wrapper`
+    const nuxtApp = useNuxtApp()
+    const copy = { type: 'node--page', id: PAGE_UUID, attributes: { title: 'Prerendered' }, relationships: {} }
+    nuxtApp.static.data[key] = {
+      is: 'DruxtEntityNodePage', options: ['DruxtEntityNodePage'], settings: { query: {} }, wrapperProps: ['entity'], listens: false,
+      state: { entity: { type: 'node--page', id: PAGE_UUID, included: [], copy }, display: { id: 'node--page--default--view', prefix: '', copy: pageView }, notice: null },
+    }
+    onTestFinished(() => { delete nuxtApp.static.data[key]; clearNuxtData() })
+    const handed: Array<{ attributes: { title: string } }> = []
+    const Wrapper = defineComponent({
+      props: druxtEntityProps,
+      setup(props) {
+        const at = handed.length
+        return () => {
+          handed[at] = props.entity as never
+          return h('p', (props.entity?.attributes as { title?: string } | undefined)?.title)
+        }
+      },
+    })
+    const Entity = defineComponent({ ...DruxtEntityComponent, components: { DruxtEntityNodePage: Wrapper } }) as Component
+    const page = { type: 'node--page', uuid: PAGE_UUID }
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('div', [h(Entity, page), h(Entity, page)]) }))
+    const titles = () => wrapper.findAll('p').map((p) => p.text())
+    await settle(() => expect(titles()).toEqual(['Prerendered', 'Prerendered']))
+    handed[0]!.attributes.title = 'Edited'
+    await settle(() => expect(titles()[0]).toBe('Edited'))
+    expect(titles()).toEqual(['Edited', 'Prerendered'])
+    expect(copy.attributes.title).toBe('Prerendered')
+  })
+
   it('still loads a new uuid for a bound parent after rendering an entity another entry already held', async () => {
     const second = 'b0b0b0b0-0000-4000-8000-000000000013'
     const third = { ...umamiPageNode, id: 'b0b0b0b0-0000-4000-8000-000000000014' }

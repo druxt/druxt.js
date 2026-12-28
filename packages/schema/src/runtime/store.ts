@@ -85,8 +85,8 @@ export const useDruxtSchemaStore = defineStore('druxtSchema', {
         for (let attempt = 0; attempt < 3; attempt += 1) {
           const since = generation(this)
           try {
-            // The service gives the built schemas, the default language's, for no prefix. Any other prefix, the empty
-            // one of a language served with none included, has its own where Drupal translates the config.
+            // The service gives the default language's schemas for no prefix. Any other prefix, the empty one of a
+            // language served with none included, has its own where Drupal translates the config.
             schema = await this.$druxtSchema.import(id, prefix === defaultPrefix ? undefined : prefix)
           } catch (err) {
             // A display Drupal does not have is an answer. Any other error is the caller's.
