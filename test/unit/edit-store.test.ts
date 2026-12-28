@@ -411,6 +411,21 @@ describe('useDruxtEditStore()', () => {
       expect(await second).toMatchObject({ ok: true, key })
       expect(edits.get(key)).toMatchObject({ status: 'saved', dirty: [], pristine: { attributes: { title: 'Theirs' } } })
     })
+
+    it('keeps a field that editor set back while its save is out, over an edit of it made in the first', async () => {
+      const { edits, local, key, answer } = race()
+      const updated = deferred<{ data: { data: DruxtEditResource } }>()
+      edits.edit(key, 'title', 'Theirs')
+      const second = edits.save(key, { client: writer(() => updated.promise) })
+      // Set back to the title it had. The draft has no edit of it until the save answers.
+      edits.edit(key, 'title', 'New')
+      edits.edit(local, 'title', 'Ours')
+      edits.edit(local, 'field_summary', 'Ours')
+      await answer()
+      updated.settle({ data: { data: { ...resource, attributes: { ...resource.attributes, title: 'Theirs', field_summary: 'Drupal\'s' } } } })
+      expect(await second).toMatchObject({ ok: true, key })
+      expect(edits.get(key)!.edits.attributes).toEqual({ title: 'New', field_summary: 'Ours' })
+    })
   })
 
   it('sends a staged draft again once an editor opens it with other save settings, and not for the same ones', async () => {
