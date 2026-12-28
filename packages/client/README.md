@@ -172,11 +172,13 @@ With `auth: { clientId }`, the client signs in through Drupal's [Simple OAuth](h
 `request()` sends each request as the signed-in user, and keeps the session alive:
 
 - An expired token is refreshed before the request is sent.
-- A 401 from Drupal's origin is refreshed, and the request is sent again once. A 401 from another host is returned as it is.
+- A 401 from Drupal's origin is refreshed, and the request is sent again once. A 401 from another host is returned as it is, also when a redirect from Drupal led there.
 - When Drupal refuses the refresh token, the session ends and a read is repeated as the anonymous visitor. A write is never repeated, and one that was waiting on the refresh is not sent.
 - With no refresh token, a 401 to a read ends the session and the read is repeated as the anonymous visitor. A 401 to a write does neither.
+- When a read repeated after a 401 fails too, such as with a 403, the caller gets the 401.
 - A refresh that fails any other way, such as a timeout, keeps the session. When it failed before the request, the request is sent with the token it has. When it failed after a 401, that 401 is returned.
 - A stream body is never sent twice. A 401 to it still refreshes the session, and the caller sends a new stream.
+- A write that was redirected is not sent again either, as Drupal may have made it before it answered with the redirect. A 401 from Drupal's origin after the redirect still refreshes the session.
 
 A sign-in ends the session held as it starts, so the client is signed out after a sign-in that fails. A later sign-in, or a sign-out, replaces a sign-in or a refresh that is still running. The replaced one doesn't store anything, and rejects with an error that `isSuperseded(error)` tells from a failure. A request that waits on a refresh while another session signs in rejects the same way, and is not sent.
 
@@ -188,7 +190,9 @@ Tabs on the same cookies are clients that share one storage. Each request keeps 
 
 With `auth.session`, the site's server stores the tokens in httpOnly cookies and the client has only a marker. Set `auth.logoutUrl` to the site's route that clears those cookies. `logout()` calls it first, and when it fails, `logout()` rejects and the session is kept. Without a `logoutUrl`, `logout()` forgets the marker alone, and the server's cookies stay. A sign-in forgets only the marker as it starts too, and the cookies keep the last session until the `tokenUrl` route answers.
 
-Without a marker, the client sends `X-Druxt-Auth: none` on every request, and the proxy then leaves the session's credentials off, Drupal's session cookie included. That covers the time after `logout()`, after a refused refresh, and while a sign-in runs, so a signed-out client is anonymous at the proxy. The `tokenUrl` route clears its cookies when it answers a refresh with a 400 or a 401, as Druxt's does. A route that keeps them leaves the session in the cookies, and the proxy adds it again once the client stores a marker.
+Without a marker, the client sends `X-Druxt-Auth: none` on every request, and the proxy then leaves the session's credentials off, Drupal's session cookie included. That covers the time after `logout()`, after a refused refresh, and while a sign-in runs, so a signed-out client is anonymous at the proxy.
+
+The `tokenUrl` route clears its cookies when it answers a refresh with a 400 or a 401, as Druxt's does. When a sign-in or a sign-out ended that session while Drupal was asked, the cookies may be a newer session's. A route of your own then leaves them alone and answers with another status, as Druxt's does with a 409. A route that keeps them leaves the session in the cookies, and the proxy adds it again once the client stores a marker.
 
 ## Errors
 
