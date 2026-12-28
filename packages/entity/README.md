@@ -649,7 +649,8 @@ A link field's target is the path Drupal resolved for it, its `resolvable_uri`. 
 An image's `src` and a file's link are Drupal's file URL, resolved for the site.
 
 - With `proxy.files` on, the URL stays on the site.
-- Otherwise it's absolute on `druxt.filesUrl` or `druxt.baseUrl`, as it always is on a static build.
+- Otherwise it's absolute on `druxt.filesUrl` or `druxt.baseUrl`.
+- A static build has no server to proxy the files, so the URL is absolute there too. With `druxt.static.files`, a public file keeps a URL on the site.
 - A text field's processed HTML gets the same treatment for each `src` and `href` under the files path, such as an inline image.
 
 Core's README has the rules.
@@ -850,12 +851,13 @@ The default output also identifies what it renders, for an inline editor, a diff
 - `data-druxt-field` on each form widget, with the field and the delta on each control of a field that allows several values.
 - The entity's anchors, its langcode included, and the field's, on a standalone field's root.
 
-They are on in development, and in production when a module requires them. Core's README covers `druxt.anchors`. `findAnchor()` from `@druxt/core/anchors` finds an element by them:
+They are on in development, and in production when a module requires them. Core's README covers `druxt.anchors`. `findAnchor()` from `@druxt/core/anchors` finds an element by them. Every anchor it's given is on that one element. An entity's root and the items inside it have different anchors, so find the entity first:
 
 ```ts
 import { findAnchor } from '@druxt/core/anchors'
 
-const tag = findAnchor(document, { entity: uuid, field: 'field_tags', delta: 1 })
+const recipe = findAnchor(document, { entity: uuid })
+const tag = findAnchor(recipe, { field: 'field_tags', delta: 1 })
 ```
 
 ## One field, outside its entity
@@ -872,7 +874,7 @@ const tag = findAnchor(document, { entity: uuid, field: 'field_tags', delta: 1 }
 - Beside a `DruxtEntity` of the same entity, the store already holds it, so the field doesn't need a request.
 - In the browser, the field follows the store's copy of its own value. When a view reads its rows again, or an editor saves the entity, the field renders the new value. It keeps its value while the store has no copy.
 - A relationship field, known by its storage's target type, includes its entity and renders it in the display's view mode.
-- A formatter that links to the entity, such as `link_to_entity`, requests the entity's path too.
+- A formatter that links to the entity, such as `link_to_entity`, requests the entity's path too. The link follows the store's copy of the path.
 - The field renders as it does inside the entity, with the same wrapper names and default output. Its `v-model` holds the value.
 - Standalone fields are read only in 2.0.
 
@@ -924,7 +926,7 @@ Without a `uuid` or a `v-model` value, the form starts a new entity. Submitting 
 - An emptied field is sent as `null`, or an empty list, so Drupal validates it.
 - The client sends the token the visitor signed in with, through the site's proxy when `proxy.api` is on. Drupal then saves as that user, and no token is ever in the markup or the payload.
 - A field nobody changed is never in a PATCH, so it stays as Drupal has it.
-- The first copy of a saved entity that `v-model` gives the form is where its changes are counted from. Set a value once the form has it, and not before.
+- The first copy of a saved entity that `v-model` gives the form is where its changes are counted from. Set a value once the form has it, and not before. A save of the entity by another editor, such as a save-all button, moves that on to what it saved.
 - It saves to its `type`'s endpoint. A `v-model` of another type is never saved, and development logs `DRUXT_E04001` naming both types.
 - Without a form display, it renders no buttons and saves nothing.
 
@@ -936,6 +938,7 @@ The save goes through the draft's destination, with the form's own client, and f
 
 - A save that succeeds puts the saved entity in the store, so a `DruxtEntity` of it on the page renders the saved values. It sets the entity on the `v-model` and emits `submit` with it.
 - An edit made while the save ran stays in the draft. The form shows it over the saved entity, and the next save sends it.
+- Until its first save answers, a new entity has no id, and a value the parent gives through `v-model` is an edit of that entity. To start another new entity meanwhile, give each form its own `key`.
 - A destination that stages the change elsewhere answers no entity. The edits stay in place, the status reads `Staged`, and the form emits `submit` with `undefined`.
 - A save that fails emits `error` with Drupal's response, or with `undefined` when no response came back.
 - Its JSON:API errors are the form's `v-model:errors`, a new array for each save. Each reaches the field it names.
@@ -950,6 +953,7 @@ A save by another editor of the entity's draft counts as its last save.
 - A new entity's draft closes with its form, because nothing can find it again.
 - A navigation doesn't close a saved entity's draft. A form that comes back to it with unsaved edits shows them, and its status reads `Unsaved changes`. That lasts until a reset, a save, or a sign-in or sign-out, which close the drafts.
 - A sign-in or sign-out ends the edits of a form that loads its entity by `uuid`. The form shows the entity without them. The form of a new entity, or one bound with `v-model`, keeps the values on screen. Its draft opens again on the next edit or submit, never by itself.
+- A sign-in or sign-out while a save of a saved entity runs doesn't stop the save. The form leaves its answer out, and doesn't emit `submit` or `error`. The form of a new entity takes the answer, and with it the id that the next save updates.
 - With `druxt.editing.persistDrafts: false`, the draft closes when the last form that shows it unmounts.
 
 ### The form's markup

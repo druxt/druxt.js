@@ -101,7 +101,8 @@ const readOnlyView = (resolved: ComputedRef<DruxtSettings>): DruxtSettings => ne
  *    with `setDrupalSettings()`.
  * 4. The `druxt` config, from `nuxt.config` or the environment.
  *
- * A config key left `undefined` or empty does not erase a Drupal value.
+ * A config key left `undefined`, or set to an empty string, does not erase a Drupal value. An array in the config
+ * replaces Drupal's whole, an empty one too.
  *
  * The client's options, such as `baseUrl`, `proxy` and `auth`, are not settings. Read those from
  * `useNuxtApp().$druxt.options`.

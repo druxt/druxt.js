@@ -16,7 +16,7 @@ import type { DruxtDevtoolsChannel } from '@druxt/devtools'
 import DruxtEntityComponent from '../../packages/entity/src/runtime/components/DruxtEntity'
 import { druxtEntityProps } from '../../packages/entity/src/runtime/props'
 import { useDruxtEntity } from '../../packages/entity/src/runtime/composables'
-import { drupal, FILE_UUID, fileResource, index, individual, PAGE_UUID, requested, umamiPageNode, userResource } from '../unit/fake-drupal'
+import { drupal, FILE_UUID, fileResource, index, individual, json, PAGE_UUID, requested, umamiPageNode, userResource } from '../unit/fake-drupal'
 import type { Call } from '../unit/fake-drupal'
 import { matchAnyPath, nest, payloadKeys, settle } from './helpers'
 import { INHERITED_KEYS, watchBuiltIns } from '../inherited'
@@ -324,26 +324,31 @@ describe('DruxtEntity', () => {
   })
 
   // A run overtaken by a newer one, such as for another mode, can read its schema after the newer run has read its own.
+  // The newer run builds its request from the schema once it has read the index, so its request shows which one it had.
   it('keeps the newer run\'s schema when an overtaken run\'s schema read ends after it', async () => {
     let answer: (schema: Schema) => void = () => {}
     vi.mocked(useNuxtApp().$druxtSchema.import).mockImplementation(async (id: string) => {
       if (id === 'node--page--slow--view') return new Promise<Schema>((resolve) => { answer = resolve })
       return SCHEMAS['node--page--default--view']!
     })
+    let indexed: (() => void) | undefined
+    const listing = index('', ['node--page', 'user--user', 'file--file'])
+    site({ 'GET /jsonapi': () => new Promise<Response>((resolve) => { indexed = () => resolve(json(listing)) }) })
     const wrapper = await mountSuspended(entity(), { props: { type: 'node--page', uuid: PAGE_UUID, mode: 'slow' } })
     await settle(() => expect(vi.mocked(useNuxtApp().$druxtSchema.import)).toHaveBeenCalledWith('node--page--slow--view', undefined))
     await wrapper.setProps({ mode: 'default' })
-    await settle(() => expect(received.field_body).toBeDefined())
-    const fields = Object.keys(received).sort()
+    await settle(() => expect(indexed).toBeDefined())
     // The overtaken run's display has another field.
     const slow = SCHEMAS['node--page--default--view']! as unknown as { fields: Array<{ id: string }> }
     answer({ ...slow, id: 'node--page--slow--view', fields: [{ ...slow.fields[0]!, id: 'field_slow_only' }] } as unknown as Schema)
     await settle()
-    received = {}
-    await wrapper.setProps({ settings: { label: false } })
-    await settle(() => expect(Object.keys(received).length).toBeGreaterThan(0))
+    indexed!()
+    const asked = () => calls.map((call) => new URL(call.url).searchParams.get('fields[node--page]')?.split(',')).filter((names) => !!names)
+    await settle(() => expect(asked()).toHaveLength(1))
+    expect(asked()[0]).toContain('field_body')
+    expect(asked()[0]).not.toContain('field_slow_only')
+    await settle(() => expect(received.field_body).toBeDefined())
     expect(Object.keys(received)).not.toContain('field_slow_only')
-    expect(Object.keys(received).sort()).toEqual(fields)
   })
 
   it('writes a loaded entity\'s field edit to its model', async () => {

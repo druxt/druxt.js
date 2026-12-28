@@ -214,6 +214,8 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
   //
   // - A copy without the field, or no copy, as after a cache clear, leaves the field as it is.
   // - A relationship is compared by its `data`, because its links differ between the documents Drupal sends.
+  // - What the field renders of the entity beside its value counts too: the path and the internal id its link goes to,
+  //   and the language.
   if (import.meta.client && standalone) {
     const text = (own: unknown, relationship: boolean): string | undefined => JSON.stringify(relationship ? (own as { data?: unknown } | undefined)?.data : own)
     watch(() => {
@@ -221,7 +223,12 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       if (!resource || !props.field) return undefined
       const relation = ownValue(resource.relationships, props.field)
       const stored = text(relation ?? ownValue(resource.attributes, props.field), relation !== undefined)
-      return stored === text(value.value, related.value) ? undefined : stored
+      if (stored === undefined) return undefined
+      const beside: Record<string, unknown> = { ...linked.value?.attributes, ...(entityLangcode.value === undefined ? {} : { langcode: entityLangcode.value }) }
+      const names = Object.keys(beside).filter((name) => ownValue(resource.attributes, name) !== undefined)
+      const values = (source: Record<string, unknown> | undefined) => JSON.stringify(names.map((name) => ownValue(source, name)))
+      const fresh = values(resource.attributes)
+      return stored === text(value.value, related.value) && fresh === values(beside) ? undefined : `${stored}${fresh}`
     }, (stored) => {
       if (stored !== undefined) void lastContext?.refresh()
     })
