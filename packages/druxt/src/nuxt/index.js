@@ -99,11 +99,17 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
   if ((options.proxy || {}).api || (options.proxy || {}).files) {
     const proxies = {}
 
+    // Drupal serves no WebSockets on these paths, and @nuxtjs/proxy forwards
+    // them unless told not to. Listening for them lets one reset connection
+    // stop the server. Each proxy says so itself, as @nuxtjs/axios can add the
+    // module a second time with its own defaults.
+    const proxy = { target: options.baseUrl, ws: false }
+
     // Enable proxying of the API endpoint.
     // This is primarily used to avoid CORS errors.
     if ((options.proxy || {}).api) {
       // Main API Endpoint.
-      proxies[options.endpoint] = options.baseUrl
+      proxies[options.endpoint] = proxy
 
       // Each language's prefix, as written and as a request writes it. A
       // request percent-encodes a prefix such as `français`, and the proxy
@@ -131,13 +137,13 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
 
       // The API endpoint under each language's prefix.
       for (const prefix of prefixes) {
-        proxies[`/${prefix}${options.endpoint}`] = options.baseUrl
+        proxies[`/${prefix}${options.endpoint}`] = proxy
       }
 
       // Decoupled Router Endpoint, and under each language's prefix.
-      proxies['/router/translate-path'] = options.baseUrl
+      proxies['/router/translate-path'] = proxy
       for (const prefix of prefixes) {
-        proxies[`/${prefix}/router/translate-path`] = options.baseUrl
+        proxies[`/${prefix}/router/translate-path`] = proxy
       }
     }
 
@@ -147,7 +153,7 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
         typeof options.proxy.files === 'string'
           ? options.proxy.files
           : 'default'
-      proxies[`/sites/${filesPath}/files`] = options.baseUrl
+      proxies[`/sites/${filesPath}/files`] = proxy
     }
 
     // If there are existing proxy settings, merge in the appropriate format.
@@ -155,7 +161,10 @@ const DruxtNuxtModule = async function (moduleOptions = {}) {
       if (Array.isArray(this.options.proxy)) {
         this.options.proxy = [
           ...this.options.proxy,
-          ...Object.keys(proxies).map((path) => `${options.baseUrl}${path}`),
+          ...Object.keys(proxies).map((path) => [
+            `${options.baseUrl}${path}`,
+            { ws: false },
+          ]),
         ]
       } else {
         this.options.proxy = {

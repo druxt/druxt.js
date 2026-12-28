@@ -24,14 +24,18 @@ export default {
   },
   buildModules: ['@nuxt/postcss8'],
   // Proxies the Umami theme's logo through this app's own origin - scoped
-  // to this one file, not all of /core (Drupal core's own codebase).
+  // to this one file, not all of /core (Drupal core's own codebase). `ws` is
+  // on by default: with it, a WebSocket request that is reset stops the server.
   proxy: {
-    '/core/profiles/demo_umami/themes/umami/logo.svg': baseUrl,
+    '/core/profiles/demo_umami/themes/umami/logo.svg': {
+      target: baseUrl,
+      ws: false,
+    },
     // druxt.proxy.api only proxies the unprefixed /jsonapi. Once a route
     // resolves in Spanish, Druxt requests /es/jsonapi/... - proxy every
     // enabled language prefix or those requests miss the backend.
-    '/en/jsonapi': baseUrl,
-    '/es/jsonapi': baseUrl,
+    '/en/jsonapi': { target: baseUrl, ws: false },
+    '/es/jsonapi': { target: baseUrl, ws: false },
   },
   components: [{ path: '~/components', global: true }],
   // Explicitly registers two wrapper components Nuxt's directory auto-scan
