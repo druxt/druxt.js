@@ -30,6 +30,14 @@ describe('buildTree', () => {
     expect(ids(buildTree(links))).toEqual(['home', 'articles', ['recipes', [['recipes-x', ['mains', 'starters']]]]])
   })
 
+  // Drupal sorts by weight, title and plugin ID, comparing the text by its bytes. 1.x rendered the order Drupal sent.
+  it('sorts links of one weight as Drupal does, by code, whatever the language of the server or the browser', () => {
+    const titled = (id: string, title: string): DruxtMenuLink => ({ ...link(id, `/${id}`), title })
+    const sorted = (...titles: string[]) => buildTree(titles.map((title, at) => titled(String(at), title))).map((item) => item.title)
+    expect(sorted('Ä', 'apple', 'Zebra', 'A')).toEqual(['A', 'Zebra', 'apple', 'Ä'])
+    expect(ids(buildTree([titled('b', 'Same'), titled('a', 'Same')]))).toEqual(['a', 'b'])
+  })
+
   it('sets each link\'s depth, one for the top level, and copies the links rather than changing them', () => {
     const tree = buildTree(links)
     expect(tree[2]!.depth).toBe(1)
@@ -153,6 +161,10 @@ describe('toggleLabel()', () => {
     expect(toggleLabel('Open %title', 'Recipes', 'es')).toBe('Open Recipes')
     expect(toggleLabel({ es: 'Mostrar el submenú %title' }, 'Recetas', 'es')).toBe('Mostrar el submenú Recetas')
     expect(toggleLabel({ es: 'Mostrar el submenú %title' }, 'Recipes', 'en')).toBe(DRUXT_MENU_TOGGLE_LABEL.replace('%title', 'Recipes'))
+  })
+
+  it.each(['Price $&', 'Earn $$', 'A $\' b'])('names the button for %s with the title as it is', (title) => {
+    expect(toggleLabel(undefined, title)).toBe(`Show ${title} submenu`)
   })
 
   // A langcode is the site's own. One every object inherits a member for has a label only when the setting has one.

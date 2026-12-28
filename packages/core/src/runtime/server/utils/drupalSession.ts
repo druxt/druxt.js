@@ -1,5 +1,5 @@
 import { consola } from 'consola'
-import { appendResponseHeader, createError, deleteCookie, getRequestHeader, getRequestHeaders, getRequestHost, getRequestIP, getRequestProtocol, setCookie } from 'h3'
+import { appendResponseHeader, createError, deleteCookie, getRequestHeader, getRequestHeaders, getRequestHost, getRequestIP, getRequestProtocol, removeResponseHeader, setCookie } from 'h3'
 import type { H3Event } from 'h3'
 import { trimEndSlashes } from '@druxt/core/routes'
 import { forwardedHeaders, hostname, proxyCookie, sessionHeaders } from './proxy'
@@ -33,6 +33,11 @@ const warnUntrustedScheme = (event: H3Event): void => {
 
 /** The cookie that keeps Drupal's logout token. It is httpOnly, and the proxy never sends it to Drupal. */
 export const DRUPAL_LOGOUT_COOKIE = 'druxt.auth.logout_token'
+
+// The logout tokens Drupal is being asked to end a browser's session with, each with whether a sign-in has replaced
+// that session since. Kept in this process only, and for as long as Drupal takes to answer: with several processes, a
+// sign-in that reaches another one is not seen.
+const closing = new Map<string, Set<{ replaced: boolean }>>()
 
 /** The paths of Drupal core's own routes. A `druxt.auth` option of the same name replaces one. */
 const PATHS = {
@@ -210,6 +215,9 @@ const endForeignSession = async (event: H3Event): Promise<boolean> => {
  * The token is kept until the session is known to be gone. Drupal's 403 says it has ended already. A request that
  * failed any other way may have left it open, and the token is the only way back to it.
  *
+ * Another sign-in in the browser can finish before Drupal answers. The browser's cookies are then that session's, so
+ * the late answer changes none of them.
+ *
  * @param event - The request.
  * @param opened - A session opened for this request, which the browser was never given. Without it, the session
  *   is the browser's: the one its cookies hold. Its cookies are then cleared too.
@@ -222,6 +230,8 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession)
   // Resolved before the request: an option that names no path is the site's mistake, and says so.
   const url = drupalUrl(event, 'drupalLogout')
   let answer: Response
+  const close = { replaced: false }
+  if (!opened) closing.set(token, (closing.get(token) || new Set()).add(close))
   try {
     answer = await fetch(`${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`, {
       method: 'POST',
@@ -230,9 +240,15 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession)
     })
   } catch {
     return false
+  } finally {
+    const closes = closing.get(token)
+    closes?.delete(close)
+    if (!closes?.size) closing.delete(token)
+    // The cookies the route cleared as it began were the replaced session's too.
+    if (close.replaced) removeResponseHeader(event, 'set-cookie')
   }
   if (!answer.ok && answer.status !== 403) return false
-  if (!opened) {
+  if (!opened && !close.replaced) {
     relayCookies(event, answer.headers.getSetCookie())
     deleteCookie(event, DRUPAL_LOGOUT_COOKIE, sessionCookieOptions(event, true))
   }
@@ -281,6 +297,8 @@ export const openDrupalSession = async (event: H3Event, credentials: { name: str
  * @param session - The session.
  */
 export const keepDrupalSession = (event: H3Event, session: DrupalSession): void => {
+  // A sign-out of the session this one replaces may still wait on Drupal.
+  for (const close of closing.get(sessionCookie(event, DRUPAL_LOGOUT_COOKIE) || '') || []) close.replaced = true
   relayCookies(event, session.cookies)
   setCookie(event, DRUPAL_LOGOUT_COOKIE, session.logoutToken, sessionCookieOptions(event, true))
 }

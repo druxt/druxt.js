@@ -136,6 +136,32 @@ describe('DruxtClient.forwardHeaders()', () => {
       expect(inits[1]!.body).toBeUndefined()
     })
 
+    // Fetch takes these headers off with the body they describe.
+    it.each([
+      [303, 'stream', stream],
+      [302, 'document', () => ({ data: { type: 'node--page' } })],
+    ])('takes the headers that describe the body off a %i that turns a %s into a GET', async (status, _kind, body) => {
+      const inits: RequestInit[] = []
+      const fetch = redirecting([], `${BASE_URL}/here`, status)
+      await forwarding((input, init = {}) => {
+        inits.push(init)
+        return fetch(input, init)
+      }).request('/moved', { method: 'POST', body: body() as never, headers: { 'content-type': 'text/plain', 'Content-Encoding': 'gzip', 'Content-Language': 'es', 'Content-Location': '/x', 'content-length': '1', 'X-Kept': 'yes' } })
+      const names = inits.map((init) => [...new Headers(init.headers).keys()].filter((name) => name.startsWith('content-') || name === 'x-kept'))
+      expect(names).toEqual([['content-encoding', 'content-language', 'content-length', 'content-location', 'content-type', 'x-kept'], ['x-kept']])
+    })
+
+    it('keeps the headers that describe the body on a redirect that sends it again', async () => {
+      const inits: RequestInit[] = []
+      const fetch = redirecting([], `${BASE_URL}/here`, 307)
+      await forwarding((input, init = {}) => {
+        inits.push(init)
+        return fetch(input, init)
+      }).request('/moved', { method: 'POST', body: 'x', headers: { 'Content-Type': 'text/plain', 'Content-Language': 'es' } })
+      expect(inits[1]).toMatchObject({ method: 'POST', body: 'x' })
+      expect(inits.map((init) => new Headers(init.headers).get('content-language'))).toEqual(['es', 'es'])
+    })
+
     // The first send read the stream, so there is nothing to send again. Fetch refuses the same redirects.
     it.each([301, 302, 307, 308])('rejects a %i to a stream, as fetch does', async (status) => {
       const asked: Asked[] = []
