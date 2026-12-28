@@ -36,6 +36,15 @@ const isPlain = (value: unknown): value is Record<string, unknown> => !!value &&
 /** A list as an object of its indexes, which an indexed flat key can join. Any other value is returned as it came. */
 const byIndex = (value: unknown): unknown => (Array.isArray(value) ? { ...(value as unknown[]) } : value)
 
+/**
+ * A key's value, with what an earlier flat key nested under it. Objects are merged level by level, so each key keeps
+ * its value whatever the order. Any other value replaces the one held.
+ */
+const join = (held: unknown, value: unknown): unknown => {
+  const joined = byIndex(value)
+  return isPlain(held) && isPlain(joined) ? mergeDeep(held, joined) : value
+}
+
 /** The key parts that are never nested, as they would reach an object's prototype. */
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -60,9 +69,7 @@ const nestFlatKeys = (query: Record<string, unknown>): Record<string, unknown> =
     if (!isMapKey(key)) continue
     const parts = /^[^[\]]+(?:\[[^[\]]+\])+$/.test(key) ? key.replace(/\]/g, '').split('[') : [key]
     if (parts.length === 1 || parts.some((part) => UNSAFE.has(part))) {
-      // Merged level by level, so a flat key nested before it keeps its value whatever the order.
-      const joined = byIndex(value)
-      nested[key] = isPlain(nested[key]) && isPlain(joined) ? mergeDeep(nested[key], joined) : value
+      nested[key] = join(nested[key], value)
       continue
     }
     let at = nested
@@ -71,7 +78,8 @@ const nestFlatKeys = (query: Record<string, unknown>): Record<string, unknown> =
       at[part] = isPlain(held) ? { ...held } : {}
       at = at[part] as Record<string, unknown>
     }
-    at[parts[parts.length - 1]!] = value
+    const last = parts[parts.length - 1]!
+    at[last] = join(at[last], value)
   }
   return nested
 }

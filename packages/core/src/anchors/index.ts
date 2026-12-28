@@ -81,6 +81,9 @@ export interface DruxtAnchorRoot {
 /**
  * Finds the first element under `root` that carries every anchor described, or `null`.
  *
+ * The anchors described are all on that one element. An entity's are on its root, and a field's are on the items
+ * inside it. So a field of an entity is found under the entity's root.
+ *
  * An empty description finds nothing, and not the whole page. A root that cannot be searched, such as during a server
  * render, gives `null`.
  *
@@ -89,7 +92,7 @@ export interface DruxtAnchorRoot {
  * @returns The element, as the root's `querySelector()` returns it, or `null`.
  *
  * @example @lang js
- * findAnchor(document, { entity: id, field: 'field_tags', delta: 1 })
+ * findAnchor(findAnchor(document, { entity: id }), { field: 'field_tags', delta: 1 })
  */
 export function findAnchor<R extends DruxtAnchorRoot>(root: R | null | undefined, descriptor: DruxtAnchorDescriptor = {}): NonNullable<ReturnType<R['querySelector']>> | null {
   if (!root || typeof (root as Partial<DruxtAnchorRoot>).querySelector !== 'function') return null

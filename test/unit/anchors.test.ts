@@ -45,6 +45,14 @@ describe('@druxt/core/anchors', () => {
     expect(findAnchor({ querySelector: () => null }, { entity: 'abc' })).toBeNull()
   })
 
+  it('finds a field of an entity under the entity\'s root, whose anchors its items do not repeat', () => {
+    const entity = (id: string, tag: string) => `<div data-druxt-entity="${id}" data-druxt-type="node--recipe"><p data-druxt-field="field_tags" data-druxt-delta="1">${tag}</p></div>`
+    document.body.innerHTML = entity('first', 'a') + entity('second', 'b')
+    expect(findAnchor(document, { entity: 'second', field: 'field_tags', delta: 1 })).toBeNull()
+    expect(findAnchor(findAnchor(document, { entity: 'second' }), { field: 'field_tags', delta: 1 })?.textContent).toBe('b')
+    document.body.innerHTML = ''
+  })
+
   it('finds an element in a document', () => {
     document.body.innerHTML = '<ul><li data-druxt-field="field_tags" data-druxt-delta="0">a</li><li data-druxt-field="field_tags" data-druxt-delta="1">b</li></ul>'
     expect(findAnchor(document, { field: 'field_tags', delta: 1 })?.textContent).toBe('b')
