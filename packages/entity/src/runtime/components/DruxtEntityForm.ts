@@ -8,7 +8,7 @@ import { useDruxtEditStore } from '@druxt/core/edit-store'
 import type { DruxtEditingSettings } from '@druxt/core/edit-store'
 import { isMapKey, ownValue } from '@druxt/core/routes'
 import { useDruxtSettings } from '@druxt/core/settings'
-import { useDruxtStore } from '@druxt/core/store'
+import { flushGeneration, useDruxtStore } from '@druxt/core/store'
 import { druxtModuleEmits, druxtModuleProps, useDruxtAnchors, useDruxtClasses, useDruxtDevtools, useDruxtModule } from '@druxt/core/runtime'
 import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
 import { entityContract, failureText } from '../contract'
@@ -187,6 +187,8 @@ export default defineComponent({
     const saved = ref<DruxtEntityModel | undefined>()
     // The entity's draft, which the form shares with every other editor of the entity.
     const edits = useDruxtEditStore()
+    // The store of what Drupal answered. A sign-in or a sign-out clears it.
+    const coreStore = useDruxtStore()
     // How the form names itself to the draft. With the name, it skips its own changes and applies another editor's.
     // A new entity's draft is the form's own until it is saved and has an id.
     const local = String(++forms)
@@ -276,6 +278,35 @@ export default defineComponent({
     }, { deep: true, flush: 'sync' })
 
     /**
+     * Moves the form's own copy on to the draft's pristine values, for each field whose value on screen is the pristine
+     * one. A save by any editor makes what it sent pristine, and a later change of it is an edit again.
+     *
+     * A field that shows another value keeps the copy it was loaded with, such as a revision id only the draft has a
+     * newer one of.
+     */
+    const followPristine = () => {
+      const copyOf = saved.value
+      const pristine = draft.value?.pristine
+      if (!copyOf?.id || pristine?.id !== copyOf.id || model.value.id !== copyOf.id) return
+      const moved = (part: 'attributes' | 'relationships') => {
+        const own = copyOf[part] as Record<string, unknown> | undefined
+        const shown = model.value[part] as Record<string, unknown> | undefined
+        const text = (value: unknown) => asJson(part === 'relationships' ? (value as { data?: unknown } | undefined)?.data : value)
+        return Object.entries(pristine[part] || {}).filter(([id, value]) => isMapKey(id) && text(value) === text(ownValue(shown, id)) && text(value) !== text(ownValue(own, id)))
+          .map(([id, value]) => [id, copy(ownValue(shown, id) ?? value ?? null)] as const)
+      }
+      const attributes = moved('attributes')
+      const relationships = moved('relationships')
+      if (!attributes.length && !relationships.length) return
+      saved.value = {
+        ...copyOf,
+        attributes: { ...copyOf.attributes, ...Object.fromEntries(attributes) },
+        relationships: { ...copyOf.relationships, ...Object.fromEntries(relationships) } as DruxtEntityModel['relationships'],
+      }
+    }
+    watch(() => draft.value?.pristine, followPristine, { flush: 'sync' })
+
+    /**
      * Sets the draft's values on the model where they differ. Those are edits that survived a navigation, or another
      * editor's.
      *
@@ -304,6 +335,7 @@ export default defineComponent({
         changed = true
       }
       if (changed) setModel({ ...model.value, attributes, relationships: relationships as DruxtEntityModel['relationships'] })
+      followPristine()
     }
     // Another editor's change arrives as a new revision of the same draft. Opening a draft applies its edits itself.
     watch(() => [key.value, draft.value?.revision] as const, ([next, revision], [before]) => {
@@ -365,11 +397,10 @@ export default defineComponent({
     //
     // This runs in the browser only.
     if (import.meta.client) {
-      const store = useDruxtStore()
       const stored = () => {
         const entity = saved.value
         if (!entity?.id || !context || props.modelValue) return undefined
-        return store.peekResource({ type: entity.type || props.type, id: entity.id, prefix: context.lang.value })
+        return coreStore.peekResource({ type: entity.type || props.type, id: entity.id, prefix: context.lang.value })
       }
       // A sign-in or a sign-out clears the store and then closes the draft. The entity is read again, and the edits of
       // the user before end here: the form shows the entity without them until the answer arrives. A new entity, or
@@ -517,12 +548,19 @@ export default defineComponent({
         // The save goes through the draft's destination, with the form's client, so the write carries its
         // credentials. A saved entity sends the fields that changed since it was loaded or last saved. A new entity
         // sends every field it holds.
+        const existing = !!draft.value?.pristine.id
+        const since = flushGeneration(coreStore)
         const outcome = await edits.save(key.value!, { client: ctx.client, prefix: ctx.lang.value, fields: sendable(), origin })
-        if (outcome.skipped === 'saving') return false
+        // Nothing was sent: another save of the draft runs, or the draft was closed while its destination decided.
+        if (outcome.skipped === 'saving' || outcome.skipped === 'missing') return false
         // The form moved to another entity, or to another translation, while the save was out. Its answer is in the
         // store for any reader of the entity it was for. The entity on screen now is left alone: its model, its
         // saved copy, its errors and its status.
         if (submission() !== savedFor) return outcome.ok && outcome.data ? (outcome.data as JsonApiResource) : undefined
+        // A sign-in or a sign-out cleared the store and closed the draft while the write was out. The answer is the
+        // user's before it, and the form reads its entity again as the visitor now is. A new entity takes the answer,
+        // because without its id the next save would create it again.
+        if (existing && closures !== closedBefore && since !== flushGeneration(coreStore)) return outcome.ok && outcome.data ? (outcome.data as JsonApiResource) : undefined
         if (outcome.ok && outcome.data) {
           key.value = outcome.key
           const data = outcome.data as JsonApiResource
