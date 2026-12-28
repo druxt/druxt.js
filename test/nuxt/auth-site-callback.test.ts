@@ -64,12 +64,27 @@ describe('a callback page of the site\'s own', () => {
 
   it('exchanges the code once when the page calls handleCallback() itself as well, and gives the page the same outcome', async () => {
     startFlow()
-    await useRouter().push(`${CALLBACK}?code=the-code&state=expected-state`)
     let auth: ReturnType<typeof useDruxtAuth> | undefined
+    // Mounting goes to the front page, so the callback page is opened after it.
     await mountSuspended(defineComponent({ setup() { auth = useDruxtAuth(); return () => h('p') } }))
+    await useRouter().push(`${CALLBACK}?code=the-code&state=expected-state`)
+    // Drupal's answer waits until the plugin has asked too. The plugin logs a callback refused to it.
+    const warn = vi.spyOn(useNuxtApp().$druxt.log, 'warn').mockImplementation(() => {})
+    const answer = globalThis.fetch
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).endsWith('/oauth/token')) await held
+      return answer(...args)
+    })
     const own = auth!.handleCallback({ code: 'the-code', state: 'expected-state' })
-    await mounted()
+    const started = mounted()
+    await new Promise((resolve) => { setTimeout(resolve, 20) })
+    release()
+    await started
+    expect(useRouter().currentRoute.value.path).toBe(CALLBACK)
     await expect(own).resolves.toBeUndefined()
+    expect(warn).not.toHaveBeenCalled()
     expect(tokenRequests()).toHaveLength(1)
     expect(reload).toHaveBeenCalledTimes(1)
   })

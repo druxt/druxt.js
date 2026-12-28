@@ -201,6 +201,11 @@ describe('DruxtRouter', () => {
       expect(JSON.stringify(store.routes[path])).not.toContain(new URL(BASE_URL).host)
     }
     expect(store.routes['/given']).toMatchObject({ label: 'Borscht', entity: { uuid: recipeRoute.entity.uuid } })
+    // A view's response also has the URL of its results, under `jsonapi_views`.
+    store.addRoute({ path: '/view', route: { ...homeRoute, resolvedPath: '/en/node' } as never })
+    expect(store.routes['/view']).not.toHaveProperty('jsonapi_views')
+    expect(JSON.stringify(store.routes['/view'])).not.toContain(new URL(BASE_URL).host)
+    expect(store.routes['/view']).toMatchObject({ label: 'Home', view: { view_id: 'frontpage' } })
   })
 
   it('leaves absent route fields undefined, so optional chaining narrows them', async () => {

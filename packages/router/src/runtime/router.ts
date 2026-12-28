@@ -151,8 +151,8 @@ export interface DruxtRouterRoute {
 /**
  * Makes a route as the router store keeps it.
  *
- * Decoupled Router's JSON:API links, its resolved URL and a canonical URL name the backend, so they are left out. The
- * resolved path is kept as a pathname.
+ * Decoupled Router's JSON:API links, the URL of a view's results, its resolved URL and a canonical URL name the
+ * backend, so they are left out. The resolved path is kept as a pathname.
  *
  * A route given whole, such as one a module built from a Decoupled Router response, is stored the same way.
  *
@@ -160,7 +160,7 @@ export interface DruxtRouterRoute {
  * @returns The route, holding pathnames only.
  */
 export const storedRoute = <T extends Partial<DruxtRouterRoute>>(route: T): T => {
-  const { jsonapi, canonical: _canonical, resolved: _resolved, entity, resolvedPath, ...rest } = route as T & { jsonapi?: Partial<DecoupledRouterJsonApi>, canonical?: unknown, resolved?: unknown, entity?: DecoupledRouterEntity }
+  const { jsonapi, jsonapi_views: _results, canonical: _canonical, resolved: _resolved, entity, resolvedPath, ...rest } = route as T & { jsonapi?: Partial<DecoupledRouterJsonApi>, jsonapi_views?: unknown, canonical?: unknown, resolved?: unknown, entity?: DecoupledRouterEntity }
   const kept = { ...rest } as T
 
   if (entity) {

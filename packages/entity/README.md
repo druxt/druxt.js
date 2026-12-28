@@ -564,7 +564,7 @@ The route's entity, the one a router page renders, gives each `h2` to `h6` in it
 Any other entity, such as a teaser in a list, doesn't add ids unless its `headingIds` prop is set.
 
 - It is then the root of a subtree of its own. Each id in it starts with the first part of the root's uuid, `e1e1e1e1-method`. That prefix keeps the subtrees of most entities on one page apart. The same entity rendered again with `headingIds`, or an entity whose uuid starts with the same part as another's, shares their added ids. A link to one of those ids can then jump to the other.
-- An entity inside a subtree that loads on its own, such as a reference below `query.depth`, takes the subtree's prefix but not its counter.
+- An entity inside a subtree that loads on its own, such as a reference below `query.depth`, takes the subtree's prefix but not its counter. The root's `headings` leave its headings out. To list them, raise `query.depth` so they arrive with the root.
 - An entity rendered inside another that doesn't add ids reads its own `headingIds` prop when it loads. A later change to the prop takes effect when the entity next loads.
 
 `useDruxtEntity()` returns `headings`: every heading in the subtree the entity roots, in document order.

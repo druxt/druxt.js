@@ -159,6 +159,28 @@ describe('useDruxtRouterStore()', () => {
     expect(store.redirect).toBeUndefined()
   })
 
+  // A page of the site's own can set its route itself, as a `DruxtRouter` on it does, with no call of get().
+  it('get() leaves the active route and redirect to a newer page that set its own while the lookup was out', async () => {
+    const store = useDruxtRouterStore()
+    store.setRoute({ path: '/before', route: { label: '/before' } })
+    let answer: () => void = () => {}
+    getRoute.mockImplementation((path: string) => new Promise((resolve) => { answer = () => resolve({ label: path, props: {} }) }))
+    getRedirect.mockReturnValue({ to: '/slow-target', status: 301 })
+    const slow = store.get('/slow')
+    store.setRoute({ path: '/newer', route: { label: '/newer' } })
+    answer()
+    expect((await slow).route.label).toBe('/slow')
+    expect(store.route.label).toBe('/newer')
+    expect(store.redirect).toBeUndefined()
+    // The page on screen can set its route again, such as after a flush, while the next page's lookup is out.
+    const next = store.get('/next')
+    store.setRoute({ path: '/newer?page=2', route: { label: '/newer' } })
+    answer()
+    await next
+    expect(store.route.label).toBe('/next')
+    expect(store.redirect).toBe('/slow-target')
+  })
+
   it('get() during a flush still sets the active route', async () => {
     const store = useDruxtRouterStore()
     getRoute.mockImplementation(async (path: string) => { store.flushRoutes(); return { label: path, props: {} } })
