@@ -272,8 +272,11 @@ const asSlot = (slot: DruxtSlot): Slot => (props?: Record<string, unknown>) => {
  */
 const producedByApp = new WeakMap<object, { generation: number, results: WeakSet<DruxtModulePayload> }>()
 
-/** One read of a module, as Nuxt's handler runs it. */
-type ModuleRead = () => Promise<DruxtModulePayload>
+/** A module on the page: the key of its inputs, and its read, as Nuxt's handler runs it. */
+interface MountedModule {
+  key: () => string
+  read: () => Promise<DruxtModulePayload>
+}
 
 /**
  * The modules of an app, and whose read each of Nuxt's runs is.
@@ -283,10 +286,10 @@ type ModuleRead = () => Promise<DruxtModulePayload>
  * runs for, so the handler finds that here.
  */
 interface ModuleReads {
-  /** The read of the instance that is asking for a refresh, while it asks. */
-  asked?: ModuleRead
-  /** The key of each mounted instance's inputs, and its read. */
-  mounted: Set<{ key: () => string, read: ModuleRead }>
+  /** The instance that is asking for a refresh, while it asks. */
+  asked?: MountedModule
+  /** Every mounted instance. */
+  mounted: Set<MountedModule>
   /** The Nuxt runs that have a read, each by its controller. */
   started: WeakSet<AbortController>
 }
@@ -615,29 +618,51 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     }
     return held
   }
-  const mounted = { key: dataKey, read: () => pipeline() }
+  const mounted: MountedModule = { key: dataKey, read: () => pipeline() }
   reads().mounted.add(mounted)
   onScopeDispose(() => reads().mounted.delete(mounted))
+  // Runs an instance's read of its entry. The instance can leave the page, or move to other inputs, before the read
+  // ends. A hook that asks its run then drops the answer, but the entry's other instances still wait for it. So one of
+  // them reads for the entry in its place. It finds in the stores what the first read brought back.
+  const readFor = async (reader: MountedModule): Promise<DruxtModulePayload> => {
+    const { mounted: instances } = reads()
+    const key = reader.key()
+    const started = nuxtRun(key)
+    const heir = (): MountedModule | undefined => {
+      if (nuxtRun(key) !== started || (instances.has(reader) && reader.key() === key)) return undefined
+      return [...instances].find((other) => other.key() === key)
+    }
+    let result: DruxtModulePayload
+    try {
+      result = await reader.read()
+    } catch (err) {
+      const next = heir()
+      if (next) return readFor(next)
+      throw err
+    }
+    const next = heir()
+    return next ? readFor(next) : result
+  }
   // What Nuxt runs for an entry this instance made. The read is that of the instance asking for a refresh. When Nuxt
   // runs the entry itself, as `refreshNuxtData()` does, it is that of an instance with the entry's inputs. The entry
   // is the one whose run has no read yet, as Nuxt calls the handler as soon as it makes a run.
   const handler = (): Promise<DruxtModulePayload> => {
     const { asked, mounted: instances, started } = reads()
     reads().asked = undefined
-    if (asked) return asked()
+    if (asked) return readFor(asked)
     const waits = ({ key }: { key: () => string }): boolean => {
       const run = nuxtRun(key())
       return !!run && !started.has(run)
     }
-    if (instances.has(mounted) && waits(mounted)) return pipeline()
-    return ([...instances].find(waits) ?? mounted).read()
+    if (instances.has(mounted) && waits(mounted)) return readFor(mounted)
+    return readFor([...instances].find(waits) ?? mounted)
   }
   const asyncData = useAsyncData(dataKey, handler, { dedupe: 'defer', watch: [lang, wantsWrapper, ...(contract.watch ? [() => JSON.stringify(contract.watch!())] : [])] })
   // The initial run defers, so instances that share a key share a fetch. An explicit refresh cancels, so a cache
   // clear always starts a new run. The refresh is this instance's read, whichever instance made the entry.
   refresh = () => {
     const held = reads()
-    held.asked = pipeline
+    held.asked = mounted
     try {
       return asyncData.refresh({ dedupe: 'cancel' })
     } finally {

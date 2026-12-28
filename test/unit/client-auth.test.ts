@@ -344,6 +344,32 @@ describe('refresh and retry', () => {
       expect(calls.at(-1)!.headers.Accept).toContain('application/vnd.api+json')
     })
 
+    // druxt-auth 0.x threw the error it had when its own repeat failed too.
+    it.each([
+      ['a 403', () => json({ errors: [{ title: 'Forbidden' }] }, 403)],
+      ['a 404', () => json({ errors: [{ title: 'Not Found' }] }, 404)],
+      ['no answer', () => Promise.reject(new Error('fetch failed'))],
+    ])('reports the first 401 when the repeat gets %s, with a refresh token Drupal refuses and with none', async (_name, answer) => {
+      for (const refresh of ['refresh-1', undefined]) {
+        const { fetch, calls } = drupal({
+          'POST /oauth/token': () => json({ error: 'invalid_grant' }, 400),
+          [`GET ${ARTICLE}`]: (call) => (call.headers.Authorization ? json({ errors: [{ title: 'Unauthorized' }] }, 401) : answer()),
+        })
+        const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } }) as DruxtClient & { auth: DruxtAuth }
+        client.auth.setTokens({ access_token: 'access-1', refresh_token: refresh, expires_in: 300 }, 'druxt')
+        await expect(client.request(ARTICLE)).rejects.toMatchObject({ response: { status: 401, data: { errors: [{ title: 'Unauthorized' }] } } })
+        expect(authorizations(calls)).toEqual([['Bearer access-1'], []])
+        expect(client.auth.loggedIn).toBe(false)
+      }
+    })
+
+    it('gives the repeat\'s own answer when the request accepts its status', async () => {
+      const { fetch } = drupal({ [`GET ${ARTICLE}`]: (call) => (call.headers.Authorization ? json({}, 401) : json({ gone: true }, 404)) })
+      const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } }) as DruxtClient & { auth: DruxtAuth }
+      client.auth.setTokens({ access_token: 'access-1' })
+      expect(await client.request(ARTICLE, { validateStatus: (status) => status === 404 })).toMatchObject({ status: 404, data: { gone: true } })
+    })
+
     it.each(cases)('has no Authorization header set by %s, for a session with no refresh token, or one refused before the read', async (_name, options, added, request) => {
       for (const expired of [false, true]) {
         const { fetch, calls } = drupal({
@@ -789,6 +815,71 @@ describe('refresh and retry', () => {
     expect((await client.request(elsewhere, { validateStatus: () => true })).status).toBe(401)
     expect(requested(calls)).toEqual([`GET ${elsewhere}`, `GET ${elsewhere}`])
     expect([client.auth.accessToken, client.auth.refreshToken]).toEqual(['access-1', 'refresh-1'])
+  })
+
+  // Drupal makes the write and then redirects, so the 401 at the end of the redirects says nothing of the write.
+  describe('a 401 at the end of a redirect', () => {
+    const elsewhere = 'https://cdn.example/done'
+    const here = `${BASE_URL}/done`
+
+    /** Drupal redirecting `/moved` to a URL that answers 401, and a fetch that follows it, unless told not to. */
+    const redirecting = (to: string) => {
+      const { fetch, calls } = drupal({
+        'POST /oauth/token': () => json({ access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 300 }),
+        'POST /moved': () => new Response(null, { status: 303, headers: { location: to } }),
+        'GET /moved': () => new Response(null, { status: 303, headers: { location: to } }),
+        [`GET ${to.replace(BASE_URL, '')}`]: () => json({}, 401),
+      })
+      const following: DruxtFetch = async (input, init = {}) => {
+        const response = await fetch(input, init)
+        if (response.status !== 303 || init.redirect === 'manual') return response
+        const end = await fetch(to, { ...init, method: 'GET', body: undefined })
+        return Object.defineProperties(end, { redirected: { value: true }, url: { value: to } })
+      }
+      return { fetch: following, calls }
+    }
+
+    // With a forwarded header, the client follows the redirect itself.
+    for (const forwards of [false, true]) {
+      const client = (fetch: DruxtFetch, options?: Partial<DruxtAuthOptions>) => {
+        const made = signedIn(fetch, options)
+        if (forwards) made.forwardHeaders({ 'Accept-Language': 'es' })
+        return made
+      }
+      const by = forwards ? 'the client follows' : 'fetch follows'
+
+      it(`sends a write once, and refreshes nothing, for the 401 of another host that ${by} it to`, async () => {
+        const { fetch, calls } = redirecting(elsewhere)
+        const druxt = client(fetch)
+        await expect(druxt.request('/moved', { method: 'POST', body: { data: {} } })).rejects.toMatchObject({ response: { status: 401 } })
+        expect(requested(calls)).toEqual(['POST /moved', `GET ${elsewhere}`])
+        expect([druxt.auth.accessToken, druxt.auth.refreshToken]).toEqual(['access-1', 'refresh-1'])
+      })
+
+      it(`sends a write once for the 401 of a page of Drupal's that ${by} it to, and refreshes the session`, async () => {
+        const { fetch, calls } = redirecting(here)
+        const druxt = client(fetch)
+        await expect(druxt.request('/moved', { method: 'POST', body: { data: {} } })).rejects.toMatchObject({ response: { status: 401 } })
+        expect(requested(calls)).toEqual(['POST /moved', 'GET /done', 'POST /oauth/token'])
+        expect(druxt.auth.accessToken).toBe('access-2')
+      })
+
+      it(`keeps the session, with a refresh token or without, for a read's 401 from another host that ${by} it to`, async () => {
+        const { fetch, calls } = redirecting(elsewhere)
+        const druxt = client(fetch)
+        await expect(druxt.request('/moved')).rejects.toMatchObject({ response: { status: 401 } })
+        druxt.auth.setTokens({ access_token: 'access-only' })
+        await expect(druxt.request('/moved')).rejects.toMatchObject({ response: { status: 401 } })
+        expect(requested(calls)).toEqual(['GET /moved', `GET ${elsewhere}`, 'GET /moved', `GET ${elsewhere}`])
+        expect(druxt.auth.accessToken).toBe('access-only')
+      })
+
+      it(`refreshes and sends a read again for the 401 of a page of Drupal's that ${by} it to`, async () => {
+        const { fetch, calls } = redirecting(here)
+        await expect(client(fetch).request('/moved')).rejects.toMatchObject({ response: { status: 401 } })
+        expect(requested(calls)).toEqual(['GET /moved', 'GET /done', 'POST /oauth/token', 'GET /moved', 'GET /done'])
+      })
+    }
   })
 
   it('repeats every read refused together with a dropped token anonymously, and ends the session once', async () => {
