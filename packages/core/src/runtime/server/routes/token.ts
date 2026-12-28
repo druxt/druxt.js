@@ -5,8 +5,9 @@ import { digest } from 'ohash'
 import { AUTH_STORAGE_KEYS } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
 import { useRuntimeConfig } from '#imports'
-import type { DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
-import { closeDrupalSession, keepDrupalSession, openDrupalSession } from '../utils/drupalSession'
+import { opensDrupalSession } from '../../utils/session'
+import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
+import { closeDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
 import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, holdsSession, requireSameOrigin, sessionCookie, setSession, watchRefresh } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
 
@@ -106,7 +107,7 @@ const redeemOnce = (key: string, redeem: () => Promise<Redeemed>): Promise<Redee
  */
 const endSession = async (event: H3Event): Promise<void> => {
   clearSession(event)
-  // A site whose `auth.drupalLogout` names no path has said so at its sign-in. The session ends here either way.
+  // The build refuses an `auth.drupalLogout` that is no path. The session ends here with one set at runtime too.
   await closeDrupalSession(event).catch(() => false)
 }
 
@@ -131,7 +132,8 @@ const endSession = async (event: H3Event): Promise<void> => {
  * - A refresh that Drupal answers after a sign-in or a sign-out has ended its session answers 409 with the error
  *   `session_ended`. It sets and clears no cookie, so a newer session is kept.
  * - A sign-in, by password or by code, ends the session the browser had as it asks Drupal. So a sign-in that fails
- *   leaves no session.
+ *   leaves no session. A Drupal session the site opened for the one before ends with it. One that `auth.credentials`
+ *   opened for the code stays when the code signs in, and ends when it does not.
  * - Its answer sets the session, so it takes requests from the site's own pages only. A request whose `Origin` names
  *   another site answers 403. So does one with no `Origin` whose `Sec-Fetch-Site` names another site. Drupal is not
  *   asked, and no cookie is changed.
@@ -149,7 +151,8 @@ const endSession = async (event: H3Event): Promise<void> => {
  * - A grant that fails ends the session again, so a refused sign-in leaves nothing behind.
  * - The browser gets Drupal's session cookie, and the logout token is kept in an httpOnly cookie for the sign-out.
  * - The route sets cookies then, so it takes requests from the site's own pages only, whoever holds the tokens.
- * - A session that ends on a refresh Drupal refused takes the Drupal session with it.
+ * - A session that ends on a refresh Drupal refused takes the Drupal session with it, whoever holds the tokens. A
+ *   Drupal session that a sign-in replaced meanwhile stays, and so does one whose tokens another tab refreshed.
  */
 export default defineEventHandler(async (event) => {
   const session = holdsSession(event)
@@ -172,12 +175,21 @@ export default defineEventHandler(async (event) => {
   if (body.grant_type === 'authorization_code' && !session) throw createError({ statusCode: 400, statusMessage: 'Unsupported grant type' })
   // A Drupal session is opened beside the password sign-in. Its cookies are set here, whoever holds the tokens.
   const drupalSession = body.grant_type === 'password' && (auth as { passwordSession?: boolean }).passwordSession === true
-  if (drupalSession && !session) requireSameOrigin(event)
+  // A refresh of tokens the browser holds ends that Drupal session when Drupal refuses it, and clears its cookies.
+  const besideDrupal = !session && body.grant_type === 'refresh_token' && opensDrupalSession(auth as DruxtAuthSessionOptions)
+  if ((drupalSession && !session) || besideDrupal) requireSameOrigin(event)
 
   // A sign-in replaces the session the browser had. That session ends here, as Drupal is asked, just as druxt-auth
   // 0.x forgot the stored tokens first. A sign-in that Drupal refuses, or whose tokens the site cannot keep, then
   // never leaves the browser signed in as the last user.
-  if (session && body.grant_type !== 'refresh_token') clearSession(event)
+  const signsIn = session && body.grant_type !== 'refresh_token'
+  // The Drupal session the site opened for that sign-in ends too, or Drupal's own pages would go on as the last user.
+  // A password sign-in that opens one of its own ends it below. For a code, it is the last sign-in's when the browser
+  // still holds that one's tokens. The route that opens one for the code clears them, so with none it is the code's.
+  const signedIn = !!(sessionCookie(event, AUTH_STORAGE_KEYS.accessToken) || sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken))
+  const closesLast = signsIn && !drupalSession && (body.grant_type === 'password' || signedIn)
+  if (signsIn) clearSession(event)
+  if (closesLast) await closeDrupalSession(event).catch(() => false)
 
   // A sign-in with no user name or no password is a sign-in too, and one Drupal is not asked about. It comes after
   // the line above, so it ends the session before it as any other refused sign-in does. That takes the Drupal session
@@ -195,9 +207,10 @@ export default defineEventHandler(async (event) => {
     return opened.body
   }
   // A grant that fails ends the Drupal session it was opened for. Left open, it would outlive a sign-in the site
-  // reports as failed.
+  // reports as failed. So would the one `auth.credentials` opened for the code.
   const abandon = async (): Promise<void> => {
     if (opened) await closeDrupalSession(event, opened)
+    else if (signsIn && !closesLast) await closeDrupalSession(event).catch(() => false)
   }
 
   // The confidential Consumer. The secret belongs to this one.
@@ -244,11 +257,16 @@ export default defineEventHandler(async (event) => {
   }
   // A session's refresh token is redeemed once. Refreshes that overlap, as two tabs send, share Drupal's one answer.
   const refreshed = session && body.grant_type === 'refresh_token' ? watchRefresh(String(given.refresh_token)) : undefined
+  const watched = besideDrupal ? watchDrupalSession(event) : undefined
   let ended: boolean | undefined
+  let closes: boolean | undefined
   const response = await (refreshed ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token])), redeem) : redeem()).catch(async (error: unknown) => {
     await abandon()
     throw error
-  }).finally(() => { ended = refreshed?.() })
+  }).finally(() => {
+    ended = refreshed?.()
+    closes = watched?.()
+  })
   // The session ended while Drupal was asked, so the browser's cookies are no longer its own. It is given none of the
   // refresh's tokens, and a newer session's cookies stay. A 409 is no refusal, on which the client would forget the
   // newer session's marker.
@@ -273,6 +291,7 @@ export default defineEventHandler(async (event) => {
       return { error: 'server_error', message }
     }
     if (opened) keepDrupalSession(event, opened)
+    else if (signsIn) replaceDrupalSession(event)
     // The browser learns when the session expires. It never gets a token. A kept answer has the seconds that are left.
     const left = data.expires_in == null ? undefined : Math.max(0, Number(data.expires_in) - Math.floor((Date.now() - response.at) / 1000))
     return Object.fromEntries(Object.entries({ token_type: data.token_type, expires_in: left }).filter(([, value]) => value !== undefined))
@@ -283,11 +302,15 @@ export default defineEventHandler(async (event) => {
     return { error: 'server_error', message: 'The token endpoint answered with no access token.' }
   }
   if (response.ok) {
+    if (besideDrupal && typeof data.access_token === 'string') passDrupalSession(event)
     if (opened && typeof data.access_token === 'string') keepDrupalSession(event, opened)
     return Object.fromEntries(TOKEN_FIELDS.filter((name) => data[name] !== undefined).map((name) => [name, data[name]]))
   }
-  // A refresh token that Drupal refused is spent, so the session ends.
-  if (session && body.grant_type === 'refresh_token' && (response.status === 400 || response.status === 401)) await endSession(event)
+  // A refresh token that Drupal refused is spent, so the session ends. The client forgets tokens the browser holds.
+  if (response.status === 400 || response.status === 401) {
+    if (session && body.grant_type === 'refresh_token') await endSession(event)
+    else if (closes) await closeDrupalSession(event).catch(() => false)
+  }
   // Only Drupal's error and its message are returned, without a hint or any other detail.
   return Object.fromEntries(Object.entries({ error: data.error, message: data.error_description || data.message })
     .filter(([, value]) => typeof value === 'string'))

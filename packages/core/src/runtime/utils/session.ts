@@ -16,6 +16,19 @@ import type { DruxtAuthSessionOptions } from '../types'
 export const opensDrupalSession = (auth: DruxtAuthSessionOptions | undefined): boolean => auth?.passwordSession === true || auth?.credentials === true
 
 /**
+ * Whether an option's value is a path on Drupal: one that starts with one slash.
+ *
+ * A URL and a protocol-relative one name a host, and a value with no slash at its start would join the host's name.
+ *
+ * @param value - The option's value.
+ *
+ * @example @lang ts
+ * isDrupalPath('/user/logout?_format=json') // true
+ * isDrupalPath('user/logout?_format=json') // false
+ */
+export const isDrupalPath = (value: unknown): value is string => typeof value === 'string' && /^\/(?![/\\])/.test(value)
+
+/**
  * Whether the session's cookies are `Secure`.
  *
  * They are when the site is https by its `siteUrl`, or the request came over https. A development server on plain
