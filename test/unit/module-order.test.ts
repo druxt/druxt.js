@@ -68,6 +68,15 @@ describe('a module\'s settings, given with core\'s entry', () => {
     expect(before.public).toEqual(after.public)
   }, 120_000)
 
+  // The server reads the list from its private config, and a render sends Drupal the headers it names.
+  it('give a server render the headers to forward, from forwardHeaders and cache.vary, whichever is listed first', async () => {
+    const { after, before } = await both('@druxt/router', { forwardHeaders: ['Accept-Language'], cache: { vary: ['X-Site-Region'] } })
+    for (const { nuxt, public: published } of [after, before]) {
+      expect(nuxt.options.runtimeConfig.druxt).toMatchObject({ forwardHeaders: ['accept-language', 'x-site-region'] })
+      expect(published).not.toHaveProperty('forwardHeaders')
+    }
+  }, 120_000)
+
   it('leave a baseUrl of the module\'s own entry unused when core\'s has one', async () => {
     const { after, before } = await both('@druxt/menu', {}, { baseUrl: 'https://other.test' })
     expect([after.public.baseUrl, before.public.baseUrl]).toEqual(['https://drupal.test', 'https://drupal.test'])

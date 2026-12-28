@@ -10,4 +10,4 @@ A new entity can start with one, such as a parent reference or `status: false`:
 <DruxtEntityForm v-model="page" type="node--page" />
 ```
 
-A saved entity sends such a field once the site changes it. When a parent gives the form a new copy of its entity with a value changed, that counts as an edit too. The status then reads `Unsaved changes`, and the save sends the value.
+A saved entity sends such a field once the site changes it. When a parent gives the form a new copy of its entity with a value changed, that counts as an edit too. The status then reads `Unsaved changes`, and the save sends the value. Setting the value back after another editor of the entity saved a change to it is an edit too.

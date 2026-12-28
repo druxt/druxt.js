@@ -500,6 +500,145 @@ describe('DruxtEntityForm', () => {
       expect((model.value as { id?: string }).id).toBe(other)
     })
 
+    // Another editor of the entity, such as a toolbar, saves the draft that the form shares.
+    it('sends a value the display does not show once the site sets it back after another editor saved a change to it', async () => {
+      site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: individual({ ...page, attributes: { ...page.attributes, status: true } }) })
+      const { wrapper, model } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { bind: true })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      const edits = useDruxtEditStore()
+      const key = Object.keys(edits.drafts).find((each) => edits.drafts[each]!.id === PAGE_UUID)!
+      const shown = () => (model.value!.attributes as { status?: boolean }).status
+      expect(shown()).toBe(true)
+      edits.edit(key, 'status', false, { origin: 'another editor' })
+      await settle(() => expect(shown()).toBe(false))
+      await edits.save(key)
+      expect(writes()).toHaveLength(1)
+
+      model.value = { ...model.value, attributes: { ...model.value!.attributes as object, status: true } }
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(status(wrapper).text()).toBe('Saved'))
+      expect(sent(writes()[1]).data.attributes).toEqual({ status: true })
+    })
+
+    // A save-all button elsewhere on the page sends the form's own edit.
+    it('sends a value the display does not show once the site sets it back after a batch save sent its change', async () => {
+      site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: individual({ ...page, attributes: { ...page.attributes, status: true } }) })
+      const { wrapper, model } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { bind: true })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      const publish = (value: boolean) => { model.value = { ...model.value, attributes: { ...model.value!.attributes as object, status: value } } }
+      publish(false)
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      await useDruxtEditStore().saveAll()
+      expect(writes()).toHaveLength(1)
+
+      publish(true)
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(status(wrapper).text()).toBe('Saved'))
+      expect(sent(writes()[1]).data.attributes).toEqual({ status: true })
+    })
+
+    // Neither copy has an id, so nothing tells an edit of the new entity from another new entity. 1.x did the same.
+    it('keeps a value the parent gives a new entity while its first save is out, over the saved entity', async () => {
+      const save = held()
+      site({ 'POST /jsonapi/node/page': save.reply })
+      const { wrapper, model } = await mountForm({ type: 'node--page' }, { bind: true })
+      model.value = { type: 'node--page', attributes: { title: 'Sent' }, relationships: {} }
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Sent'))
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(writes()).toHaveLength(1))
+      model.value = { type: 'node--page', attributes: { title: 'Given while saving' }, relationships: {} }
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Given while saving'))
+      await save.release(json({ data: { type: 'node--page', id: NEW_UUID, attributes: { title: 'Sent' }, relationships: {} } }, 201))
+      await settle(() => expect(status(wrapper).text()).not.toBe('Saving…'))
+      expect(model.value).toMatchObject({ id: NEW_UUID, attributes: { title: 'Given while saving' } })
+      // The next save updates the entity the first one created.
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(writes()).toHaveLength(2))
+      expect(`${writes()[1]!.method} ${writes()[1]!.url}`).toBe(`PATCH ${BASE_URL}/jsonapi/node/page/${NEW_UUID}`)
+      expect(sent(writes()[1]).data.attributes).toEqual({ title: 'Given while saving' })
+    })
+
+    describe('when a sign-out overtakes the save', () => {
+      const forNextVisitor = { ...page, attributes: { ...page.attributes, title: 'For the next visitor' } }
+
+      it.each([
+        ['answers', () => json({ data: { ...page, attributes: { ...page.attributes, title: 'Answered before' } } })],
+        ['fails', () => json(formError, 403)],
+      ])('shows a loaded entity as the next visitor reads it once the save %s, and emits nothing', async (_how, answer) => {
+        const save = held()
+        site({ [`PATCH /jsonapi/node/page/${PAGE_UUID}`]: save.reply })
+        const emitted: string[] = []
+        const { wrapper, events } = await mountForm({ 'type': 'node--page', 'uuid': PAGE_UUID, 'onUpdate:modelValue': (value: { attributes: { title: string } }) => emitted.push(value.attributes.title) })
+        await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+        await titleInput(wrapper).setValue('Edited before')
+        await wrapper.find('form').trigger('submit')
+        await settle(() => expect(writes()).toHaveLength(1))
+        site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: individual(forNextVisitor) })
+        useDruxtStore().clearCache({ drafts: true })
+        await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('For the next visitor'))
+        await save.release(answer())
+        await settle(() => expect(status(wrapper).text()).not.toBe('Saving…'))
+        await settle()
+        expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('For the next visitor')
+        expect(emitted).not.toContain('Answered before')
+        expect(events).toEqual({ submit: [], error: [], reset: [] })
+        expect(wrapper.find('.druxt-form__alert').exists()).toBe(false)
+      })
+
+      it('leaves an entity the parent gave as it is once the save answers', async () => {
+        const save = held()
+        site({ [`PATCH /jsonapi/node/page/${PAGE_UUID}`]: save.reply })
+        const { wrapper, model, events } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { bind: true })
+        await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+        await titleInput(wrapper).setValue('Edited before')
+        await wrapper.find('form').trigger('submit')
+        await settle(() => expect(writes()).toHaveLength(1))
+        useDruxtStore().clearCache({ drafts: true })
+        await save.release(json({ data: { ...page, attributes: { ...page.attributes, title: 'Answered before' } } }))
+        await settle(() => expect(status(wrapper).text()).not.toBe('Saving…'))
+        expect((model.value!.attributes as { title: string }).title).toBe('Edited before')
+        expect(events.submit).toEqual([])
+      })
+
+      // The site's own destination asks for an approval first. The draft is closed before it comes.
+      it('sends nothing for a new entity, and shows no error, when its destination agrees to the save afterwards', async () => {
+        let agree: ((ok: boolean) => void) | undefined
+        const save = vi.fn()
+        useDruxtEditStore().addDestination({ name: 'approval', canSave: () => new Promise((resolve) => { agree = resolve }), save })
+        useState<Record<string, unknown>>(DRUXT_SETTINGS_DRUPAL_KEY('default')).value = { editing: { destination: 'approval' } }
+        const { wrapper, events } = await mountForm({ type: 'node--page' })
+        await titleInput(wrapper).setValue('Typed before')
+        await wrapper.find('form').trigger('submit')
+        await settle(() => expect(agree).toBeDefined())
+        useDruxtStore().clearCache({ drafts: true })
+        agree!(true)
+        await settle(() => expect(status(wrapper).text()).not.toBe('Saving…'))
+        expect(save).not.toHaveBeenCalled()
+        expect(events.error).toEqual([])
+        expect(wrapper.find('.druxt-form__alert').exists()).toBe(false)
+        expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('Typed before')
+      })
+
+      // The entity exists by then, so a form left without its id would create it again.
+      it('gives a new entity the id Drupal answered, so the next save updates it', async () => {
+        const save = held()
+        site({ 'POST /jsonapi/node/page': save.reply })
+        const { wrapper, events } = await mountForm({ type: 'node--page' })
+        await titleInput(wrapper).setValue('Created before')
+        await wrapper.find('form').trigger('submit')
+        await settle(() => expect(writes()).toHaveLength(1))
+        useDruxtStore().clearCache({ drafts: true })
+        await save.release(json({ data: { type: 'node--page', id: NEW_UUID, attributes: { title: 'Created before' }, relationships: {} } }, 201))
+        await settle(() => expect(events.submit).toHaveLength(1))
+        await titleInput(wrapper).setValue('Edited after')
+        await wrapper.find('form').trigger('submit')
+        await settle(() => expect(writes()).toHaveLength(2))
+        expect(`${writes()[1]!.method} ${writes()[1]!.url}`).toBe(`PATCH ${BASE_URL}/jsonapi/node/page/${NEW_UUID}`)
+      })
+    })
+
     it('saves as the signed-in user, without the token in the markup or the payload', async () => {
       useNuxtApp().$druxt.auth!.setTokens({ access_token: 'form-secret-token' })
       const { wrapper, events } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })

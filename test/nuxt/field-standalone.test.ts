@@ -667,6 +667,29 @@ describe('DruxtField, standalone', () => {
       await settle(() => expect(wrapper.find('.druxt-field__item--display-name').text()).toBe('Other'))
     })
 
+    // The entity's path and language are not the field's value. The field renders them beside it.
+    it('links to the entity\'s new path when only the path changes, with no request', async () => {
+      const link = { type: 'string', label: false, settings: { link_to_entity: true } }
+      const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: PAGE_UUID, field: 'field_keywords', display: link } })
+      await settle(() => expect(wrapper.find('a').exists()).toBe(true))
+      const before = wrapper.find('a').attributes('href')
+      calls.length = 0
+      store({ attributes: { ...page.attributes, langcode: 'en', path: { alias: '/moved', pid: 1, langcode: 'en' } } })
+      await settle(() => expect(wrapper.find('a').attributes('href')).toBe('/moved'))
+      expect(before).not.toBe('/moved')
+      expect(wrapper.text()).toBe('druxt')
+      expect(calls).toEqual([])
+    })
+
+    it('names the entity\'s new language on its root when only the language changes', async () => {
+      const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: PAGE_UUID, field: 'body' } })
+      await settle(() => expect(wrapper.text()).toBe('Druxt renders Drupal.'))
+      store({ attributes: { ...page.attributes, langcode: 'en' } })
+      await settle(() => expect(wrapper.find('.druxt-field--standalone').attributes('data-druxt-langcode')).toBe('en'))
+      store({ attributes: { ...page.attributes, langcode: 'es' } })
+      await settle(() => expect(wrapper.find('.druxt-field--standalone').attributes('data-druxt-langcode')).toBe('es'))
+    })
+
     it('keeps its value, and reads nothing, when the store has no copy, a copy of other fields or the same value', async () => {
       const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: PAGE_UUID, field: 'body' } })
       await settle(() => expect(wrapper.text()).toBe('Druxt renders Drupal.'))
