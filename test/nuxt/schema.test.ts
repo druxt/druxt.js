@@ -3,6 +3,7 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { useNuxtApp, useRoute, useState } from '#imports'
+import { localized } from '#build/druxt/schemas.mjs'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
 import { useDruxtSchema, useDruxtSchemaStore } from '@druxt/schema/runtime'
 import { settle } from './helpers'
@@ -255,6 +256,28 @@ describe('@druxt/schema', () => {
       await useNuxtApp().$druxtSchema.import('node--article--default--view', '')
       expect(calls).toEqual(['/api/_druxt/schema/es/node--article--default--view', '/api/_druxt/schema/node--article--default--view'])
     } finally {
+      Object.assign(options, before)
+    }
+  })
+
+  // `NUXT_PUBLIC_DRUXT_DEFAULT_LANGCODE` changes the default language as the site starts. The built schemas stay those
+  // of the default language the build had, with each other language's own beside them.
+  it('gives a default language chosen after the build its own built schema', async () => {
+    const options = useNuxtApp().$druxt.options
+    const before = { prefixes: options.prefixes, defaultLangcode: options.defaultLangcode }
+    Object.assign(options, { prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' })
+    localized.es = { [schema.id]: async () => ({ ...schema, fields: [{ id: 'título' }] }) as never }
+    useState<number>('druxt:schema:epoch').value = 0
+    const store = useDruxtSchemaStore()
+    store.flushSchemas()
+    try {
+      vi.restoreAllMocks()
+      expect((await store.get({ resourceType: 'node--article', langcode: 'es' }))?.fields).toEqual([{ id: 'título' }])
+      expect((await store.get({ resourceType: 'node--article' }))?.fields).toEqual([{ id: 'título' }])
+      expect((await store.get({ resourceType: 'node--article', langcode: 'en' }))?.fields).not.toEqual([{ id: 'título' }])
+    } finally {
+      delete localized.es
+      store.flushSchemas()
       Object.assign(options, before)
     }
   })
