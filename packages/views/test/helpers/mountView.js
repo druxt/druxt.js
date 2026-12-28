@@ -215,12 +215,18 @@ export const mountPage = async ({
  *
  * @param {object} [server] - The mount options on the server.
  * @param {object} [browser] - The mount options that differ in the browser.
+ * @param {Function} [between] - Takes the page's `store`, after the server renders and before the browser mounts.
  * @return {Promise<object>} The page in the browser.
  */
-export const hydratePage = async (server = {}, browser = {}) => {
+export const hydratePage = async (
+  server = {},
+  browser = {},
+  between = () => {},
+) => {
   const { root, store, views } = await mountPage(server)
   const { component, model, resource, view } = views[0].vm.$data
   root.destroy()
+  between({ store })
   return mountPage({
     ...server,
     ...browser,

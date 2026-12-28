@@ -60,7 +60,9 @@ test('Vue DevTools offers a starter wrapper for a view', async () => {
   option._custom.actions[0].action()
 
   // What the template middleware writes the wrapper from.
-  const [{ data, url }] = $axios.mock.calls[0]
+  const [{ baseURL, data, method, url }] = $axios.mock.calls[0]
+  expect(baseURL).toBe('/')
+  expect(method).toBe('post')
   expect(url).toBe('/_druxt/template/add')
   expect(data.path).toBe('DruxtViewRecipesPage1')
   expect(data.settings).toMatchObject({

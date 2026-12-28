@@ -102,7 +102,25 @@ describe('on a page nuxt generate built', () => {
   })
 
   test('a view that uses the cache takes its results from the store', async () => {
-    await hydratePage({ page: page(false) }, { isStatic: true })
+    // The store holds other results than the page did when it was built.
+    const { store, views } = await hydratePage(
+      { page: page(false) },
+      { isStatic: true },
+      ({ store }) => {
+        const { en } = store.state['druxt/views'].results.recipes.page_1
+        const [[hash, stored]] = Object.entries(en)
+        store.commit('druxt/views/addResults', {
+          ...recipes,
+          hash,
+          prefix: 'en',
+          results: { ...stored, data: stored.data.slice(1) },
+        })
+      },
+    )
+
+    expect(nodeIds(views[0])).toStrictEqual(allFirstPage.slice(1))
+    const { en } = store.state['druxt/views'].results.recipes.page_1
+    expect(Object.values(en)).toContain(views[0].vm.resource)
     expect(resultsQueries()).toStrictEqual([''])
   })
 })
