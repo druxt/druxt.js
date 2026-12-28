@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { clearNuxtData, useNuxtApp, useState } from '#imports'
 import type { Pinia } from 'pinia'
 import type { Component } from 'vue'
@@ -269,6 +269,72 @@ describe('DruxtView', () => {
     expect(resultRequests()).toHaveLength(2)
   })
 
+  // 1.x found a hydrated view's results in the store, so that view followed newer ones too.
+  describe('a view that did not read its results itself', () => {
+    const DruxtViewFrontpagePage1 = defineComponent({
+      props: druxtViewProps,
+      setup: (props) => () => h('ol', { class: 'rows' }, (props.resources as unknown as Array<{ attributes: { title: string } }>).map((row) => h('li', row.attributes.title))),
+    })
+    const titles = (wrapper: { findAll: (selector: string) => Array<{ text: () => string }> }) => wrapper.findAll('.rows li').map((row) => row.text())
+    const props = { viewId: 'frontpage', displayId: 'page_1' }
+    let version: number
+    /** Drupal's content changes, and something reads the view past the store. */
+    const newer = async () => {
+      version = 2
+      await useDruxtViewsStore().getResults({ ...props, query: {}, bypassCache: true })
+    }
+    beforeEach(() => {
+      version = 1
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+        'GET /jsonapi/view/view': () => json({ data: [viewConfig().data] }),
+        'GET /jsonapi/views/frontpage/page_1': () => json({ data: [{ type: 'node--article', id: 'a0a0a0a0-0000-4000-8000-000000000009', attributes: { title: `Version ${version}` } }] }),
+      })
+      calls = fake.calls
+      vi.stubGlobal('fetch', fake.fetch)
+    })
+
+    it('shows newer results stored for its query after it hydrates', async () => {
+      const View = view({ DruxtViewFrontpagePage1 })
+      const first = await mountSuspended(View, { props })
+      await settle(() => expect(titles(first)).toEqual(['Version 1']))
+      const nuxtApp = useNuxtApp()
+      const data = JSON.parse(JSON.stringify(nuxtApp.payload.data)) as Record<string, unknown>
+      const pinia = JSON.parse(JSON.stringify((nuxtApp.$pinia as Pinia).state.value)) as Record<string, unknown>
+      first.unmount()
+      await settle()
+
+      clearNuxtData()
+      useDruxtViewsStore().flushResults()
+      useDruxtStore().clearCache()
+      Object.assign(nuxtApp.payload.data, data)
+      useDruxtViewsStore().$patch(pinia.druxtViews as never)
+      useDruxtStore().$patch(pinia.druxt as never)
+      nuxtApp.isHydrating = true
+      let wrapper: Awaited<ReturnType<typeof mountSuspended>>
+      try {
+        wrapper = await mountSuspended(View, { props })
+        await settle(() => expect(titles(wrapper)).toEqual(['Version 1']))
+      } finally {
+        nuxtApp.isHydrating = false
+      }
+      await settle()
+      expect(resultRequests()).toHaveLength(1)
+
+      await newer()
+      await settle(() => expect(titles(wrapper)).toEqual(['Version 2']))
+      expect(resultRequests()).toHaveLength(2)
+    })
+
+    it('shows them in both of two views that share one read', async () => {
+      const View = view({ DruxtViewFrontpagePage1 })
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => [h('div', h(View, props)), h('div', h(View, props))] }))
+      await settle(() => expect(titles(wrapper)).toEqual(['Version 1', 'Version 1']))
+      await newer()
+      await settle(() => expect(titles(wrapper)).toEqual(['Version 2', 'Version 2']))
+    })
+  })
+
   it('asks for a page in the place of its pager\'s ID', async () => {
     // The display's pager has the ID 1, as a second view on a Drupal page is given.
     const config = viewConfig()
@@ -325,6 +391,43 @@ describe('DruxtView', () => {
     expect(emitted.some(([value]) => (value as { resources?: Array<{ attributes: { title: string } }> })?.resources?.[0]?.attributes.title === 'Slow')).toBe(false)
   })
 
+  // 1.x read the configuration of the view it had now, and dropped an answer for another language.
+  it('keeps the newer view\'s configuration when the read before it answers later', async () => {
+    let releaseFirst: () => void = () => {}
+    let releaseRows: () => void = () => {}
+    const config = (id: string) => {
+      const { data } = viewConfig(id)
+      return { ...data, attributes: { ...data.attributes, label: id } }
+    }
+    const fake = drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+      'GET /jsonapi/view/view': (call) => call.url.includes('first')
+        ? new Promise<Response>((resolve) => { releaseFirst = () => resolve(json({ data: [config('first')] })) })
+        : json({ data: [config('second')] }),
+      'GET /jsonapi/views/first/page_1': () => json(viewResults()),
+      'GET /jsonapi/views/second/page_1': () => new Promise<Response>((resolve) => { releaseRows = () => resolve(json(viewResults())) }),
+    })
+    calls = fake.calls
+    vi.stubGlobal('fetch', fake.fetch)
+    const DruxtViewPage1 = defineComponent({
+      props: druxtViewProps,
+      setup: (props) => () => h('p', { class: 'label' }, `${(props.view as { label?: string } | undefined)?.label} ${props.resources.length}`),
+    })
+    const wrapper = await mountSuspended(view({ DruxtViewPage1 }), { props: { viewId: 'first', displayId: 'page_1' } })
+    await settle(() => expect(requested(calls).some((request) => request.includes('view/view') && request.includes('first'))).toBe(true))
+    await wrapper.setProps({ viewId: 'second' })
+    await settle(() => expect(resultRequests()).toEqual(['GET /jsonapi/views/second/page_1']))
+
+    // The first view's configuration arrives while the second one waits for its rows.
+    releaseFirst()
+    await settle()
+    releaseRows()
+    await settle(() => expect(wrapper.find('.label').text()).toBe('second 2'))
+    await settle()
+    expect(wrapper.find('.label').text()).toBe('second 2')
+    expect(resultRequests()).toHaveLength(1)
+  })
+
   describe('after a flush of its results', () => {
     it('reads again after the Druxt store\'s clearCache(), as a sign-out does, and keeps its rows meanwhile', async () => {
       const wrapper = await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1' } })
@@ -349,6 +452,34 @@ describe('DruxtView', () => {
 
       useDruxtViewsStore().flushResults({ viewId: 'frontpage' })
       await settle(() => expect(resultRequests()).toHaveLength(2))
+    })
+
+    // 1.x watched whether each view's own results were still stored, so no flush hid another.
+    it.each([
+      ['two views, one after the other', () => {
+        useDruxtViewsStore().flushResults({ viewId: 'frontpage' })
+        useDruxtViewsStore().flushResults({ viewId: 'other' })
+      }],
+      ['everything, then one view', () => {
+        useDruxtStore().clearCache()
+        useDruxtViewsStore().flushResults({ viewId: 'other' })
+      }],
+    ])('reads each view again, once, after a flush of %s in one tick', async (_, flush) => {
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+        'GET /jsonapi/view/view': () => json({ data: [viewConfig().data] }),
+        'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+        'GET /jsonapi/views/other/page_1': () => json(viewResults()),
+      })
+      calls = fake.calls
+      vi.stubGlobal('fetch', fake.fetch)
+      await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+      await mountSuspended(view(), { props: { viewId: 'other', displayId: 'page_1' } })
+      await settle(() => expect(resultRequests()).toHaveLength(2))
+
+      flush()
+      await settle()
+      expect(resultRequests().slice(2).sort()).toEqual(['GET /jsonapi/views/frontpage/page_1', 'GET /jsonapi/views/other/page_1'])
     })
 
     // druxt-views 0.24.0 read a view once in each language it was switched to, with the URL's own query, and again for
@@ -411,6 +542,49 @@ describe('DruxtView', () => {
       await settle(() => expect(wrapper.findAll('.rows li')).toHaveLength(2))
     })
 
+    // 1.x emptied its store on a clear, and a view whose next request failed had no results. Rows read before the clear
+    // may be another reader's.
+    it('drops its rows when the read after a clear of everything fails, and keeps them after a flush of its view', async () => {
+      let down = false
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+        'GET /jsonapi/view/view': () => json({ data: [viewConfig().data] }),
+        'GET /jsonapi/views/frontpage/page_1': () => (down ? json({ errors: [{ status: '500', title: 'Failed' }] }, 500) : json(viewResults())),
+      })
+      calls = fake.calls
+      vi.stubGlobal('fetch', fake.fetch)
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const DruxtViewFrontpagePage1 = defineComponent({
+        props: druxtViewProps,
+        setup: (props) => () => h('ol', { class: 'rows' }, (props.resources as Array<{ id: string }>).map((row) => h('li', row.id))),
+      })
+      const wrapper = await mountSuspended(view({ DruxtViewFrontpagePage1 }), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+      const rows = () => wrapper.findAll('.rows li').length
+      await settle(() => expect(rows()).toBe(2))
+
+      down = true
+      useDruxtViewsStore().flushResults({ viewId: 'frontpage' })
+      await settle(() => expect(resultRequests()).toHaveLength(2))
+      await settle()
+      expect(rows()).toBe(2)
+
+      // Another view's flush in the same tick does not hide the clear.
+      useDruxtStore().clearCache()
+      useDruxtViewsStore().flushResults({ viewId: 'other' })
+      await settle(() => expect(rows()).toBe(0))
+
+      // Rows read since the clear stay when a later read fails.
+      down = false
+      useDruxtStore().clearCache()
+      await settle(() => expect(rows()).toBe(2))
+      down = true
+      useDruxtViewsStore().flushResults({ viewId: 'frontpage' })
+      const before = resultRequests().length
+      await settle(() => expect(resultRequests().length).toBeGreaterThan(before))
+      await settle()
+      expect(rows()).toBe(2)
+    })
+
     // A view the server rendered reads nothing as it hydrates. It still reads again when its results are flushed.
     it('reads again after a flush when it hydrated from a server render', async () => {
       const View = view()
@@ -471,6 +645,19 @@ describe('DruxtView', () => {
         expect(resultRequests().at(-1)).toBe('GET /en/jsonapi/views/frontpage/page_1')
       })
 
+      it('reads again after a flush of its language for the whole view, with no display given', async () => {
+        twoLanguages()
+        await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1', langcode: 'en' } })
+        await settle(() => expect(resultRequests()).toHaveLength(1))
+
+        useDruxtViewsStore().flushResults({ viewId: 'frontpage', prefix: 'es' })
+        await settle()
+        expect(resultRequests()).toHaveLength(1)
+
+        useDruxtViewsStore().flushResults({ viewId: 'frontpage', prefix: 'en' })
+        await settle(() => expect(resultRequests()).toHaveLength(2))
+      })
+
       it('reads again under the language it is back in, after a switch to another and back', async () => {
         twoLanguages()
         const wrapper = await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1', langcode: 'en' } })
@@ -520,11 +707,78 @@ describe('DruxtView', () => {
       const given = { resources: viewResults().data, count: 1 }
       await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1', modelValue: given } })
       await settle()
-      const reads = resultRequests().length
 
       useDruxtStore().clearCache()
       await settle()
-      expect(resultRequests()).toHaveLength(reads)
+      expect(resultRequests()).toEqual([])
+    })
+  })
+
+  // The README: a view given its results by `v-model` doesn't read anything. 1.x had no such model.
+  describe('given its results by its parent', () => {
+    const given = (title: string) => ({ resources: [{ type: 'node--article', id: 'a0a0a0a0-0000-4000-8000-000000000009', attributes: { title } }], count: 1 })
+    const DruxtViewFrontpagePage1 = defineComponent({
+      props: druxtViewProps,
+      setup: (props) => () => h('ol', { class: 'rows' }, (props.resources as unknown as Array<{ attributes: { title: string } }>).map((row) => h('li', row.attributes.title))),
+    })
+    const mount = (props: Record<string, unknown>) => mountSuspended(view({ DruxtViewFrontpagePage1 }), { props: { viewId: 'frontpage', displayId: 'page_1', ...props } })
+    const titles = (wrapper: { findAll: (selector: string) => Array<{ text: () => string }> }) => wrapper.findAll('.rows li').map((row) => row.text())
+
+    it('renders them, and later ones, with no request and no write to the parent\'s model', async () => {
+      const wrapper = await mount({ modelValue: given('Given') })
+      await settle(() => expect(titles(wrapper)).toEqual(['Given']))
+      await wrapper.setProps({ modelValue: given('Given later') })
+      await settle(() => expect(titles(wrapper)).toEqual(['Given later']))
+      await settle()
+      expect(resultRequests()).toEqual([])
+      expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:modelValue')).toBeUndefined()
+    })
+
+    it.each([
+      ['a filter', { filters: { title: 'soup' } }, 'views-filter[title]=soup'],
+      ['the sort', { sort: 'created' }, 'views-sort[sort_by]=created'],
+      ['the page', { page: 1 }, 'page=1'],
+      ['the arguments', { arguments: ['pasta'] }, 'views-argument[0]=pasta'],
+    ])('reads its own results when %s changes, and reads again after a flush', async (_, change, query) => {
+      const wrapper = await mount({ modelValue: given('Given') })
+      await settle(() => expect(titles(wrapper)).toEqual(['Given']))
+      await wrapper.setProps(change)
+      await settle(() => expect(titles(wrapper)).toEqual(['First', 'Second']))
+      expect(resultRequests()).toEqual([`GET /jsonapi/views/frontpage/page_1?${query}`])
+      expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:modelValue')).toHaveLength(1)
+
+      useDruxtViewsStore().flushResults({ viewId: 'frontpage' })
+      await settle(() => expect(resultRequests()).toHaveLength(2))
+    })
+
+    it('reads its own results when the parent stops giving them', async () => {
+      const wrapper = await mount({ modelValue: given('Given') })
+      await settle(() => expect(titles(wrapper)).toEqual(['Given']))
+      await wrapper.setProps({ modelValue: undefined })
+      await settle(() => expect(titles(wrapper)).toEqual(['First', 'Second']))
+      expect(resultRequests()).toEqual(['GET /jsonapi/views/frontpage/page_1'])
+    })
+
+    // A parent that binds `v-model` and renders the view again hands back the results the first one read.
+    it('renders the results a parent kept from the view before it, and reads the next page from there', async () => {
+      const kept = ref<unknown>()
+      const shown = ref(true)
+      const page = ref(0)
+      const View = view({ DruxtViewFrontpagePage1 })
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => shown.value ? h(View, { 'viewId': 'frontpage', 'displayId': 'page_1', 'page': page.value, 'modelValue': kept.value, 'onUpdate:modelValue': (value: unknown) => { kept.value = value } }) : h('p'),
+      }))
+      await settle(() => expect(titles(wrapper)).toEqual(['First', 'Second']))
+      shown.value = false
+      await settle()
+      useDruxtViewsStore().flushResults()
+      shown.value = true
+      await settle(() => expect(titles(wrapper)).toEqual(['First', 'Second']))
+      expect(resultRequests()).toHaveLength(1)
+
+      page.value = 1
+      await settle(() => expect(resultRequests()).toHaveLength(2))
+      expect(resultRequests().at(-1)).toContain('page=1')
     })
   })
 

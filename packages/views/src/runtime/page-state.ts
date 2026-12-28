@@ -95,6 +95,9 @@ const filterPairs = (key: string, value: unknown): Array<[string, string]> => {
   return text === '' ? [] : [[key, text]]
 }
 
+// The filter a view page's key is for. A key with parts, such as `range[min]`, is one of the name before its first bracket.
+const nameOf = (key: string): string => /^([^[\]]+)(?:\[[^[\]]*\])+$/.exec(key)?.[1] ?? key
+
 /**
  * Reads a view page's state from its route.
  *
@@ -118,8 +121,7 @@ export const viewPageState = (page: DruxtViewPage, params: Record<string, RouteV
   if (page.query === false) return state
 
   for (const [key, raw] of Object.entries(query)) {
-    // A key with parts, such as `range[min]`, is one of the filter named before its first bracket.
-    const name = /^([^[\]]+)(?:\[[^[\]]*\])+$/.exec(key)?.[1] ?? key
+    const name = nameOf(key)
     if (name !== key) {
       const value = name === SORT || name === PAGE || name === '__proto__' ? undefined : readFilter(query, name).value
       if (value !== undefined) state.filters[name] = value
@@ -151,6 +153,32 @@ export const viewPageQuery = (state: Pick<DruxtViewPageState, 'filters' | 'sort'
   if (state.sort) query[SORT] = state.sort
   if (state.page > 0) query[PAGE] = String(state.page)
   return query
+}
+
+/**
+ * Builds a view page's query from the query its URL has and the state it changes to.
+ *
+ * The sort and the page are the state's. A key whose value the change leaves as it was stays as the URL has it, with
+ * every value of a repeated key. So does a key with no value, such as a `preview` flag, which the state doesn't hold.
+ *
+ * @param query - The query the URL has now.
+ * @param state - The exposed filters, the sort and the page to change to.
+ * @returns The new route query.
+ */
+export const viewPageChange = (query: Record<string, RouteValue>, state: Pick<DruxtViewPageState, 'filters' | 'sort' | 'page'>): Record<string, RouteValue> => {
+  const { filters } = viewPageState({ viewId: '' }, {}, query)
+  const next: Array<[string, RouteValue]> = []
+  const names = new Set<string>()
+  for (const [key, raw] of Object.entries(query)) {
+    if (key === SORT || key === PAGE) continue
+    const name = nameOf(key)
+    const now = filterPairs(name, ownValue(state.filters, name))
+    if (JSON.stringify(now) === JSON.stringify(filterPairs(name, ownValue(filters, name)))) next.push([key, raw])
+    else if (!names.has(name)) next.push(...now)
+    names.add(name)
+  }
+  const added = Object.fromEntries(Object.entries(state.filters).filter(([name]) => !names.has(name)))
+  return { ...Object.fromEntries(next), ...viewPageQuery({ ...state, filters: added }) }
 }
 
 /** What a view placed on a page owns of the URL's query. */
