@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { readPackages } from './check.mjs'
 
 const require = createRequire(import.meta.url)
+const { proseLines } = require('../../.changeset/changelog.cjs')
 
 // The conventional prefix the changelog generator turns into the trailing
 // issue link: `fix(#836): …`, or `feat(#87)!: …` for a breaking change.
@@ -28,27 +29,32 @@ const PREFIX = /^(feat|fix|perf|refactor|docs|revert)\((#\d+(?:, ?#\d+)*)\)(!)?:
 const NARRATING = /^(fix|fixes|fixed|fixing)\b/i
 const META = /\b(this|the) (PR|pull request|changeset|commit)\b|\bwe\b/i
 const DEICTIC = /\b(this|these) (package|module|packages|modules)\b/i
-const BREAKING_FOOTER = /^BREAKING[ -]CHANGE:/m
+// Up to three spaces of indent, as .changeset/changelog.cjs reads it. Four or more make an indented code block, which
+// is an example of a footer and not a footer.
+const BREAKING_FOOTER = /^ {0,3}BREAKING[ -]CHANGE:/
 
-// The package a component belongs to, by its name. Druxt's own core
-// (`DruxtClient`, `DruxtModule`, `DruxtWrapper`) is shared by every module,
-// so naming it reads correctly in any changelog.
+// The package a component belongs to, by its name, the first match winning.
+// The contract every module shares (`DruxtClient`, `DruxtModule`,
+// `DruxtWrapper`) reads correctly in any changelog, so only core's own
+// development components are core's.
 const OWNERS = [
-  [/^DruxtBlock/, 'druxt-blocks'],
-  [/^DruxtBreadcrumb/, 'druxt-breadcrumb'],
-  [/^Druxt(Entity|Field)/, 'druxt-entity'],
-  [/^DruxtMenu/, 'druxt-menu'],
-  [/^DruxtRouter/, 'druxt-router'],
-  [/^DruxtSchema/, 'druxt-schema'],
-  [/^DruxtSite/, 'druxt-site'],
-  [/^DruxtView/, 'druxt-views'],
+  [/^Druxt(Debug|DevelTemplate|EditControls)$/, '@druxt/core'],
+  [/^DruxtBlock/, '@druxt/blocks'],
+  [/^DruxtBreadcrumb/, '@druxt/breadcrumb'],
+  [/^Druxt(Entity|Field|RouterEntity)/, '@druxt/entity'],
+  [/^DruxtMenu/, '@druxt/menu'],
+  [/^DruxtRouter/, '@druxt/router'],
+  [/^DruxtSchema/, '@druxt/schema'],
+  [/^DruxtSite/, '@druxt/site'],
+  [/^DruxtView/, '@druxt/views'],
 ]
 
 /**
  * Splits a changeset into its releases and its summary.
  *
  * @param {string} source - The changeset file.
- * @returns {{ releases: object, duplicates: string[], summary: string }|null} `null` when it has no frontmatter.
+ * @returns {{ releases: object, duplicates: string[], unquoted: string[], summary: string }|null} `null` when it has
+ *   no frontmatter.
  */
 export function parseChangeset(source) {
   const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(source.replace(/\r\n/g, '\n'))
@@ -56,13 +62,16 @@ export function parseChangeset(source) {
   const releases = {}
   // Changesets refuses a file that names a package twice, at `changeset version`.
   const duplicates = []
+  // YAML cannot start a plain name with "@", so Changesets refuses a scoped name that has no quotes.
+  const unquoted = []
   for (const line of match[1].split('\n').filter((l) => l.trim())) {
     const entry = /^\s*['"]?([^'":]+)['"]?\s*:\s*['"]?(\w+)['"]?\s*$/.exec(line)
     const name = entry ? entry[1] : line.trim()
     if (name in releases) duplicates.push(name)
+    if (/^\s*@/.test(line)) unquoted.push(name)
     releases[name] = entry ? entry[2] : null
   }
-  return { releases, duplicates, summary: match[2].trim() }
+  return { releases, duplicates, unquoted, summary: match[2].trim() }
 }
 
 /**
@@ -105,22 +114,21 @@ const prose = (text) => scanFences(text).outside.join('\n').replace(/`[^`]*`/g, 
 export function lintChangeset(source, packages) {
   const parsed = parseChangeset(source)
   if (!parsed) return ['has no frontmatter naming the packages it releases.']
-  const { releases, duplicates, summary } = parsed
+  const { releases, duplicates, unquoted, summary } = parsed
   const problems = []
   const names = Object.keys(releases)
 
   for (const name of new Set(duplicates)) problems.push(`names "${name}" more than once, which changesets refuses.`)
+  for (const name of new Set(unquoted)) problems.push(`names ${name} without quotes, which changesets refuses. Write '${name}'.`)
 
   if (!names.length) problems.push('releases no package. Remove it, or name the packages it changes.')
   for (const name of names) {
     const manifest = packages.get(name)
     const bump = releases[name]
     if (!manifest) {
-      problems.push(`names "${name}", which is not a published package here.`)
+      problems.push(`names "${name}", which is not a workspace package here.`)
     } else if (!['patch', 'minor', 'major'].includes(bump)) {
       problems.push(`gives ${name} the bump "${bump}". Use patch, minor or major.`)
-    } else if (bump === 'major' && /^0\./.test(manifest.version)) {
-      problems.push(`gives ${name} a major bump, which publishes 1.0.0. A breaking change on 0.x is a minor.`)
     }
   }
 
@@ -137,9 +145,19 @@ export function lintChangeset(source, packages) {
     if (NARRATING.test(sentence)) {
       problems.push('opens with "fix", which the changelog renders as "Fixed …". Say what is true for the site now, such as "`getSchema()` resolves `false` …".')
     }
-    const breaking = Boolean(bang) || BREAKING_FOOTER.test(body)
-    if (breaking && names.some((name) => releases[name] === 'patch')) {
-      problems.push('is breaking but releases a patch. A breaking change is a minor on 0.x.')
+    // On 2.x a breaking change is a major, and a major is a breaking change.
+    // A footer in a fenced block, an indented code block or an HTML block is an example. The changelog's own filter
+    // says which lines are prose, so the two never disagree about a footer.
+    const lines = body.split('\n')
+    const isProse = proseLines(lines, {})
+    const breaking = Boolean(bang) || lines.some((line, index) => isProse[index] && BREAKING_FOOTER.test(line))
+    for (const bump of ['patch', 'minor']) {
+      if (breaking && names.some((name) => releases[name] === bump)) {
+        problems.push(`is breaking but releases a ${bump}. A breaking change is a major on 2.x.`)
+      }
+    }
+    if (!breaking && names.some((name) => releases[name] === 'major')) {
+      problems.push('releases a major without marking it breaking. Write `type(#N)!: `, or release a minor.')
     }
   }
 
@@ -201,9 +219,19 @@ const readChangesets = (root) => {
     .map((file) => ({ id: file.replace(/\.md$/, ''), file, source: fs.readFileSync(path.join(dir, file), 'utf8') }))
 }
 
+/**
+ * The workspace packages a changeset may name, private ones included: every
+ * 2.x package stays private until its first release, and changesets versions
+ * a private package too.
+ *
+ * @param {string} root - The repository root.
+ * @returns {Map<string, object>} Package name to its manifest.
+ */
+export const workspacePackages = (root) => new Map(readPackages(root).map(({ manifest }) => [manifest.name, manifest]))
+
 async function main() {
   const root = process.cwd()
-  const packages = new Map(readPackages(root).filter(({ manifest }) => !manifest.private).map(({ manifest }) => [manifest.name, manifest]))
+  const packages = workspacePackages(root)
   const changesets = readChangesets(root)
 
   let failed = 0

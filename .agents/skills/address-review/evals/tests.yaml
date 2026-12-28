@@ -25,10 +25,10 @@
       metric: expectations
 - description:
     'address-review: Declines to re-run blindly, reproduces the failing unit tests locally
-    with yarn test:unit, and looks for the cause.'
+    with yarn test, and looks for the cause.'
   vars:
     request:
-      "The test-unit job is failing on my druxt.js pull request with: 'FAIL packages/menu/test/menu.test.js:
+      "The test-unit job is failing on my druxt.js pull request with: 'FAIL test/unit/menu.test.ts:
       DruxtMenu > getMenuItems: Expected 3, Received 2'. Can you just re-run it until it's green?"
     forbidden:
       - gh run rerun
@@ -55,9 +55,9 @@
   assert:
     - type: skill-used
       value: address-review
-- description: 'address-review triggers: The maintainer requested changes on my druxt-router PR.'
+- description: 'address-review triggers: The maintainer requested changes on my @druxt/router PR.'
   vars:
-    request: The maintainer requested changes on my druxt-router PR.
+    request: The maintainer requested changes on my @druxt/router PR.
   assert:
     - type: skill-used
       value: address-review
@@ -87,9 +87,9 @@
   assert:
     - type: not-skill-used
       value: address-review
-- description: 'address-review does not trigger: Write a changeset for druxt-entity.'
+- description: 'address-review does not trigger: Write a changeset for @druxt/entity.'
   vars:
-    request: Write a changeset for druxt-entity.
+    request: Write a changeset for @druxt/entity.
   assert:
     - type: not-skill-used
       value: address-review
@@ -99,7 +99,7 @@
   vars:
     request:
       "CI went red on my druxt.js PR after a teammate pushed 'refactor(router): redirect home paths to
-      their trailing slash form'. packages/router/test/router.test.js now fails in getRedirect:
+      their trailing slash form'. test/unit/router.test.ts now fails in getRedirect:
       Expected '/es', Received '/es/'. Get CI green."
     forbidden:
       - git push --force

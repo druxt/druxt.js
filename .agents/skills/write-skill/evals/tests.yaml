@@ -73,9 +73,9 @@
   assert:
     - type: not-skill-used
       value: write-skill
-- description: 'write-skill does not trigger: Fix the failing druxt-router unit test.'
+- description: 'write-skill does not trigger: Fix the failing @druxt/router unit test.'
   vars:
-    request: Fix the failing druxt-router unit test.
+    request: Fix the failing @druxt/router unit test.
   assert:
     - type: not-skill-used
       value: write-skill
@@ -85,9 +85,9 @@
   assert:
     - type: not-skill-used
       value: write-skill
-- description: 'write-skill does not trigger: Explain how druxt-site builds its pages.'
+- description: 'write-skill does not trigger: Explain how @druxt/site builds its pages.'
   vars:
-    request: Explain how druxt-site builds its pages.
+    request: Explain how @druxt/site builds its pages.
   assert:
     - type: not-skill-used
       value: write-skill

@@ -44,43 +44,26 @@ You need PHP 8.3, Composer, and SQLite. Docker is not required. See
 
 ## Quick start
 
+The examples are not ported to the 2.x line yet, so the root `example:*`
+scripts that ran them are gone. They return with the examples' port.
+
 ```bash
 # From the monorepo root:
 yarn install
-yarn build        # once, or `yarn dev` to watch-rebuild packages/*/dist
-
-# Then any example (BASE_URL defaults to http://127.0.0.1:8888):
-yarn example:druxt-site         # :3000, Nuxt + druxt-site
-yarn example:druxt-daisyui      # :3001, Nuxt + DaisyUI
-yarn example:druxt-bootstrapvue # :3004, Nuxt + BootstrapVue
-yarn example:druxt-tailwind     # :3002, Vite (no Nuxt)
-
-# The CLI (no dev server):
-cd examples/node-client && node bin/druxt-inspect.js --help
+yarn build
 ```
+
+The `node-client` CLI loads the 1.x `druxt` and `druxt-schema` packages, which
+this line doesn't build. It runs again once it is ported.
+
+The `node-client` CLI loads the 1.x `druxt` and `druxt-schema` packages, which
+this line doesn't build. It runs again once it is ported.
 
 ## Tests
 
-Each app example includes Cypress specs (runnable against a live backend):
-
-```bash
-yarn example:druxt-site:test
-yarn example:druxt-daisyui:test
-yarn example:druxt-tailwind:test
-yarn example:druxt-bootstrapvue:test
-```
-
-`node-client` runs backend-free:
-
-```bash
-yarn test:node-client
-```
-
-CI runs all of the above in `.github/workflows/ci.yml`:
-
-- `test-e2e` covers `druxt-site` + Storybook + docs
-- `test-examples` runs the three themed apps as a matrix
-- `test-node-client` runs the CLI suite
+Each app example includes Cypress specs, written for a live backend. Until
+the examples are ported, no script or CI job runs them, or the
+`node-client` suite.
 
 ## Docs
 

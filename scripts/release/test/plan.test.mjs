@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { describe, it } from 'node:test'
-import { altersPublished, checkPlan, currentMilestone, hasChangeset, shippedDepChanges } from '../plan.mjs'
+import { altersPublished, checkPlan, closingKeywords, currentMilestone, hasChangeset, shippedDepChanges } from '../plan.mjs'
 import { helpFor } from '../plan-help.mjs'
 
 const dirs = ['blocks', 'druxt', 'menu', 'router']
@@ -326,5 +327,81 @@ describe('helpFor', () => {
 
   it('says what to do when no milestone matches the line at all', () => {
     assert.match(helpFor({ code: 'no-milestone', current: null }, { ...ctx, host: 'github' }), /Create one/)
+  })
+})
+
+describe('closingKeywords', () => {
+  it('reads the issues a description closes, once each, and no bare mention', () => {
+    assert.deepEqual(closingKeywords('Part of #693. Closes #979.\n\nFixes: #12, resolved #979 and closes druxt/druxt.js#40. See #7.'), [979, 12, 40])
+    assert.deepEqual(closingKeywords('Part of #693 and #979. Discloses #5.'), [])
+    assert.deepEqual(closingKeywords(undefined), [])
+  })
+
+  // The host reads a keyword in none of these: the pull request template's own example sits in a comment.
+  it('reads no keyword in a comment or in code', () => {
+    const template = fs.readFileSync(new URL('../../../.github/PULL_REQUEST_TEMPLATE.md', import.meta.url), 'utf8')
+    assert.match(template, /Resolves: #1337/)
+    assert.deepEqual(closingKeywords(template), [])
+    assert.deepEqual(closingKeywords('Text <!-- Closes #5 --> and `Fixes #6`.\n\n```\nResolves #7\n```\n\nCloses #9'), [9])
+    assert.deepEqual(closingKeywords('<!--\nResolves: #1\n-->\n\nResolves: #2'), [2])
+    assert.deepEqual(closingKeywords('~~~text\nCloses #3\n~~~\nFixes #4'), [4])
+    assert.deepEqual(closingKeywords('A comment that ends the other way <!-- Closes #5 --!> Closes #6'), [6])
+    assert.deepEqual(closingKeywords('A comment that never ends <!-- Closes #5'), [])
+    assert.deepEqual(closingKeywords('A span of two backticks ``Closes #5 ` `` and closes #6'), [6])
+  })
+
+  // What only looks like code is prose.
+  it('reads a keyword beside a lone backtick, and after a fence that has closed', () => {
+    assert.deepEqual(closingKeywords('A lone backtick ` and closes #7'), [7])
+    assert.deepEqual(closingKeywords('```js\nconst a = 1\n```\n\nCloses #8'), [8])
+  })
+
+  // A backslash before a backtick or a `<` makes it a character of the prose, and no start of a span or a comment.
+  it('reads a keyword beside an escaped backtick or an escaped comment mark', () => {
+    assert.deepEqual(closingKeywords('A literal \\` character. Closes #979. Another \\` character.'), [979])
+    assert.deepEqual(closingKeywords('An escaped \\<!-- opens no comment. Closes #5 -->'), [5])
+    // In a span a backslash is a backslash: the span ends at its backtick.
+    assert.deepEqual(closingKeywords('A span that ends in a backslash `\\` and closes #6'), [6])
+  })
+
+  // A code span ends in its own paragraph. A backtick with none after it there is a character.
+  it('ends a code span at the end of its paragraph', () => {
+    assert.deepEqual(closingKeywords('A lone ` backtick.\n\nCloses #979, and run `yarn` after.'), [979])
+    assert.deepEqual(closingKeywords('A lone ` backtick.\n  \nCloses #979, and run `yarn` after.'), [979])
+    // One line ending is no end of a paragraph: the span goes on over it.
+    assert.deepEqual(closingKeywords('A span `that goes\nCloses #5 on` and closes #6'), [6])
+  })
+
+  it('reads a description with Windows line endings as it reads one without', () => {
+    assert.deepEqual(closingKeywords('~~~\r\nexample\r\n~~~\r\n\r\nCloses #979'), [979])
+    assert.deepEqual(closingKeywords('~~~\r\nCloses #1\r\n~~~\r\n\r\n<!--\r\nCloses #2\r\n-->\r\n'), [])
+  })
+
+  // Four spaces after a blank line are a code block, unless the text above is a list item, whose second
+  // paragraph is written the same way. A paragraph's own next line can be indented too.
+  it('reads no keyword in an indented code block, and reads one in a list item or a wrapped paragraph', () => {
+    assert.deepEqual(closingKeywords('An example:\n\n    Closes #5\n    Closes #50\n\nCloses #6'), [6])
+    assert.deepEqual(closingKeywords('    Closes #5\n\nCloses #6'), [6])
+    assert.deepEqual(closingKeywords('An example:\n\n\tCloses #5\n\nCloses #6'), [6])
+    assert.deepEqual(closingKeywords('- A list item.\n\n    Closes #7'), [7])
+    assert.deepEqual(closingKeywords('1. A list item.\n\n    Closes #7'), [7])
+    assert.deepEqual(closingKeywords('A paragraph that goes on\n    and closes #8'), [8])
+  })
+})
+
+describe('checkPlan, for a base that is not the default branch', () => {
+  // The host links an issue from a closing keyword only when the base is the default branch.
+  const stacked = { ...conforming, issues: [], milestone: '2.0.0', baseBranch: '2.0.x', defaultBranch: '0.x' }
+
+  it('takes the issue from a closing keyword in the description', () => {
+    assert.deepEqual(checkPlan({ ...stacked, body: 'Part of #693. Closes #979.' }), [])
+  })
+
+  it('still asks for an issue when the description closes none', () => {
+    assert.deepEqual(checkPlan({ ...stacked, body: 'Part of #693 and #979.' }).map((problem) => problem.code), ['no-issue'])
+  })
+
+  it('reads no keyword on the default branch, where the link is what counts', () => {
+    assert.deepEqual(checkPlan({ ...conforming, issues: [], defaultBranch: '0.x', body: 'Closes #979.' }).map((problem) => problem.code), ['no-issue'])
   })
 })

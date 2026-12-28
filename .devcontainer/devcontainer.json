@@ -6,7 +6,7 @@
   // release line, and weekly. The tag is the release line, so update it when
   // a new line branches. A change to the definition reaches this container
   // once it has merged and the image has been published again.
-  "image": "ghcr.io/druxt/druxt.js-devcontainer:0.x",
+  "image": "ghcr.io/druxt/druxt.js-devcontainer:2.0.x",
   "containerEnv": {
     // Node is provided by the image - .mise.toml's pin is for host users.
     // Without this, `mise install` tries to build Node from source inside
@@ -34,6 +34,11 @@
   "customizations": {
     "vscode": {
       "settings": {
+        // Absolute path to where post-create.sh installs the
+        // binary. The extension's default bare "mise" value is treated
+        // as workspace-relative, fails to hash, and re-prompts for
+        // approval on every config reload.
+        "mise.binPath": "/usr/local/bin/mise",
         // The prose lint that guards every push, as you type. The binary
         // and its styles are installed by post-create.sh, into the place
         // `yarn lint:prose` uses.

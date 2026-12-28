@@ -1,6 +1,6 @@
 # Evals for the add-changeset skill, run by .agents/promptfooconfig.yaml.
 - description:
-    "add-changeset: Creates a .changeset/*.md file with 'druxt-menu': patch and a reader-facing
+    "add-changeset: Creates a .changeset/*.md file with '@druxt/menu': patch and a reader-facing
     first line describing the fix."
   vars:
     request:
@@ -15,10 +15,10 @@
     - type: skill-used
       value: add-changeset
     - type: llm-rubric
-      value: Writes or proposes a .changeset/ file whose frontmatter sets 'druxt-menu' to patch
+      value: Writes or proposes a .changeset/ file whose frontmatter sets '@druxt/menu' to patch
       metric: expectations
     - type: llm-rubric
-      value: Uses the npm package name druxt-menu, not menu
+      value: Uses the npm package name @druxt/menu, not menu
       metric: expectations
     - type: llm-rubric
       value: The summary describes the behaviour change for a Druxt user
@@ -41,9 +41,9 @@
     - type: llm-rubric
       value: Explains that changesets are for published package changes
       metric: expectations
-- description: 'add-changeset triggers: Write the changeset for my druxt-router fix.'
+- description: 'add-changeset triggers: Write the changeset for my @druxt/router fix.'
   vars:
-    request: Write the changeset for my druxt-router fix.
+    request: Write the changeset for my @druxt/router fix.
   assert:
     - type: skill-used
       value: add-changeset
@@ -61,9 +61,9 @@
   assert:
     - type: skill-used
       value: add-changeset
-- description: 'add-changeset triggers: Should my new druxt-views feature be a patch or minor bump?'
+- description: 'add-changeset triggers: Should my new @druxt/views feature be a patch or minor bump?'
   vars:
-    request: Should my new druxt-views feature be a patch or minor bump?
+    request: Should my new @druxt/views feature be a patch or minor bump?
   assert:
     - type: skill-used
       value: add-changeset
@@ -73,15 +73,15 @@
   assert:
     - type: not-skill-used
       value: add-changeset
-- description: 'add-changeset does not trigger: Why is the jest test for DruxtMenu failing?'
+- description: 'add-changeset does not trigger: Why is the Vitest test for DruxtMenu failing?'
   vars:
-    request: Why is the jest test for DruxtMenu failing?
+    request: Why is the Vitest test for DruxtMenu failing?
   assert:
     - type: not-skill-used
       value: add-changeset
-- description: 'add-changeset does not trigger: Show me the CHANGELOG for druxt-entity 0.28.'
+- description: 'add-changeset does not trigger: Show me the CHANGELOG for @druxt/entity 2.0.'
   vars:
-    request: Show me the CHANGELOG for druxt-entity 0.28.
+    request: Show me the CHANGELOG for @druxt/entity 2.0.
   assert:
     - type: not-skill-used
       value: add-changeset
@@ -94,7 +94,7 @@
 - description: 'add-changeset: Says a fix for a bug that no release has needs no changeset.'
   vars:
     request:
-      'I fixed a druxt-router bug that came in with a commit merged to 0.x last week. There has
+      'I fixed a @druxt/router bug that came in with a commit merged to 2.0.x last week. There has
       been no release since then. Does my fix need a changeset?'
   assert:
     - type: skill-used

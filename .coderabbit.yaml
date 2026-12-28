@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Pull requests on the 2.0.x line are stacked on each other, so their base is
+# 2.0.x or a feature branch, not the default branch CodeRabbit reviews on its
+# own. A feature branch is named feature/<issue>-<description>, as AGENTS.md
+# sets it, so every feature branch is a base. The patterns are regular
+# expressions.
+reviews:
+  auto_review:
+    base_branches:
+      - "^2\\.0\\.x$"
+      - '^feature/'
+  # cspell:ignore docstrings (CodeRabbit's key)
+  # Docstring coverage is not a standard this repository holds code to: the
+  # comments explain why, and the types say what.
+  pre_merge_checks:
+    docstrings:
+      mode: 'off'
