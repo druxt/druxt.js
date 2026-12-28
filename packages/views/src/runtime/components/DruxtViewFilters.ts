@@ -49,9 +49,12 @@ export default defineComponent({
     // A filter has the value the model has for it as its own. Every object inherits a member for an identifier such
     // as `constructor`.
     const draft = ref<Record<string, string>>({})
-    watch(() => props.modelValue, (value) => {
-      draft.value = Object.fromEntries(shown.value.map(({ identifier }) => [identifier, text(ownValue(value, identifier))]))
-    }, { immediate: true, deep: true })
+    const drafts = (value: typeof props.modelValue): Record<string, string> =>
+      Object.fromEntries(shown.value.map(({ identifier }) => [identifier, text(ownValue(value, identifier))]))
+    watch(() => props.modelValue, (value) => { draft.value = drafts(value) }, { immediate: true, deep: true })
+    // Another display can show another filter with the same values. It starts from the value the model has for it, and
+    // what is typed in the others stays. A view hands over a new list at each render, so the names are compared.
+    watch(() => JSON.stringify(shown.value.map(({ identifier }) => identifier)), () => { draft.value = { ...drafts(props.modelValue), ...draft.value } })
 
     const submit = (event: Event) => {
       event.preventDefault()

@@ -484,7 +484,12 @@ describe('DruxtView on a page of the site\'s, with its state in the URL', () => 
           await real.replace(held.at(-1)!.to)
           for (const write of held.splice(0)) write.settle()
         },
-        restore: () => spies.forEach((spy) => spy.mockRestore()),
+        // A write left unsettled would stay the router's newest one, and the next test's view would start from it.
+        restore: async () => {
+          spies.forEach((spy) => spy.mockRestore())
+          for (const write of held.splice(0)) write.settle()
+          await settle()
+        },
       }
     }
 
@@ -504,7 +509,7 @@ describe('DruxtView on a page of the site\'s, with its state in the URL', () => 
         expect(query()).toEqual({})
         expect(nodeIds(wrapper)).toStrictEqual(allFirstPage)
       } finally {
-        writes.restore()
+        await writes.restore()
       }
     })
 
@@ -523,7 +528,7 @@ describe('DruxtView on a page of the site\'s, with its state in the URL', () => 
         await submit(wrapper)
         expect(writes.held.at(-1)!.to.query).toEqual({ 'utm': 'new', 'filter[difficulty]': 'medium' })
       } finally {
-        writes.restore()
+        await writes.restore()
       }
     })
 
@@ -534,7 +539,7 @@ describe('DruxtView on a page of the site\'s, with its state in the URL', () => 
       try {
         await type(wrapper, 'easy')
         await submit(wrapper)
-        expect(writes.held).toHaveLength(1)
+        expect(writes.held.map(({ to }) => to.query)).toEqual([{ 'filter[difficulty]': 'easy' }])
         // The back button, or a link, commits another filter. Vue Router then cancels the held write.
         await writes.real.push('/listing?filter[difficulty]=medium')
         for (const write of writes.held.splice(0)) write.settle()
@@ -542,7 +547,7 @@ describe('DruxtView on a page of the site\'s, with its state in the URL', () => 
         await settle(() => expect(requests().at(-1)).toStrictEqual({ search: medium, status: 200 }))
         expect(query()).toEqual({ 'filter[difficulty]': 'medium' })
       } finally {
-        writes.restore()
+        await writes.restore()
       }
     })
   })
