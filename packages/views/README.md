@@ -60,7 +60,7 @@ Then render a view by its machine name and its display:
 `DruxtView` reads the view's configuration entity, then its results from `/jsonapi/views/<view>/<display>`, under the URL's language.
 
 - A signed-in visitor reads the configuration with their token. A token's scope can allow fewer reads than the anonymous role, and Drupal then answers with no view. The configuration is then read again as the anonymous visitor, and the view renders as it does signed out.
-- A view whose configuration nobody can read still reads its results, as on 1.x. Its rows render in the default view mode, with no exposed controls. Development warns on each such read.
+- A view whose configuration nobody can read still reads its results, as on 1.x. Its rows render in the default view mode, with no exposed controls. Filters and a sort aren't sent then, from the URL or from a parent, because nothing says which the display exposes. Development warns on each such read.
 
 ## DruxtView
 
@@ -278,7 +278,7 @@ A filter with an exposed operator takes the operator under the operator's own id
 const filters = ref({ title: 'pasta', title_op: 'contains' })
 ```
 
-The view sends these to Drupal with the filter's value, and keeps them in the URL. The default form has an input for each filter's value alone, and keeps an operator or a group that the page set.
+The view sends these to Drupal with the filter's value, and keeps them in the URL. The default form has a text input for each filter. For a grouped filter it takes the number of a group, as Drupal's own form sends it. The form keeps an operator that the page set.
 
 Most filters take text. A filter with named parts, such as a range, takes an object of them, and a filter with several values takes a list:
 
@@ -328,9 +328,13 @@ const results = await store.getResults({ viewId: 'promoted_items', displayId: 'b
 
 `getResults()` does not reject when its request fails, as on 1.x. It answers the results the store has, as after a read past them with `bypassCache`, and `undefined` when it has none. 1.x answered `false` there.
 
-A `DruxtView` on the page reads again when its results are flushed, as a sign-out does through the Druxt store's `clearCache()`. It keeps its rows until the answer arrives. A view given its results by `v-model` doesn't read anything. A view also shows the newer results that another view of the same query stores when it reads past the store with `query.bypassCache`.
+A `DruxtView` on the page reads again when its results are flushed, as a sign-out does through the Druxt store's `clearCache()`. It keeps its rows until the answer arrives. A view also shows the newer results that another view of the same query stores when it reads past the store with `query.bypassCache`.
 
-As on 1.x, a view whose results cannot be read renders as a view with no rows. Drupal may refuse the visitor, JSON:API Views may not serve the display, or Drupal may be away. In development the console shows the view and the status. The view reads again at the next flush, such as the one a sign-in makes. Rows Drupal then refuses are dropped, and any other failure keeps the rows on the page.
+A view given its results by `v-model` renders them, and doesn't read anything. The results are for the view, display, arguments, language and exposed state they were given with. When one of those changes, such as the page, the view reads its own results and hands them to the `v-model`, unless the parent gives new ones with the change.
+
+As on 1.x, a view whose results cannot be read renders as a view with no rows. Drupal may refuse the visitor, JSON:API Views may not serve the display, or Drupal may be away. In development the console shows the view and the status. The view reads again at the next flush, such as the one a sign-in makes.
+
+Rows on the page go when Drupal refuses the next read. After a clear of every view's results, such as `clearCache()`, they go when that read fails for any reason, as on 1.x. Any other failure keeps them.
 
 `viewQuery(viewId, displayId, model)` builds the `query` from contextual filter values, exposed filters, a page, a page size and a sort. It is exported from `@druxt/views/runtime`, with the helpers that read a display's options: `displayOption()`, `viewRow()` and `viewFieldRows()`.
 
@@ -383,9 +387,9 @@ export default defineNuxtConfig({
 
 Because a view takes its arguments by position, the list ends at the first parameter the path leaves out. `/recipes` reads the view with no argument, and `/recipes/pasta` with one.
 
-The query uses Drupal's own names: each exposed filter under its identifier, the sort under `sort_by` and the page under `page`. That makes `/recipes/pasta?title=soup&page=2` a link to that listing, and a reload renders it again. A filter's named parts and its several values are each under a key below it, as Drupal's exposed form sends them: `price[min]=5` and `tags[]=12`. A change to a filter or to the sort goes back to the first page.
+The query uses Drupal's own names: each exposed filter under its identifier, the sort under `sort_by` and the page under `page`. That makes `/recipes/pasta?title=soup&page=2` a link to that listing, and a reload renders it again. A filter's named parts and its several values are each under a key below it, as Drupal's exposed form sends them: `price[min]=5` and `tags[]=12`. A change to a filter or to the sort goes back to the first page. A change made while a navigation waits on a route middleware keeps the change before it.
 
-Drupal is asked only for the filters the display exposes. Any other key in the query, such as a campaign's `utm_source`, stays in the URL and is not sent. The first page is asked for with no `page`, as Drupal's own links do, so it is read once whether the URL names page 0 or none.
+Drupal is asked only for the filters the display exposes. Any other key in the query, such as a campaign's `utm_source` or a `?preview` flag with no value, is not sent. It stays in the URL as the link wrote it. The first page is asked for with no `page`, as Drupal's own links do, so it is read once whether the URL names page 0 or none.
 
 Each pattern also gets a route under the prefix of each language Drupal serves prefixed, such as `/es/recipes/:tag?`. A prefix outside ASCII, such as `français`, is routed as written and as a browser sends it, `fran%C3%A7ais`. When the build can't read the languages from Drupal, the routes go under the prefixes `druxt.prefixes` sets.
 

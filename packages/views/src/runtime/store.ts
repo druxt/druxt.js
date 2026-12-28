@@ -3,7 +3,7 @@ import { shallowRef } from 'vue'
 import type { ShallowRef } from 'vue'
 import type { JsonApiLinks, JsonApiResource } from '@druxt/client'
 import { prefixPath } from '@druxt/client'
-import { resultsKey } from './resultsKey'
+import { matchesResultsKey, resultsKey } from './resultsKey'
 import type { DruxtViewQuery } from './query'
 import type { DruxtViewResults } from './types'
 
@@ -13,11 +13,10 @@ export interface DruxtViewsState {
   results: Record<string, DruxtViewResults>
 }
 
-/** A store's flushes: how many there have been, and the scope of the last. A flush of everything has no scope. */
+/** A store's last flush. Each flush is a new object. */
 export interface DruxtViewsFlush {
-  count: number
-  /** The start of the keys the last flush emptied, as `view`, `view:display` or `view:display:prefix`. */
-  scope?: string
+  /** What the flush emptied. A flush of everything has none. */
+  context?: FlushResultsContext
 }
 
 const flushes = new WeakMap<object, ShallowRef<DruxtViewsFlush>>()
@@ -27,13 +26,16 @@ const flushes = new WeakMap<object, ShallowRef<DruxtViewsFlush>>()
  *
  * It is kept beside the store and not in its state, so it is not sent in a page's payload.
  *
+ * It holds the last flush alone. A component that watches it with `flush: 'sync'` hears each one, where another
+ * watcher would miss the first of two in one tick.
+ *
  * @param store - The views store.
- * @returns The count of flushes and the scope of the last.
+ * @returns The last flush.
  */
 export const viewsFlush = (store: object): ShallowRef<DruxtViewsFlush> => {
   let flush = flushes.get(store)
   if (!flush) {
-    flush = shallowRef<DruxtViewsFlush>({ count: 0 })
+    flush = shallowRef<DruxtViewsFlush>({})
     flushes.set(store, flush)
   }
   return flush
@@ -75,11 +77,11 @@ interface ViewsDocument {
   links?: JsonApiLinks
 }
 
-// A counter for each store. A flush moves it on, so results fetched before the flush are not stored. It is kept per
-// store, and so per request.
 // The results requests in flight, per store. Reads of the same results that overlap share one.
 const reading = new WeakMap<object, Map<string, Promise<DruxtViewResults | undefined>>>()
 
+// A counter for each store. A flush moves it on, so results fetched before the flush are not stored. It is kept per
+// store, and so per request.
 const generations = new WeakMap<object, number>()
 const generation = (store: object): number => generations.get(store) || 0
 
@@ -100,7 +102,8 @@ export const useDruxtViewsStore = defineStore('druxtViews', {
     /**
      * Empties the results the context names.
      *
-     * A context with no `viewId` empties everything.
+     * A context with no `viewId` empties everything. With one, each argument given narrows the flush on its own, so a
+     * view and a prefix empty that language of every display of the view.
      *
      * @param context - The view, display and language prefix to empty.
      *
@@ -110,27 +113,25 @@ export const useDruxtViewsStore = defineStore('druxtViews', {
      *
      * // One display's results.
      * useDruxtViewsStore().flushResults({ viewId: 'promoted_items', displayId: 'block_1' })
+     *
+     * // One language of a view.
+     * useDruxtViewsStore().flushResults({ viewId: 'promoted_items', prefix: 'es' })
      */
     flushResults(context: FlushResultsContext = {}): void {
-      const { viewId, displayId, prefix } = context
       generations.set(this, generation(this) + 1)
 
       const flush = viewsFlush(this)
-      if (!viewId) {
+      if (!context.viewId) {
         this.results = {}
-        flush.value = { count: flush.value.count + 1 }
+        flush.value = {}
         return
       }
 
-      // A key is `view:display:prefix:hash`, so a narrower flush matches the start of a key.
-      const scope = [viewId, displayId, prefix === undefined ? undefined : prefix || '_none']
-        .filter((part) => part !== undefined)
-        .join(':')
       for (const key of Object.keys(this.results)) {
-        if (key === scope || key.startsWith(`${scope}:`)) delete this.results[key]
+        if (matchesResultsKey(key, context)) delete this.results[key]
       }
       // Set after the results are gone, so a view that reads again on a flush does not read the old copy.
-      flush.value = { count: flush.value.count + 1, scope }
+      flush.value = { context }
     },
 
     /**

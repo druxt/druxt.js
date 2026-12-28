@@ -3,7 +3,8 @@ import type { DruxtViewConfig } from './types'
 /**
  * Reads a display option, with Views' inheritance applied.
  *
- * A Views display inherits every option it does not override. It records the ones it overrides in `defaults`.
+ * A Views display inherits every option it does not override. It records the ones it overrides in its options, under
+ * `defaults`.
  *
  * - The display's own value counts when it has one, or when `defaults[key]` is `false`, which says it overrides.
  * - Otherwise the `default` display's value is the one in force.
@@ -22,7 +23,7 @@ import type { DruxtViewConfig } from './types'
 export const displayOption = <T>(view: DruxtViewConfig | undefined, displayId: string, key: string): T | undefined => {
   const displays = view?.display
   const display = displays?.[displayId]
-  const overrides = display?.defaults?.[key] === false || !!display?.display_options?.[key]
+  const overrides = display?.display_options?.defaults?.[key] === false || !!display?.display_options?.[key]
   const options = overrides ? display?.display_options : displays?.default?.display_options
   return options?.[key] as T | undefined
 }

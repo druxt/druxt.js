@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useDruxtStore } from '../../packages/core/src/runtime/store'
 import { useDruxtViewsStore } from '../../packages/views/src/runtime/store'
 import { viewQuery } from '../../packages/views/src/runtime/query'
+import { resultsKey } from '../../packages/views/src/runtime/resultsKey'
 import { viewResults } from './fake-drupal'
 
 let get: ReturnType<typeof vi.fn>
@@ -205,7 +206,17 @@ describe('flushResults()', () => {
     const store = await filled()
     store.flushResults({ viewId: 'frontpage', displayId: 'page_1', prefix: '/es' })
     expect(Object.keys(store.results)).toHaveLength(3)
-    expect(Object.keys(store.results).some((key) => key.includes(':/es:'))).toBe(false)
+    expect(Object.keys(store.results)).not.toContain(resultsKey('frontpage', 'page_1', '/es'))
+  })
+
+  it('empties one language of every display of a view', async () => {
+    const store = await filled()
+    await store.getResults({ viewId: 'frontpage', displayId: 'page_2', prefix: '/es' })
+    store.flushResults({ viewId: 'frontpage', prefix: '/es' })
+    expect(Object.keys(store.results).sort()).toEqual([resultsKey('frontpage', 'page_1'), resultsKey('frontpage', 'page_2'), resultsKey('other', 'page_1')])
+    // The default language has the empty prefix.
+    store.flushResults({ viewId: 'frontpage', prefix: '' })
+    expect(Object.keys(store.results)).toEqual([resultsKey('other', 'page_1')])
   })
 
   it('drops a response that arrives after a flush, rather than storing it stale', async () => {
