@@ -2,6 +2,7 @@ import { consola } from 'consola'
 import { appendResponseHeader, createError, deleteCookie, getRequestHeader, getRequestHeaders, getRequestHost, getRequestIP, getRequestProtocol, removeResponseHeader, setCookie } from 'h3'
 import type { H3Event } from 'h3'
 import { trimEndSlashes } from '@druxt/core/routes'
+import { isDrupalPath } from '../../utils/session'
 import { forwardedHeaders, hostname, proxyCookie, sessionHeaders } from './proxy'
 import { sessionConfig, sessionCookie, sessionCookieOptions } from './session'
 
@@ -38,6 +39,10 @@ export const DRUPAL_LOGOUT_COOKIE = 'druxt.auth.logout_token'
 // that session since. Kept in this process only, and for as long as Drupal takes to answer: with several processes, a
 // sign-in that reaches another one is not seen.
 const closing = new Map<string, Set<{ replaced: boolean }>>()
+
+// The token refreshes that wait on Drupal, by the logout token of the Drupal session beside each, with whether that
+// session has ended, been replaced or been refreshed since. Kept in this process only, as `closing` is.
+const watching = new Map<string, Set<{ passed: boolean }>>()
 
 /** The paths of Drupal core's own routes. A `druxt.auth` option of the same name replaces one. */
 const PATHS = {
@@ -79,7 +84,7 @@ const drupalUrl = (event: H3Event, name: keyof typeof PATHS): string => {
   const { baseUrl, auth } = sessionConfig(event)
   const given = auth[name]
   const path = given === undefined || given === true ? PATHS[name] : given
-  if (typeof path !== 'string' || !/^\/(?![/\\])/.test(path)) {
+  if (!isDrupalPath(path)) {
     throw createError({ statusCode: 500, statusMessage: `druxt.auth.${name} is not a path on Drupal.` })
   }
   return `${trimEndSlashes(baseUrl)}${path}`
@@ -121,6 +126,36 @@ const relayCookies = (event: H3Event, cookies: string[]): void => {
   const { hostname: backend, pathname: basePath } = new URL(baseUrl)
   const site = hostname(getRequestHost(event, { xForwardedHost: trustForwarded }))
   for (const cookie of cookies) appendResponseHeader(event, 'set-cookie', proxyCookie(cookie, backend, site, basePath, mount))
+}
+
+/**
+ * Follows the browser's Drupal session while Drupal is asked to refresh the tokens beside it.
+ *
+ * A refused refresh ends that Drupal session. By then a sign-in or a sign-out can have ended it already, or another
+ * tab's refresh can have succeeded. The browser's cookies are then not the refused refresh's to change.
+ *
+ * @param event - The refresh's request.
+ * @returns A function to call once, when Drupal has answered. It says whether the Drupal session is still the refresh's.
+ */
+export const watchDrupalSession = (event: H3Event): (() => boolean) => {
+  const token = sessionCookie(event, DRUPAL_LOGOUT_COOKIE) || ''
+  const watch = { passed: false }
+  const watches = watching.get(token) || new Set()
+  watching.set(token, watches.add(watch))
+  return () => {
+    watches.delete(watch)
+    if (!watches.size && watching.get(token) === watches) watching.delete(token)
+    return !watch.passed
+  }
+}
+
+/**
+ * Tells the refreshes that wait on Drupal that the browser's Drupal session is no longer theirs to end.
+ *
+ * @param event - The request that ended, replaced or refreshed the session.
+ */
+export const passDrupalSession = (event: H3Event): void => {
+  for (const watch of watching.get(sessionCookie(event, DRUPAL_LOGOUT_COOKIE) || '') || []) watch.passed = true
 }
 
 /** The answer for a Drupal session that is open already, and is not this site's to end. */
@@ -231,6 +266,7 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession)
   const url = drupalUrl(event, 'drupalLogout')
   let answer: Response
   const close = { replaced: false }
+  if (!opened) passDrupalSession(event)
   if (!opened) closing.set(token, (closing.get(token) || new Set()).add(close))
   try {
     answer = await fetch(`${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`, {
@@ -288,6 +324,18 @@ export const openDrupalSession = async (event: H3Event, credentials: { name: str
 }
 
 /**
+ * Says that a sign-in has replaced the browser's session.
+ *
+ * A sign-out of that session may still wait on Drupal. Its late answer then changes none of the browser's cookies.
+ *
+ * @param event - The sign-in's request.
+ */
+export const replaceDrupalSession = (event: H3Event): void => {
+  passDrupalSession(event)
+  for (const close of closing.get(sessionCookie(event, DRUPAL_LOGOUT_COOKIE) || '') || []) close.replaced = true
+}
+
+/**
  * Gives the browser a Drupal session the server opened.
  *
  * Drupal's cookie is set for the site's host, as the proxy sets one. The logout token goes into an httpOnly cookie,
@@ -297,8 +345,7 @@ export const openDrupalSession = async (event: H3Event, credentials: { name: str
  * @param session - The session.
  */
 export const keepDrupalSession = (event: H3Event, session: DrupalSession): void => {
-  // A sign-out of the session this one replaces may still wait on Drupal.
-  for (const close of closing.get(sessionCookie(event, DRUPAL_LOGOUT_COOKIE) || '') || []) close.replaced = true
+  replaceDrupalSession(event)
   relayCookies(event, session.cookies)
   setCookie(event, DRUPAL_LOGOUT_COOKIE, session.logoutToken, sessionCookieOptions(event, true))
 }

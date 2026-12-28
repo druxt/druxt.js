@@ -183,7 +183,7 @@ The prefixes are read at build, so rebuild after changing them in Drupal. The cl
 - **Public**: settings for the browser. `useDruxtSettings()` reads them from Nuxt state, so they reach the payload.
 - **Server**: settings Drupal marks server only. They stay in Nitro's `druxt` storage and on the request, and never reach the browser.
 
-`useDruxtSettings()` resolves the defaults, then the public tier, then the config, so `nuxt.config.ts` and the environment always win over Drupal. A config key left `undefined` or empty does not erase a value from Drupal. With nothing read from Drupal, both tiers are empty and nothing changes.
+`useDruxtSettings()` resolves the defaults, then the public tier, then the config, so `nuxt.config.ts` and the environment always win over Drupal. A config key left `undefined`, or set to an empty string, does not erase a value from Drupal. An array in the config replaces Drupal's whole, an empty one too. With nothing read from Drupal, both tiers are empty and nothing changes.
 
 A module can store settings from another source in the same tiers.
 
@@ -212,7 +212,7 @@ Each settings function takes a connection name, `default` unless named. Other co
 
 ### Token cookies
 
-- The proxy turns the access token into the `Authorization` header on each request it sends to Drupal.
+- The proxy turns the access token into the `Authorization` header on the requests it sends to Drupal. Some go without it, such as `/oauth/token` and a request with `X-Druxt-Auth: none`: see [Proxy](#proxy).
 
 ## Server cache
 
