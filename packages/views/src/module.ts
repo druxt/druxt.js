@@ -1,6 +1,6 @@
 import { addComponent, addImports, addPlugin, createResolver, defineNuxtModule, resolvePath, useLogger } from '@nuxt/kit'
 import { getLanguages, optionLanguages } from '@druxt/core'
-import { addDruxtDefaults, addPrebundle, corePrebundle, installDruxtModule } from '@druxt/core/kit'
+import { addDruxtDefaults, addPrebundle, corePrebundle, installWithSettings } from '@druxt/core/kit'
 import type { DruxtOptions } from '@druxt/core'
 import type { DruxtViewPage } from './runtime/types'
 import { viewPageRoutes } from './utils/pages'
@@ -53,21 +53,16 @@ export default defineNuxtModule({
     nuxt.options.druxt = nuxt.options.druxt || {} as DruxtOptions
     const options = nuxt.options.druxt as DruxtOptions & { views: DruxtViewsModuleOptions }
 
-    // Options given where the module is listed, as `['@druxt/views', { route: false }]`. As on 1.x, each takes
-    // precedence over the same key of `druxt.views`. A `baseUrl` among them is used when `druxt.baseUrl` is not set.
-    const { baseUrl, ...given } = (inline || {}) as Partial<DruxtViewsModuleOptions> & { baseUrl?: string }
-    if (baseUrl && !options.baseUrl) options.baseUrl = baseUrl
-
-    // The site's own options. At runtime the defaults rank below Drupal's settings. Here they are merged for the build.
-    const own = options.views || Object.keys(given).length ? { ...options.views, ...given } as Partial<DruxtViewsModuleOptions> : undefined
+    // At runtime the defaults rank below Drupal's settings. They are merged for the build below.
     const defaults = { pages: {} }
     addDruxtDefaults(nuxt, { views: defaults })
-    options.views = { ...defaults, ...own }
 
     // Core's CommonJS browser dependencies. They are chained through this module, for an app that does not list core.
     await addPrebundle(nuxt, corePrebundle('@druxt/views'))
 
-    await installDruxtModule(nuxt, '@druxt/core')
+    // The site's own options, once core has merged those of its own entry.
+    const own = await installWithSettings<Partial<DruxtViewsModuleOptions>>(nuxt, 'views', inline)
+    options.views = { ...defaults, ...own }
 
     // The public config gets the site's own options only. The cast is the schema module's: Nuxt's inferred type for
     // the public `druxt` object does not carry a key that a module adds.

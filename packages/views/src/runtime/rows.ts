@@ -117,16 +117,21 @@ const ID_FIELDS: Record<string, string> = { node: 'nid', taxonomy_term: 'tid', u
  * Gets the name JSON:API gives a handler's field in a row.
  *
  * A view names an ID handler by Drupal's field, such as `nid`, and the row has it as `drupal_internal__nid`. The name
- * is changed only for the entity type whose ID it is: the `uid` of a node is its author. A row that has the field
- * under Drupal's name, as a site can configure, keeps it.
+ * is changed only for the entity type whose ID it is: the `uid` of a node is its author.
+ *
+ * A bundle handler is `type`, which is a JSON:API resource's own key. The row has the bundle's reference under the
+ * entity type's name: `node_type` for a node.
+ *
+ * A row that has the field under Drupal's name, as a site can configure, keeps it.
  *
  * @param resource - The row resource.
  * @param field - The handler's field.
  * @returns The field's name in the row.
  */
 const rowField = (resource: JsonApiResource, field: string): string => {
-  if (ownValue(ID_FIELDS, resource.type.split('--')[0]!) !== field) return field
-  return Object.hasOwn(resource.attributes || {}, field) ? field : `drupal_internal__${field}`
+  const entityType = resource.type.split('--')[0]!
+  const name = field === 'type' ? `${entityType}_type` : ownValue(ID_FIELDS, entityType) === field ? `drupal_internal__${field}` : field
+  return Object.hasOwn({ ...resource.attributes, ...resource.relationships }, field) ? field : name
 }
 
 /** What `renderRows()` takes: everything the default row output renders from. */
@@ -141,6 +146,8 @@ export interface DruxtViewRowsContext {
   resources: JsonApiResource[]
   /** The URL's language. Every row is rendered under it. */
   langcode?: string
+  /** What the wrapper wrote on the slot, such as a class. Each row or field gets it. */
+  attrs?: Record<string, unknown>
 }
 
 /**
@@ -157,18 +164,19 @@ export interface DruxtViewRowsContext {
  *
  * - An entity row gets four: `type`, `uuid`, `mode` and `langcode`.
  * - A fields row gets `type`, `uuid`, `field`, `display` and `langcode`. It gets no `mode` at all, because a fields
- *   row has no view mode and its formatter is in the view. An ID handler's `field` is the name JSON:API gives the ID,
- *   such as `drupal_internal__nid`.
+ *   row has no view mode and its formatter is in the view. The `field` of an ID or a bundle handler is the name
+ *   JSON:API gives it, such as `drupal_internal__nid` or `node_type`.
+ * - The attributes on a wrapper's slot go to each `DruxtEntity` or `DruxtField` too, as on 1.x.
  *
  * `langcode` is the URL's language, never the row resource's own. A row's langcode is the default language, so
  * passing it loads the wrong translation. A field needs the URL's language too. Without it, the field would read the
  * store under the route's language, while the view seeded the rows under its own.
  *
- * @param ctx - The instance, the view configuration, the display, the rows and the language.
+ * @param ctx - The instance, the view configuration, the display, the rows, the language and the slot's attributes.
  * @returns The rows' vnodes, or undefined when there is nothing to render.
  */
 export const renderRows = (ctx: DruxtViewRowsContext): VNodeChild => {
-  const { instance, view, displayId, resources, langcode } = ctx
+  const { instance, view, displayId, resources, langcode, attrs } = ctx
   if (!resources.length) return undefined
 
   const row = viewRow(view, displayId)
@@ -178,7 +186,7 @@ export const renderRows = (ctx: DruxtViewRowsContext): VNodeChild => {
     const fields = viewFieldRows(view, displayId)
     if (!fields.length) return undefined
     return resources.map((resource) => fields.map((one) => (field
-      ? h(field, { key: `${resource.id}:${one.id}`, type: resource.type, uuid: resource.id, field: rowField(resource, one.field), display: one.display, langcode })
+      ? h(field, { ...attrs, key: `${resource.id}:${one.id}`, type: resource.type, uuid: resource.id, field: rowField(resource, one.field), display: one.display, langcode })
       : rawValue(resource, rowField(resource, one.field)))))
   }
 
@@ -191,6 +199,7 @@ export const renderRows = (ctx: DruxtViewRowsContext): VNodeChild => {
   if (!entity) return undefined
 
   return resources.map((resource) => h(entity, {
+    ...attrs,
     key: resource.id,
     type: resource.type,
     uuid: resource.id,

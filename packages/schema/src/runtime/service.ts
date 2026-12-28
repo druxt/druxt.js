@@ -28,10 +28,10 @@ export interface SchemaServiceOptions {
  * Creates the `$druxtSchema` service, which gets a schema by id.
  *
  * It gives the regenerated schema where there is one, and the built schema otherwise. When Drupal has no display for
- * the mode, it falls back to the `default` mode.
+ * the mode, or the mode's schema fails to load, it falls back to the `default` mode.
  *
  * When neither Drupal nor the build has the display, `import()` throws an error with `absent` and the code
- * `DRUXT_SCHEMA_MISSING`. A load that failed throws its own error, with neither.
+ * `DRUXT_SCHEMA_MISSING`. A load that failed, with no `default` mode to give, throws its own error, with neither.
  *
  * A display that the build's filter excluded is not missing. For it, `import()` throws an error with `excluded` and
  * the `id`, and never falls back.
@@ -81,11 +81,13 @@ export const createSchemaService = ({ chunks, localized = {}, excluded = [], ref
         return await load(id, prefix)
       } catch (err) {
         const parts = id.split('--')
-        if (!(err as { absent?: boolean }).absent || parts[parts.length - 2] === 'default') throw err
+        if ((err as { excluded?: boolean }).excluded || parts[parts.length - 2] === 'default') throw err
         parts[parts.length - 2] = 'default'
         try {
           return await load(parts.join('--'), prefix)
         } catch (fallback) {
+          // A load that failed is the error, so its caller can tell it from a schema that does not exist.
+          if (!(err as { absent?: boolean }).absent) throw err
           // Neither schema exists, so the error names the one that was asked for.
           throw (fallback as { absent?: boolean }).absent ? absent(id) : fallback
         }
