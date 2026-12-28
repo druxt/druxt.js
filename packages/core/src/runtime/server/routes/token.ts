@@ -7,7 +7,7 @@ import { trimEndSlashes } from '@druxt/core/routes'
 import { useRuntimeConfig } from '#imports'
 import type { DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
 import { closeDrupalSession, keepDrupalSession, openDrupalSession } from '../utils/drupalSession'
-import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
+import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, holdsSession, requireSameOrigin, sessionCookie, setSession, watchRefresh } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
 
 const logger = consola.withTag('druxt')
@@ -128,6 +128,8 @@ const endSession = async (event: H3Event): Promise<void> => {
  * - It keeps the tokens in httpOnly cookies on the site, and answers none of them.
  * - It refreshes with the refresh token and the Consumer that its cookies hold. A refused refresh clears the
  *   session.
+ * - A refresh that Drupal answers after a sign-in or a sign-out has ended its session answers 409 with the error
+ *   `session_ended`. It sets and clears no cookie, so a newer session is kept.
  * - A sign-in, by password or by code, ends the session the browser had as it asks Drupal. So a sign-in that fails
  *   leaves no session.
  * - Its answer sets the session, so it takes requests from the site's own pages only. A request whose `Origin` names
@@ -241,10 +243,19 @@ export default defineEventHandler(async (event) => {
     return { status: answer.status, ok: answer.ok, data: (data && typeof data === 'object' ? data : {}) as Record<string, unknown>, at }
   }
   // A session's refresh token is redeemed once. Refreshes that overlap, as two tabs send, share Drupal's one answer.
-  const response = await (session && body.grant_type === 'refresh_token' ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token])), redeem) : redeem()).catch(async (error: unknown) => {
+  const refreshed = session && body.grant_type === 'refresh_token' ? watchRefresh(String(given.refresh_token)) : undefined
+  let ended: boolean | undefined
+  const response = await (refreshed ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token])), redeem) : redeem()).catch(async (error: unknown) => {
     await abandon()
     throw error
-  })
+  }).finally(() => { ended = refreshed?.() })
+  // The session ended while Drupal was asked, so the browser's cookies are no longer its own. It is given none of the
+  // refresh's tokens, and a newer session's cookies stay. A 409 is no refusal, on which the client would forget the
+  // newer session's marker.
+  if (ended) {
+    setResponseStatus(event, 409)
+    return { error: 'session_ended', message: 'The session ended while it was refreshed.' }
+  }
   setResponseStatus(event, response.status)
   const { data } = response
   if (!response.ok || typeof data.access_token !== 'string') await abandon()
