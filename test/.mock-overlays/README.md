@@ -1,3 +1,5 @@
+<!-- The router port restores the full wording, with the router's /es standalone tests. -->
+
 # Overlay
 
 The Umami preset publishes the stock site, as released modules answer it. An
@@ -9,15 +11,18 @@ from that baseline. Each consumer that needs one stores a copy in its repository
 yet, and its SHA-256 is
 `54fd865a4b32d13f27279d075089eb364fd537bbc3859cad9741914cb9a10c20`. It was
 recorded for the preset's 1.0.0-alpha.5 build, from Drupal 11.5.1 with
-Decoupled Router 2.1.0, and it must match the preset `package.json` pins.
+Decoupled Router 2.1.0.
 
-The file is not decoration. A View's page has no langcode in the answer of
-the stock modules, and the front page is one. With no langcode there is no
-prefix for the redirect middleware to send a request for `/en/node` to. With
-this overlay the langcode is there, and the answer is `/en`, which is what
-`packages/router/test/router.test.js` pins for every path but the home path
-itself. The overlay is what lets the suite assert the behaviour a patched
-Druxt module produces.
+Nothing in this tree loads the overlay yet. The standalone suite here holds one
+check, that `/jsonapi` answers JSON:API at `DRUXT_BASE_URL`: the examples/drupal
+backend the CI job provisions, or the mock a merge request's Try it section
+starts, `decoupled-drupal-mock-umami@alpha`.
+
+The standalone `/es` tests that assert what a patched Decoupled Router answers
+arrive with the module ports: router, menu, breadcrumb, blocks and site. They
+need this overlay against the mock, and the mock must then send
+`Content-Language` as well, which is an open issue on the mock. Until then the
+file is kept here so those ports find it.
 
 It holds Decoupled Router's answers for the front page, Articles and Recipes
 alone. To record it again, follow [Recording](#recording) with the patch
@@ -26,9 +31,9 @@ applied to the Druxt module as the change. These files are never edited by hand.
 ## views-recipes-difficulty
 
 `views-recipes-difficulty.json.gz` records one View change, for the views
-filter tests in `packages/views/test/components/DruxtViewsFilters.integration.test.js`.
-No View in the preset has an exposed filter an anonymous visitor can use, so
-nothing else lets those tests run a filter through to Drupal and back.
+filter tests, which arrive with the views port. No View in the preset has an
+exposed filter an anonymous visitor can use, so nothing else would let those
+tests run a filter through to Drupal and back.
 
 The change is to the `recipes` view's default display, which its `page_1`
 display inherits:
@@ -45,9 +50,8 @@ top of the preset's own `oracle.txt`.
 The mock's build records each View's routes without a query string, so the
 filtered and paged answers are in the overlay's oracle,
 `oracle/views-recipes-difficulty.json.gz`, rather than in the overlay itself.
-`test/drupal.js` answers those requests from the oracle, as Drupal answered
-them, and `test/mockOverlays.test.js` replays the rest of the oracle against the
-preset with this overlay.
+The views filter tests answer those requests from the oracle, as Drupal
+answered them.
 
 Its SHA-256 is
 `07bad753ecb735068e1df9e85d89cf7116d6ada100bb215aa95e930cb03469b5`, and its
@@ -77,10 +81,9 @@ moved onto the preset afterwards.
    which moves the oracle with it.
 
 The site has `jsonapi.debug` on, which the build needs. With it on, the oracle's
-answers list what they leave out. `test/mockOverlays.test.js` replays them against an
-engine with the same option. The oracle is the new install's answers, so that
-test sets aside the seven requests a new install answers differently from the
-preset.
+answers list what they leave out, so a replay of them needs an engine with the
+same option. The oracle is the new install's answers. A new install answers
+seven of its requests differently from the preset.
 
 The mock's `docs/overlays.md` describes the tool. After a preset rebuild, the
 same `realign` moves an overlay from the old dump onto the new one. That changes
