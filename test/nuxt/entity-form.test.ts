@@ -357,6 +357,29 @@ describe('DruxtEntityForm', () => {
       expect(sent(writes()[1]).data).toMatchObject({ id: NEW_UUID, attributes: { title: 'Changed' } })
     })
 
+    it('shows an edit made after the first save in a form of the saved entity opened later', async () => {
+      const created = (call: Call) => ({ data: { ...sent(call).data, id: NEW_UUID, attributes: { ...(sent(call).data.attributes as object), langcode: 'en' } } })
+      let answer: unknown
+      site({
+        'POST /jsonapi/node/page': (call) => {
+          answer = created(call)
+          return json(answer, 201)
+        },
+        [`GET /jsonapi/node/page/${NEW_UUID}`]: () => json(answer),
+      })
+      const { wrapper } = await mountForm({ type: 'node--page' })
+      await titleInput(wrapper).setValue('Created')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(status(wrapper).text()).toBe('Saved'))
+      await titleInput(wrapper).setValue('Edited after')
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      wrapper.unmount()
+
+      const later = await mountForm({ type: 'node--page', uuid: NEW_UUID })
+      await settle(() => expect((titleInput(later.wrapper).element as HTMLInputElement).value).toBe('Edited after'))
+      expect(status(later.wrapper).text()).toBe('Unsaved changes')
+    })
+
     it('edits an entity with a PATCH by its uuid, sending only the fields the user changed', async () => {
       const { wrapper, events } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
       await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))

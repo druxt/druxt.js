@@ -40,11 +40,14 @@ export const druxtRoutePath = (path: string): string => trimEndSlashes(path.spli
 const generations = new WeakMap<object, number>()
 const generation = (store: object): number => generations.get(store) || 0
 
-// The lookups in flight, by pathname. Readers of one path share a request. They are kept per store, and so per
-// request.
 // Each store's count of `get()` calls. Only the latest call sets the active route and redirect.
 const getCalls = new WeakMap<object, number>()
 
+// The key of the path each store's active route was last set for.
+const activeKeys = new WeakMap<object, string>()
+
+// The lookups in flight, by pathname. Readers of one path share a request. They are kept per store, and so per
+// request.
 const inflight = new WeakMap<object, Map<string, Promise<DruxtStoredRoute>>>()
 const lookups = (store: object): Map<string, Promise<DruxtStoredRoute>> => {
   if (!inflight.has(store)) inflight.set(store, new Map())
@@ -140,6 +143,7 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
         ? { path: payload, route: ownValue(this.routes, druxtRoutePath(payload)) }
         : (payload || {})
       if (typeof path !== 'string' || typeof route === 'undefined') return
+      activeKeys.set(this, druxtRoutePath(path))
       this.route = route
     },
 
@@ -147,7 +151,8 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
      * Gets a path's route and redirect, and sets them as the active route and redirect.
      *
      * When the route has an error with a status code, such as a 403 or a 404, it sets neither the active route nor
-     * the redirect. Neither does a call that a later one overtook: each call still returns its own route.
+     * the redirect. Neither does a call that a later one overtook, nor one that ends after `setRoute()` made another
+     * path's route the active one: each call still returns its own route.
      *
      * @param path - The router path.
      * @returns `{ redirect, route }`, or `{ error, route }` for a route with such an error.
@@ -163,6 +168,7 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
     async get(path: string): Promise<{ error?: DruxtRouterRouteError, redirect?: DruxtRouterRedirectTarget, route: DruxtStoredRoute }> {
       const call = (getCalls.get(this) || 0) + 1
       getCalls.set(this, call)
+      const active = activeKeys.get(this)
       const route = await this.getRoute(path)
 
       if (route.error && typeof route.error.statusCode !== 'undefined') {
@@ -170,8 +176,11 @@ export const useDruxtRouterStore = defineStore('druxtRouter', {
       }
 
       const redirect = this.$druxtRouter().getRedirect(path, route)
-      // A call that another started after answers last. The active route stays the later call's.
-      if (getCalls.get(this) === call) {
+      // A call that another started after answers last. The active route stays the later call's. A page can also set
+      // its route itself, as a `DruxtRouter` on a page of the site's own does. A new path is then a newer page's.
+      const now = activeKeys.get(this)
+      const moved = now !== active && now !== druxtRoutePath(path)
+      if (getCalls.get(this) === call && !moved) {
         this.setRoute({ path, route })
         this.setRedirect(redirect?.to)
       }

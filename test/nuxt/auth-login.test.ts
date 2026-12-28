@@ -503,6 +503,23 @@ describe('useDruxtAuth()', () => {
     expect(auth.user.value).toEqual({ sub: '1', name: 'Editor' })
   })
 
+  // The other tab's refresh stores new tokens on the shared cookies. Here that looks the same as another sign-in.
+  it('keeps the user when another tab refreshed the session and reading them again fails', async () => {
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index(),
+      'GET /oauth/userinfo': () => json({ message: 'Service unavailable' }, 503),
+    }).fetch)
+    signInAs()
+    const auth = await composable()
+    const client = useNuxtApp().$druxt.auth!
+    const before = client.held()
+    client.storage.set('druxt.auth.access_token', 'refreshed-in-another-tab')
+    expect(client.heldSince(before)).toBe(false)
+    expect(await auth.fetchUser()).toBeUndefined()
+    expect(auth.loggedIn.value).toBe(true)
+    expect(auth.user.value).toEqual({ sub: '1', name: 'Editor' })
+  })
+
   it('leaves the state alone when the session it read the user of has been replaced', async () => {
     const answers: Array<(response: Response) => void> = []
     vi.stubGlobal('fetch', drupal({

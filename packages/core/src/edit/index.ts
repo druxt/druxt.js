@@ -504,7 +504,7 @@ export function rebaseDraft(draft: DruxtDraft, pristine: DruxtEditResource): Dru
  * With the resource Drupal answered:
  *
  * - That resource becomes the pristine resource.
- * - A new entity takes its id and its key.
+ * - A new entity takes its id, its language when the draft has none, and its key.
  * - The edits that were sent are cleared. An edit made while the write ran stays.
  * - A sent field that was set back to its old value while the write ran keeps that value, as an edit.
  *
@@ -531,6 +531,10 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
   }
   const pristine = editResource({ ...saved, type: draft.type })
   const id = pristine.id || draft.id
+  // A new entity started in no language has the one it was saved in. An editor that opens the saved entity names that
+  // language, and so finds this draft. A saved entity's draft keeps the key its editors know it by.
+  const answered = draft.id ? undefined : ownValue(pristine.attributes, 'langcode')
+  const langcode = draft.langcode || (typeof answered === 'string' ? answered : undefined)
   // An edit equal to what was sent is now Drupal's, so it is cleared. An edit made since then stays.
   const unsent = (part: 'attributes' | 'relationships') => Object.fromEntries(Object.entries(draft.edits[part]).filter(([field, value]) => {
     const values = sent[part] as Record<string, unknown>
@@ -555,8 +559,9 @@ export function applySaved(draft: DruxtDraft, sent: DruxtDraftPayload, saved?: D
   return {
     ...draft,
     ...done,
-    key: draftKey({ type: draft.type, id, langcode: draft.langcode }),
+    key: draftKey({ type: draft.type, id, langcode }),
     ...(id ? { id } : {}),
+    ...(langcode ? { langcode } : {}),
     pristine,
     ...settle(pristine, edits, draft.dirty),
   }

@@ -61,12 +61,12 @@ Set these under `druxt.router` in `nuxt.config.ts`, such as `druxt: { router: { 
 
 The `modules` entry takes the same options, as 1.x's did: `['@druxt/router', { wildcard: false }]`. Where both set an option, the entry's is used. A `baseUrl` in the entry is Drupal's base URL, and is used only when `druxt.baseUrl` is not set.
 
-| Option       | Type      | Default                   | Description                                                                                                                           |
-| ------------ | --------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `canonical`  | `boolean` | `true`                    | Whether to emit the page's canonical link. See [Canonical link](#canonical-link).                                                     |
-| `middleware` | `boolean` | `true`                    | Whether to run the `druxt-router` route middleware, which handles route errors and redirects.                                         |
-| `pages`      | `boolean` | `true` if `pages/` exists | Whether to keep the pages of the Nuxt `pages/` directory. A page a module registers, such as core's sign-in page, is kept either way. |
-| `wildcard`   | `boolean` | `true`                    | Whether to install the wildcard route.                                                                                                |
+| Option       | Type      | Default                   | Description                                                                                                                              |
+| ------------ | --------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `canonical`  | `boolean` | `true`                    | Whether to emit the page's canonical link. See [Canonical link](#canonical-link).                                                        |
+| `middleware` | `boolean` | `true`                    | Whether to run the `druxt-router` route middleware, which handles route errors and redirects.                                            |
+| `pages`      | `boolean` | `true` if `pages/` exists | Whether to keep the pages of `pages/`, in the site and its layers. A page a module registers, such as core's sign-in page, always stays. |
+| `wildcard`   | `boolean` | `true`                    | Whether to install the wildcard route.                                                                                                   |
 
 `middleware` is off for any value that is set and falsy, as on 1.x: `false`, or the `0` that an environment variable gives.
 
@@ -239,7 +239,8 @@ A prerender writes each page's route into its payload. Client navigation on a st
 
 On a static build, in `druxt.static` mode, the middleware also reads the prerender manifest the build wrote:
 
-- A redirect page in the manifest, such as the front page's alias, is followed with no request to Drupal.
+- A redirect page in the manifest, such as the front page's alias, is followed with no request to Drupal. That is so when the store already has Drupal's answer for its path, with `hybrid` too.
+- A generated page renders from its payload also when the store has an error for its path, such as a 403 that Drupal gave the visitor.
 - A page the build didn't generate answers 404, also with no request to Drupal. That is so when the store already has Drupal's answer for its path, such as from a `<DruxtRouter>` with a `path`.
 - With `druxt.static.hybrid`, the middleware asks Drupal about such a page instead. This is for a static site beside a live Drupal. It answers 404 when Drupal can't be reached.
 - The middleware asks Drupal, even without `hybrid`, when it can't read the manifest, and for a generated page whose payload has no route. When Drupal can't be reached, such a navigation shows the error of that request, where a page missing from the manifest answers 404.
@@ -250,7 +251,7 @@ With `hybrid`, the browser asks Drupal at `druxt.baseUrl`. A static build has no
 
 The front page has one URL. It is its language's prefixed root, `/en` on a site that serves English under `/en`, and `/` where the language has no prefix. Its alias, such as `/node`, redirects there with a 301. A static build writes the alias as a redirect page.
 
-A language Drupal gained since the build is reached under its langcode: the site's prefixes lack it, so its front page is `/<langcode>`. Its pages have no route or proxied path of their own until the next build. The router reads the prefixes the client has, which are the build's with `druxt.prefixes` over them.
+A language Drupal gained since the build is reached under its langcode, the prefix Drupal gives a new language. The site's prefixes lack it, so its front page is `/<langcode>`. Under another prefix, name the language in `druxt.prefixes`. Its pages have no route or proxied path of their own until the next build. The router reads the prefixes the client has, which are the build's with `druxt.prefixes` over them.
 
 The router module reads the language prefixes from Drupal at build, and adds a route for each language that has a prefix:
 

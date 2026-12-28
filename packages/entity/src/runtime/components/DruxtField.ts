@@ -474,16 +474,21 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       const field = schema.value
       if (!ctx || !field) return []
       const errors: JsonApiError[] = []
-      for (const target of targets(ctx.model.value)) {
-        // A target's id is Drupal's own. It is a term to create only when the picker has it as one, whatever its name.
-        const create = ownValue(pending.value, target.id)
-        if (!create) continue
+      // The field can still be edited while a create is out, so its targets are read again after each. A failed create
+      // is tried once for each save.
+      const tried = new Set<string>()
+      // A target's id is Drupal's own. It is a term to create only when the picker has it as one, whatever its name.
+      const next = () => targets(ctx.model.value).find(({ id }) => !tried.has(id) && !!ownValue(pending.value, id))
+      for (let target = next(); target; target = next()) {
+        const { id: temporary } = target
+        tried.add(temporary)
+        const create = ownValue(pending.value, temporary)!
         try {
           const result = await ctx.client.createResource({ type: create.type, attributes: { [labelKeyFor(create.type)]: create.label } }, ctx.lang.value)
           const id = result.data.data.id
-          const data = targets(ctx.model.value).map((item) => (item.id === target.id ? { type: create.type, id } : item))
+          const data = targets(ctx.model.value).map((item) => (item.id === temporary ? { type: create.type, id } : item))
           ctx.model.value = { ...(ctx.model.value as object), data: isMultiple(field, ctx.model.value) ? data : data[0] ?? null }
-          const { [target.id]: _done, ...rest } = pending.value
+          const { [temporary]: _done, ...rest } = pending.value
           pending.value = rest
         } catch {
           errors.push({ status: '422', title: 'Unprocessable Content', detail: `\u201C${create.label}\u201D could not be created.`, source: { pointer: `/data/relationships/${field.id}` } })

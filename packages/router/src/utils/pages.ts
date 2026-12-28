@@ -41,16 +41,19 @@ export const catchAllPages = <T extends NestedPage<T>>(pages: T[], parent = '/')
  * Drops the site's own pages from Nuxt's page list, in place.
  *
  * A site's own page has its file in one of the site's pages directories. A page that a module registered, such as
- * core's sign-in and callback pages, has its file elsewhere and is kept.
+ * core's sign-in and callback pages, has its file elsewhere and is kept. The pages nested in a kept page are read the
+ * same way. A page nested in a dropped one goes with it.
  *
  * @param pages - Nuxt's page list, as the `pages:extend` hook gives it.
  * @param dirs - The pages directory of the site and of each layer, as absolute paths.
  */
-export const dropSitePages = <T extends { file?: string }>(pages: T[], dirs: string[]): void => {
+export const dropSitePages = <T extends { file?: string, children?: T[] }>(pages: T[], dirs: string[]): void => {
   const roots = dirs.map((dir) => `${trimEndSlashes(dir.replace(/\\/g, '/'))}/`)
   for (let i = pages.length - 1; i >= 0; i--) {
-    const file = pages[i]!.file?.replace(/\\/g, '/')
-    if (file && roots.some((root) => file.startsWith(root))) pages.splice(i, 1)
+    const { file, children } = pages[i]!
+    const path = file?.replace(/\\/g, '/')
+    if (path && roots.some((root) => path.startsWith(root))) pages.splice(i, 1)
+    else if (children) dropSitePages(children, dirs)
   }
 }
 

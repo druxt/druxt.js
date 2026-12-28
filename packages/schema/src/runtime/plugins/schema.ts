@@ -49,10 +49,11 @@ export default defineNuxtPlugin({
     // The route with no prefix is the language served with none. The default language is asked under its own prefix,
     // which is empty on most sites.
     const nuxtApp = useNuxtApp()
+    const defaultPrefix = (): string | undefined => nuxtApp.$druxt?.urlPrefix?.()
     const refreshed = async (id: string, prefix?: string): Promise<Schema | typeof MISSING | undefined> => {
       if (refreshOff(settings.schema?.refresh) || !epoch.value) return undefined
       try {
-        const path = [prefix ?? nuxtApp.$druxt?.urlPrefix?.() ?? '', id].filter(Boolean).map((part) => encodeURIComponent(part!)).join('/')
+        const path = [prefix ?? defaultPrefix() ?? '', id].filter(Boolean).map((part) => encodeURIComponent(part!)).join('/')
         const res = await $fetch.raw<Schema>(`${DRUXT_API_BASE}/schema/${path}`, { ignoreResponseError: true })
         // A host or a CDN that answers the path itself can give its own page with a 200. Only a schema is taken, and
         // anything else leaves the built chunk in use.
@@ -66,7 +67,7 @@ export default defineNuxtPlugin({
       }
     }
 
-    const druxtSchema: DruxtSchemaService = createSchemaService({ chunks, localized, excluded, refreshed })
+    const druxtSchema: DruxtSchemaService = createSchemaService({ chunks, localized, excluded, defaultPrefix, refreshed })
     return { provide: { druxtSchema } }
   },
 })
