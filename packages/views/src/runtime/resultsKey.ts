@@ -5,7 +5,7 @@ import type { DruxtViewQuery } from './query'
 /**
  * Builds the key a view's results are stored under.
  *
- * The key is `<view>:<display>:<prefix>:<hash>`. An empty prefix is written `_none`.
+ * The key is `<view>:<display>:<prefix>:<hash>`. The prefix is percent-encoded, and empty for the default language.
  *
  * - The hash is of the query, not of the model. Two models that ask Drupal the same thing share one entry, as they
  *   did in 1.x, which hashed the built query URL.
@@ -27,5 +27,23 @@ export const resultsKey = (viewId: string, displayId: string, prefix = '', query
     ? digest(JSON.stringify(Object.fromEntries(Object.entries(query).sort(([a], [b]) => a.localeCompare(b)))))
     : '_default'
 
-  return [viewId, displayId, prefix || '_none', hash].join(':')
+  return [viewId, displayId, encodeURIComponent(prefix), hash].join(':')
+}
+
+/**
+ * Whether a key is for the results a flush specifies.
+ *
+ * Each argument is compared with its own part of the key, and one that is not given matches every key.
+ *
+ * @param key - The key, from `resultsKey()`.
+ * @param context - The view, display and language prefix.
+ * @param context.viewId - The view's machine name.
+ * @param context.displayId - The display's machine name.
+ * @param context.prefix - The JSON:API language prefix, empty for the default language.
+ * @returns `true` when every argument given matches.
+ */
+export const matchesResultsKey = (key: string, { viewId, displayId, prefix }: { viewId?: string, displayId?: string, prefix?: string }): boolean => {
+  const parts = key.split(':')
+  return [viewId, displayId, prefix === undefined ? undefined : encodeURIComponent(prefix)]
+    .every((part, index) => part === undefined || part === parts[index])
 }

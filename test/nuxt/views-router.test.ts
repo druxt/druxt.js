@@ -97,6 +97,61 @@ describe('DruxtRouterView', () => {
     }
   })
 
+  // A flag, an empty value and a repeated key are nobody's filter, and stay as the link wrote them, as on 1.x.
+  it('keeps a flag and a repeated key of the URL when the page or a filter changes, in the pager\'s links too', async () => {
+    const wrapper = await mountSuspended(DruxtRouterView as Component, { props: { route: route(), path: '/recipes' }, route: '/?title=soup&preview&campaign=a&campaign=b' })
+    await settle()
+    const router = useRouter()
+    const shown = wrapper.findComponent({ name: 'DruxtView' })
+    expect((shown.props('pageUrl') as (page: number) => string)(1)).toBe('/?title=soup&preview&campaign=a&campaign=b&page=1')
+
+    shown.vm.$emit('update:page', 1)
+    await settle()
+    expect(router.currentRoute.value.query).toEqual({ title: 'soup', preview: null, campaign: ['a', 'b'], page: '1' })
+
+    shown.vm.$emit('update:filters', { title: 'stew', campaign: 'a' })
+    await settle()
+    expect(router.currentRoute.value.query).toEqual({ title: 'stew', preview: null, campaign: ['a', 'b'] })
+  })
+
+  // A navigation waits on its guards. As on 1.x, a change made meanwhile starts from the one that waits.
+  it('keeps a filter whose navigation has not committed when the sort changes', async () => {
+    const router = useRouter()
+    const wrapper = await mountSuspended(DruxtRouterView as Component, { props: { route: route(), path: '/recipes' }, route: '/?title=soup' })
+    await settle()
+    const held: Array<() => void> = []
+    const remove = router.beforeEach(() => new Promise<void>((resolve) => { held.push(resolve) }))
+    try {
+      const shown = wrapper.findComponent({ name: 'DruxtView' })
+      shown.vm.$emit('update:filters', { title: 'stew' })
+      await settle()
+      expect(shown.props('filters')).toEqual({ title: 'stew' })
+      shown.vm.$emit('update:sort', 'created')
+      await settle()
+      for (const release of held) release()
+      await settle()
+    } finally {
+      remove()
+    }
+    expect(router.currentRoute.value.query).toEqual({ title: 'stew', sort_by: 'created' })
+  })
+
+  it('goes back to the URL\'s filter when a guard refuses the change', async () => {
+    const router = useRouter()
+    const wrapper = await mountSuspended(DruxtRouterView as Component, { props: { route: route(), path: '/recipes' }, route: '/?title=soup' })
+    await settle()
+    const remove = router.beforeEach(() => false)
+    try {
+      const shown = wrapper.findComponent({ name: 'DruxtView' })
+      shown.vm.$emit('update:filters', { title: 'stew' })
+      await settle()
+      expect(shown.props('filters')).toEqual({ title: 'soup' })
+    } finally {
+      remove()
+    }
+    expect(router.currentRoute.value.query).toEqual({ title: 'soup' })
+  })
+
   it('gives the pager links that keep the filters and carry the page', async () => {
     const wrapper = await mountSuspended(DruxtRouterView as Component, { props: { route: route(), path: '/recipes' }, route: '/?title=soup' })
     await settle()
