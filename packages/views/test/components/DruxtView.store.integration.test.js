@@ -165,6 +165,53 @@ describe('DruxtView follows the store', () => {
     expect(rows().map((row) => row.uuid)).toStrictEqual(ids)
   })
 
+  test('a server-rendered view whose results the store replaced fetches on the next clear', async () => {
+    const server = await mountView()
+    const {
+      component,
+      model,
+      resource,
+      view: config,
+    } = JSON.parse(JSON.stringify(server.view.$data))
+    server.root.destroy()
+    // Another view of the same results bypassed the cache on the server, after
+    // this one read them, and Drupal's answer had changed.
+    const [hash] = Object.keys(
+      server.store.state['druxt/views'].results.recipes.page_1.en,
+    )
+    server.store.commit('druxt/views/addResults', {
+      viewId: 'recipes',
+      displayId: 'page_1',
+      prefix: 'en',
+      hash,
+      results: { ...resource, data: resource.data.slice(1) },
+    })
+    // The page shows two rows of the four Drupal has, so new rows are visible.
+    const shown = { ...resource, data: resource.data.slice(0, 2) }
+    const { localVue, store, view, rows } = await mountView({
+      hydrate: {
+        store: server.store,
+        data: { component, model, resource: shown, view: config },
+      },
+    })
+    expect(rows()).toHaveLength(2)
+    const before = resultsRequests()
+
+    store.dispatch('druxt/clearCache')
+    await settle(localVue)
+
+    expect(resultsRequests()).toBe(before + 1)
+    expect(view.hasStoredResults).toBe(true)
+    expect(rows().map((row) => row.uuid)).toStrictEqual(
+      resource.data.map(({ id }) => id),
+    )
+
+    // It follows the store from here, with one request for each clear.
+    store.dispatch('druxt/clearCache')
+    await settle(localVue)
+    expect(resultsRequests()).toBe(before + 2)
+  })
+
   test('a view whose refetch Drupal refused fetches again on the next clear', async () => {
     const { localVue, store, view, rows } = await mountView()
     const ids = rows().map((row) => row.uuid)
