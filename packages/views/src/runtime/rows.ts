@@ -1,6 +1,7 @@
 import { h } from 'vue'
 import type { Component, ComponentInternalInstance, VNodeChild } from 'vue'
 import type { JsonApiResource } from '@druxt/client'
+import { ownValue } from '@druxt/core/routes'
 import { displayOption } from './display'
 import type { DruxtViewConfig, DruxtViewFieldRow, DruxtViewRow } from './types'
 
@@ -109,6 +110,25 @@ const rawValue = (resource: JsonApiResource, field: string): string | undefined 
   return undefined
 }
 
+// The field an entity type keeps its own numeric ID in. Drupal's JSON:API has it as `drupal_internal__<field>`.
+const ID_FIELDS: Record<string, string> = { node: 'nid', taxonomy_term: 'tid', user: 'uid', media: 'mid', file: 'fid' }
+
+/**
+ * Gets the name JSON:API gives a handler's field in a row.
+ *
+ * A view names an ID handler by Drupal's field, such as `nid`, and the row has it as `drupal_internal__nid`. The name
+ * is changed only for the entity type whose ID it is: the `uid` of a node is its author. A row that has the field
+ * under Drupal's name, as a site can configure, keeps it.
+ *
+ * @param resource - The row resource.
+ * @param field - The handler's field.
+ * @returns The field's name in the row.
+ */
+const rowField = (resource: JsonApiResource, field: string): string => {
+  if (ownValue(ID_FIELDS, resource.type.split('--')[0]!) !== field) return field
+  return Object.hasOwn(resource.attributes || {}, field) ? field : `drupal_internal__${field}`
+}
+
 /** What `renderRows()` takes: everything the default row output renders from. */
 export interface DruxtViewRowsContext {
   /** The DruxtView instance, for the registry read. */
@@ -137,7 +157,8 @@ export interface DruxtViewRowsContext {
  *
  * - An entity row gets four: `type`, `uuid`, `mode` and `langcode`.
  * - A fields row gets `type`, `uuid`, `field`, `display` and `langcode`. It gets no `mode` at all, because a fields
- *   row has no view mode and its formatter is in the view.
+ *   row has no view mode and its formatter is in the view. An ID handler's `field` is the name JSON:API gives the ID,
+ *   such as `drupal_internal__nid`.
  *
  * `langcode` is the URL's language, never the row resource's own. A row's langcode is the default language, so
  * passing it loads the wrong translation. A field needs the URL's language too. Without it, the field would read the
@@ -157,8 +178,8 @@ export const renderRows = (ctx: DruxtViewRowsContext): VNodeChild => {
     const fields = viewFieldRows(view, displayId)
     if (!fields.length) return undefined
     return resources.map((resource) => fields.map((one) => (field
-      ? h(field, { key: `${resource.id}:${one.id}`, type: resource.type, uuid: resource.id, field: one.field, display: one.display, langcode })
-      : rawValue(resource, one.field))))
+      ? h(field, { key: `${resource.id}:${one.id}`, type: resource.type, uuid: resource.id, field: rowField(resource, one.field), display: one.display, langcode })
+      : rawValue(resource, rowField(resource, one.field)))))
   }
 
   // No DruxtEntity is registered. The rows reach the wrapper as `resources` either way, so a consumer renders them

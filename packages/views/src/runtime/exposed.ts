@@ -6,11 +6,14 @@ type Handler = {
   exposed?: boolean
   expose?: { identifier?: string, label?: string, field_identifier?: string, use_operator?: boolean, operator_id?: string }
   is_grouped?: boolean
-  group_info?: { identifier?: string }
+  group_info?: { identifier?: string, label?: string }
 }
 
 /**
  * Gets the filters a display exposes, in the display's order.
+ *
+ * A grouped filter takes the number of one of its groups, under the group's identifier. It has that identifier here,
+ * and the group's label.
  *
  * @param view - The view's configuration.
  * @param displayId - The display's machine name.
@@ -19,7 +22,10 @@ type Handler = {
 export const exposedFilters = (view: DruxtViewConfig | undefined, displayId: string): DruxtViewExposedFilter[] =>
   Object.entries(displayOption<Record<string, Handler>>(view, displayId, 'filters') || {})
     .filter(([, filter]) => filter?.exposed)
-    .map(([id, filter]) => ({ id, identifier: filter.expose?.identifier || id, label: filter.expose?.label || '' }))
+    .map(([id, filter]) => {
+      const group = filter.is_grouped ? filter.group_info : undefined
+      return { id, identifier: group?.identifier || filter.expose?.identifier || id, label: group?.label || filter.expose?.label || '' }
+    })
 
 /**
  * Gets every name a display's exposed filters take a value under, in the display's order.
