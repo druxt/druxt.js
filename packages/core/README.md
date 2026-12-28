@@ -616,8 +616,8 @@ The read:
 - Each of the two files keeps its extension in its path on the site, such as `/api/_druxt/settings/assets/logo.svg`.
 - On a server, each file is served with a `Content-Security-Policy` of `sandbox`. A script in an SVG logo then never runs on the site's origin, even when a visitor opens the file's URL.
 - Of the other headers the file's host sends, only those that describe the file are passed on, such as `Content-Type` and `ETag`.
-- A redirect from the file's host goes on to the browser, as with a proxied file. The server never follows one.
-- A static build has no server to serve them. With `static.files`, the build copies the logo and favicon to those paths, and doesn't set headers for them. Configure the static host to send `Content-Security-Policy: sandbox` for `/api/_druxt/settings/assets/`. Without that header, a script in an SVG logo can run on the site's origin when a visitor opens the file's URL. Without `static.files`, they point at Drupal.
+- A redirect from the file's host goes on to the browser, as with a proxied file. The server never follows one, and neither does the static build's copy. The build then warns with `DRUXT_E01005`, and the file is missing from the site. For a static build, configure Drupal with the file's final URL.
+- A static build has no server to serve them. With `static.files`, the build copies the logo and favicon to those paths, and doesn't set headers for them. Configure the static host to send `Content-Security-Policy: sandbox` for `/api/_druxt/settings/assets/` under the app's `baseURL`. With a `baseURL` of `/docs/`, that is `/docs/api/_druxt/settings/assets/`. Without that header, a script in an SVG logo can run on the site's origin when a visitor opens the file's URL. Without `static.files`, they point at Drupal.
 
 Each answer from Drupal has a log line and a fallback:
 
@@ -731,6 +731,7 @@ export default defineNuxtConfig({
 
 - Left unset, it is on when `auth.clientSecret` or `auth.passwordClientId` is set at build.
 - Set `password: true` when the Consumer's secret arrives only at runtime, in `NUXT_DRUXT_AUTH_CLIENT_SECRET`, or when the Consumer is public and has no secret. The route adds the secret when one is set, and otherwise lets Drupal decide.
+- The site's server sends the username and password to `druxt.baseUrl`, as `auth.credentials` does too. Use an `https` address there in production, unless the server and Drupal share a private network. Druxt also takes an `http` one, for local development and for such a network.
 - `password: false` turns the password sign-in off. With `proxy.api` on, the route stays for the authorization code grant and the refresh, and refuses the password grant with a 400.
 
 On Drupal, the password sign-in needs:
@@ -772,6 +773,11 @@ onMounted(() =>
     }),
 )
 </script>
+
+<template>
+  <p v-if="failed" role="alert">{{ failed }}</p>
+  <p v-else>Signing in…</p>
+</template>
 ```
 
 The `name` of the error `handleCallback()` rejects with says what failed:
@@ -1374,6 +1380,7 @@ useDruxtEditStore().addDestination(
 ```
 
 - A destination that answers no resource leaves the draft's edits in place, because Drupal does not hold them. The draft is then `staged`, and `saveAll()` skips it until it changes again. A draft edited while the destination took it is `idle`. The next batch sends it again.
+- A new entity's draft takes the id and the language of the entity Drupal answered, so an editor that opens the saved entity finds it. When another editor opened that entity before the answer, its draft stays, and takes the edits made in the first one since the save was sent. A field changed in both keeps the value in the draft that stays.
 - A discard while a write runs clears the edits and leaves the draft `saving` until that write ends, so a new entity is never sent twice. The draft is then clean.
 - `saveAll()` sends a new entity's draft only while an editor holds it. One that no editor holds when its turn comes is skipped, with `skipped: 'unheld'`.
 - A draft opened while `saveAll()` runs, such as one closed and opened again, is one the batch doesn't send. A key given to it answers `skipped: 'missing'`.
