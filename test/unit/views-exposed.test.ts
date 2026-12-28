@@ -25,6 +25,15 @@ describe('exposedFilters()', () => {
     ])
   })
 
+  // Drupal reads a grouped filter's choice under the group's identifier, and labels its control with the group's label.
+  it('gives a grouped filter its group\'s identifier and label', () => {
+    const grouped = (group_info: Record<string, string>) => view({
+      filters: { status: { id: 'status', exposed: true, is_grouped: true, expose: { identifier: 'status', label: 'Status' }, group_info } },
+    })
+    expect(exposedFilters(grouped({ identifier: 'published', label: 'Published' }), 'page_1')).toEqual([{ id: 'status', identifier: 'published', label: 'Published' }])
+    expect(exposedFilters(grouped({}), 'page_1')).toEqual([{ id: 'status', identifier: 'status', label: 'Status' }])
+  })
+
   it('reads the display\'s own filters where it overrides the default', () => {
     const config = view(
       { filters: { title: { id: 'title', exposed: true, expose: { identifier: 'title' } } } },
