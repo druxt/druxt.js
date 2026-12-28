@@ -7,7 +7,8 @@ import type { Component } from 'vue'
 import { useDruxtStore } from '@druxt/core/store'
 import { useDruxtViewsStore } from '../../packages/views/src/runtime/store'
 import DruxtViewComponent from '../../packages/views/src/runtime/components/DruxtView'
-import { drupal, index, json, viewConfig, viewConfigFields, viewResults, viewResultsFields } from '../unit/fake-drupal'
+import DruxtFieldComponent from '../../packages/entity/src/runtime/components/DruxtField'
+import { drupal, index, json, requested, viewConfig, viewConfigFields, viewResults, viewResultsFields } from '../unit/fake-drupal'
 import { nest, settle } from './helpers'
 
 enableAutoUnmount(afterEach)
@@ -50,6 +51,9 @@ const site = (config: unknown, results: unknown, prefix = '') => {
   vi.stubGlobal('fetch', fake.fetch)
   return fake
 }
+
+// The uuid of the view's configuration entity.
+const VIEW_UUID = 'c3b2c1a0-0000-4000-8000-000000000001'
 
 let warnings: string[]
 
@@ -132,6 +136,101 @@ describe('an entity row', () => {
     expect(warnings.filter((line) => line.includes('frontpage') && line.includes('configuration'))).toHaveLength(1)
   })
 
+  // Drupal answers a view read by its uuid with a 403 when the reader may not see it. 1.x read the results all the same.
+  it.each([
+    ['its uuid', 403, { uuid: VIEW_UUID }],
+    ['its uuid', 404, { uuid: VIEW_UUID }],
+    ['its name', 401, {}],
+  ])('renders its rows when Drupal refuses the configuration, read by %s, with a %s', async (_by, status, more) => {
+    const refuse = () => json({ errors: [{ status: String(status) }] }, status)
+    const fake = drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article']),
+      'GET /jsonapi/view/view': refuse,
+      [`GET /jsonapi/view/view/${VIEW_UUID}`]: refuse,
+      'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+    })
+    vi.stubGlobal('fetch', fake.fetch)
+    const seen: Record<string, unknown>[] = []
+    await mountSuspended(view({ DruxtEntity: recorder('DruxtEntity', seen) }), { props: { viewId: 'frontpage', displayId: 'page_1', ...more } })
+    await settle(() => expect(seen.length).toBe(2))
+    expect(seen[0]).toMatchObject({ mode: 'default' })
+    expect(warnings.filter((line) => line.includes('frontpage') && line.includes('configuration'))).toHaveLength(1)
+  })
+
+  it('reads the configuration as the anonymous visitor when Drupal refuses the signed-in visitor\'s read', async () => {
+    const fake = drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article']),
+      [`GET /jsonapi/view/view/${VIEW_UUID}`]: (call) => (call.headers.Authorization ? json({ errors: [{ status: '403' }] }, 403) : json(viewConfig())),
+      'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+    })
+    vi.stubGlobal('fetch', fake.fetch)
+    const auth = useNuxtApp().$druxt.auth!
+    auth.setTokens({ access_token: 'scoped-token', expires_in: 300 })
+    try {
+      const seen: Record<string, unknown>[] = []
+      await mountSuspended(view({ DruxtEntity: recorder('DruxtEntity', seen) }), { props: { viewId: 'frontpage', displayId: 'page_1', uuid: VIEW_UUID } })
+      await settle(() => expect(seen.length).toBe(2))
+      expect(seen[0]).toMatchObject({ mode: 'teaser' })
+    } finally {
+      auth.clearTokens()
+    }
+  })
+
+  it('keeps the configuration of the view it shows when a later read of it is refused', async () => {
+    let refused = false
+    const fake = drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article']),
+      'GET /jsonapi/view/view': () => (refused ? json({ errors: [{ status: '403' }] }, 403) : json({ data: [viewConfig().data] })),
+      'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+    })
+    vi.stubGlobal('fetch', fake.fetch)
+    const seen: Record<string, unknown>[] = []
+    const wrapper = await mountSuspended(view({ DruxtEntity: recorder('DruxtEntity', seen) }), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+    await settle(() => expect(seen.length).toBe(2))
+    refused = true
+    useNuxtApp().$druxt.clearCache()
+    await wrapper.setProps({ page: 1 })
+    await settle(() => expect(fake.calls.filter((call) => call.url.includes('/jsonapi/views/'))).toHaveLength(2))
+    await settle()
+    // The display's exposed filter, which only its configuration has.
+    expect(wrapper.find('form').exists()).toBe(true)
+  })
+
+  // Another view's fields, filters and view mode are not this one's.
+  describe('a view-id that changes to a view whose configuration', () => {
+    const change = async (second: () => Response) => {
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article']),
+        'GET /jsonapi/view/view': (call) => (call.url.includes('recent') ? second() : json({ data: [viewConfig().data] })),
+        'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+        // Rows of its own, so each renders a component of its own.
+        'GET /jsonapi/views/recent/page_1': () => json({ data: viewResults().data.map((row, at) => ({ ...row, id: `b0b0b0b0-0000-4000-8000-00000000000${at}` })) }),
+      })
+      vi.stubGlobal('fetch', fake.fetch)
+      const seen: Record<string, unknown>[] = []
+      const wrapper = await mountSuspended(view({ DruxtEntity: recorder('DruxtEntity', seen) }), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+      await settle(() => expect(seen.length).toBe(2))
+      seen.length = 0
+      await wrapper.setProps({ viewId: 'recent' })
+      await settle()
+      return { fake, seen, wrapper }
+    }
+
+    it('is refused renders its rows in the default view mode, with no control of the view before it', async () => {
+      const { seen, wrapper } = await change(() => json({ errors: [{ status: '403' }] }, 403))
+      expect(seen.map((one) => one.mode)).toEqual(['default', 'default'])
+      expect(wrapper.find('form').exists()).toBe(false)
+    })
+
+    it('cannot be read renders as on its first read, with nothing of the view before it', async () => {
+      const { fake, seen, wrapper } = await change(() => json({ errors: [{ status: '500' }] }, 500))
+      expect(seen).toEqual([])
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.find('span.DruxtEntity').exists()).toBe(false)
+      expect(fake.calls.filter((call) => call.url.includes('/jsonapi/views/recent'))).toHaveLength(0)
+    })
+  })
+
   it('renders in the default view mode when the row plugin names none', async () => {
     const config = viewConfig()
     // The fake's row names a view mode; this one names none.
@@ -177,6 +276,44 @@ describe('an entity row', () => {
     // The display exposes a filter, so its form renders, with a label. No row does.
     expect(wrapper.findAll('span').filter((span) => !span.element.closest('form'))).toEqual([])
     expect(resolutionWarnings()).toEqual([])
+  })
+})
+
+// 1.x passed what a wrapper wrote on a slot to what the slot rendered: `<slot name="results" class="card" />`.
+describe('the attributes on a wrapper\'s slot', () => {
+  const Wrapper = (name: string) => defineComponent({ setup: (_, { slots }) => () => h('section', slots[name]?.({ 'class': 'card', 'data-place': 'side' })) })
+  const mount = async (name: string, config: { data: { attributes: { display: { default: { display_options: object } } } } } = viewConfig(), components: Record<string, Component> = {}, results: unknown = viewResults()) => {
+    Object.assign(config.data.attributes.display.default.display_options, { sorts: { created: { id: 'created', exposed: true, expose: { label: 'Date' } } } })
+    site(config, { ...(results as object), links: { next: { href: 'https://drupal.test/next' } } })
+    const wrapper = await mountSuspended(view({ DruxtViewFrontpagePage1: Wrapper(name), ...components }), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+    await settle(() => expect(wrapper.find('section').element.children.length).toBeGreaterThan(0))
+    return wrapper
+  }
+
+  it.each([['filters', 'form'], ['sorts', 'ul'], ['pager', 'nav']])('are on the default control of the %s slot', async (name, element) => {
+    const control = (await mount(name)).find(element)
+    expect(control.classes()).toContain('card')
+    expect(control.attributes('data-place')).toBe('side')
+  })
+
+  it('are on each row of the results slot, beside the row\'s own props', async () => {
+    const seen: Record<string, unknown>[] = []
+    await mount('results', viewConfig(), { DruxtEntity: recorder('DruxtEntity', seen) })
+    expect(seen).toHaveLength(2)
+    expect(seen[0]).toMatchObject({ 'class': 'card', 'data-place': 'side', 'mode': 'teaser', 'uuid': 'a0a0a0a0-0000-4000-8000-000000000001' })
+  })
+
+  it('are on each field of a fields row', async () => {
+    const seen: Record<string, unknown>[] = []
+    await mount('results', viewConfigFields(), { DruxtField: recorder('DruxtField', seen) }, viewResultsFields())
+    expect(seen).toHaveLength(4)
+    expect(seen.every((one) => one.class === 'card')).toBe(true)
+    expect(seen[0]).toMatchObject({ field: 'title' })
+  })
+
+  it('are on every part of the default slot', async () => {
+    const wrapper = await mount('default', viewConfig(), { DruxtEntity: recorder('DruxtEntity', []) })
+    for (const element of ['form', 'ul', 'nav']) expect(wrapper.find(element).classes()).toContain('card')
   })
 })
 
@@ -236,6 +373,38 @@ describe('a fields row', () => {
     expect(fake.calls.filter((call) => call.url.includes('/node/article'))).toEqual([])
   })
 
+  // A view has the bundle handler as `type`. JSON:API has a node's bundle as a reference under a name of its own, as
+  // `type` is the resource's.
+  it('hands a bundle handler\'s DruxtField the name JSON:API gives the bundle, and renders the bundle\'s label', async () => {
+    const TYPE_UUID = 'd4d4d4d4-0000-4000-8000-000000000001'
+    const config = viewConfigFields()
+    Object.assign(config.data.attributes.display.default.display_options, { fields: { type: { id: 'type', field: 'type', type: 'entity_reference_label', settings: { link: false }, label: '' } } })
+    const results = viewResultsFields()
+    for (const row of results.data) Object.assign(row, { attributes: { ...row.attributes, langcode: 'en' }, relationships: { node_type: { data: { type: 'node_type--node_type', id: TYPE_UUID, meta: { drupal_internal__target_id: 'article' } } } } })
+    const fake = drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article', 'node_type--node_type']),
+      'GET /jsonapi/view/view': () => json({ data: [config.data] }),
+      'GET /jsonapi/views/frontpage/page_1': () => json(results),
+      [`GET /jsonapi/node_type/node_type/${TYPE_UUID}`]: () => json({ data: { type: 'node_type--node_type', id: TYPE_UUID, attributes: { langcode: 'en', name: 'Article', drupal_internal__type: 'article' } } }),
+    })
+    vi.stubGlobal('fetch', fake.fetch)
+    const { default: DruxtField } = await import('../../packages/entity/src/runtime/components/DruxtField')
+    const { default: DruxtEntity } = await import('../../packages/entity/src/runtime/components/DruxtEntity')
+    // The label's formatter renders the bundle through the registered DruxtEntity. The file's other tests have none.
+    const { components } = useNuxtApp().vueApp._context
+    components.DruxtEntity = DruxtEntity as Component
+    vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockRejectedValue(Object.assign(new Error('No Druxt schema'), { absent: true }))
+    try {
+      const wrapper = await mountSuspended(view({ DruxtField: DruxtField as Component }), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+      const fields = () => wrapper.findAllComponents({ name: 'DruxtField' })
+      await settle(() => expect(fields().map((one) => one.text())).toEqual(['Article', 'Article']))
+      expect(fields().map((one) => one.props('field'))).toEqual(['node_type', 'node_type'])
+      wrapper.unmount()
+    } finally {
+      delete components.DruxtEntity
+    }
+  })
+
   it('renders the raw field values, in the same order, when DruxtField is absent', async () => {
     site(viewConfigFields(), viewResultsFields())
 
@@ -245,6 +414,26 @@ describe('a fields row', () => {
     // The excluded `nid` contributes nothing, so neither 1 nor 2 appears.
     expect(wrapper.text()).toBe('First2026-01-01T00:00:00+00:00Second2026-02-02T00:00:00+00:00')
     expect(resolutionWarnings()).toEqual([])
+  })
+
+  // Each field reads its value from the Druxt store, where the view puts its rows.
+  it.each([
+    ['its results are flushed', () => useDruxtViewsStore().flushResults({ viewId: 'frontpage' })],
+    ['the Druxt cache is cleared', () => useDruxtStore().clearCache()],
+  ])('renders the new value of each field when the view reads again after %s', async (_when, flush) => {
+    const config = viewConfigFields()
+    config.data.attributes.display.default.display_options.fields.title.settings.link_to_entity = false
+    const results = viewResultsFields()
+    const row = { ...results.data[0]!, attributes: { ...results.data[0]!.attributes, langcode: 'en', title: 'Old' } }
+    const fake = site(config, { ...results, data: [row] })
+    vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockRejectedValue(Object.assign(new Error('No Druxt schema'), { absent: true }))
+    const wrapper = await mountSuspended(view({ DruxtField: DruxtFieldComponent as Component }), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+    await settle(() => expect(wrapper.text()).toContain('Old'))
+    row.attributes.title = 'New'
+    flush()
+    await settle(() => expect(wrapper.text()).toContain('New'))
+    expect(wrapper.text()).not.toContain('Old')
+    expect(requested(fake.calls).filter((call) => !call.endsWith('/jsonapi') && !call.includes('/jsonapi/view'))).toEqual([])
   })
 })
 

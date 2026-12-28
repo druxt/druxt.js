@@ -1,4 +1,4 @@
-// cspell:ignore principaux Crème brûlée Tarte Tatin BRULEE princ tatin (French menu titles, for the accent-insensitive search)
+// cspell:ignore principaux Crème brûlée Tarte Tatin BRULEE princ tatin strasse Straße straße Hauptstraße STRASSE cœur coeur (French and German menu titles, for the accent-insensitive search)
 import { describe, expect, it } from 'vitest'
 import { buildTree } from '../../packages/menu/src/runtime/tree/tree'
 import { markTrail } from '../../packages/menu/src/runtime/tree/trail'
@@ -46,6 +46,18 @@ describe('findLinks()', () => {
     expect(found('Cre\u0300me', 'fr')).toEqual(['desserts', 'tarts'])
     const decomposed = flatten(buildTree([link('x', 'Cre\u0300me', '/x')]))
     expect(findLinks(decomposed, 'Crème', 'fr').map((entry) => entry.id)).toEqual(['x'])
+  })
+
+  // `ß` equals `ss`, and `œ` equals `oe`, when the accents are ignored.
+  it.each([
+    ['Straße', 'strasse', 'de'],
+    ['Strasse', 'straße', 'de'],
+    ['Hauptstraße 5', 'STRASSE 5', 'de'],
+    ['Mon cœur', 'coeur', 'fr'],
+  ])('finds %s by %s, a match of another length', (title, term, langcode) => {
+    const one = flatten(buildTree([link('x', title, '/x')]))
+    expect(findLinks(one, term, langcode)).toHaveLength(1)
+    expect(findLinks(one, `${term}x`, langcode)).toHaveLength(0)
   })
 
   it('finds a link by the title of a link above it', () => {

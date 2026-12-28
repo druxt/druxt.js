@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, provide, ref, toRaw, useId, useModel, watch } from 'vue'
+import { computed, defineComponent, h, provide, ref, shallowRef, toRaw, useId, useModel, watch } from 'vue'
 import type { PropType } from 'vue'
 import { onNuxtReady, useNuxtApp, useRoute } from '#imports'
 import { druxtModuleEmits, druxtModuleProps, useDruxtClasses, useDruxtDevtools, useDruxtModule, useDruxtPageLangcode } from '@druxt/core/runtime'
@@ -223,6 +223,9 @@ export default defineComponent({
       return entity?.type && entity.id ? `${prefix.value ? `/${prefix.value}` : ''}/${entity.type}/${entity.id}` : undefined
     })
 
+    // The module context, once a hook has it. With it, a trail change after a navigation reaches the model.
+    const module = shallowRef<DruxtModuleContext>()
+
     // The items the parent gave through `v-model` render in place of the menu's. Their data is this instance's own.
     // So the key carries the instance id, and two instances given different items never share an entry.
     let fetched: unknown
@@ -235,11 +238,28 @@ export default defineComponent({
       }
     })
 
+    if (import.meta.client) {
+      // The items the menu's wrapper wrote to the model render in place of the menu's too, as on 1.x. A bound parent
+      // gets them first, and gives them back through the watcher above.
+      watch(() => module.value?.model.value, (value) => {
+        if (!value || toRaw(value) === toRaw(fetched) || toRaw(value) === toRaw(props.modelValue)) return
+        owned.value = true
+        given.value++
+      })
+      // Another menu or language replaces the items a wrapper wrote, unless the parent gives items. The watcher is
+      // synchronous, so the read that follows the change finds them gone.
+      watch([() => props.name, lang], () => {
+        if (!owned.value || props.modelValue) return
+        owned.value = false
+        fetched = module.value?.model.value
+      }, { flush: 'sync' })
+    }
+
     const mark = (links: DruxtMenuLink[]) => markTrail(links, { path: route.path, systemPath: systemPath.value, prefix: prefix.value })
 
-    /** The given items. Their trail is marked from the route, unless the parent marked one itself. */
+    /** The given items, from the parent or a wrapper. Their trail is marked from the route, unless they have one marked. */
     const givenTree = computed<DruxtMenuLink[]>(() => {
-      const value = (props.modelValue as DruxtMenuLink[] | undefined) || []
+      const value = ((module.value?.model.value ?? props.modelValue) as DruxtMenuLink[] | undefined) || []
       return trailIds(value).length ? value : mark(value)
     })
 
@@ -287,10 +307,7 @@ export default defineComponent({
     }
     provide(DRUXT_MENU, context)
 
-    // The module context, once a hook has it. With it, a trail change after a navigation reaches the model.
-    let module: DruxtModuleContext | undefined
-
-    /** Sets the menu's own items on the model, unless the parent gave its own. */
+    /** Sets the menu's own items on the model, unless others were given. */
     const publish = (ctx: DruxtModuleContext) => {
       if (owned.value) return
       if (ctx.model.value && toRaw(ctx.model.value) !== toRaw(fetched)) return
@@ -298,7 +315,7 @@ export default defineComponent({
       ctx.model.value = tree.value
     }
     // The watcher stops with the instance, as any watcher made in setup does.
-    watch(tree, () => { if (module) publish(module) })
+    watch(tree, () => { if (module.value) publish(module.value) })
 
     // In development, puts a note on the instance when no source is readable, or when a source failed to answer.
     const noteSource = (ctx: DruxtModuleContext, setting: DruxtMenuSource) => {
@@ -318,7 +335,7 @@ export default defineComponent({
     // read again.
     if (import.meta.client) {
       watch(() => !!key.value && !stored.value, (missing) => {
-        if (missing && module && !owned.value) void module.refresh()
+        if (missing && !owned.value) void module.value?.refresh()
       })
     }
 
@@ -376,13 +393,15 @@ export default defineComponent({
       /**
        * Reads the whole menu through the menu store, under the URL's language.
        *
-       * It reads nothing when a `v-model` value gives the items.
+       * It reads nothing when a `v-model` value gives the items. The menu or the language may change during the read.
+       * The answer is then in the store, and the page keeps the items of the newer read.
        *
        * @param ctx - The module context: the language, the client and the model.
        * @param settings - The settings this read names: the source and the query.
+       * @param run - Tells whether this read is still the current one.
        */
-      async fetchData(ctx, settings) {
-        module = ctx
+      async fetchData(ctx, settings, run) {
+        module.value = ctx
         if (owned.value) return
         const prefix = ctx.lang.value || ''
         read = { source: (settings.source as DruxtMenuSource | undefined) || 'auto', query: (settings.query as DruxtMenuQuerySettings | undefined) || {} }
@@ -391,7 +410,7 @@ export default defineComponent({
 
         // A flush landed during every attempt, so there is nothing to build. A menu unmounted during the read emits
         // nothing, because Vue drops an unmounted instance's events.
-        if (!links) return
+        if (!links || !run.current()) return
 
         const stored = store.keyFor(menu)
         key.value = stored ? JSON.stringify([prefix, stored]) : undefined
@@ -417,10 +436,11 @@ export default defineComponent({
        * </template>
        */
       slots: () => ({
-        default: () => {
+        // What a wrapper writes on the slot, such as a class, goes to each of the items, as on 1.x.
+        default: (attrs?: Record<string, unknown>) => {
           if (!items.value.length) return []
           const names = classes({ element: 'items', menu: props.name })
-          return [element(props.parentWrapperComponent, { class: names }, items.value.map((item) => h(DruxtMenuItem, { key: item.id, item })))]
+          return [element(props.parentWrapperComponent, { class: names }, items.value.map((item) => h(DruxtMenuItem, { ...attrs, key: item.id, item })))]
         },
       }),
 
@@ -462,7 +482,7 @@ export default defineComponent({
        * and the menu is read again. Another prerendered page's shared entry gives no copy.
        */
       restore(ctx) {
-        module = ctx
+        module.value = ctx
         if (!owned.value && key.value && !stored.value) {
           if (!copy.value) return false
           const [prefix, menu] = JSON.parse(key.value) as [string, string]

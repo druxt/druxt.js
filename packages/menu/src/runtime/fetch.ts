@@ -112,37 +112,45 @@ export const menuQuery = (source: DruxtMenuSourceName, name: string, query: Drux
 export const menuKey = (name: string, source: DruxtMenuSourceName | undefined, query?: DruxtMenuQuerySettings): string =>
   JSON.stringify([name, source ?? null, source ? menuQuery(source, name, query) : ''])
 
+// How many times each client's source was forgotten, as at a login or a logout.
+const forgets = new WeakMap<DruxtClient, number>()
+// Where a client stands: its cache generation, and how many times its source was forgotten.
+const standing = (client: DruxtClient): string => `${client.cacheGeneration || 0}:${forgets.get(client) || 0}`
+
 // What detection read, by client and URL. The read that follows takes it once, and does not ask again. It is kept
-// with the client's cache generation, so nothing read before a clear is handed on after it.
-const probed = new WeakMap<DruxtClient, Map<string, { generation: number, data: unknown }>>()
-const keepProbe = (client: DruxtClient, url: string, data: unknown): void => {
+// with where the client stood when it was asked for. So nothing asked for before a clear, a login or a logout is
+// handed on after it.
+const probed = new WeakMap<DruxtClient, Map<string, { asked: string, data: unknown }>>()
+const keepProbe = (client: DruxtClient, url: string, data: unknown, asked: string): void => {
+  if (asked !== standing(client)) return
   if (!probed.has(client)) probed.set(client, new Map())
-  probed.get(client)!.set(url, { generation: client.cacheGeneration || 0, data })
+  probed.get(client)!.set(url, { asked, data })
 }
 const takeProbe = (client: DruxtClient, url: string): { data: unknown } | undefined => {
   const held = probed.get(client)?.get(url)
   if (!held) return undefined
   probed.get(client)!.delete(url)
-  return held.generation === (client.cacheGeneration || 0) ? { data: held.data } : undefined
+  return held.asked === standing(client) ? { data: held.data } : undefined
 }
 
 // Whether a source answers for a menu. A refusal answers false. Any other failure, such as a 5xx, a timeout or no
 // response, is thrown. Development reports it first as DRUXT_E09002, naming the source and the status.
 const answers = async (client: DruxtClient, source: DruxtMenuSourceName, prefix: string, name: string): Promise<boolean> => {
   const menu = encodeURIComponent(name)
+  const asked = standing(client)
   try {
     if (source === 'linkset') {
       const url = under(client.urlPrefix(prefix), `/system/menu/${menu}/linkset`)
       const { data } = await client.get<{ linkset?: unknown }>(url, MENU_AREA)
       const answered = Array.isArray(data?.linkset)
-      if (answered) keepProbe(client, url, data)
+      if (answered) keepProbe(client, url, data, asked)
       return answered
     }
     if (source === 'jsonapi_menu_items') {
       const url = client.buildQueryUrl(under(client.urlPrefix(prefix), `${client.options.endpoint}/menu_items/${menu}`), '')
       const { data } = await client.get<{ data?: unknown }>(url, MENU_AREA)
       const answered = Array.isArray(data?.data)
-      if (answered) keepProbe(client, url, data)
+      if (answered) keepProbe(client, url, data, asked)
       return answered
     }
     const collection = await client.getCollection(MENU_LINK_CONTENT, `filter[menu_name]=${menu}&page[limit]=1`, prefix, MENU_AREA)
@@ -185,6 +193,8 @@ const signedIn = new WeakMap<DruxtClient, Held>()
 /**
  * Lets go of the source held for a client's backend, and of its signed-in detection. The next read then detects again.
  *
+ * What the detection read is let go too, and so is what a detection still in flight reads.
+ *
  * The browser calls it at a login or a logout.
  *
  * @param client - The Druxt client.
@@ -192,6 +202,8 @@ const signedIn = new WeakMap<DruxtClient, Held>()
 export const forgetSource = (client: DruxtClient): void => {
   held.delete(client.indexKey)
   signedIn.delete(client)
+  probed.delete(client)
+  forgets.set(client, (forgets.get(client) || 0) + 1)
 }
 
 /**
@@ -206,8 +218,9 @@ export const forgetSource = (client: DruxtClient): void => {
  *
  * The answer is held for each backend, for the process, until a cache clear.
  *
- * A client that sends credentials reuses that answer when the process holds one. Otherwise it detects once for
- * itself, because a signed-in visitor may read what others cannot. Its answer is never held for others.
+ * A client that sends credentials reuses the source the process holds. When it holds none, or holds that no source
+ * is readable, the client detects once for itself, because a signed-in visitor may read what others cannot. Its
+ * answer is never held for others.
  *
  * @param client - The Druxt client.
  * @param setting - `druxt.menu.source`.
@@ -226,9 +239,15 @@ export const resolveSource = async (client: DruxtClient, setting: DruxtMenuSourc
   const key = client.indexKey
   const generation = httpCacheGeneration()
   const entry = held.get(key)
-  if (entry && entry.generation === generation) return entry.source
+  const current = entry && entry.generation === generation ? entry : undefined
+
+  if (current && !credentialed(client)) return current.source
 
   if (credentialed(client)) {
+    // A source that answers everyone answers this visitor. None held, or a detection that failed, says nothing of what
+    // this visitor may read.
+    const shared = await current?.source.catch(() => undefined)
+    if (shared) return shared
     const own = signedIn.get(client)
     if (own && own.generation === generation) return own.source
     const detection: Held = { generation, source: detect(client, prefix, name) }
@@ -348,12 +367,13 @@ export const readMenu = async (client: DruxtClient, options: DruxtMenuReadOption
       lifetimes.set(result, credentialed(client) || !documents.length ? 0 : Math.min(...documents.map(lifetime)))
       return result
     }, (error: unknown) => {
-      // A refused read gives no links, and is kept nowhere.
-      if (refused(error)) return [] as DruxtMenuLink[]
-      throw error
+      // A refused read gives no links, and is kept nowhere. The next one asks Drupal again.
+      if (!refused(error)) throw error
+      drop()
+      return [] as DruxtMenuLink[]
     })
-    cache.reads.set(key, request)
     const drop = () => { if (cache.reads.get(key) === request) cache.reads.delete(key) }
+    cache.reads.set(key, request)
     // A failed read is dropped, so the next one tries again. In a browser, every read is dropped once it settles.
     request.then(() => { if (!runtime.isServer()) drop() }, drop)
     return request

@@ -1,17 +1,17 @@
-import { getCurrentInstance, h, ref, toRaw, useId, useModel, watch } from 'vue'
+import { getCurrentInstance, h, onMounted, ref, toRaw, useId, useModel, watch } from 'vue'
 import type { Router } from 'vue-router'
-import { useNuxtApp, useRoute, useRouter } from '#imports'
+import { onNuxtReady, useNuxtApp, useRoute, useRouter } from '#imports'
 import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleRun } from '@druxt/core/runtime'
 import type { DruxtModuleSettings } from '@druxt/core/types'
 import { isMapKey, ownValue } from '@druxt/core/routes'
-import { useDruxtSettings } from '@druxt/core/settings'
+import { useDruxtSettings, useDruxtStaticBuild } from '@druxt/core/settings'
 import DruxtViewFilters from './components/DruxtViewFilters'
 import DruxtViewPager from './components/DruxtViewPager'
 import DruxtViewSorts from './components/DruxtViewSorts'
 import { displayOption } from './display'
 import { exposedFilterKeys, exposedFilters, exposedSorts, pagerLabels } from './exposed'
 import { renderRows } from './rows'
-import { REJECTS, useDruxtViewsStore, viewsFlush } from './store'
+import { REJECTS, readHere, useDruxtViewsStore, viewsFlush } from './store'
 import { viewRouteGuess, viewRouteQuery, viewRouteState } from './page-state'
 import type { DruxtViewRouteKeys } from './page-state'
 import { viewQuery } from './query'
@@ -88,6 +88,9 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
   const view = ref<DruxtViewConfig | undefined>()
   // The uuid of the view's configuration entity, which a wrapper can be named for.
   const uuid = ref<string | undefined>()
+  // The view that configuration is of. A `view-id` that changes asks for another view's.
+  let configured: string | undefined
+  const asksFor = (): string => JSON.stringify([props.viewId, props.uuid])
   const results = ref<DruxtViewResults | undefined>()
 
   // The view's own named models. A page can own and sync them without wiring props and events. Only `modelValue`
@@ -134,11 +137,17 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
 
   const displayId = (): string => props.displayId || 'default'
 
+  // The status of Drupal's answer to a read that failed, or undefined when there was no answer.
+  const statusOf = (error: unknown): number | undefined => (error as { response?: { status?: number } } | undefined)?.response?.status
+
   // The module's context, from the last read or the last restore. A flush reads again through it.
   let context: DruxtModuleContext | undefined
 
   // The key the rows on screen are stored under.
   const shownKey = ref<string | undefined>()
+
+  // The language the rows on screen were read in. The page's can have moved on, while the read for it is out.
+  let shownLang: string | undefined
 
   // Whether every view's results were emptied since the rows on screen were read, as when the visitor changes.
   let cleared = false
@@ -155,7 +164,10 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       if (!stored || owned.value || toRaw(stored) === toRaw(results.value)) return
       results.value = stored
       fetched = stored
-      if (context) context.model.value = stored
+      if (context) {
+        context.model.value = stored
+        seed(context, stored, shownLang)
+      }
     })
     // Each flush is heard as it is made, so none of several in one tick is missed. The view then reads once for all.
     const flushed = ref(0)
@@ -165,6 +177,21 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       flushed.value++
     }, { flush: 'sync' })
     watch(flushed, () => { if (!owned.value) void context?.refresh() })
+  }
+
+  // Whether the view's settings can read past the store. `query.bypassCache` says so, or is a function to ask. It is
+  // sent in the payload too.
+  const bypasses = ref<boolean | undefined>()
+  let bypassSetting: boolean | undefined
+  // Whether the rows on screen came with the page, and not from a read in this browser.
+  let restored = false
+  // A generated page has the results the build read. On a site beside a live Drupal, a view that reads past the store
+  // reads them again once the page has hydrated, as on 1.x. Any other static site has no Drupal at run time.
+  if (import.meta.client && useDruxtStaticBuild().hybrid) {
+    onMounted(() => onNuxtReady(() => {
+      const shown = toRaw(results.value)
+      if (restored && bypasses.value && !owned.value && !(shown && readHere(shown)) && !instance?.isUnmounted) void context?.refresh()
+    }))
   }
 
   /**
@@ -219,14 +246,14 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
   const router = useRouter()
   const passed = Object.keys(instance?.vnode.props || {})
   const bound = ['filters', 'sort', 'page'].some((name) => passed.includes(name) || passed.includes(`onUpdate:${name}`))
-  // The settings as the last read resolved them: `druxt.views`, the wrapper's, then the `settings` prop.
-  let resolved: DruxtModuleSettings | undefined
+  // The `route` setting as the last read resolved it: from `druxt.views`, the wrapper's, then the `settings` prop. It
+  // is sent in the payload, because a hydrating view resolves no settings.
+  const routeSetting = ref<boolean | undefined>()
   const writesRoute = (): boolean => {
     if (bound) return false
     const own = (props.settings as { route?: unknown } | undefined)?.route
     if (own !== undefined) return own !== false
-    const setting = (resolved as { route?: unknown } | undefined)?.route
-    if (setting !== undefined) return setting !== false
+    if (routeSetting.value !== undefined) return routeSetting.value
     return (druxtSettings.views as { route?: unknown } | undefined)?.route !== false
   }
   const routeKeys = (): DruxtViewRouteKeys | undefined => {
@@ -259,14 +286,18 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
    * rewritten with the fields the row carries.
    *
    * A row with no self link is not seeded. A fetch is slower than a store read, and wrong data is worse than both.
+   *
+   * @param ctx - The module context, for the core store.
+   * @param results - The results.
+   * @param lang - The language they were read in.
    */
-  const seed = (ctx: DruxtModuleContext, { resources, included }: DruxtViewResults): void => {
+  const seed = (ctx: DruxtModuleContext, { resources, included }: DruxtViewResults, lang = ctx.lang.value): void => {
     for (const data of [...resources, ...(included || [])]) {
       const self = decodeURI(data.links?.self?.href || '').split('?')[0]
       if (!self) continue
       const carries = [...Object.keys(data.attributes || {}), ...Object.keys(data.relationships || {})]
       ctx.store.addResource({
-        prefix: ctx.lang.value,
+        prefix: lang,
         resource: { data, links: { self: { href: `${self}?fields[${data.type}]=${carries.join(',')}` } } },
       })
     }
@@ -379,6 +410,9 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
      * Drupal then answers with no entity. The configuration is then read again as the anonymous visitor, so a
      * signed-in visitor's view renders as an anonymous one's does.
      *
+     * Drupal refuses some of those reads in place of an empty answer, as it does a view asked for by its uuid. A
+     * refusal is an answer with no entity too, so the results are still read.
+     *
      * @param ctx - The module context: the language and the client.
      * @param run - This run of the module, which tells whether a newer one has started.
      */
@@ -396,17 +430,27 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         const { data } = await ctx.client.get<{ data?: ViewEntity | ViewEntity[] }>(url, { auth: false })
         return Array.isArray(data?.data) ? data.data[0] : data?.data
       }
+      const asked = asksFor()
       let entity: ViewEntity
+      let failed: unknown
       try {
         entity = await read()
-        if (!entity && ctx.client.auth?.loggedIn) entity = await readAnonymously().catch(() => undefined)
       } catch (error) {
-        // A view on screen keeps the config it has when Drupal cannot be asked again, as on a static site.
-        if (!view.value) throw error
-        return
+        failed = error
       }
+      const refused = [401, 403, 404].includes(statusOf(failed) || 0)
+      if (!entity && (!failed || refused) && ctx.client.auth?.loggedIn) entity = await readAnonymously().catch(() => undefined)
       // A newer read has started, as for another view. Its configuration is this view's, whichever answers last.
       if (!run.current()) return
+      // A view on screen keeps the config it has when Drupal cannot be asked again, as on a static site.
+      if (failed && !entity && view.value && configured === asked) return
+      if (failed && !entity && !refused) {
+        // The configuration of the view before this one is not this one's.
+        view.value = undefined
+        uuid.value = undefined
+        throw failed
+      }
+      configured = asked
       // Without its configuration the view still reads its results, as 1.x did, and its rows render in the default
       // view mode. Development says why.
       if (!entity && import.meta.dev) console.warn(`[druxt] DruxtView could not read the configuration of the ${props.viewId || props.uuid} view, so its rows render in the default view mode and its exposed controls are left out. Drupal answered with no view, as it does to a role that may not read the view's configuration: grant the anonymous role, or the role the reader has, access to it.`)
@@ -437,6 +481,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       const merged = [wrapperSettings, props.settings].reduce(mergeSettings, { ...(druxtSettings.views as Record<string, unknown> | undefined) })
       // A `bypassCache` function is called with the Nuxt app, as entity's is. 1.x called it with the component.
       const bypassCache = (merged.query as { bypassCache?: unknown } | undefined)?.bypassCache
+      bypassSetting = bypassCache === true || typeof bypassCache === 'function' || undefined
       return typeof bypassCache === 'function' ? { ...merged, query: { ...(merged.query as object), bypassCache: !!bypassCache(nuxtApp) } } : merged
     },
 
@@ -451,7 +496,10 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       context = ctx
       // The configuration read was overtaken, so the view has none to open with. The newer read asks for the results.
       if (!run.current()) return
-      resolved = settings
+      bypasses.value = bypassSetting
+      restored = false
+      const setting = (settings as { route?: unknown } | undefined)?.route
+      routeSetting.value = setting === undefined ? undefined : setting !== false
       // The view opens at what the URL holds, before its first results are asked for.
       open()
       const asking = JSON.stringify([filters.value ?? {}, sort.value ?? ''])
@@ -517,6 +565,18 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       }
       for (const type of types) query[`fields[${type}]`] = ['uuid', ...(Array.isArray(limits.fields) ? limits.fields as string[] : [])].join(',')
 
+      // Renders the view with no rows, as 1.x did when Drupal gave it none to show.
+      const showNone = (why: string): void => {
+        if (import.meta.dev) console.warn(`[druxt] DruxtView could not read ${props.viewId}/${displayId()}${why}, so it renders no rows.`)
+        const none: DruxtViewResults = { resources: [] }
+        shownPage = asked
+        shownKey.value = undefined
+        cleared = false
+        results.value = none
+        fetched = none
+        ctx.model.value = none
+      }
+
       let read: Awaited<ReturnType<typeof store.getResults>>
       try {
         read = await store.getResults({
@@ -540,16 +600,9 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         //
         // A view with nothing on screen yet has no rows to keep. Either way it renders as a view with no rows, as on
         // 1.x, where its wrapper got no results. It reads again at the next flush, as a sign-in makes.
-        const status = (error as { response?: { status?: number } }).response?.status
+        const status = statusOf(error)
         if (status === 401 || status === 403 || !fetched || cleared) {
-          if (import.meta.dev) console.warn(`[druxt] DruxtView could not read ${props.viewId}/${displayId()}${status ? ` (${status})` : ''}, so it renders no rows.`)
-          const none: DruxtViewResults = { resources: [] }
-          shownPage = asked
-          shownKey.value = undefined
-          cleared = false
-          results.value = none
-          fetched = none
-          ctx.model.value = none
+          showNone(status ? ` (${status})` : '')
           return
         }
         // Another page of a view that is on screen could not be read, as on a static build that generated only the
@@ -561,14 +614,20 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         page.value = shownPage
         return
       }
-      if (!read) return
       // A newer read has started, as for a second filter change. Its rows are the view's, whichever answer arrives
       // last, so this one's are set on nothing: not the rows, not the model, not the page they are for.
       if (!run.current()) return
+      // Drupal, or something in front of it, answered with no data. That is a view with no rows, as on 1.x: rows on
+      // screen may be from before a clear, and another visitor's.
+      if (!read) {
+        showNone(' (its answer has no data)')
+        return
+      }
       shownPage = asked
       resetFrom = undefined
       if (firstPage) page.value = 0
       shownKey.value = resultsKey(props.viewId, displayId(), ctx.lang.value || '', query)
+      shownLang = ctx.lang.value
       hold()
 
       results.value = read
@@ -641,12 +700,14 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
      * </template>
      */
     slots: (ctx: DruxtModuleContext) => {
+      // What a wrapper writes on a slot, such as a class, goes to what the slot renders, as on 1.x.
+      type SlotAttrs = Record<string, unknown>
       // A display with no rows shows the custom text of its empty area in their place, as Drupal does and 1.x did.
       // A text area with a text format is Drupal's to process, and is not rendered.
       const emptyText = () => Object.entries(displayOption<Record<string, { plugin_id?: string, content?: unknown }>>(view.value, displayId(), 'empty') || {})
         .filter(([, area]) => area?.plugin_id === 'text_custom' && typeof area.content === 'string')
         .map(([key, area]) => h('div', { key, innerHTML: area.content }))
-      const rows = () => results.value && !results.value.resources?.length
+      const rows = (attrs?: SlotAttrs) => results.value && !results.value.resources?.length
         ? emptyText()
         : renderRows({
             instance,
@@ -654,35 +715,36 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
             displayId: displayId(),
             resources: results.value?.resources || [],
             langcode: ctx.lang.value,
+            attrs,
           })
       // The default controls of the display's exposed state. Each writes its model, which reads the results again
       // and tells a parent that binds it. A new filter or sort goes back to the first page, as Drupal's own form does.
-      const filterControls = () => {
+      const filterControls = (attrs?: SlotAttrs) => {
         const exposed = exposedFilters(view.value, displayId())
         return exposed.length
-          ? h(DruxtViewFilters, { 'filters': exposed, 'modelValue': filters.value, 'onUpdate:modelValue': (value: typeof filters.value) => { page.value = 0; filters.value = value } })
+          ? h(DruxtViewFilters, { ...attrs, 'filters': exposed, 'modelValue': filters.value, 'onUpdate:modelValue': (value: typeof filters.value) => { page.value = 0; filters.value = value } })
           : undefined
       }
-      const sortControls = () => {
+      const sortControls = (attrs?: SlotAttrs) => {
         const exposed = exposedSorts(view.value, displayId())
         // The label the display's exposed form gives its sorts, which 1.x rendered. Without one the list has its own.
         const label = displayOption<{ options?: { exposed_sorts_label?: string } }>(view.value, displayId(), 'exposed_form')?.options?.exposed_sorts_label
         return exposed.length
-          ? h(DruxtViewSorts, { 'sorts': exposed, 'modelValue': sort.value, ...(label ? { label } : {}), 'onUpdate:modelValue': (value: string) => { pushes = true; page.value = 0; sort.value = value } })
+          ? h(DruxtViewSorts, { ...attrs, 'sorts': exposed, 'modelValue': sort.value, ...(label ? { label } : {}), 'onUpdate:modelValue': (value: string) => { pushes = true; page.value = 0; sort.value = value } })
           : undefined
       }
-      const pagerControls = () => {
+      const pagerControls = (attrs?: SlotAttrs) => {
         const type = pager()?.type
         if (!type || type === 'none' || type === 'some') return undefined
         // A view that keeps its state in the URL links its pager to its own pages there.
         // The server renders the links too, so the browser hydrates the markup it was sent.
         const links = props.pageUrl || (opened && writesRoute() ? (to: number) => pageUrl(to) || '' : undefined)
-        return h(DruxtViewPager, { 'modelValue': page.value || 0, 'hasNext': !!results.value?.links?.next, 'labels': pagerLabels(view.value, displayId()), 'pageUrl': links, 'onUpdate:modelValue': (value: number) => { pushes = true; page.value = value } })
+        return h(DruxtViewPager, { ...attrs, 'modelValue': page.value || 0, 'hasNext': !!results.value?.links?.next, 'labels': pagerLabels(view.value, displayId()), 'pageUrl': links, 'onUpdate:modelValue': (value: number) => { pushes = true; page.value = value } })
       }
       // `results` is 1.x's name for the rows slot. A 1.x wrapper renders it as `<slot name="results" />`. The default
       // slot is the whole view: the controls around the rows. `filters`, `sorts` and `pager` are 1.x's names too.
       return {
-        default: () => [filterControls(), sortControls(), rows(), pagerControls()],
+        default: (attrs?: SlotAttrs) => [filterControls(attrs), sortControls(attrs), rows(attrs), pagerControls(attrs)],
         results: rows,
         filters: filterControls,
         sorts: sortControls,
@@ -707,11 +769,13 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
     },
 
     /** The state sent in the payload, so the browser renders what the server did. */
-    state: { view, uuid, results, shownKey },
+    state: { view, uuid, results, shownKey, routeSetting, bypasses },
 
     /** Sets the restored results on the model, unless the parent gave their own. */
     restore(ctx: DruxtModuleContext) {
       context = ctx
+      configured = asksFor()
+      restored = true
       // A hydrating view opens at what the URL holds too, as the server's render did.
       open()
       // The restored rows are those of the state the view has now, which the server asked for. A view that has read
@@ -723,8 +787,14 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       }
       if (owned.value) givenFor ??= inputsNow(ctx)
       // The payload has a copy of the rows, and the store has the rows themselves, or newer ones another view has read
-      // since. The view shows the store's, as on 1.x, and follows them from there.
-      if (shownKey.value) results.value = store.results[shownKey.value] || results.value
+      // since. The view shows the store's, as on 1.x, and follows them from there. Newer rows go to the core store too.
+      const stored = shownKey.value ? store.results[shownKey.value] : undefined
+      shownLang = ctx.lang.value
+      if (stored) {
+        const newer = !!results.value && JSON.stringify(stored) !== JSON.stringify(results.value)
+        results.value = stored
+        if (newer) seed(ctx, stored)
+      }
       hold()
       const own = !ctx.model.value || toRaw(ctx.model.value) === toRaw(fetched)
       fetched = results.value

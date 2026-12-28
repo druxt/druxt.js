@@ -813,6 +813,27 @@ describe('useDruxtStore() rebuilding includes from stored resources', () => {
     expect((page.included || []).map(({ type, id }) => `${type}:${id}`).sort()).toEqual(['media--image:m1', 'paragraph--image:i1', 'paragraph--text:t1'])
   })
 
+  it('asks for a flushed related resource under the language prefix', async () => {
+    const page = { type: 'node--page', id: 'p1', attributes: { title: 'Acerca' }, relationships: { uid: { data: { type: 'user--user', id: 'u1' } } } }
+    const user = { type: 'user--user', id: 'u1', attributes: { name: 'editor' } }
+    const { fetch, calls } = drupal({
+      'GET /es/jsonapi': index('/es', ['node--page', 'user--user']),
+      'GET /es/jsonapi/node/page/p1': individual(page as never, [user] as never),
+      'GET /es/jsonapi/user/user/u1': individual(user as never),
+    })
+    const pinia = createPinia()
+    pinia.use(() => ({ $druxt: markRaw(new DruxtClient(BASE_URL, { fetch })) }))
+    createApp({}).use(pinia)
+    setActivePinia(pinia)
+    const store = useDruxtStore()
+    const read = { type: 'node--page', id: 'p1', prefix: 'es', query: { include: 'uid' } }
+    await store.getResource(read)
+    store.flushResource({ type: 'user--user', id: 'u1', prefix: 'es' })
+    const before = calls.length
+    expect((await store.getResource(read)).included?.map((item) => item.id)).toEqual(['u1'])
+    expect(requested(calls.slice(before)).map((line) => line.split('?')[0])).toEqual(['GET /es/jsonapi/user/user/u1'])
+  })
+
   it('rebuilds the relationships along a nested include path', async () => {
     const { client, store } = seeded()
     const read = vi.spyOn(client, 'getResource').mockRejectedValue(new Error('Drupal answers 400'))
