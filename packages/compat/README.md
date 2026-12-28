@@ -184,6 +184,7 @@ druxt-auth 0.x signed a site in through nuxt/auth. On 2.x the sign-in is in `@dr
 - `loginWith()` rejects for a strategy of the site's own, which 2.x does not have.
 - A site that has its own `$auth` keeps it.
 - A page's `middleware: 'auth'` runs core's `druxt-auth` guard. A site that has its own `auth` middleware keeps it.
+- nuxt/auth's `router: { middleware: ['auth'] }` has a setting in place of a shim: `druxt.auth.guard: true` keeps every page behind sign-in. The build warns while `router.middleware` still has `auth`. A page's `auth: false` or `auth: 'guest'` moves into `definePageMeta()`.
 
 Without compat, Nuxt fails a route whose page names `auth` with `Unknown route middleware: 'auth'`. The page is not rendered, so it does not go unguarded.
 

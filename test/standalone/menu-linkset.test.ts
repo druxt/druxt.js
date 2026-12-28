@@ -23,7 +23,8 @@ describe.skipIf(!hasDrush)('@druxt/menu with the linkset endpoint on', async () 
     drush(['cache:rebuild'])
   })
   afterAll(() => {
-    drush(['config:set', 'system.feature_flags', 'linkset_endpoint', before || 'false', '-y'])
+    // Drush passes the text on, and Drupal reads the text `false` as true. `0` is off.
+    drush(['config:set', 'system.feature_flags', 'linkset_endpoint', before === 'true' ? '1' : '0', '-y'])
     drush(['cache:rebuild'])
   })
   await setup({ rootDir: fileURLToPath(new URL('./fixtures/menu', import.meta.url)), build: true, server: true, setupTimeout: 300_000 })

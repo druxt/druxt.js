@@ -946,7 +946,7 @@
       "to": [
         {
           "file": "test/unit/schema-service.test.ts",
-          "test": "falls back to the default mode, refreshed first"
+          "test": "gives the default mode\\'s schema when a mode\\'s chunk fails to load, and the failure when that has none"
         },
         {
           "file": "test/nuxt/schema.test.ts",

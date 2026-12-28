@@ -116,7 +116,7 @@ describe('v-text on a component', () => {
     const link = '<NuxtLink v-text="label" />'
     expect(rewriteVText(`<template-note>${link}</template-note>\n<template\n  lang="html"\n>${link}</template>`).code)
       .toBe(`<template-note>${link}</template-note>\n<template\n  lang="html"\n>${rewritten}</template>`)
-    for (const source of [`<template ${link.replace('>', '')}`, '<template', '<template>', `<template-note>${link}</template-note>`]) {
+    for (const source of [`<template ${link.slice(0, -1)}`, '<template', '<template>', `<template-note>${link}</template-note>`]) {
       expect(rewriteVText(source)).toEqual({ code: source, count: 0 })
     }
   })

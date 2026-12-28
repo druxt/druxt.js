@@ -15,6 +15,14 @@ describe('viewPageState()', () => {
     expect(viewPageState(recipes, { tag: 'pasta' }, {}).arguments).toEqual(['pasta'])
   })
 
+  it.each(INHERITED_KEYS)('reads a parameter and a filter named %s from the URL alone, not from what every object inherits', (name) => {
+    expect(viewPageState({ viewId: 'recipes', arguments: [name] }, {}, {}).arguments).toEqual([])
+    expect(viewPageState({ viewId: 'recipes', arguments: [name] }, Object.fromEntries([[name, 'pasta']]), {}).arguments).toEqual(['pasta'])
+    // A map can keep no value under `__proto__`, so that filter is left out.
+    const { filters } = viewPageState({ viewId: 'recipes' }, {}, { [`${name}[min]`]: '5' })
+    expect(Object.entries(filters)).toEqual(name === '__proto__' ? [] : [[name, { min: '5' }]])
+  })
+
   it('reads the filters, the sort and the page from the query, under Drupal\'s names', () => {
     expect(viewPageState(recipes, {}, { title: 'soup', sort_by: 'created', page: '2' })).toEqual({
       arguments: [],
