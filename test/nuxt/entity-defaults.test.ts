@@ -374,6 +374,27 @@ describe('heading ids across the route entity\'s subtree', () => {
     await settle(() => expect(ids(wrapper)).toEqual(['intro', 'storage', 'method', 'method-1', 'intro-1']))
   })
 
+  // The page arrives with its paragraphs, and with the paragraphs inside those.
+  it('lists the headings of a paragraph that a nested paragraph now refers to', async () => {
+    const INNER = 'f2f2f2f2-0000-4000-8000-000000000009'
+    const OTHER = 'f2f2f2f2-0000-4000-8000-00000000000a'
+    const bare = ({ links: _links, ...resource }: FakeResource) => resource
+    const inner = section(INNER, '<h2>Inner</h2>')
+    const other = section(OTHER, '<h2>Other</h2>')
+    const refers = (id: string): FakeResource => ({ ...sections[0]!, relationships: { field_sections: { data: [{ type: 'paragraph--text', id }] } } })
+    vi.mocked(useNuxtApp().$druxtSchema.import).mockImplementation(async (id: string) => (id.startsWith('node--page--') ? pageView : { ...sectionView, fields: [...sectionView.fields, pageView.fields[1]] } as Schema))
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index('', ['node--page', 'paragraph--text']),
+      [`GET /jsonapi/node/page/${PAGE}`]: individual({ ...page, relationships: { field_sections: { data: [{ type: 'paragraph--text', id: SECTION }] } } }, [refers(INNER), inner]),
+    }).fetch)
+    const { listed } = await mountRoutePage()
+    expect(listed()).toEqual(['intro', 'method', 'tips', 'inner'])
+    const store = useDruxtStore()
+    store.addResource({ resource: { data: bare(other) as never } })
+    store.addResource({ resource: { data: bare(refers(OTHER)) as never } })
+    await settle(() => expect(listed()).toEqual(['intro', 'method', 'tips', 'other']))
+  })
+
   // A prerendered page's payload has no store. Each state has its own copy of what it renders instead.
   it('lists the paragraphs\' headings on a prerendered page, whose payload has no store', async () => {
     const first = await mountRoutePage()

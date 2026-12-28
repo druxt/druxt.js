@@ -2,7 +2,7 @@ import type { NuxtPage } from 'nuxt/schema'
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { DruxtAuthModuleOptions } from '../../packages/core/src/module'
-import { authOptionShapes, hasPage } from '../../packages/core/src/utils/auth'
+import { authOptionShapes, drupalLogoutError, hasPage } from '../../packages/core/src/utils/auth'
 
 const page = (path: string, children?: NuxtPage[]): NuxtPage => ({ path, file: `${path}.vue`, ...(children ? { children } : {}) })
 
@@ -43,6 +43,22 @@ describe('hasPage()', () => {
   it('reads a path with a character a pattern would, as the path it is', () => {
     expect(hasPage([page('/user_login')], '/user.login')).toBe(false)
     expect(hasPage([page('/:langcode?/sign-in(now)')], '/sign-in(now)', { prefixed: true })).toBe(true)
+  })
+})
+
+describe('drupalLogoutError()', () => {
+  it.each([undefined, '/user/logout?_format=json', '/api/user/logout?_format=json'])('takes a drupalLogout of %j', (drupalLogout) => {
+    expect(drupalLogoutError({ passwordSession: true, drupalLogout })).toBeUndefined()
+  })
+
+  it.each(['user/logout?_format=json', '', 'https://drupal.test/user/logout', '//elsewhere.test/user/logout', '/\\elsewhere.test', false])('refuses a drupalLogout of %j, with the option and the value', (drupalLogout) => {
+    for (const auth of [{ passwordSession: true }, { credentials: true }]) {
+      expect(drupalLogoutError({ ...auth, drupalLogout })).toBe(`\`druxt.auth.drupalLogout\` is ${JSON.stringify(drupalLogout)}, which is not a path on Drupal. Set a path that starts with one slash, such as \`/user/logout?_format=json\`.`)
+    }
+  })
+
+  it('leaves the option alone on a site that opens no Drupal session', () => {
+    expect(drupalLogoutError({ drupalLogout: 'user/logout' })).toBeUndefined()
   })
 })
 

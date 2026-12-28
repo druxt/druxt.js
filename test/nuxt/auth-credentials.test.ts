@@ -100,6 +100,27 @@ describe('useDruxtAuth().loginWithCredentials()', () => {
     expect(second!.origin + second!.pathname).toBe(`${BASE_URL}/oauth/authorize`)
   })
 
+  // As druxt-auth 0.x, whose change of strategy ended the Drupal session of the one before it.
+  it('has the site close a Drupal session it opened before it sends the visitor to Drupal\'s own page', async () => {
+    const { asked } = serve(undefined, { [`POST ${LOGOUT_URL}`]: () => { expect(assign).not.toHaveBeenCalled(); return json({}, 500) } })
+    useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL
+    const auth = await composable()
+    await auth.loginWithDrupal()
+    expect(asked(LOGOUT_URL)).toHaveLength(1)
+    // A sign-out that fails keeps no one from signing in.
+    expect(assign).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks the sign-out route nothing before Drupal\'s own page on a site that opens no Drupal session', async () => {
+    delete settings().credentials
+    const { asked } = serve()
+    useNuxtApp().$druxt.auth!.options.logoutUrl = LOGOUT_URL
+    const auth = await composable()
+    await auth.loginWithDrupal()
+    expect(asked(LOGOUT_URL)).toEqual([])
+    expect(assign).toHaveBeenCalledTimes(1)
+  })
+
   it('stops before the authorize step when Drupal refuses the credentials, and starts no flow', async () => {
     serve(() => json({ error: 'drupal_login_refused', message: 'Sorry, unrecognized username or password.' }, 400))
     const auth = await composable()
