@@ -141,6 +141,11 @@ describe('the core module', () => {
   }, 120_000)
 
   // A site drops its own DruxtAuthLogin into components/, as with 0.x, and the login page then renders it.
+  it('stops the build for a druxt.auth.drupalLogout that is no path on Drupal', async () => {
+    const message = '[druxt] `druxt.auth.drupalLogout` is "user/logout?_format=json", which is not a path on Drupal.'
+    await expect(load({ clientId: 'site', passwordSession: true, drupalLogout: 'user/logout?_format=json' })).rejects.toThrow(message)
+  }, 120_000)
+
   it('leaves a site\'s own DruxtAuthLogin component in place of Druxt\'s, registered for the login page to find by name', async () => {
     const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), ready: true, overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', auth: { clientId: 'site', scope: 'editor' } } } as Record<string, unknown> })
     loaded.push(nuxt)

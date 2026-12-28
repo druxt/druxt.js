@@ -43,6 +43,13 @@ describe('useDruxtSettings()', () => {
     expect(useDruxtSettings()).toMatchObject({ testUnset: 'drupal', testConfig: 'config' })
   })
 
+  it('takes an empty string in the config for unset, and an empty array for the value', () => {
+    config().testUnset = ''
+    config().testConfig = []
+    fromDrupal().value = { testUnset: 'drupal', testConfig: ['drupal'] }
+    expect(useDruxtSettings()).toMatchObject({ testUnset: 'drupal', testConfig: [] })
+  })
+
   it('holds no client option and no credential, from the config or from Drupal', () => {
     fromDrupal().value = { baseUrl: 'https://elsewhere.test', proxy: { api: true }, auth: { clientId: 'x' }, build: {} }
     const keys = Object.keys(useDruxtSettings())

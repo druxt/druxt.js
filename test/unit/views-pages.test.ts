@@ -234,8 +234,7 @@ describe('viewPageRoutes()', () => {
     const [french] = viewPageRoutes({ '/recipes/:tag?': recipes }, [{ langcode: 'fr', prefix: 'français' }], '/page.ts')
     expect(french).toMatchObject({ name: 'druxt-view-0__fr', path: '/français/recipes/:tag?', alias: ['/fran%C3%A7ais/recipes/:tag?'] })
     const [canadian] = viewPageRoutes({ '/recipes/:tag?': recipes }, [{ langcode: 'fr-ca', prefix: 'fr:ca' }], '/page.ts')
-    expect(canadian).toMatchObject({ path: '/fr\\:ca/recipes/:tag?' })
-    expect(canadian).not.toHaveProperty('alias')
+    expect(canadian).toMatchObject({ path: '/fr\\:ca/recipes/:tag?', alias: ['/fr%3Aca/recipes/:tag?'] })
   })
 
   it('refuses a pattern that is not a path, and a page that names no view', () => {
