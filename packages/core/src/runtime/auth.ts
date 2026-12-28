@@ -5,6 +5,7 @@ import { DRUXT_API_BASE, trimEndSlashes } from '@druxt/core/routes'
 import { navigateTo, reloadNuxtApp, useNuxtApp, useRouter, useRuntimeConfig, useState } from '#imports'
 import { useDruxtStore } from './store'
 import type { DruxtAuthAddressOptions, DruxtAuthSessionOptions } from './types'
+import { opensDrupalSession } from './utils/session'
 import { sitePath } from './utils/site-path'
 
 /** The session storage key that holds a sign-in's state, verifier and redirect while the visitor is at Drupal. */
@@ -102,6 +103,8 @@ export interface DruxtAuthComposable {
   loginWithPassword(credentials: { username: string, password: string }, redirect?: string): Promise<void>
   /**
    * Sends the visitor to Drupal's sign-in. Drupal sends them back through the callback page.
+   *
+   * With `auth.passwordSession` or `auth.credentials`, a Drupal session the site still has open is closed first.
    *
    * Rejects with `DRUXT_AUTH_SIGNED_IN` while signed in.
    */
@@ -295,6 +298,11 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
       const redirectUri = `${window.location.origin}${router.resolve(settings.callback).href}`
       const { url, state, verifier } = await auth.authorize({ redirectUri })
       sessionStorage.setItem(STATE, JSON.stringify({ state, verifier, redirect, redirectUri } satisfies Flow))
+      // The site may still hold a Drupal session it opened for the last visitor, as after a sign-out Drupal did not
+      // answer. It ends here, as the next visitor may be someone else. Its failure keeps no one from signing in.
+      if (auth.options.logoutUrl && opensDrupalSession(settings)) {
+        await nuxtApp.$druxt.request(auth.options.logoutUrl, { method: 'POST', auth: false }).catch(() => undefined)
+      }
       window.location.assign(url)
     },
 
