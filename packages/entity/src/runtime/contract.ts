@@ -906,8 +906,8 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     // So does a form component that shows its view display, and a view whose entity has unsaved edits, as in 1.x. A
     // read that follows a change of schema type, or a cache clear, never replaces them. So a flip between `form` and
     // `view` previews the edits.
-    const edited = pristine.value !== undefined && fieldsJson(model.value) !== pristine.value
-    if (!fresh && loadedFor === identity() && (schemaTypeOf() === 'form' || defaultSchemaType === 'form' || edited)) return
+    const edited = () => pristine.value !== undefined && fieldsJson(model.value) !== pristine.value
+    if (!fresh && loadedFor === identity() && (schemaTypeOf() === 'form' || defaultSchemaType === 'form' || edited())) return
     // A display the schema filter excluded renders nothing, so its entity is not read.
     if (notice.value?.kind === 'schema-excluded') {
       model.value = blank()
@@ -955,7 +955,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     const read = (q: ReturnType<typeof getQuery>) => store.getResource({ type: props.type, id: props.uuid!, query: q, prefix, bypassCache: settings.query?.bypassCache === true })
     let lastQuery = query
     // Read before the request, to tell afterwards whether a cache clear overtook it.
-    const since = flushGeneration(store)
+    let since = flushGeneration(store)
     let result = await read(query)
     // Drupal refused the request, such as for an include it cannot answer. The refusal is logged, on the server in
     // production too. The read is tried once more without any include, so the entity still renders.
@@ -988,14 +988,24 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     }
     // A cache clear overtook the read. The store kept none of the answer, which may be from before the clear, such as
     // a signed-in copy after a sign-out. The entity is read once more, as 1.x read it. The store then holds it, or
-    // answers with a newer copy stored meanwhile, and the entity follows the store from there.
-    if (since !== flushGeneration(store) && !result.error && identity() === asked && run.current()) result = await read(lastQuery)
+    // answers with a newer copy stored meanwhile, and the entity follows the store from there. A clear can overtake
+    // that read too, so there is one more read for each.
+    while (since !== flushGeneration(store) && !result.error && identity() === asked && run.current()) {
+      since = flushGeneration(store)
+      result = await read(lastQuery)
+    }
     // The module moved to another entity while this one loaded, so the answer is dropped. The run for the new type
     // or uuid sets the model. So is the answer of a run that a newer one overtook, as when the language or the mode
     // changed, or the parent gave an entity of its own meanwhile: 1.x's `isFetchCurrent()` dropped it too.
     if (identity() !== asked || !run.current()) throw superseded()
     refused = !!result.error
     if (result.error) throw resourceError(result.error)
+    // An edit made while the same entity was read again is unsaved too, so the answer does not replace it. The
+    // payload still names the store's copy, for another instance that shows the entity.
+    if (!fresh && loadedFor === asked && edited()) {
+      fromStore = true
+      return
+    }
     // A copy is committed, so editing a field never writes into the store.
     settingLoaded = true
     try {
@@ -1048,7 +1058,9 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
       model.value = JSON.parse(JSON.stringify({ ...narrow(resource, entity!.fields), included }))
       pristine.value = fieldsJson(model.value)
     } else if (entity?.copy && !kept) {
-      model.value = entity.copy
+      // Every instance of the entity restores the same payload, so each edits a copy of its own. A given entity's data
+      // is this instance's alone, and stays the parent's.
+      model.value = owned.value ? entity.copy : JSON.parse(JSON.stringify(entity.copy)) as DruxtEntityModel
       // A loaded entity's copy is what Drupal answered, so an edit is told from it. A given one, or a form's, has no
       // type here, and is not followed.
       if (entity.type) pristine.value = fieldsJson(entity.copy)

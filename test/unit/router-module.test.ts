@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
@@ -75,6 +76,24 @@ describe('dropSitePages', () => {
     ]
     dropSitePages(pages, ['/app/pages', '/layer/pages/'])
     expect(pages.map((page) => page.path)).toEqual(['/callback', '/pages-of-a-module', '/no-file'])
+  })
+
+  // A module can nest a page of the site in a page of its own, as one that adds a shell around them does.
+  it('drops the site\'s pages nested in a page that stays, at any depth, and keeps that page\'s others', () => {
+    const pages: NuxtPage[] = [
+      { path: '/', file: '/module/Shell.vue', children: [
+        { path: 'about', file: '/app/pages/about.vue' },
+        { path: 'help', file: '/module/Help.vue' },
+        { path: 'account', children: [{ path: 'orders', file: '/layer/pages/orders.vue' }, { path: 'login', file: '/module/Login.vue' }] },
+      ] },
+    ]
+    dropSitePages(pages, ['/app/pages', '/layer/pages/'])
+    expect(pages).toEqual([
+      { path: '/', file: '/module/Shell.vue', children: [
+        { path: 'help', file: '/module/Help.vue' },
+        { path: 'account', children: [{ path: 'login', file: '/module/Login.vue' }] },
+      ] },
+    ])
   })
 })
 
@@ -453,10 +472,10 @@ describe('the router module, without the site\'s own pages', () => {
 
 describe('the router module\'s pages default', () => {
   // Each app sets no `router.pages` of its own, and has the wildcard route on.
-  const load = (app: string) => loadNuxt({
+  const load = (app: string, config: Record<string, unknown> = {}) => loadNuxt({
     cwd: join(root, 'test/unit/fixtures', app),
     ready: true,
-    overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', router: { wildcard: true } } } as Record<string, unknown>,
+    overrides: { ...config, _prepare: true, druxt: { baseUrl: 'https://drupal.test', router: { wildcard: true } } } as Record<string, unknown>,
   })
   // The routes left of a page of the site's own, once the module has extended the pages.
   const routes = async (nuxt: Nuxt) => {
@@ -477,6 +496,21 @@ describe('the router module\'s pages default', () => {
     } finally {
       await withPages.close()
       await without.close()
+    }
+  }, 120_000)
+
+  // Nuxt registers the pages of each layer the site extends.
+  it('keeps the pages of a layer when the site itself has no pages directory', async () => {
+    const layer = join(root, 'test/unit/fixtures/router-pages')
+    const nuxt = await load('prebundle/router', { extends: [layer] })
+    try {
+      expect(existsSync(join(nuxt.options.srcDir, nuxt.options.dir.pages))).toBe(false)
+      expect(druxtDefaults(nuxt).router).toEqual({ pages: true, wildcard: true })
+      const pages: NuxtPage[] = [{ name: 'of-the-layer', path: '/of-the-layer', file: join(layer, 'pages', 'of-the-layer.vue') }]
+      await nuxt.callHook('pages:extend', pages)
+      expect(pages.map((page) => page.name)).toEqual(['of-the-layer', 'druxt-router'])
+    } finally {
+      await nuxt.close()
     }
   }, 120_000)
 })

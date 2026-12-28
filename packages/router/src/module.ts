@@ -9,7 +9,7 @@ import { catchAllPages, dropSitePages, routerPages } from './utils/pages'
 
 /** The `druxt.router` options in nuxt.config. */
 export interface DruxtRouterModuleOptions {
-  /** Whether to keep the site's own page routes. It is on when the site has a pages directory. */
+  /** Whether to keep the site's own page routes. It is on when the site, or a layer it extends, has a pages directory. */
   pages: boolean
 
   /** Whether to add the wildcard routes that DruxtRouter renders. */
@@ -64,7 +64,13 @@ export default defineNuxtModule({
     const options = nuxt.options.druxt as DruxtOptions & { router: DruxtRouterModuleOptions }
 
     // At runtime the defaults rank below Drupal's settings. For the build they are merged below.
-    const defaults = { pages: existsSync(joinPath(nuxt.options.srcDir, nuxt.options.dir.pages)), wildcard: true }
+    //
+    // Nuxt registers the pages of the site and of each layer it extends, so a pages directory in any of them counts.
+    const pagesDirs = [
+      joinPath(nuxt.options.srcDir, nuxt.options.dir.pages),
+      ...nuxt.options._layers.map((layer) => joinPath(layer.config.srcDir, layer.config.dir?.pages || 'pages')),
+    ]
+    const defaults = { pages: pagesDirs.some((dir) => existsSync(dir)), wildcard: true }
     addDruxtDefaults(nuxt, { router: defaults })
 
     // Core's CommonJS browser dependencies are chained through this module, for an app that does not list core.
@@ -156,7 +162,7 @@ export default defineNuxtModule({
     nuxt.hook('pages:extend', (pages) => {
       // 1.x dropped the site's page routes when it had no pages directory. Only the site's own pages are dropped. A
       // page that a module registered, such as core's sign-in and callback pages, stays.
-      if (!options.router.pages) dropSitePages(pages, nuxt.options._layers.map((layer) => joinPath(layer.config.srcDir, layer.config.dir?.pages || 'pages')))
+      if (!options.router.pages) dropSitePages(pages, pagesDirs)
 
       // A site's catch-all page wins over the wildcard below for the paths it takes, and those paths lose the
       // wildcard's middleware. Each such page gets one warning line, whether it is at the top or nested in another. A
