@@ -409,7 +409,8 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     const prefix = schemaPrefix(ctx)
     const entries = await headingSubtree(model.value, schema.value, {
       find: (type, id) => {
-        const found = model.value.included?.find((item) => item.type === type && item.id === id) ?? store.peekResource({ type, id, prefix: ctx.lang.value })
+        // The store's copy first: it can be newer than the one the entity arrived with, and it is the one rendered.
+        const found = store.peekResource({ type, id, prefix: ctx.lang.value }) ?? model.value.included?.find((item) => item.type === type && item.id === id)
         if (!found) absent.push({ type, id })
         return found
       },
