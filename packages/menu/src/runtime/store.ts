@@ -1,4 +1,4 @@
-import { watch } from 'vue'
+import { toRaw, watch } from 'vue'
 import type { Ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { DruxtClient, JsonApiResource } from '@druxt/client'
@@ -75,6 +75,16 @@ const inFlight = new WeakMap<object, Map<string, Request>>()
 const requests = (store: object): Map<string, Request> => {
   if (!inFlight.has(store)) inFlight.set(store, new Map())
   return inFlight.get(store)!
+}
+
+// A detection in flight. A flush of its prefix, or a reset of the source, marks it stale, so it detects again.
+interface Detection { prefix: string, stale: boolean }
+
+// The detections in flight, and the client's cache generation the source was found under, per store.
+const sources = new WeakMap<object, { detections: Set<Detection>, generation: number }>()
+const sourceOf = (store: object): { detections: Set<Detection>, generation: number } => {
+  if (!sources.has(store)) sources.set(store, { detections: new Set(), generation: 0 })
+  return sources.get(store)!
 }
 
 // Merges a stored resource with the fields another menu's read fetched for the same link. Neither is changed.
@@ -155,8 +165,10 @@ export const useDruxtMenuStore = defineStore('druxtMenu', {
      * Reads that ask at once share one request. A flush of the menu's prefix during the read makes it read again,
      * past the client's caches. It reads up to three times, so a flushed menu is never stored or returned.
      *
+     * A flush, a reset of the source or a cache clear while `auto` asks Drupal makes it ask again in the same way.
+     *
      * @param context - The menu, its language prefix and query, and the source setting when the read names one.
-     * @param client - The client to read with. It is the app's by default.
+     * @param client - The client to read with. It is the app's by default. A menu read with another one is not stored.
      * @returns The links, flat. Undefined when a flush landed during every attempt. Empty when a source failed to
      *   answer the detection.
      * @throws When the context has no `name`.
@@ -171,18 +183,55 @@ export const useDruxtMenuStore = defineStore('druxtMenu', {
       const service = this.$druxtMenu as DruxtMenuService | undefined
       const setting = context.source ?? service?.setting ?? 'auto'
 
+      // The store keeps the menus of the app's own client. Another client can read another backend, or read as another
+      // visitor, so its menus are neither taken from the store nor put in it.
+      if (this.$druxt && toRaw(druxt) !== toRaw(this.$druxt)) {
+        // The app's source is the same for a client of the same backend.
+        const known = setting === 'auto' && druxt.indexKey === this.$druxt.indexKey ? service?.source.value : undefined
+        let source: DruxtMenuSourceName | undefined
+        try {
+          source = known || await resolveSource(druxt, setting, prefix, name)
+        } catch {
+          // A source failed to answer, so the menu is empty this time, as it is below.
+          return []
+        }
+        return readMenu(druxt, { name, source, prefix, query, fresh: false })
+      }
+
       // `auto` asks Drupal once. The answer goes to the browser in the state.
+      const resolved = sourceOf(this)
+      const generation = () => druxt.cacheGeneration || 0
       let source: DruxtMenuSourceName | undefined
-      if (setting === 'auto' && service && service.source.value !== undefined) source = service.source.value ?? undefined
-      else {
+      // Whether a detection was overtaken. The read then goes past the client's caches, as it does after a flush.
+      let overtaken = false
+      for (let attempt = 0; ; attempt += 1) {
+        // The source found before a cache clear is forgotten, here and in the process hold.
+        if (setting === 'auto' && resolved.generation !== generation()) this.resetSource()
+        if (setting === 'auto' && service && service.source.value !== undefined) {
+          source = service.source.value ?? undefined
+          break
+        }
+        // Each attempt was overtaken, as for a read.
+        if (attempt === 3) return undefined
+
+        const detection: Detection = { prefix, stale: false }
+        const asked = generation()
+        const current = () => !detection.stale && asked === generation()
+        resolved.detections.add(detection)
         try {
           source = await resolveSource(druxt, setting, prefix, name)
         } catch {
           // A source failed to answer, which development reported as DRUXT_E09002. Detection never throws at render.
           // The menu is empty this time, nothing is held or stored, and the next read detects again.
-          return []
+          if (current()) return []
+        } finally {
+          resolved.detections.delete(detection)
         }
-        if (setting === 'auto' && service) service.source.value = source ?? null
+        if (current()) {
+          if (setting === 'auto' && service) service.source.value = source ?? null
+          break
+        }
+        overtaken = true
       }
 
       const key = menuKey(name, source, query)
@@ -199,7 +248,7 @@ export const useDruxtMenuStore = defineStore('druxtMenu', {
           for (let attempt = 0; attempt < 3; attempt += 1) {
             request.stale = false
             // After a flush, the read goes past the one the client may still hold, which predates the flush.
-            const links = await readMenu(druxt, { name, source, prefix, query, fresh: attempt > 0 })
+            const links = await readMenu(druxt, { name, source, prefix, query, fresh: overtaken || attempt > 0 })
             if (!request.stale) return storeLinks(this, prefix, key, links)
           }
           return undefined
@@ -230,19 +279,22 @@ export const useDruxtMenuStore = defineStore('druxtMenu', {
     /**
      * Forgets the source `auto` resolved to, so the next read detects again.
      *
-     * It is forgotten in the state and in the process hold. The browser calls this at a login or a logout, because a
+     * It is forgotten in the state and in the process hold. A detection in flight asks again. The browser calls this at a login or a logout, because a
      * signed-in visitor may read another source than an anonymous visitor.
      */
     resetSource(): void {
       const service = this.$druxtMenu as DruxtMenuService | undefined
       if (service) service.source.value = undefined
+      const resolved = sourceOf(this)
+      for (const detection of resolved.detections) detection.stale = true
+      resolved.generation = this.$druxt?.cacheGeneration || 0
       if (this.$druxt) forgetSource(this.$druxt)
     },
 
     /**
      * Empties the menus of a prefix, or of every prefix.
      *
-     * A read in flight for a flushed prefix reads again.
+     * A read in flight for a flushed prefix reads again. The source `auto` found is kept.
      *
      * @param context - The prefix to empty. Every prefix when it names none.
      *
@@ -253,6 +305,9 @@ export const useDruxtMenuStore = defineStore('druxtMenu', {
       const { prefix } = context
       for (const request of requests(this).values()) {
         if (prefix === undefined || request.prefix === prefix) request.stale = true
+      }
+      for (const detection of sourceOf(this).detections) {
+        if (prefix === undefined || detection.prefix === prefix) detection.stale = true
       }
       if (prefix === undefined) this.links = {}
       // A prefix the state keeps no menus under has none to empty.

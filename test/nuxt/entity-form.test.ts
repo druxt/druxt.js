@@ -376,6 +376,65 @@ describe('DruxtEntityForm', () => {
       expect(data.relationships).toEqual({})
     })
 
+    // 1.x sent the whole model. The form display shows neither the parent reference nor the published status.
+    it('sends a value the display does not show, set on a new entity through the v-model', async () => {
+      const parent = { data: { type: 'node--page', id: PAGE_UUID } }
+      const Host = defineComponent({
+        setup: () => {
+          const model = ref<Record<string, unknown>>({ type: 'node--page', attributes: { status: false }, relationships: { field_parent: parent } })
+          return () => h(DruxtEntityFormComponent as Component, { 'type': 'node--page', 'modelValue': model.value, 'onUpdate:modelValue': (value: Record<string, unknown>) => { model.value = value } })
+        },
+      })
+      const wrapper = await mountSuspended(Host)
+      await settle(() => expect(wrapper.find('form [role="status"]').exists()).toBe(true))
+      await titleInput(wrapper).setValue('Child')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(writes()).toHaveLength(1))
+      expect(sent(writes()[0])).toEqual({ data: { type: 'node--page', attributes: { title: 'Child', status: false }, relationships: { field_parent: parent } } })
+    })
+
+    it('sends a value the display does not show once the site changes it on a saved entity, and no other such value', async () => {
+      const { wrapper, model, events } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { bind: true })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      const parent = { data: { type: 'node--page', id: NEW_UUID } }
+      model.value = { ...model.value, attributes: { ...model.value!.attributes as object, status: false }, relationships: { ...model.value!.relationships as object, field_parent: parent } }
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(events.submit).toHaveLength(1))
+      expect(sent(writes()[0])).toEqual({ data: { type: 'node--page', id: PAGE_UUID, attributes: { status: false }, relationships: { field_parent: parent } } })
+    })
+
+    // A parent that keeps a copy of what the form emits, such as in a store of its own.
+    it('sends an edit made in a form whose parent gives back its own copy, and resets to the entity as loaded', async () => {
+      const Form = defineComponent({ ...DruxtEntityFormComponent }) as Component
+      const model = ref<string>()
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h('main', [h(Form, { 'type': 'node--page', 'uuid': PAGE_UUID, 'modelValue': model.value && JSON.parse(model.value), 'onUpdate:modelValue': (value: unknown) => { model.value = JSON.stringify(value) } })]),
+      }))
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      await titleInput(wrapper).setValue('About Druxt 2')
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      await wrapper.find('form').trigger('reset')
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      await titleInput(wrapper).setValue('About Druxt 3')
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(writes()).toHaveLength(1))
+      expect(sent(writes()[0]).data.attributes).toEqual({ title: 'About Druxt 3' })
+    })
+
+    it('never sends the form\'s older copy of a value the display does not show, once another editor\'s draft has a newer one', async () => {
+      const { wrapper, events } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      await titleInput(wrapper).setValue('About Druxt 2')
+      const edits = useDruxtEditStore()
+      const draft = Object.values(edits.drafts).find((candidate) => candidate.id === PAGE_UUID)!
+      // Another editor opens the draft from a copy read later, whose revision is newer.
+      edits.open({ type: draft.type, id: draft.id, ...(draft.langcode ? { langcode: draft.langcode } : {}) }, { ...page, attributes: { ...page.attributes, drupal_internal__vid: 99 } }, { prefix: draft.prefix })
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(events.submit).toHaveLength(1))
+      expect(sent(writes()[0]).data.attributes).toEqual({ title: 'About Druxt 2' })
+    })
+
     // Drupal's answer to a save has no included resources. 0.x left the entity's as they were loaded.
     it('leaves the entity\'s included resources as they were loaded when a save answers', async () => {
       site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: individual(page, [userResource]) })
@@ -1046,6 +1105,22 @@ describe('DruxtEntityFormButtons', () => {
     expect(events.reset).toEqual([[{ id: 'test' }]])
 
     expect(wrapper.findAll('button').map((button) => [button.attributes('id'), button.text()])).toEqual([['submit', 'Submit'], ['reset', 'Reset']])
+  })
+
+  it('emits submit and reset with its value from buttons rendered on their own', async () => {
+    const heard: unknown[] = []
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('div', [h(DruxtEntityFormButtonsComponent as Component, {
+        schema: { id: 'node--page--default--form', resourceType: 'node--page', fields: [], groups: [], config: { entityType: 'node', bundle: 'page', mode: 'default', schemaType: 'form' } },
+        modelValue: 'mine',
+        onSubmit: (value: unknown) => heard.push(['submit', value]),
+        onReset: (value: unknown) => heard.push(['reset', value]),
+      })]),
+    }))
+    await settle(() => expect(wrapper.findAll('button')).toHaveLength(2))
+    await wrapper.find('#submit').trigger('click')
+    await wrapper.find('#reset').trigger('click')
+    expect(heard).toEqual([['submit', 'mine'], ['reset', 'mine']])
   })
 
   it('saves through a wrapper calling useDruxtEntityForm().submit(), outside any form element', async () => {

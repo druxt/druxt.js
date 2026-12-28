@@ -6,7 +6,7 @@ import { getDruxtStores } from '@druxt/core/registry'
 import { isMapKey } from '@druxt/core/routes'
 import { useDruxtSettings } from '@druxt/core/settings'
 import { useDruxtStore } from '@druxt/core/store'
-import type { DruxtSlots } from '@druxt/core/types'
+import type { DruxtSlot, DruxtSlots } from '@druxt/core/types'
 import { useDruxtBlocksDevtools } from '../devtools'
 import type { DruxtBlockDecision } from '../devtools'
 import { DRUXT_E08003 } from '../errors'
@@ -170,9 +170,11 @@ export default defineComponent({
     /** Gets the page, as the visibility conditions see it. */
     const page = (language: string | undefined): DruxtBlockVisibilityContext => {
       const stored = routerStore?.route || {}
-      // A language route's prefix is the path's own. Else a region given a language takes off the prefix the site
-      // serves it at, which is not always its langcode, when the path starts with it.
-      const prefix = route.meta.langcode ? route.path.split('/')[1] : language ? nuxtApp.$druxt.urlPrefix(language) : undefined
+      // The prefix the site serves the route's language at, or else the region's, comes off a path that starts with it,
+      // as in 1.x. It is not always the langcode. A page of the site's own can name a language and have no prefix, such
+      // as `/contact`, whose first segment is then part of the path.
+      const served = (route.meta.langcode as string | undefined) || language
+      const prefix = served ? nuxtApp.$druxt.urlPrefix(served) : undefined
       const path = pagePath(route.path, prefix)
       const entity = stored.entity
       return {
@@ -261,6 +263,9 @@ export default defineComponent({
        * visible block in place. A block named `__proto__`, `hasOwnProperty` or a key Vue keeps for itself, such as
        * `__v_raw`, has no slot of its own, because a map of slots can hold none under such a name.
        *
+       * A block takes the attributes its slot is rendered with, such as `<slot name="umami_branding" class="top" />`.
+       * It has a ref on the region, named for the placement, as in 1.x.
+       *
        * @param ctx - The module context, whose language each block renders in.
        *
        * @example <caption>Two blocks of the header, by name, in a wrapper</caption> @lang vue
@@ -273,13 +278,18 @@ export default defineComponent({
        */
       slots: (ctx) => {
         const slots: DruxtSlots = {}
-        const render = (block: DruxtBlockPlacement) => () => h(DruxtBlock, { key: block.id, block, langcode: ctx.lang.value })
+        // A block takes the attributes its slot is rendered with, and has a ref on the region named for it, as in 1.x.
+        // A block named as a key a map can't hold, such as `__proto__`, gets no ref.
+        const render = (block: DruxtBlockPlacement): DruxtSlot => (attrs) => {
+          const id = block.attributes.drupal_internal__id
+          return h(DruxtBlock, { ...attrs, key: block.id, ...(isMapKey(id) ? { ref: id } : {}), block, langcode: ctx.lang.value })
+        }
         for (const block of visible.value) {
           // A block's machine name is Drupal's own. A map can hold no slot under one such as `__proto__`, so such a
           // block renders in the default slot alone.
           if (isMapKey(block.attributes.drupal_internal__id)) slots[block.attributes.drupal_internal__id] = render(block)
         }
-        slots.default = () => visible.value.map((block) => (isMapKey(block.attributes.drupal_internal__id) ? slots[block.attributes.drupal_internal__id]! : render(block))())
+        slots.default = (attrs) => visible.value.map((block) => (isMapKey(block.attributes.drupal_internal__id) ? slots[block.attributes.drupal_internal__id]! : render(block))(attrs))
         return slots
       },
 

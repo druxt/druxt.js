@@ -3,7 +3,7 @@ import { resolve as resolveDir } from 'node:path'
 import { addComponent, addImports, addLayout, createResolver, defineNuxtModule, resolvePath, useLogger } from '@nuxt/kit'
 import { createBuildClient, readBuildDecoupledSettings } from '@druxt/core'
 import type { DruxtOptions } from '@druxt/core'
-import { addDruxtDefaults, addPrebundle, corePrebundle, installDruxtModule } from '@druxt/core/kit'
+import { addDruxtDefaults, addPrebundle, corePrebundle, installWithSettings, listedOptions } from '@druxt/core/kit'
 import { readBlockIndex, servedIndex } from '@druxt/blocks/placements'
 import { DRUXT_E11002, DRUXT_E11003 } from './runtime/errors'
 import type { DruxtSiteModuleOptions, DruxtSiteSettings } from './runtime/types'
@@ -91,27 +91,19 @@ export default defineNuxtModule({
     // Core is installed below, and it requires the `baseUrl`.
     nuxtOptions.druxt = nuxtOptions.druxt || {} as DruxtOptions
 
-    // Options given inline in the `modules` list go over those under `druxt.site`, as in 1.x. An inline `baseUrl` is
-    // the site's when `druxt` names none.
-    const { baseUrl, ...given } = inline as DruxtSiteModuleOptions & { baseUrl?: string }
-    if (baseUrl && !nuxtOptions.druxt.baseUrl) nuxtOptions.druxt.baseUrl = baseUrl
-    if (Object.keys(given).length) nuxtOptions.druxt.site = { ...nuxtOptions.druxt.site, ...given }
-
     // The file proxy is on, as 1.x's druxt-site had it. The site's files come through its own host, unless the site
-    // sets `proxy.files` itself.
-    nuxtOptions.druxt.proxy = { files: true, ...nuxtOptions.druxt.proxy }
+    // sets `proxy.files` itself, in the `druxt` block or in core's entry.
+    nuxtOptions.druxt.proxy = { files: true, ...listedOptions(nuxt, '@druxt/core')?.proxy as DruxtOptions['proxy'], ...nuxtOptions.druxt.proxy }
 
-    // The site's own options. `layout` is the module's option. The rest are settings, resolved below Drupal's.
-    const { layout = true, ...own } = nuxtOptions.druxt.site || {}
     addDruxtDefaults(nuxt, { site: {} satisfies Partial<DruxtSiteSettings> })
 
     // Adds core's CommonJS browser dependencies to the prebundle. They are chained through this module, for an app
     // that lists only the site.
     await addPrebundle(nuxt, corePrebundle('@druxt/site'))
 
-    for (const name of DRUXT_SITE_MODULES) {
-      await installDruxtModule(nuxt, name)
-    }
+    // The site's own options, once core has merged those of its own entry. `layout` is the module's option. The rest
+    // are settings, resolved below Drupal's.
+    const { layout = true, ...own } = await installWithSettings<DruxtSiteModuleOptions>(nuxt, 'site', inline, DRUXT_SITE_MODULES) || {}
 
     // The public config gets the site's own options only, without `layout`. Core may have copied `druxt.site` there
     // already, so it is set again.

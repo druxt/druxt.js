@@ -135,10 +135,34 @@ describe('DruxtBlockRegion', () => {
     if (!router.hasRoute('druxt-blocks-test__spanish')) {
       router.addRoute({ name: 'druxt-blocks-test__spanish', path: '/spanish/:slug(.*)*', component: { render: () => null }, meta: { langcode: 'es' } })
     }
-    useDruxtRouterStore().route = { ...recipeRoute, isHomePath: false, entity: { ...recipeRoute.entity, langcode: 'es' } } as never
-    const wrapper = await mountSuspended(region(), { props: { theme: 'umami', name: 'banner_top' }, route: '/spanish/recipes' })
-    await settle(() => expect(rendered(wrapper)).toEqual(['umami_banner_recipes']))
-    expect(requests).toEqual(['es'])
+    const options = useNuxtApp().$druxt.options
+    const before = options.prefixes
+    options.prefixes = { en: '', es: 'spanish' }
+    try {
+      useDruxtRouterStore().route = { ...recipeRoute, isHomePath: false, entity: { ...recipeRoute.entity, langcode: 'es' } } as never
+      const wrapper = await mountSuspended(region(), { props: { theme: 'umami', name: 'banner_top' }, route: '/spanish/recipes' })
+      await settle(() => expect(rendered(wrapper)).toEqual(['umami_banner_recipes']))
+      expect(requests).toEqual(['es'])
+    } finally {
+      options.prefixes = before
+    }
+  })
+
+  // 1.x took the first segment off only when it was the language's own prefix.
+  it('keeps the first segment of a site\'s own page that has a langcode and no language prefix', async () => {
+    const router = useRouter()
+    router.addRoute({ name: 'contact', path: '/contact', component: { render: () => null }, meta: { langcode: 'es' } })
+    useDruxtRouterStore().route = {} as never
+    served.set('es', [
+      footer('umami_contact', { request_path: { id: 'request_path', negate: false, pages: '/contact' } }),
+      footer('umami_front', { request_path: { id: 'request_path', negate: false, pages: '<front>' } }, 1),
+    ])
+    try {
+      const wrapper = await mountSuspended(region(), { props: { theme: 'umami', name: 'footer' }, route: '/contact' })
+      await settle(() => expect(rendered(wrapper)).toEqual(['umami_contact']))
+    } finally {
+      router.removeRoute('contact')
+    }
   })
 
   // druxt-blocks 0.19.0: a region given a language took that language's own URL prefix off the path, on a route that
@@ -181,6 +205,25 @@ describe('DruxtBlockRegion', () => {
     const wrapper = await mountSuspended(region({ DruxtBlockRegionHeaderUmami }), { props: { theme: 'umami', name: 'header' }, route: '/en' })
     await settle(() => expect(rendered(wrapper)).toEqual(['umami_main_menu']))
     expect(wrapper.find('header.site-header').exists()).toBe(true)
+  })
+
+  // 1.x gave each block a ref on DruxtBlockRegion, named for the placement, and handed a block the attributes its slot
+  // was rendered with. The default slot handed its own to every block.
+  it('gives each block a ref on DruxtBlockRegion, and a block the attributes of its slot', async () => {
+    served.set('en', [footer('first', []), footer('second', [], 1)])
+    const DruxtBlockRegionFooterUmami = defineComponent({
+      setup: (_props, { slots }) => () => h('footer', [
+        h('div', { class: 'own' }, slots.first?.({ class: 'top' })),
+        h('div', { class: 'all' }, slots.default?.({ class: 'every' })),
+      ]),
+    })
+    const wrapper = await mountSuspended(region({ DruxtBlockRegionFooterUmami }), { props: { theme: 'umami', name: 'footer' }, route: '/en' })
+    await settle(() => expect(rendered(wrapper)).toEqual(['first', 'first', 'second']))
+    expect(wrapper.findAll('.own .site-block.top')).toHaveLength(1)
+    expect(wrapper.findAll('.all .site-block.every')).toHaveLength(2)
+    const refs = wrapper.findComponent({ name: 'DruxtBlockRegion' }).vm.$refs as Record<string, { $props?: { block?: DruxtBlockPlacement } } | undefined>
+    expect(Object.keys(refs)).toEqual(['first', 'second'])
+    expect(refs.second?.$props?.block?.id).toBe('second-uuid')
   })
 
   // A block's machine name is Drupal's own. It can be one every object inherits a member for, such as `constructor`.
