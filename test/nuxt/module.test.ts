@@ -560,6 +560,81 @@ describe('useDruxtModule()', () => {
     expect(fetchConfig).toHaveBeenCalledTimes(2)
   })
 
+  // Nuxt runs one read for the instances that share an entry: that of the first. In 1.x each read for itself.
+  describe('the read of an instance that stops wanting it, while another waits on it', () => {
+    /** A module whose read waits for `release()`. The hook sets nothing, or throws, once its run is overtaken. */
+    const waiting = (overtaken: 'returns' | 'throws') => {
+      const reads: string[] = []
+      const releases: Array<() => void> = []
+      const Shared = nest(defineComponent({
+        name: 'DruxtShared',
+        props: { ...druxtModuleProps, name: String },
+        emits: [...druxtModuleEmits],
+        components: { DruxtSharedDefault: defineComponent({ props: { label: String }, setup: (p) => () => h('p', { class: 'label' }, p.label) }) },
+        setup: (p) => {
+          const label = ref<string>()
+          return useDruxtModule(p, {
+            componentOptions: () => [['default']],
+            fetchData: async (_ctx, _settings, run) => {
+              const name = p.name
+              reads.push(String(name))
+              // The first read is slow. The next finds its answer in the store.
+              if (reads.length === 1) await new Promise<void>((resolve) => { releases.push(resolve) })
+              if (run.current()) label.value = `Fetched ${name}`
+              else if (overtaken === 'throws') throw new Error('The module moved on.')
+            },
+            propsData: () => ({ label: label.value }),
+            state: { label },
+            watch: () => [p.name],
+          })
+        },
+      }))
+      return { Shared, reads, release: () => releases.forEach((done) => done()) }
+    }
+
+    it.each(['returns', 'throws'] as const)('is the other\'s once the first leaves the page: the overtaken hook %s', async (overtaken) => {
+      const { Shared, reads, release } = waiting(overtaken)
+      const shown = ref(true)
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h('div', [shown.value ? h(Shared, { name: 'main', key: 'first' }) : null, h(Shared, { name: 'main', key: 'second' }), h(Shared, { name: 'main', key: 'third' })]),
+      }))
+      await settle(() => expect(reads).toEqual(['main']))
+      shown.value = false
+      await settle()
+      release()
+      await settle(() => expect(wrapper.findAll('p.label').map((label) => label.text())).toEqual(['Fetched main', 'Fetched main']))
+      expect(reads).toEqual(['main', 'main'])
+    })
+
+    it.each(['returns', 'throws'] as const)('is the other\'s once the first moves to other inputs: the overtaken hook %s', async (overtaken) => {
+      const { Shared, reads, release } = waiting(overtaken)
+      const name = ref('main')
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h('div', [h(Shared, { name: name.value }), h(Shared, { name: 'main' })]),
+      }))
+      await settle(() => expect(reads).toEqual(['main']))
+      name.value = 'footer'
+      await settle()
+      release()
+      await settle(() => expect(wrapper.findAll('p.label').map((label) => label.text())).toEqual(['Fetched footer', 'Fetched main']))
+      expect(reads).toEqual(['main', 'footer', 'main'])
+    })
+
+    it('reads no more once every instance has left the page', async () => {
+      const { Shared, reads, release } = waiting('returns')
+      const shown = ref(true)
+      await mountSuspended(defineComponent({
+        setup: () => () => h('div', shown.value ? [h(Shared, { name: 'main' }), h(Shared, { name: 'main' })] : []),
+      }))
+      await settle(() => expect(reads).toEqual(['main']))
+      shown.value = false
+      await settle()
+      release()
+      await settle()
+      expect(reads).toEqual(['main'])
+    })
+  })
+
   // Nuxt keeps one handler for an entry that instances share: the one of the instance that made the entry. A refresh
   // is the read of the instance that asks for it.
   describe('refresh() on an entry that instances share', () => {

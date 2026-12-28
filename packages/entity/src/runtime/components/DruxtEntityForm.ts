@@ -49,8 +49,10 @@ const asJson = (value: unknown): string => JSON.stringify(value ?? null)
  *
  * - The client sends the browser's token itself, through the site's proxy when it has one. So no token is ever in the
  *   markup or the payload.
- * - The form sends the fields its display shows, to its `type`'s endpoint. So a v-model of another type is never
- *   saved, and development logs `DRUXT_E04001`.
+ * - A new entity sends every value it holds. A saved one sends the values that changed. Neither depends on whether the
+ *   display shows the field, so a value set through v-model or by a wrapper is saved.
+ * - The form saves to its `type`'s endpoint. So a v-model of another type is never saved, and development logs
+ *   `DRUXT_E04001`.
  * - Without a form display, it renders no buttons and saves nothing.
  *
  * The form keeps its edits in the entity's draft in the edit store, `useDruxtEditStore()`. Every editor of the entity
@@ -444,6 +446,22 @@ export default defineComponent({
     /** The ids of the fields the form display shows. A JSON:API error can name one of them. */
     const fieldIds = (): string[] => (schema.value?.fields || []).filter((field) => field.type !== null).map((field) => field.id)
 
+    /**
+     * The ids of the fields a save may send: the display's, and each other field whose value the site set.
+     *
+     * A field of a saved entity that the display does not show is sent only when it differs from the form's own copy.
+     * That copy can be older than the draft's, whose entity another editor read or saved since. So its old revision
+     * id is never sent as a change.
+     */
+    const sendable = (): string[] => {
+      const { attributes, relationships } = model.value
+      const before = saved.value?.id ? saved.value : undefined
+      const changed = (part: 'attributes' | 'relationships', values: Record<string, unknown> | undefined) => Object.entries(values || {})
+        .filter(([id, value]) => !before || asJson(value) !== asJson(ownValue(before[part] as Record<string, unknown> | undefined, id)))
+        .map(([id]) => id)
+      return [...new Set([...fieldIds(), ...changed('attributes', attributes), ...changed('relationships', relationships)])]
+    }
+
     const submit = async (): Promise<JsonApiResource | false | undefined> => {
       // There is nothing to save without a form display, and nothing is saved while a save runs.
       if (submitting.value || !context || !schema.value) return false
@@ -497,9 +515,9 @@ export default defineComponent({
         }
         edits.update(key.value!, model.value, origin)
         // The save goes through the draft's destination, with the form's client, so the write carries its
-        // credentials. A saved entity sends the display's fields that changed since it was loaded or last saved. A
-        // new entity sends every field of the display.
-        const outcome = await edits.save(key.value!, { client: ctx.client, prefix: ctx.lang.value, fields: fieldIds(), origin })
+        // credentials. A saved entity sends the fields that changed since it was loaded or last saved. A new entity
+        // sends every field it holds.
+        const outcome = await edits.save(key.value!, { client: ctx.client, prefix: ctx.lang.value, fields: sendable(), origin })
         if (outcome.skipped === 'saving') return false
         // The form moved to another entity, or to another translation, while the save was out. Its answer is in the
         // store for any reader of the entity it was for. The entity on screen now is left alone: its model, its
@@ -646,7 +664,11 @@ export default defineComponent({
         const asked = identity()
         await contract.fetchData!(ctx, settings, run)
         if (identity() === asked) loadedFor = asked
-        if (model.value !== before || !saved.value) {
+        // A new copy of the entity the form already holds, given through v-model, is the parent's edit of it. The
+        // draft recorded it as one when the model changed.
+        const held = saved.value
+        const edited = !!held?.id && !!props.modelValue && previous === loadedFor && model.value.id === held.id && model.value.attributes?.langcode === held.attributes?.langcode
+        if (!held || (model.value !== before && !edited)) {
           saved.value = copy(model.value)
           openDraft(ctx)
           // The last save's errors, form error and status were another entity's, or another translation's. The same

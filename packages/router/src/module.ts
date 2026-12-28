@@ -3,7 +3,7 @@ import { resolve as joinPath } from 'node:path'
 import { addComponent, addImports, addPlugin, addRouteMiddleware, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, resolvePath, useLogger } from '@nuxt/kit'
 import { encodePrefix } from '@druxt/client'
 import { getLanguages, optionLanguages } from '@druxt/core'
-import { addDruxtDefaults, addDruxtDevtoolsPlugin, addDruxtProxy, addPrebundle, corePrebundle, installDruxtModule } from '@druxt/core/kit'
+import { addDruxtDefaults, addDruxtDevtoolsPlugin, addDruxtProxy, addPrebundle, corePrebundle, installWithSettings } from '@druxt/core/kit'
 import type { DruxtOptions } from '@druxt/core'
 import { catchAllPages, dropSitePages, routerPages } from './utils/pages'
 
@@ -55,7 +55,7 @@ export default defineNuxtModule({
     name: '@druxt/router',
   },
 
-  async setup(entry, nuxt) {
+  async setup(inline, nuxt) {
     const { resolve } = createResolver(import.meta.url)
     const logger = useLogger('druxt')
 
@@ -63,23 +63,16 @@ export default defineNuxtModule({
     nuxt.options.druxt = nuxt.options.druxt || {} as DruxtOptions
     const options = nuxt.options.druxt as DruxtOptions & { router: DruxtRouterModuleOptions }
 
-    // The options given inline in the `modules` entry, as 1.x read them. A `baseUrl` there is Drupal's, and is used
-    // only when `druxt.baseUrl` is not set.
-    const { baseUrl, ...inline } = entry as Partial<DruxtRouterModuleOptions> & { baseUrl?: string }
-    if (baseUrl && !options.baseUrl) options.baseUrl = baseUrl
-
-    // `own` is the site's own options: `druxt.router`, and over it the entry's. At runtime the defaults rank below
-    // Drupal's settings. For the build they are merged here.
-    const set = options.router as Partial<DruxtRouterModuleOptions> | undefined
-    const own = set || Object.keys(inline).length ? { ...set, ...inline } : undefined
+    // At runtime the defaults rank below Drupal's settings. For the build they are merged below.
     const defaults = { pages: existsSync(joinPath(nuxt.options.srcDir, nuxt.options.dir.pages)), wildcard: true }
     addDruxtDefaults(nuxt, { router: defaults })
-    options.router = { ...defaults, ...own }
 
     // Core's CommonJS browser dependencies are chained through this module, for an app that does not list core.
     await addPrebundle(nuxt, corePrebundle('@druxt/router'))
 
-    await installDruxtModule(nuxt, '@druxt/core')
+    // The site's own options, once core has merged those of its own entry.
+    const own = await installWithSettings<Partial<DruxtRouterModuleOptions>>(nuxt, 'router', inline)
+    options.router = { ...defaults, ...own }
 
     // Only the site's own options go into the public runtime config.
     const publicDruxt = nuxt.options.runtimeConfig.public.druxt as { router?: unknown }
