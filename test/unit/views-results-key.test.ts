@@ -21,6 +21,14 @@ describe('resultsKey()', () => {
     expect(resultsKey('frontpage', 'page_1', '/es', q)).not.toBe(base)
   })
 
+  // 1.x kept each language's results apart. A language can be served at any prefix.
+  it('gives no prefix a key of its own, whatever a prefix is', () => {
+    const prefixes = ['', '_none', '/es', '%2Fes', 'es:419', 'es', 'undefined']
+    expect(new Set(prefixes.map((prefix) => resultsKey('frontpage', 'page_1', prefix))).size).toBe(prefixes.length)
+    // The key keeps its four parts, which a flush compares one by one.
+    for (const prefix of prefixes) expect(resultsKey('frontpage', 'page_1', prefix).split(':')).toHaveLength(4)
+  })
+
   it('changes with any query value', () => {
     const base = resultsKey('frontpage', 'page_1', '', viewQuery('frontpage', 'page_1', { page: 1 }))
     for (const model of [{ page: 2 }, { page: 1, sort: 'created' }, { page: 1, itemsPerPage: 5 }, { page: 1, filters: { title: 'x' } }]) {

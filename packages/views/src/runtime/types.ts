@@ -15,8 +15,8 @@ export interface DruxtViewConfig {
   display: Record<string, {
     id: string
     display_plugin?: string
-    display_options?: Record<string, any>
-    defaults?: Record<string, boolean>
+    /** The display's options. `defaults` names the ones it overrides, each as `false`. */
+    display_options?: Record<string, any> & { defaults?: Record<string, boolean> }
   }>
 }
 
@@ -131,7 +131,7 @@ export interface DruxtViewPageState {
 export interface DruxtViewExposedFilter {
   /** The filter's id in the display. */
   id: string
-  /** The name its value is sent under, and the key of `v-model:filters`. */
+  /** The name its value is sent under, and the key of `v-model:filters`. A grouped filter has its group's. */
   identifier: string
   /** The label the view gives it. It is empty when the view gives none. */
   label: string

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { displayOption } from '../../packages/views/src/runtime/display'
-import { viewFieldRows, viewRow } from '../../packages/views/src/runtime/rows'
+import { renderRows, viewFieldRows, viewRow } from '../../packages/views/src/runtime/rows'
 import type { DruxtViewConfig } from '../../packages/views/src/runtime/types'
 import { viewConfig, viewConfigFields } from './fake-drupal'
 
@@ -32,11 +32,23 @@ describe('displayOption()', () => {
     const view = {
       display: {
         default: { id: 'default', display_options: { pager: { type: 'full' } } },
-        page_1: { id: 'page_1', defaults: { pager: false }, display_options: {} },
+        page_1: { id: 'page_1', display_options: { defaults: { pager: false } } },
       },
     } as unknown as DruxtViewConfig
 
     expect(displayOption(view, 'page_1', 'pager')).toBeUndefined()
+  })
+
+  // Core's `files` view as Drupal sends it: its second page turns the grouping off, which its default display has on.
+  it('reads a display\'s own false in place of the default display\'s value', () => {
+    const view = {
+      display: {
+        default: { id: 'default', display_options: { group_by: true } },
+        page_2: { id: 'page_2', display_options: { defaults: { group_by: false }, group_by: false } },
+      },
+    } as unknown as DruxtViewConfig
+
+    expect(displayOption(view, 'page_2', 'group_by')).toBe(false)
   })
 
   it('returns undefined when neither display sets the option, and when there is no view', () => {
@@ -125,5 +137,31 @@ describe('viewFieldRows()', () => {
   it('returns nothing for a display with no fields, and for no view', () => {
     expect(viewFieldRows(entityRowView, 'page_1')).toEqual([])
     expect(viewFieldRows(undefined, 'default')).toEqual([])
+  })
+})
+
+describe('renderRows()', () => {
+  /** The rows of a fields display, with no DruxtField registered, so each field is its raw value. */
+  const raw = (fields: string[], resource: Record<string, unknown>) => {
+    const view = {
+      display: { default: { id: 'default', display_options: { row: { type: 'fields' }, fields: Object.fromEntries(fields.map((field) => [field, { id: field, field, label: '' }])) } } },
+    } as unknown as DruxtViewConfig
+    return renderRows({ instance: null, view, displayId: 'default', resources: [{ id: 'a', ...resource }] as never })
+  }
+
+  // Drupal's JSON:API has an entity's ID under a name of its own, and the view's handler has Drupal's.
+  it.each([
+    ['node--article', 'nid'],
+    ['taxonomy_term--tags', 'tid'],
+    ['user--user', 'uid'],
+    ['media--image', 'mid'],
+    ['file--file', 'fid'],
+  ])('renders the ID of a %s row for its %s handler', (type, field) => {
+    expect(raw([field, 'title'], { type, attributes: { title: 'First', [`drupal_internal__${field}`]: 7 } })).toEqual([['7', 'First']])
+  })
+
+  it('changes no other handler, such as a node\'s author or an ID the row has under Drupal\'s name', () => {
+    expect(raw(['uid'], { type: 'node--article', attributes: { drupal_internal__uid: 7 } })).toEqual([[undefined]])
+    expect(raw(['nid'], { type: 'node--article', attributes: { nid: 8 } })).toEqual([['8']])
   })
 })

@@ -101,6 +101,77 @@ describe('DruxtViewPage', () => {
     }
   })
 
+  // A flag, an empty value and a repeated key are nobody's filter, and stay as the link wrote them, as on 1.x.
+  it('keeps a flag and a repeated key of the URL when the page or a filter changes, in the pager\'s links too', async () => {
+    const wrapper = await mountSuspended(DruxtViewPage, { route: '/listing?title=soup&preview&campaign=a&campaign=b' })
+    await settle()
+    const router = useRouter()
+    const shown = wrapper.findComponent({ name: 'DruxtView' })
+    expect((shown.props('pageUrl') as (page: number) => string)(1)).toBe('/listing?title=soup&preview&campaign=a&campaign=b&page=1')
+
+    shown.vm.$emit('update:page', 1)
+    await settle()
+    expect(router.currentRoute.value.query).toEqual({ title: 'soup', preview: null, campaign: ['a', 'b'], page: '1' })
+
+    shown.vm.$emit('update:filters', { title: 'stew', campaign: 'a' })
+    await settle()
+    expect(router.currentRoute.value.query).toEqual({ title: 'stew', preview: null, campaign: ['a', 'b'] })
+  })
+
+  // A navigation waits on its guards. As on 1.x, a change made meanwhile starts from the one that waits.
+  it('keeps a filter whose navigation has not committed when the sort changes', async () => {
+    const router = useRouter()
+    const wrapper = await mountSuspended(DruxtViewPage, { route: '/listing?title=soup' })
+    await settle()
+    const held: Array<() => void> = []
+    const remove = router.beforeEach(() => new Promise<void>((resolve) => { held.push(resolve) }))
+    try {
+      const shown = wrapper.findComponent({ name: 'DruxtView' })
+      shown.vm.$emit('update:filters', { title: 'stew' })
+      await settle()
+      expect(shown.props('filters')).toEqual({ title: 'stew' })
+      shown.vm.$emit('update:sort', 'created')
+      await settle()
+      for (const release of held) release()
+      await settle()
+    } finally {
+      remove()
+    }
+    expect(router.currentRoute.value.query).toEqual({ title: 'stew', sort_by: 'created' })
+  })
+
+  it('goes back to the URL\'s filter when a guard refuses the change', async () => {
+    const router = useRouter()
+    const wrapper = await mountSuspended(DruxtViewPage, { route: '/listing?title=soup' })
+    await settle()
+    const remove = router.beforeEach(() => false)
+    try {
+      const shown = wrapper.findComponent({ name: 'DruxtView' })
+      shown.vm.$emit('update:filters', { title: 'stew' })
+      await settle()
+      expect(shown.props('filters')).toEqual({ title: 'soup' })
+    } finally {
+      remove()
+    }
+    expect(router.currentRoute.value.query).toEqual({ title: 'soup' })
+  })
+
+  // A reader may read the view's results and not its configuration, which says which names are filters.
+  it('sends Drupal nothing of the query when the view\'s configuration cannot be read, and keeps it in the URL', async () => {
+    const fake = drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+      'GET /jsonapi/view/view': () => json({ data: [] }),
+      'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+    })
+    calls = fake.calls
+    vi.stubGlobal('fetch', fake.fetch)
+    await mountSuspended(DruxtViewPage, { route: '/listing?utm_source=mail' })
+    await settle(() => expect(resultRequests().length).toBeGreaterThan(0))
+    await settle()
+    expect([...new Set(resultRequests())]).toEqual(['GET /jsonapi/views/frontpage/page_1'])
+    expect(useRouter().currentRoute.value.query).toEqual({ utm_source: 'mail' })
+  })
+
   it('keeps the state out of the URL for a page with query off', async () => {
     const wrapper = await mountSuspended(DruxtViewPage, { route: '/plain?title=soup&page=2' })
     await settle()
