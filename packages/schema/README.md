@@ -126,7 +126,7 @@ const { schema, pending, refresh } = useDruxtSchema({
 
 - `schema` is `undefined` until it loads.
 - The schema is sent to the browser in the payload when the server rendered with it.
-- A mode that Drupal has no display for falls back to the `default` mode's schema.
+- A mode that Drupal has no display for, or whose schema fails to load, falls back to the `default` mode's schema.
 - Its `prefix` defaults to the URL's language. The store's `get()` reads the default language without one.
 
 ## Schema fields and settings

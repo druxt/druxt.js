@@ -75,6 +75,26 @@ describe('useDruxtMenuStore()', () => {
     expect(readMenu).toHaveBeenLastCalledWith(other, { name: 'footer', source: 'linkset', prefix: 'es', query: { requiredOnly: true }, fresh: false })
   })
 
+  it('reads with a client other than the app\'s without the store, in either direction', async () => {
+    readMenu.mockImplementation(realReadMenu)
+    const linkset = (title: string) => json({ linkset: [{ item: [{ href: '/x', title, hierarchy: ['0'] }] }] })
+    client = new DruxtClient(BASE_URL, { fetch: drupal({ 'GET /system/menu/main/linkset': () => linkset('App') }).fetch })
+    source.value = undefined
+    const store = useDruxtMenuStore()
+    // Another backend, which finds a source of its own.
+    const other = new DruxtClient('https://other.test', { fetch: async (url) => (String(url).includes('/menu_items/')
+      ? json({ data: [{ type: 'menu_link_content--menu_link_content', id: 'x', attributes: { title: 'Other', url: '/x', enabled: true, menu_name: 'main', parent: '', weight: 0 } }] })
+      : json({}, 404)) })
+
+    expect((await store.get({ name: 'main' }, other))?.map((item) => item.title)).toEqual(['Other'])
+    expect(store.links).toEqual({})
+    expect(source.value).toBeUndefined()
+
+    expect((await store.get({ name: 'main' }))?.map((item) => item.title)).toEqual(['App'])
+    expect(source.value).toBe('linkset')
+    expect((await store.get({ name: 'main' }, other))?.map((item) => item.title)).toEqual(['Other'])
+  })
+
   it('stores what the parsers give, by prefix and by a key built from name and query', async () => {
     const store = useDruxtMenuStore()
     const links = await store.get({ name: 'main', prefix: 'es' })
@@ -391,6 +411,104 @@ describe('the menu source in the store', () => {
     await store.get({ name: 'main' })
     expect(resolveSource).not.toHaveBeenCalled()
     expect(readMenu.mock.calls[0]![1].source).toBeUndefined()
+  })
+})
+
+describe('a detection that a flush, a reset or a clear overtakes', () => {
+  const linkset = (title: string) => json({ linkset: [{ item: [{ href: '/x', title, hierarchy: ['0'] }] }] })
+  const items = (title: string) => json({ data: [{ type: 'menu_link_content--menu_link_content', id: 'x', attributes: { title, url: '/x', enabled: true, menu_name: 'main', parent: '', weight: 0 } }] })
+  const titles = (links?: DruxtMenuLink[]) => links?.map((item) => item.title)
+
+  /** A Drupal whose first linkset answer waits for `release()`. Later ones, and JSON:API Menu Items, answer at once. */
+  const held = (first: string, later: () => Response, prefix = '') => {
+    readMenu.mockImplementation(realReadMenu)
+    source.value = undefined
+    let release = () => {}
+    let asked = 0
+    client = new DruxtClient(BASE_URL, { fetch: drupal({
+      [`GET ${prefix}/system/menu/main/linkset`]: () => (asked++ ? later() : new Promise<Response>((resolve) => { release = () => resolve(linkset(first)) })),
+      [`GET ${prefix}/jsonapi/menu_items/main`]: () => items('Items'),
+    }).fetch })
+    return { store: useDruxtMenuStore(), release: () => release() }
+  }
+
+  it('asks again when the source is reset, and does not put its own answer back', async () => {
+    const { store, release } = held('Linkset', () => json({}, 404))
+    const reading = store.get({ name: 'main' })
+    await settle()
+    store.resetSource()
+    release()
+    expect(titles(await reading)).toEqual(['Items'])
+    expect(source.value).toBe('jsonapi_menu_items')
+  })
+
+  // 1.x registered a request before it fetched anything, so a flush always reached it.
+  it('gives no menu the last visitor could see, when they sign out during it', async () => {
+    const { store, release } = held('Signed in', () => linkset('Anonymous'))
+    const loggedIn = ref(true)
+    watchDruxtMenuLogin(store, () => loggedIn.value)
+    const reading = store.get({ name: 'main' })
+    await settle()
+    loggedIn.value = false
+    release()
+    expect(titles(await reading)).toEqual(['Anonymous'])
+    expect(titles(await store.get({ name: 'main' }))).toEqual(['Anonymous'])
+  })
+
+  it('reads the menu again when its prefix is flushed', async () => {
+    const { store, release } = held('Old', () => linkset('New'), '/es')
+    const reading = store.get({ name: 'main', prefix: 'es' })
+    await settle()
+    store.flush({ prefix: 'es' })
+    release()
+    expect(titles(await reading)).toEqual(['New'])
+  })
+
+  it('keeps its answer when another prefix is flushed', async () => {
+    const { store, release } = held('Old', () => linkset('New'), '/es')
+    const reading = store.get({ name: 'main', prefix: 'es' })
+    await settle()
+    store.flush({ prefix: 'fr' })
+    release()
+    expect(titles(await reading)).toEqual(['Old'])
+  })
+
+  it('gives nothing when a reset lands during every attempt', async () => {
+    readMenu.mockImplementation(realReadMenu)
+    source.value = undefined
+    let asked = 0
+    client = new DruxtClient(BASE_URL, { fetch: drupal({
+      'GET /system/menu/main/linkset': async () => {
+        asked += 1
+        await settle()
+        store.resetSource()
+        return linkset('Never')
+      },
+    }).fetch })
+    const store = useDruxtMenuStore()
+    expect(await store.get({ name: 'main' })).toBeUndefined()
+    expect(asked).toBe(3)
+    expect(source.value).toBeUndefined()
+  })
+
+  it('detects again after core\'s clearCache(), and not after a flush of the menus', async () => {
+    readMenu.mockImplementation(realReadMenu)
+    source.value = undefined
+    let on = true
+    client = new DruxtClient(BASE_URL, { fetch: drupal({
+      'GET /system/menu/main/linkset': () => (on ? linkset('Linkset') : json({}, 404)),
+      'GET /jsonapi/menu_items/main': () => items('Items'),
+    }).fetch })
+    const store = useDruxtMenuStore()
+    expect(titles(await store.get({ name: 'main' }))).toEqual(['Linkset'])
+
+    on = false
+    store.flush()
+    // The source is kept, and Drupal now refuses it.
+    expect(await store.get({ name: 'main' })).toEqual([])
+    useDruxtStore().clearCache()
+    expect(titles(await store.get({ name: 'main' }))).toEqual(['Items'])
+    expect(source.value).toBe('jsonapi_menu_items')
   })
 })
 

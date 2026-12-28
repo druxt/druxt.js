@@ -162,7 +162,10 @@ export interface DruxtStaticBuild {
   enabled: boolean
   /** Whether the build serves Drupal's files under the app's base URL. */
   files: boolean
-  /** Whether `@druxt/router` still asks Drupal about a page the build did not generate. Set by `druxt.static.hybrid`. */
+  /**
+   * Whether the browser may still ask Drupal, for a page the build did not generate and for a view with
+   * `query.bypassCache`. Set by `druxt.static.hybrid`.
+   */
   hybrid: boolean
 }
 

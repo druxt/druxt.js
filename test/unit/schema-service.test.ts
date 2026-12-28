@@ -114,9 +114,13 @@ describe('createSchemaService()', () => {
     expect(await service.import('node--article--default--view', '')).toEqual({ v: 'built article' })
   })
 
-  it('does not replace a chunk that fails to load with the default', async () => {
-    const failing = { ...chunks, 'node--page--teaser--view': async () => { throw new Error('chunk failed') } }
-    await expect(createSchemaService({ chunks: failing, refreshed: async () => undefined }).import('node--page--teaser--view')).rejects.toThrow('chunk failed')
+  it('gives the default mode\'s schema when a mode\'s chunk fails to load, and the failure when that has none', async () => {
+    const teaser = { 'node--page--teaser--view': async () => { throw new Error('chunk failed') } }
+    expect(await createSchemaService({ chunks: { ...chunks, ...teaser }, refreshed: async () => undefined }).import('node--page--teaser--view')).toEqual({ v: 'built default' })
+    // With no default to give, it is still a load that failed, and not a schema that does not exist.
+    const error = await createSchemaService({ chunks: teaser, refreshed: async () => undefined }).import('node--page--teaser--view').catch((e: unknown) => e) as { absent?: boolean, message: string }
+    expect(error.message).toBe('chunk failed')
+    expect(error.absent).toBeUndefined()
   })
 
   // On 0.26.0, labels that failed to load left the built schema in place. A language's own schema is its labels now.

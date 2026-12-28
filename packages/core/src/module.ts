@@ -13,7 +13,7 @@ import type { DruxtAnchorsSetting, DruxtAnchorsState } from './anchors'
 import type { DruxtClassPolicy } from './classes'
 import { serverAuthOptions, signedInClient } from './runtime/server/signIn'
 import { DRUXT_API_BASE, normalEndpoint, trimEndSlashes } from './routes'
-import { authOptionShapes, authProxyPaths, hasPage, legacyAuthOptions } from './utils/auth'
+import { authOptionShapes, authProxyPaths, hasPage, legacyAuthOptions, legacyGuardWarning } from './utils/auth'
 import { druxtApiConflict, proxyMounts } from './utils/routes'
 import { templateRoute } from './utils/template-route'
 import { DRUXT_PRERENDER_MANIFEST, copyFiles, fileCollector, prerenderCollector, prerenderPaths, readPrerenderPages, resolveStatic } from './utils/static'
@@ -99,6 +99,13 @@ export interface DruxtAuthModuleOptions extends DruxtAuthSessionOptions, DruxtAu
   login?: string | boolean
   /** The path of the callback page Druxt adds, `/callback` by default. */
   callback?: string
+  /**
+   * Keeps every page behind sign-in, as nuxt/auth's `router: { middleware: ['auth'] }` did. Off by default.
+   *
+   * It runs the `druxt-auth` middleware on each page. A page with `auth: false` in its page meta is for everyone, and
+   * one with `auth: 'guest'` is for signed-out visitors alone. The login and callback pages stay open.
+   */
+  guard?: boolean
   /**
    * Keeps the access and refresh tokens in cookies that the browser's scripts can read, as 0.x did.
    *
@@ -245,6 +252,8 @@ export interface DruxtOptions {
    *
    * `@druxt/router` reads the manifest. Client navigation then never asks Drupal, and a page that was not built is a
    * 404. With `hybrid`, the router asks Drupal about such a page instead.
+   *
+   * `hybrid` also has `@druxt/views` read a view with `query.bypassCache` again in the browser.
    *
    * - `routes`, on by default, prerenders Drupal's published pages, through the `druxt:prerender` hook.
    * - `files` keeps a public file's URL on the site, and copies the file into the output.
@@ -824,6 +833,8 @@ export default defineNuxtModule<DruxtOptions>({
     }
 
     // Auth, which druxt-auth 0.x built on @nuxtjs/auth-next.
+    const guardWarning = legacyGuardWarning(nuxt.options.router, options.auth?.guard)
+    if (guardWarning) logger.warn(guardWarning)
     if (options.auth) {
       if (!options.auth.clientId) throw new Error('[druxt] `druxt.auth` requires a clientId.')
       // What a 1.x site wrote for nuxt/auth, under the top-level `auth` key. A `druxt.auth` option wins over it.
@@ -1208,6 +1219,8 @@ export default defineNuxtModule<DruxtOptions>({
       // refusal apart by it.
       for (const name of ['useDruxtAuth', 'DRUXT_AUTH_SIGNED_IN']) addImports({ name, from: resolve('./runtime/auth') })
       addRouteMiddleware({ name: 'druxt-auth', path: resolve('./runtime/middleware/auth') })
+      // A global middleware has no name a page can use, so the one on every page is beside the named one.
+      if (auth.guard) addRouteMiddleware({ name: 'druxt-auth-guard', path: resolve('./runtime/middleware/auth'), global: true })
       addComponent({ name: 'DruxtAuthLogin', filePath: await resolvePath(resolve('./runtime/components/DruxtAuthLogin')), global: true })
 
       // The callback and login routes, unless the site has its own. They are added after every module extended the

@@ -223,6 +223,14 @@ describe('DruxtMenu', () => {
     expect(wrapper.find('.recorded').classes()).toEqual(['recorded', 'druxt-menu', 'druxt-menu--main'])
   })
 
+  // 1.x passed the attributes a wrapper writes on the slot on to each of the menu's items.
+  it('gives each item the attributes a wrapper writes on its slot', async () => {
+    const DruxtMenuMain = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.({ 'class': 'from-slot', 'data-slot': 'yes' })) })
+    const wrapper = await mountSuspended(menu({ DruxtMenuMain }), { props: { depth: 1 }, route: '/en' })
+    await settle(() => expect(wrapper.findAll('li')).toHaveLength(5))
+    expect(wrapper.findAll('li.druxt-menu__item.from-slot[data-slot="yes"]')).toHaveLength(5)
+  })
+
   it('renders nothing for a menu with no links, even with a site class and a site wrapper', async () => {
     const DruxtMenuMain = defineComponent({ setup: () => () => h('div', { class: 'site-menu' }, 'Menu') })
     const wrapper = await mountSuspended(menu({ DruxtMenuMain }), { props: { modelValue: [] }, attrs: { class: 'hero' }, route: '/en' })
@@ -478,6 +486,95 @@ describe('DruxtMenu', () => {
     expect(reads()).toEqual(['GET /en/system/menu/main/linkset', 'GET /es/system/menu/main/linkset'])
     expect(wrapper.text()).not.toContain('Articles')
     expect(wrapper.findAll('.druxt-menu__item--active-trail > a').map((a) => a.text())).toEqual(['Recetas'])
+  })
+
+  // 1.x's `isFetchCurrent()` kept the answer for a language the page had left away from the model.
+  it.each([
+    ['menu', { name: 'footer' }, 'GET /en/system/menu/footer/linkset'],
+    ['language', { langcode: 'es' }, 'GET /es/system/menu/main/linkset'],
+  ] as const)('tells its parent only the items of the %s it has moved on to', async (_name, next, path) => {
+    const linkset = (title: string) => json({ linkset: [{ item: [{ href: '/x', title, hierarchy: ['0'] }] }] })
+    let release = () => {}
+    site({
+      'GET /en/system/menu/main/linkset': () => new Promise<Response>((resolve) => { release = () => resolve(linkset('Before')) }),
+      [path]: () => linkset('After'),
+    })
+    const heard: string[] = []
+    const wrapper = await mountSuspended(menu(), { route: '/en', props: { 'langcode': 'en', 'onUpdate:modelValue': (value: unknown) => { heard.push((value as DruxtMenuLink[]).map((item) => item.title).join()) } } })
+    await settle()
+    await wrapper.setProps(next)
+    await settle(() => expect(wrapper.text()).toBe('After'))
+    release()
+    await settle()
+    expect(wrapper.text()).toBe('After')
+    expect(heard).toContain('After')
+    expect(heard).not.toContain('Before')
+  })
+
+  // 1.x's items were the module's `model`, so what a wrapper wrote rendered until the next read.
+  it('renders the items a wrapper writes to the model, until its menu or language changes', async () => {
+    const linkset = (title: string) => json({ linkset: [{ item: [{ href: '/x', title, hierarchy: ['0'] }] }] })
+    site({
+      'GET /en/system/menu/main/linkset': () => linkset('Drupal'),
+      'GET /es/system/menu/main/linkset': () => linkset('Drupal es'),
+      'GET /es/system/menu/footer/linkset': () => linkset('Footer'),
+    })
+    let api: ReturnType<typeof useDruxtMenu> | undefined
+    const Wrapper = defineComponent({
+      props: druxtMenuProps,
+      setup: (props, { slots }) => {
+        api = useDruxtMenu(props)
+        return () => h('div', [h('p', api!.items.value.map((item) => item.title).join()), slots.default?.()])
+      },
+    })
+    const wrapper = await mountSuspended(menu({ DruxtMenuMain: Wrapper, DruxtMenuFooter: Wrapper }), { route: '/en', props: { langcode: 'en' } })
+    const shown = () => [wrapper.find('p').text(), wrapper.find('a').text()]
+    await settle(() => expect(wrapper.find('p').text()).toBe('Drupal'))
+
+    const write = async (title: string) => {
+      api!.model.value = [{ ...(api!.model.value as DruxtMenuLink[])[0]!, title }]
+      await settle(() => expect(shown()).toEqual([title, title]))
+      expect(api!.find(title)).toHaveLength(1)
+    }
+    await write('Written')
+    await write('Written again')
+    const before = reads().length
+
+    await wrapper.setProps({ langcode: 'es' })
+    await settle(() => expect(shown()).toEqual(['Drupal es', 'Drupal es']))
+    expect((api!.model.value as DruxtMenuLink[]).map((item) => item.title)).toEqual(['Drupal es'])
+    // Writing reads nothing.
+    expect(reads()).toHaveLength(before + 1)
+
+    await write('Written in Spanish')
+    await wrapper.setProps({ name: 'footer' })
+    await settle(() => expect(shown()).toEqual(['Footer', 'Footer']))
+  })
+
+  it('keeps the items a wrapper writes over a parent\'s v-model, which the parent then gives', async () => {
+    const given = (title: string): DruxtMenuLink => ({ id: 'given', title, url: '/en/given', external: false, weight: 0, depth: 1, active: false, activeTrail: false, children: [] })
+    const items = ref([given('Given')])
+    let model: ReturnType<typeof useDruxtMenu>['model'] | undefined
+    const Wrapper = defineComponent({
+      props: druxtMenuProps,
+      setup: (props, { slots }) => {
+        model = useDruxtMenu(props).model
+        return () => h('div', slots.default?.())
+      },
+    })
+    const Menu = menu({ DruxtMenuMain: Wrapper })
+    const langcode = ref('en')
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(Menu, { 'langcode': langcode.value, 'modelValue': items.value, 'onUpdate:modelValue': (value: DruxtMenuLink[]) => { items.value = value } }),
+    }), { route: '/en' })
+    await settle(() => expect(wrapper.text()).toBe('Given'))
+    model!.value = [given('Written')]
+    await settle(() => expect(wrapper.text()).toBe('Written'))
+    expect(items.value.map((item) => item.title)).toEqual(['Written'])
+    langcode.value = 'es'
+    await settle()
+    expect(wrapper.text()).toBe('Written')
+    expect(reads()).toEqual([])
   })
 
   it('reads again when a browser login or logout flushes the menus', async () => {

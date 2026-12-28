@@ -44,6 +44,14 @@ describe('resultsKey()', () => {
     expect(a).toBe(b)
   })
 
+  it('does not depend on the order the filters or a filter\'s parts were set in, and keeps the order of a list', () => {
+    const key = (filters: Record<string, string | string[] | Record<string, string>>) => resultsKey('v', 'd', '', viewQuery('v', 'd', { filters }))
+    expect(key({ b: '2', a: '1' })).toBe(key({ a: '1', b: '2' }))
+    expect(key({ price: { max: '20', min: '5' } })).toBe(key({ price: { min: '5', max: '20' } }))
+    // The places in a list are what is asked for.
+    expect(key({ tags: ['7', '8'] })).not.toBe(key({ tags: ['8', '7'] }))
+  })
+
   it('throws a TypeError naming the argument for an empty id', () => {
     expect(() => resultsKey('', 'page_1')).toThrow(/view id/)
     expect(() => resultsKey('frontpage', '')).toThrow(/display id/)
