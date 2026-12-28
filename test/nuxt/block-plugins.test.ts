@@ -435,6 +435,16 @@ describe('the menu, breadcrumb and Views defaults', () => {
     expect(breadcrumb.findComponent({ name: 'DruxtBreadcrumb' }).props('langcode')).toBe('es')
   })
 
+  it('renders the view of a Views block in the block\'s language', async () => {
+    vi.stubGlobal('fetch', drupal({ 'GET /jsonapi': index(), 'GET /es/jsonapi': index('/es') }).fetch)
+    vi.spyOn(useNuxtApp().$druxt.log, 'warn').mockImplementation(() => {})
+    const wrapper = await mountSuspended(block(), { props: { block: placement('views_block:promoted_items-block_1'), langcode: 'es' }, route: '/' })
+    await settle(() => expect(wrapper.findComponent({ name: 'DruxtView' }).exists()).toBe(true))
+    expect(wrapper.findComponent({ name: 'DruxtView' }).props()).toMatchObject({ viewId: 'promoted_items', displayId: 'block_1', langcode: 'es' })
+    // The page's client holds the Spanish index from here, which a later test reads for itself.
+    useNuxtApp().$druxt.indexCache.clear()
+  })
+
   it('renders the Views block\'s view and display from the plugin id', async () => {
     const wrapper = await mountSuspended(block(), { props: { block: placement('views_block:promoted_items-block_1') }, route: '/' })
     await settle(() => expect(wrapper.findComponent({ name: 'DruxtView' }).exists()).toBe(true))

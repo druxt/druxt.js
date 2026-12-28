@@ -8,6 +8,7 @@ import { useDruxtStore } from '@druxt/core/store'
 import { useDruxtViewsStore } from '../../packages/views/src/runtime/store'
 import { druxtViewProps } from '../../packages/views/src/runtime/props'
 import DruxtViewComponent from '../../packages/views/src/runtime/components/DruxtView'
+import DruxtViewPager from '../../packages/views/src/runtime/components/DruxtViewPager'
 import DruxtViewFilters from '../../packages/views/src/runtime/components/DruxtViewFilters'
 import { BASE_URL, drupal, index, json, requested, viewConfig, viewResults } from '../unit/fake-drupal'
 import type { Call } from '../unit/fake-drupal'
@@ -579,6 +580,32 @@ describe('DruxtView\'s default controls', () => {
     expect(wrapper.find('aside ul.druxt-view-sorts').exists()).toBe(true)
     expect(wrapper.find('footer nav.druxt-view-pager').exists()).toBe(true)
     expect(wrapper.find('main form').exists()).toBe(false)
+  })
+})
+
+// 1.x's pager link had no click handler of its own, so the browser opened it as the visitor asked.
+describe('DruxtViewPager', () => {
+  it('leaves the page as it is when its link is opened in a new tab', async () => {
+    const changed: unknown[] = []
+    const wrapper = await mountSuspended(DruxtViewPager as Component, { props: {
+      'modelValue': 0,
+      'hasNext': true,
+      'labels': { next: 'Next' },
+      'label': 'Pages',
+      'pageUrl': (page: number) => `/list?page=${page}`,
+      'onUpdate:modelValue': (page: unknown) => changed.push(page),
+    } })
+    /** Clicks the link, and tells whether the pager kept the browser from following it. */
+    const click = (init: MouseEventInit) => {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init })
+      wrapper.find('a[rel="next"]').element.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    for (const init of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) expect(click(init), JSON.stringify(init)).toBe(false)
+    expect(changed).toEqual([])
+    // A plain click changes the page in place.
+    expect(click({})).toBe(true)
+    expect(changed).toEqual([1])
   })
 })
 

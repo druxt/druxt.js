@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { addImports, addPlugin, addServerHandler, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, resolvePath, useLogger } from '@nuxt/kit'
 import { buildAuth, buildCredentialsHint, createBuildClient, defaultLangcodeOf, getLanguages, optionLanguages } from '@druxt/core'
-import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE, installDruxtModule } from '@druxt/core/kit'
+import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE, installWithSettings } from '@druxt/core/kit'
 import { isMapKey } from '@druxt/core/routes'
 import type { DruxtLanguage, DruxtOptions } from '@druxt/core'
 import { DruxtSchema } from './runtime/generator'
@@ -75,23 +75,18 @@ export default defineNuxtModule({
     // Core is installed below, and it requires the `baseUrl`.
     nuxtOptions.druxt = nuxtOptions.druxt || {} as DruxtOptions
 
-    // `own` is the site's own options. Options given inline in the `modules` list go over those under `druxt.schema`,
-    // as in 1.x. At runtime the defaults rank below Drupal's settings. For the build they are merged here.
-    //
-    // A filter that is one pattern, not a list, is read as a list of that pattern.
-    // A `baseUrl` there is Drupal's, as 1.x read it, and is used only when `druxt.baseUrl` is not set.
-    const { baseUrl, ...given } = inline as DruxtSchemaModuleOptions & { baseUrl?: string }
-    if (baseUrl && !nuxtOptions.druxt.baseUrl) nuxtOptions.druxt.baseUrl = baseUrl
-    const merged = Object.keys(given).length ? { ...nuxtOptions.druxt.schema, ...given } : nuxtOptions.druxt.schema
-    const own = merged?.filter === undefined ? merged : { ...merged, filter: [merged.filter].flat() }
+    // At runtime the defaults rank below Drupal's settings. For the build they are merged below.
     addDruxtDefaults(nuxt, { schema: { refresh: true, filter: [] } })
-    nuxtOptions.druxt.schema = { filter: [], refresh: true, ...own }
 
     // DruxtSchema's drupal-jsonapi-params is CommonJS. Under pnpm, Vite's development server finds it only when it is
     // pre-bundled by its nested name. Core's own are chained through this module, for an app that does not list core.
     await addPrebundle(nuxt, ['@druxt/schema > drupal-jsonapi-params', ...corePrebundle('@druxt/schema')])
 
-    await installDruxtModule(nuxt, '@druxt/core')
+    // `own` is the site's own options, once core has merged those of its own entry. A filter that is one pattern, not
+    // a list, is read as a list of that pattern.
+    const merged = await installWithSettings<DruxtSchemaModuleOptions>(nuxt, 'schema', inline)
+    const own = merged?.filter === undefined ? merged : { ...merged, filter: [merged.filter].flat() }
+    nuxtOptions.druxt.schema = { filter: [], refresh: true, ...own }
 
     // Only the site's own options go into the public runtime config. A RegExp does not serialize, so each filter is
     // written as a string, and the server route rebuilds it.

@@ -2,6 +2,14 @@ import { digest } from 'ohash'
 
 import type { DruxtViewQuery } from './query'
 
+// A value with the keys of every object in it in one order. A list keeps its own. The order is by code unit, which is
+// the same on the server and in every visitor's browser.
+const sorted = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(sorted)
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, one]) => [key, sorted(one)]))
+}
+
 /**
  * Builds the key a view's results are stored under.
  *
@@ -9,7 +17,8 @@ import type { DruxtViewQuery } from './query'
  *
  * - The hash is of the query, not of the model. Two models that ask Drupal the same thing share one entry, as they
  *   did in 1.x, which hashed the built query URL.
- * - The query's keys are sorted before hashing, so the same query written in another order gives the same key.
+ * - The query's keys are sorted at every level before hashing. So the same query written in another order gives the
+ *   same key, such as the same filters set in another order.
  * - A request with no query keeps 1.x's `_default` sentinel. An empty object is not hashed.
  *
  * @param viewId - The view's machine name.
@@ -24,7 +33,7 @@ export const resultsKey = (viewId: string, displayId: string, prefix = '', query
   if (!displayId) throw new TypeError('resultsKey() needs a display id')
 
   const hash = query && Object.keys(query).length
-    ? digest(JSON.stringify(Object.fromEntries(Object.entries(query).sort(([a], [b]) => a.localeCompare(b)))))
+    ? digest(JSON.stringify(sorted(JSON.parse(JSON.stringify(query)))))
     : '_default'
 
   return [viewId, displayId, encodeURIComponent(prefix), hash].join(':')

@@ -192,6 +192,24 @@ describe('the 1.x wrapper mixins under the 2.x modules', () => {
     await settle(() => expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')?.at(-1)).toEqual([2]))
   })
 
+  it('DruxtViewsViewMixin: gives a view wrapper the langcode as a prop', async () => {
+    const answers = {
+      'GET /jsonapi/view/view': () => json({ data: [viewConfig().data] }),
+      'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+    }
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article']),
+      'GET /es/jsonapi': index('/es', ['view--view', 'node--article']),
+      ...answers,
+      ...Object.fromEntries(Object.entries(answers).map(([route, answer]) => [route.replace('GET ', 'GET /es'), answer])),
+    }).fetch)
+    const wrapper = await mountSuspended(under(DruxtViewComponent, {
+      DruxtViewFrontpagePage1: legacy(DruxtViewsViewMixin, (vm) => h('div', { 'class': 'view', 'data-langcode': String(vm.langcode) })),
+    }), { props: { viewId: 'frontpage', displayId: 'page_1', langcode: 'es' } })
+    await settle(() => expect(wrapper.find('.view').exists()).toBe(true))
+    expect(wrapper.find('.view').attributes('data-langcode')).toBe('es')
+  })
+
   // 1.x handed a view wrapper the display's own pager option, the rows' view mode, and a count that is a number.
   it('DruxtViewsViewMixin: the pager as the display configures it, the rows\' view mode and the count', async () => {
     const wrapper = await mountSuspended(under(DruxtViewComponent, {

@@ -74,7 +74,7 @@ const readFilter = (query: Record<string, RouteValue>, base: string): { held: bo
     }
     if (!(at.get(path.at(-1)!) instanceof Map)) at.set(path.at(-1)!, values)
   }
-  return { held, value: first(query[base]) ?? valueOf(parts) }
+  return { held, value: first(ownValue(query, base)) ?? valueOf(parts) }
 }
 
 /**
@@ -112,7 +112,8 @@ const nameOf = (key: string): string => /^([^[\]]+)(?:\[[^[\]]*\])+$/.exec(key)?
 export const viewPageState = (page: DruxtViewPage, params: Record<string, RouteValue>, query: Record<string, RouteValue>): DruxtViewPageState => {
   const args: string[] = []
   for (const name of page.arguments || []) {
-    const value = first(params[name])
+    // An argument's name is the site's own. A path has a parameter for it only as its own, never an inherited member.
+    const value = first(ownValue(params, name))
     if (value === undefined) break
     args.push(value)
   }

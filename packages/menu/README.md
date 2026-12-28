@@ -67,14 +67,14 @@ A wrapper component's own `druxt` settings apply over `source` and `query`, for 
 | `linkset`            | Drupal core's linkset endpoint, `/<prefix>/system/menu/<name>/linkset`, from Drupal 10.1 | Every link the visitor may see, system links such as Home included |
 | `jsonapi_menu_items` | The [JSON:API Menu Items](https://www.drupal.org/project/jsonapi_menu_items) module      | Every link                                                         |
 | `menu_link_content`  | Core's JSON:API collection of menu links an editor added                                 | Only the links an editor added in the menu UI                      |
-| `auto`, the default  | Each of them in that order                                                               | The first source that answers for the menu                         |
+| `auto`, the default  | Each of them in that order                                                               | The first source that answers for the first menu read              |
 
 How `auto` finds the source:
 
-- It asks once for each backend, and keeps the answer for the process until a Druxt cache clear.
+- It asks once for each backend, for the first menu read, and keeps the answer for the process until a Druxt cache clear. Every menu is then read from that source.
 - A 403 or a 404 moves on to the next source.
 - The answer is sent to the browser in the payload, and the browser does not ask again.
-- A signed-in visitor gets a detection of their own, because they may read a source others cannot.
+- A signed-in visitor's menus are read from the same source. When the process has found none, `auto` asks again for that visitor, because they may read a source others cannot.
 
 Linkset is preferred, for three reasons:
 
@@ -218,6 +218,10 @@ A wrapper gets three props: `items`, the menu's `name`, and the `parentId` when 
 
 `trail`, `siblingsOf()` and `find()` read the whole menu, whatever the instance's depth.
 
+Items a wrapper writes to `model` render in place of Drupal's, in the browser. A change of the menu's name or language replaces them, unless a parent binds `v-model`.
+
+A wrapper can render Druxt's own items with `<slot />`. Attributes on the slot go to each item of the top level, as on 1.x: `<slot class="card" />` puts the class on each.
+
 ## DruxtMenuItem
 
 `DruxtMenuItem` renders one link and its children inside a `DruxtMenu`. Outside one it doesn't render anything. Its one prop is `item`, a `DruxtMenuLink`.
@@ -243,7 +247,7 @@ Each link is a `DruxtMenuLink`:
 | `title`       | `string`          | The link's title, in the page's language.                                                           |
 | `url`         | `string`          | A site path under the language prefix, or an external URL.                                          |
 | `external`    | `boolean`         | Whether the URL leaves the site.                                                                    |
-| `weight`      | `number`          | Its order among its siblings.                                                                       |
+| `weight`      | `number`          | Its order among its siblings. Links of one weight are in the order of their titles, as in Drupal.   |
 | `depth`       | `number`          | Its level, `1` for the top.                                                                         |
 | `active`      | `boolean`         | Whether it links to the current page.                                                               |
 | `activeTrail` | `boolean`         | Whether it is an ancestor of the current page's link, or that link.                                 |
@@ -257,12 +261,12 @@ A link's `url` is under the prefix the site serves the language at, which needn'
 
 ## Searching a menu
 
-<!-- cspell:ignore Crème brûlée (an accented title) -->
+<!-- cspell:ignore Crème brûlée strasse Straße (accented titles) -->
 
 `useDruxtMenu().find(term)` searches the whole menu with no request, because the menu is already held.
 
 - A link matches when its title holds the term, or when the title of any link above it does. `find('mod')` returns the Modules section and every link below it.
-- The match ignores case and accents in the page's language. `find('creme')` finds `Crème brûlée`.
+- The match ignores case and accents in the page's language. `find('creme')` finds `Crème brûlée`, and `find('strasse')` finds `Straße`.
 - Each result has `ancestors`: the titles above it, from the top down. They show where a link sits, such as `Docs › Modules`.
 
 ```vue

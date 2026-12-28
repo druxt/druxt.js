@@ -49,6 +49,17 @@ export const viewsFlush = (store: object): ShallowRef<DruxtViewsFlush> => {
  */
 export const REJECTS = Symbol('druxt.views.rejects')
 
+// The results Drupal gave this browser or this server render, apart from the ones a page's payload carried.
+const answers = new WeakSet<object>()
+
+/**
+ * Whether results were read from Drupal here, and not sent in the page.
+ *
+ * @param results - The results, raw.
+ * @returns `true` for results that `getResults()` read.
+ */
+export const readHere = (results: object): boolean => answers.has(results)
+
 /** What `getResults()` takes: the results to read. */
 export interface GetResultsContext {
   viewId: string
@@ -84,6 +95,17 @@ const reading = new WeakMap<object, Map<string, Promise<DruxtViewResults | undef
 // store, and so per request.
 const generations = new WeakMap<object, number>()
 const generation = (store: object): number => generations.get(store) || 0
+
+// The reads that have started, numbered per store, and the number of the read whose results each key has.
+const orders = new WeakMap<object, { last: number, stored: Map<string, number> }>()
+const order = (store: object): { last: number, stored: Map<string, number> } => {
+  let held = orders.get(store)
+  if (!held) {
+    held = { last: 0, stored: new Map() }
+    orders.set(store, held)
+  }
+  return held
+}
 
 /**
  * The `druxtViews` Pinia store. It is a port of 1.x's Vuex module.
@@ -181,7 +203,7 @@ export const useDruxtViewsStore = defineStore('druxtViews', {
     },
 
     /**
-     * Reads a view's results from Drupal, and stores them unless a flush overtook the read.
+     * Reads a view's results from Drupal, and stores them unless a flush or a newer read overtook this one.
      *
      * @param context - The results to read.
      * @param key - The key the results are stored under.
@@ -189,6 +211,8 @@ export const useDruxtViewsStore = defineStore('druxtViews', {
      */
     async readResults(context: GetResultsContext, key: string, since: number): Promise<DruxtViewResults | undefined> {
       const { viewId, displayId, query, prefix = '', bypassCache = false } = context
+      const reads = order(this)
+      const number = ++reads.last
       const endpoint = (this.$druxt.options?.endpoint as string | undefined) || '/jsonapi'
       // The prefix a language is served at, which a site can set apart from its langcode.
       const href = `${prefixPath(this.$druxt.urlPrefix(prefix))}${endpoint}/views/${viewId}/${displayId}`
@@ -203,9 +227,16 @@ export const useDruxtViewsStore = defineStore('druxtViews', {
         count: data.meta?.count,
         links: data.links,
       }
+      answers.add(results)
 
       // A response that arrives after a flush is returned but not stored, because it may be stale.
-      if (since === generation(this)) this.results[key] = results
+      if (since !== generation(this)) return results
+      // A read that started later has answered already, as one past the store does. Its results are the newer ones, so
+      // they stay, and this read answers with them. A later read that failed stored nothing, and stops nothing.
+      const stored = this.results[key]
+      if (stored && number < (reads.stored.get(key) || 0)) return stored
+      reads.stored.set(key, number)
+      this.results[key] = results
       return results
     },
   },

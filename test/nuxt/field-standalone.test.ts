@@ -122,6 +122,28 @@ describe('DruxtField, standalone', () => {
     expect(candidates()).toContainEqual(['DruxtFieldTextDefaultBodyView', 'DruxtFieldTextDefaultBody', 'DruxtFieldTextDefaultView', 'DruxtFieldDefaultView', 'DruxtFieldTextDefault', 'DruxtFieldDefault'])
   })
 
+  // In 1.x each field read for itself.
+  it('renders the second of two fields sharing a read when the first unmounts before it ends', async () => {
+    let answer: () => void = () => {}
+    const held = new Promise<void>((resolve) => { answer = resolve })
+    site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: async (call) => {
+      await held
+      return (individual(page) as (call: Call) => Response)(call)
+    } })
+    const Body = Field()
+    const props = { type: 'node--page', uuid: PAGE_UUID, field: 'body' }
+    const shown = ref(true)
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('div', [shown.value ? h(Body, { ...props, key: 'first' }) : null, h(Body, { ...props, key: 'second' })]),
+    }))
+    await settle(() => expect(resourceCalls()).toHaveLength(1))
+    shown.value = false
+    await settle()
+    answer()
+    await settle(() => expect(wrapper.find('div.druxt-field__item--text').text()).toBe('Druxt renders Drupal.'))
+    expect(resourceCalls()).toHaveLength(1)
+  })
+
   // The origin an entity's root gives the fields inside it.
   it('renders one root around its label and items, with its origin\'s classes', async () => {
     const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: PAGE_UUID, field: 'field_image', mode: 'full' } })
@@ -613,6 +635,55 @@ describe('DruxtField, standalone', () => {
     await settle()
     expect(model.value).toBeUndefined()
     expect(wrapper.find('.druxt-field__item').exists()).toBe(false)
+  })
+
+  describe('follows the store\'s copy of its value', () => {
+    const body = (text: string) => ({ value: text, format: 'basic_html', processed: `<p>${text}</p>` })
+    /** Puts a copy of the page in the store, as another reader of it does. */
+    const store = (resource: Partial<FakeResource>) => useDruxtStore().addResource({ resource: { data: { ...page, ...resource } as never } })
+
+    it('renders a newer value, with no request and without going empty on the way', async () => {
+      const model: { value?: unknown } = {}
+      const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: PAGE_UUID, field: 'body', 'onUpdate:modelValue': (value: unknown) => { model.value = value } }, attachTo: document.body })
+      await settle(() => expect(wrapper.text()).toBe('Druxt renders Drupal.'))
+      const seen = new Set<string>()
+      const observer = new MutationObserver(() => seen.add(document.body.textContent!.includes('Druxt') ? 'old' : document.body.textContent!.includes('Newer') ? 'new' : 'empty'))
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+      calls.length = 0
+      store({ attributes: { ...page.attributes, langcode: 'en', body: body('Newer.') } })
+      await settle(() => expect(wrapper.text()).toBe('Newer.'))
+      observer.disconnect()
+      expect([...seen]).not.toContain('empty')
+      expect(model.value).toMatchObject(body('Newer.'))
+      expect(calls).toEqual([])
+    })
+
+    it('renders the entity a relationship now names', async () => {
+      const other = 'c0c0c0c0-0000-4000-8000-00000000000c'
+      site({ [`GET /jsonapi/user/user/${other}`]: individual({ ...userResource, id: other, attributes: { ...userResource.attributes, display_name: 'Other' } }) })
+      const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: PAGE_UUID, field: 'uid' } })
+      await settle(() => expect(wrapper.find('.druxt-field__item--display-name').text()).toBe('Druxt'))
+      store({ relationships: { ...page.relationships, uid: { data: { type: 'user--user', id: other } } } })
+      await settle(() => expect(wrapper.find('.druxt-field__item--display-name').text()).toBe('Other'))
+    })
+
+    it('keeps its value, and reads nothing, when the store has no copy, a copy of other fields or the same value', async () => {
+      const wrapper = await mountSuspended(Field(), { props: { type: 'node--page', uuid: PAGE_UUID, field: 'body' } })
+      await settle(() => expect(wrapper.text()).toBe('Druxt renders Drupal.'))
+      const { body: _body, ...others } = page.attributes!
+      calls.length = 0
+      useDruxtStore().clearCache()
+      await settle()
+      store({ attributes: { ...others, title: 'New title' } })
+      await settle()
+      store({ attributes: { ...page.attributes, title: 'Newer title' } })
+      await settle()
+      expect(wrapper.text()).toBe('Druxt renders Drupal.')
+      expect(calls).toEqual([])
+      // It still follows the store after all three.
+      store({ attributes: { ...page.attributes, langcode: 'en', body: body('Newer.') } })
+      await settle(() => expect(wrapper.text()).toBe('Newer.'))
+    })
   })
 
   it('never hands an embedded field the standalone props a wrapper passes through its slot attributes', async () => {

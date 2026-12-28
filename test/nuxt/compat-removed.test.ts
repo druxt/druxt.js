@@ -5,6 +5,7 @@ import { DRUXT_REMOVED, compatSentence, removedSentence } from '../../packages/c
 import type { DruxtRemoved } from '../../packages/compat/src/removed'
 import * as mixins from '../../packages/compat/src/runtime/mixins'
 import { druxtEntityProps, druxtFieldProps } from '../../packages/entity/src/runtime/props'
+import DruxtView from '../../packages/views/src/runtime/components/DruxtView'
 import { GONE_STORE_CALLS, MOVED_STORE_CALLS } from '../../packages/compat/src/runtime/store'
 import { resetCompatWarnings, warnCompat } from '../../packages/compat/src/runtime/warn'
 
@@ -34,6 +35,18 @@ describe('what Druxt 2 removed from 1.x', () => {
     const { replacement } = DRUXT_REMOVED.DruxtEntityContextMixin
     expect(replacement).not.toMatch(/druxt(Entity|Field)Props/)
     expect(replacement).toBe('declare a `context` prop on the wrapper, and pass `context` on to each child that reads it')
+  })
+
+  it('lists the `type` prop that DruxtView no longer has', () => {
+    expect(Object.keys((DruxtView as unknown as { props: object }).props)).not.toContain('type')
+    expect(entries.map(([, entry]) => entry.subject)).toContain('`DruxtView`\'s `type` prop')
+  })
+
+  // 1.x read both again in the browser on every static site.
+  it('says what a static page reads again in the browser: a view with druxt.static.hybrid, and no entity', () => {
+    const read = Object.fromEntries(entries.filter(([, entry]) => entry.subject.includes('read again in the browser')).map(([, entry]) => [entry.from, entry.replacement]))
+    expect(Object.keys(read).sort()).toEqual(['druxt-entity', 'druxt-views'])
+    for (const replacement of Object.values(read)) expect(replacement).toContain('`druxt.static.hybrid`')
   })
 
   // 1.x's `druxt` package exported these names. A site that imports one gets it from the alias, or reads in the upgrade

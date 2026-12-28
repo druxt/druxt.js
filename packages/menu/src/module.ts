@@ -1,7 +1,7 @@
 import { addComponent, addImports, addPlugin, createResolver, defineNuxtModule, resolvePath, useLogger } from '@nuxt/kit'
 import { getLanguagePrefixes, optionLanguages } from '@druxt/core'
 import type { DruxtOptions } from '@druxt/core'
-import { addDruxtDefaults, addDruxtProxy, addPrebundle, corePrebundle, installDruxtModule } from '@druxt/core/kit'
+import { addDruxtDefaults, addDruxtProxy, addPrebundle, corePrebundle, installWithSettings } from '@druxt/core/kit'
 import type { DruxtMenuSettings } from './runtime/types'
 import { DRUXT_MENU_TOGGLE_LABEL } from './runtime/utils/toggle'
 
@@ -50,33 +50,28 @@ export default defineNuxtModule({
     nuxtOptions.druxt = nuxtOptions.druxt || {} as DruxtOptions
     const options = nuxtOptions.druxt
 
-    // Options given inline in the `modules` list go over those under `druxt.menu`, as in 1.x. An inline `baseUrl` is
-    // the site's when `druxt` names none.
-    const { baseUrl, ...given } = inline as DruxtMenuModuleOptions & { baseUrl?: string }
-    if (baseUrl && !options.baseUrl) options.baseUrl = baseUrl
-    if (Object.keys(given).length) options.menu = { ...options.menu, ...given }
-
-    // 1.x chose its source with `jsonApiMenuItems`: JSON:API Menu Items, or with `false` menu link content. The option
-    // names that source here, unless the site names one itself.
-    if (options.menu && 'jsonApiMenuItems' in options.menu) {
-      const { jsonApiMenuItems, ...rest } = options.menu as DruxtMenuModuleOptions & { jsonApiMenuItems?: unknown }
-      const source = jsonApiMenuItems === false ? 'menu_link_content' : 'jsonapi_menu_items'
-      useLogger('druxt').warn(rest.source
-        ? '`druxt.menu.jsonApiMenuItems` is a 1.x option, and `druxt.menu.source` is read in its place. Remove it.'
-        : `\`druxt.menu.jsonApiMenuItems\` is a 1.x option. The menus are read from the source it chose: set \`druxt.menu.source: '${source}'\` in its place.`)
-      options.menu = { source, ...rest }
-    }
-
-    // The site's own options. The defaults rank below Drupal's settings, so the site and Drupal can each change them.
-    const own = options.menu
+    // The defaults rank below Drupal's settings, so the site and Drupal can each change them.
     addDruxtDefaults(nuxt, { menu: { source: 'auto', query: {}, toggleLabel: DRUXT_MENU_TOGGLE_LABEL } satisfies DruxtMenuSettings })
 
     // Core's CommonJS browser dependencies. They are chained through this module, for an app that does not list core.
     await addPrebundle(nuxt, corePrebundle('@druxt/menu'))
 
-    await installDruxtModule(nuxt, '@druxt/core')
+    // The site's own options, once core has merged those of its own entry.
+    let own = await installWithSettings<DruxtMenuModuleOptions>(nuxt, 'menu', inline)
 
-    // The public config gets the site's own options only. It is set here because core may have read them already.
+    // 1.x chose its source with `jsonApiMenuItems`: JSON:API Menu Items, or with `false` menu link content. The option
+    // names that source here, unless the site names one itself.
+    if (own && 'jsonApiMenuItems' in own) {
+      const { jsonApiMenuItems, ...rest } = own as DruxtMenuModuleOptions & { jsonApiMenuItems?: unknown }
+      const source = jsonApiMenuItems === false ? 'menu_link_content' : 'jsonapi_menu_items'
+      useLogger('druxt').warn(rest.source
+        ? '`druxt.menu.jsonApiMenuItems` is a 1.x option, and `druxt.menu.source` is read in its place. Remove it.'
+        : `\`druxt.menu.jsonApiMenuItems\` is a 1.x option. The menus are read from the source it chose: set \`druxt.menu.source: '${source}'\` in its place.`)
+      own = options.menu = { source, ...rest }
+    }
+
+    // The public config gets the site's own options only. Core may have copied `druxt.menu` there, so it is
+    // set again.
     const publicConfig = nuxt.options.runtimeConfig.public as Record<string, Record<string, unknown>>
     if (own) publicConfig.druxt!.menu = own
     else delete publicConfig.druxt!.menu

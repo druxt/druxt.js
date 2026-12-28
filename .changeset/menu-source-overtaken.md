@@ -1,0 +1,5 @@
+---
+'@druxt/menu': patch
+---
+
+fix(#982): a menu is read again when its store is flushed, or its source is reset, while `auto` still looks for the source. A visitor who signed out in that moment kept the menu of their session, and the source it was read from.

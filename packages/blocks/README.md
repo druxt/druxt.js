@@ -90,6 +90,8 @@ export default defineNuxtConfig({
 - The region renders no element of its own. Its blocks render in place, in weight order.
 - A region with no visible block doesn't render anything.
 - A wrapper gets the visible placements as `blocks`, and a slot for each block, by its machine name.
+- A block takes the attributes its slot is rendered with, such as `<slot name="umami_branding" class="top" />`. The default slot gives its attributes to every block.
+- Each block has a ref on the region, named by its machine name.
 - The wrapper candidates are the region and theme, then `Default`, such as `DruxtBlockRegionHeaderUmami`, `DruxtBlockRegionHeader` and `DruxtBlockRegionDefault`.
 
 ### DruxtBlock

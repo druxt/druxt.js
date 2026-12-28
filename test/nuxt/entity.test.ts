@@ -452,6 +452,30 @@ describe('DruxtEntity', () => {
     expect(resourceCalls(calls)).toEqual([`GET /jsonapi/node/page/${PAGE_UUID}`])
   })
 
+  // In 1.x each instance read for itself.
+  it('renders the second of two instances sharing a fetch when the first unmounts before it ends', async () => {
+    let answer: () => void = () => {}
+    const held = new Promise<void>((resolve) => { answer = resolve })
+    site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: async (call) => {
+      await held
+      // Every field the request names, so the store answers a second read.
+      const page = { ...umamiPageNode, attributes: { ...umamiPageNode.attributes, body: null, path: null, drupal_internal__nid: 1, langcode: 'en' } }
+      return (individual(page) as (call: Call) => Response)(call)
+    } })
+    const Entity = entity()
+    const shown = ref(true)
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('div', [shown.value ? h(Entity, { type: 'node--page', uuid: PAGE_UUID, key: 'first' }) : null, h(Entity, { type: 'node--page', uuid: PAGE_UUID, key: 'second' })]),
+    }))
+    await settle(() => expect(resourceCalls(calls)).toHaveLength(1))
+    shown.value = false
+    await settle()
+    answer()
+    await settle(() => expect(wrapper.findAll('.field-stub')).toHaveLength(1))
+    expect(wrapper.find('.druxt-debug').exists()).toBe(false)
+    expect(resourceCalls(calls)).toEqual([`GET /jsonapi/node/page/${PAGE_UUID}`])
+  })
+
   it('renders each given entity in two instances with the same inputs', async () => {
     const Entity = entity()
     const given = (body: string) => ({ type: 'node--page', attributes: { field_body: body }, relationships: {} })

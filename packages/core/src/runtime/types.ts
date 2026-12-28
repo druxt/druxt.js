@@ -169,7 +169,12 @@ export interface DruxtPublicConfig extends DruxtSettings {
   staticBuild?: boolean
   /** Set at build with `druxt.static.files`. A public file's URL stays on the site, where the build copied the file. */
   staticFiles?: boolean
-  /** Set at build with `druxt.static.hybrid`. `@druxt/router` asks Drupal about a page the build did not generate. */
+  /**
+   * Set at build with `druxt.static.hybrid`, for a static site beside a live Drupal.
+   *
+   * `@druxt/router` asks Drupal about a page the build did not generate, and `@druxt/views` reads a view with
+   * `query.bypassCache` again.
+   */
   staticHybrid?: boolean
   cache?: false | { content?: boolean, maxSize?: number, ttl?: number, sessionCookie?: string, vary?: string[] }
   auth?: DruxtPublicAuthOptions
@@ -252,10 +257,11 @@ export interface DruxtStaticOptions {
    */
   files?: boolean
   /**
-   * Asks Drupal about a page the build did not generate, for a static site beside a live Drupal.
+   * For a static site beside a live Drupal. The router asks Drupal about a page the build did not generate, and a view
+   * with `query.bypassCache` reads its results again in the browser.
    *
    * Off by default. The prerender manifest then decides, and a page it does not list is a 404 with no request.
-   * `@druxt/router` reads this option.
+   * `@druxt/router` and `@druxt/views` read this option.
    */
   hybrid?: boolean
 }

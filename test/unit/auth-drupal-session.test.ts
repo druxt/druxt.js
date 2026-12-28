@@ -504,6 +504,42 @@ describe('POST /api/_druxt/auth/logout, with a Drupal session', () => {
     expect(jar.has(LOGOUT_TOKEN)).toBe(false)
   })
 
+  // As druxt-auth 0.x, whose late sign-out kept a logout token a newer sign-in had stored.
+  it('leaves the session of a newer sign-in alone when Drupal answers the sign-out late', async () => {
+    const sessions = userSessions(accounts)
+    const logout = (sessions.routes as Record<string, (call: Call) => Response | Promise<Response>>)['POST /user/logout']!
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    let asked = 0
+    backend({
+      ...sessions.routes,
+      // Drupal ends the first session at once, and its answer is slow.
+      'POST /user/logout': async (call) => {
+        const answer = await logout(call)
+        if (!asked++) await held
+        return answer
+      },
+    })
+    const { jar, post, signIn } = await browser()
+    expect((await signIn()).status).toBe(200)
+    const old = jar.get(LOGOUT_TOKEN)
+    const late = post('/api/_druxt/auth/logout')
+    await vi.waitFor(() => expect(asked).toBe(1))
+    // The visitor signs in again in another tab of the browser.
+    expect((await signIn()).status).toBe(200)
+    const cookies = [...jar]
+    expect(jar.get(LOGOUT_TOKEN)).toBeTruthy()
+    expect(jar.get(LOGOUT_TOKEN)).not.toBe(old)
+    release()
+    const response = await late
+    expect(response.status).toBe(204)
+    expect(response.headers.getSetCookie()).toEqual([])
+    expect([...jar]).toEqual(cookies)
+    // The newer session's own sign-out clears it.
+    expect((await post('/api/_druxt/auth/logout')).status).toBe(204)
+    expect([jar.has(LOGOUT_TOKEN), jar.has(SESSION_COOKIE)]).toEqual([false, false])
+  })
+
   it('asks Drupal nothing for a browser with no logout token', async () => {
     const { calls } = backend()
     const { post } = await browser({ 'druxt.auth.session': 'on', [SESSION_COOKIE]: 'session-theirs' })
