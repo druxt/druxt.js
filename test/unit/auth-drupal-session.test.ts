@@ -491,6 +491,8 @@ describe('POST /api/_druxt/auth/logout, with a Drupal session', () => {
     vi.stubGlobal('fetch', drupal({ 'POST /user/logout': answer }).fetch)
     const response = await post('/api/_druxt/auth/logout')
     expect(response.status).toBe(204)
+    expect(state.logged).toEqual([expect.stringContaining('A Drupal session was left open at a sign-out')])
+    expect(state.logged.join()).not.toContain('logout-1')
     // The site's own session is over. The token is the only way back to Drupal's.
     expect([...jar.keys()].sort()).toEqual([SESSION_COOKIE, LOGOUT_TOKEN].sort())
     expect(open.size).toBe(1)
@@ -547,15 +549,28 @@ describe('POST /api/_druxt/auth/logout, with a Drupal session', () => {
     expect(calls).toEqual([])
   })
 
-  it('names auth.drupalLogout when it is no path on Drupal and there is a session to end, and still signs out of the site', async () => {
+  // The build refuses such a value, so only one set at runtime gets here. A forgotten slash is enough.
+  it.each(['', 'user/logout?_format=json'])('signs out with a 204 and logs the option when auth.drupalLogout is %j at runtime', async (drupalLogout) => {
     const { calls, jar, post } = await signedIn()
-    state.config = config({ drupalLogout: '' })
+    state.config = config({ drupalLogout })
     const response = await post('/api/_druxt/auth/logout')
-    expect(response.status).toBe(500)
-    expect((await response.json() as { statusMessage: string }).statusMessage).toBe('druxt.auth.drupalLogout is not a path on Drupal.')
+    expect(response.status).toBe(204)
     expect(calls).toEqual([])
     expect(jar.has('druxt.auth.session')).toBe(false)
+    expect(state.logged).toEqual([expect.stringContaining('druxt.auth.drupalLogout is not a path on Drupal.')])
+    // The Drupal session is still open, and the token is the only way back to it.
     expect(jar.has(LOGOUT_TOKEN)).toBe(true)
+  })
+
+  it('refuses the next sign-in with the option\'s name while auth.drupalLogout is no path, and signs in once it is one', async () => {
+    const { post, signIn } = await signedIn()
+    state.config = config({ drupalLogout: 'user/logout?_format=json' })
+    await post('/api/_druxt/auth/logout')
+    const refused = await signIn()
+    expect(refused.status).toBe(500)
+    expect((await refused.json() as { statusMessage: string }).statusMessage).toBe('druxt.auth.drupalLogout is not a path on Drupal.')
+    state.config = config()
+    expect((await signIn()).status).toBe(200)
   })
 })
 
@@ -591,10 +606,207 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
     expect(open.size).toBe(0)
     expect([...jar.keys()]).toEqual([])
   })
+
+  describe('with the tokens in the browser', () => {
+    const refresh = { grant_type: 'refresh_token', refresh_token: 'refresh-one' }
+    beforeEach(() => { state.config = config({ session: false }) })
+
+    /** A Drupal that holds each refresh until it is told the answer to give. */
+    const holding = () => {
+      const answers: Array<(response: Response) => void> = []
+      const fake = backend({
+        'POST /oauth/token': (call) => (call.body as URLSearchParams).get('grant_type') === 'refresh_token'
+          ? new Promise<Response>((resolve) => { answers.push(resolve) })
+          : json({ token_type: 'Bearer', access_token: 'access-one', refresh_token: 'refresh-one', expires_in: 300 }),
+      })
+      return { ...fake, answers }
+    }
+    const refusal = () => json({ error: 'invalid_grant', error_description: 'The refresh token is invalid.' }, 401)
+
+    // As druxt-auth 0.x, which reset the strategy on such a refresh.
+    it('ends the Drupal session the site opened, and clears its cookies', async () => {
+      const { calls, open } = backend()
+      const { jar, post, signIn } = await browser()
+      expect((await signIn()).status).toBe(200)
+      calls.length = 0
+      const response = await post('/api/_druxt/auth/token', refresh)
+      expect(response.status).toBe(401)
+      expect(await response.json()).toEqual({ error: 'invalid_grant', message: 'The refresh token is invalid.' })
+      expect(requested(calls)).toEqual(['POST /oauth/token', 'POST /user/logout?_format=json&token=logout-1'])
+      expect(open.size).toBe(0)
+      expect([...jar.keys()]).toEqual([])
+    })
+
+    it('keeps the Drupal session when Drupal fails to answer the refresh, as the sign-in goes on', async () => {
+      const { answers, open } = holding()
+      const { jar, post, signIn } = await browser()
+      await signIn()
+      const late = post('/api/_druxt/auth/token', refresh)
+      await vi.waitFor(() => expect(answers).toHaveLength(1))
+      answers[0]!(json({}, 503))
+      expect((await late).status).toBe(503)
+      expect(open.size).toBe(1)
+      expect(jar.has(LOGOUT_TOKEN)).toBe(true)
+    })
+
+    it.each([
+      ['a sign-in', false],
+      ['a sign-out and a sign-in', true],
+    ])('leaves the newer Drupal session alone when the refusal comes after %s', async (_name, signsOut) => {
+      const { answers, open } = holding()
+      const { jar, post, signIn } = await browser()
+      await signIn()
+      const late = post('/api/_druxt/auth/token', refresh)
+      await vi.waitFor(() => expect(answers).toHaveLength(1))
+      if (signsOut) expect((await post('/api/_druxt/auth/logout')).status).toBe(204)
+      expect((await signIn()).status).toBe(200)
+      const cookies = [...jar]
+      expect(jar.get(LOGOUT_TOKEN)).toBe('logout-2')
+      answers[0]!(refusal())
+      const response = await late
+      expect(response.status).toBe(401)
+      expect(response.headers.getSetCookie()).toEqual([])
+      expect([...jar]).toEqual(cookies)
+      expect([...open.keys()]).toEqual(['session-2'])
+    })
+
+    // Drupal takes a refresh token once, so of two tabs that refresh together one is refused.
+    it('keeps the Drupal session when another tab\'s refresh of the same sign-in succeeded', async () => {
+      const { answers, open } = holding()
+      const { jar, post, signIn } = await browser()
+      await signIn()
+      const first = post('/api/_druxt/auth/token', refresh)
+      const second = post('/api/_druxt/auth/token', refresh)
+      await vi.waitFor(() => expect(answers).toHaveLength(2))
+      answers[0]!(json({ token_type: 'Bearer', access_token: 'access-two', refresh_token: 'refresh-two', expires_in: 300 }))
+      expect((await first).status).toBe(200)
+      answers[1]!(refusal())
+      expect((await second).status).toBe(401)
+      expect(open.size).toBe(1)
+      expect(jar.has(LOGOUT_TOKEN)).toBe(true)
+    })
+
+    it('takes a refresh from the site\'s own pages only, as its answer can end the Drupal session', async () => {
+      const { calls, open } = backend()
+      const { post, signIn } = await browser()
+      await signIn()
+      calls.length = 0
+      expect((await post('/api/_druxt/auth/token', refresh, { origin: 'https://elsewhere.test' })).status).toBe(403)
+      expect(calls).toEqual([])
+      expect(open.size).toBe(1)
+    })
+  })
 })
 
 // The sign-in with a username and password through the authorization code grant: the server opens the Drupal session,
 // and the browser then goes to Drupal's authorize step on the site's own origin, with that session's cookie.
+// As druxt-auth 0.x, whose switch to the other strategy ended the Drupal session of the one before it.
+describe('POST /api/_druxt/auth/token, for a sign-in that opens no Drupal session of its own', () => {
+  const exchange = { grant_type: 'authorization_code', code: 'c', code_verifier: 'v', redirect_uri: `${SITE}/callback` }
+  const issued = () => json({ token_type: 'Bearer', access_token: 'access-two', refresh_token: 'refresh-two', expires_in: 300 })
+  const refused = () => json({ error: 'invalid_grant', error_description: 'The authorization code is invalid.' }, 400)
+
+  /** A browser signed in with the password sign-in and its Drupal session. The next token request has the answer given. */
+  const signedIn = async (answer: () => Response, routes: Record<string, (call: Call) => Response | Promise<Response>> = {}) => {
+    let asked = 0
+    const sessions = backend({
+      'POST /oauth/token': () => (asked++ ? answer() : json({ token_type: 'Bearer', access_token: 'access-one', refresh_token: 'refresh-one', expires_in: 300 })),
+      ...routes,
+    })
+    const visitor = await browser()
+    expect((await visitor.signIn()).status).toBe(200)
+    sessions.calls.length = 0
+    return { ...sessions, ...visitor }
+  }
+
+  it.each([
+    ['Drupal refuses the code', refused, 400],
+    ['Drupal answers no token', () => json({}), 502],
+    ['Drupal answers a token too large for a cookie', () => json({ access_token: 'a'.repeat(5000) }), 502],
+    ['the token request never reaches Drupal', () => { throw new TypeError('fetch failed') }, 500],
+  ])('ends the Drupal session of the sign-in before when %s', async (_name, answer, status) => {
+    const { open, jar, post } = await signedIn(answer)
+    expect((await post('/api/_druxt/auth/token', exchange)).status).toBe(status)
+    expect(open.size).toBe(0)
+    expect([...jar.keys()]).toEqual([])
+  })
+
+  it('ends the Drupal session of the sign-in before when a code signs in, as another person may have', async () => {
+    const { calls, open, jar, post } = await signedIn(issued)
+    expect((await post('/api/_druxt/auth/token', exchange)).status).toBe(200)
+    expect(requested(calls)).toEqual(['POST /user/logout?_format=json&token=logout-1', 'POST /oauth/token'])
+    expect(open.size).toBe(0)
+    expect(jar.get('druxt.auth.access_token')).toBe('access-two')
+    expect([jar.has(LOGOUT_TOKEN), jar.has(SESSION_COOKIE)]).toEqual([false, false])
+  })
+
+  it('ends the Drupal session of the sign-in before when a password signs in without auth.passwordSession', async () => {
+    const { open, jar, signIn } = await signedIn(issued)
+    state.config = config({ passwordSession: false, credentials: true })
+    expect((await signIn()).status).toBe(200)
+    expect(open.size).toBe(0)
+    expect(jar.get('druxt.auth.access_token')).toBe('access-two')
+    expect([jar.has(LOGOUT_TOKEN), jar.has(SESSION_COOKIE)]).toEqual([false, false])
+  })
+
+  it('keeps the Drupal session auth.credentials opened for the code, and ends it when Drupal refuses the code', async () => {
+    state.config = config({ passwordSession: false, credentials: true })
+    let answer = issued
+    const { calls, open } = backend({ 'POST /oauth/token': () => answer() })
+    const { jar, post } = await browser()
+    const openSession = async () => expect((await post('/api/_druxt/auth/session', { username: 'editor', password: accounts.editor.pass })).status).toBe(204)
+    await openSession()
+    calls.length = 0
+    expect((await post('/api/_druxt/auth/token', exchange)).status).toBe(200)
+    expect(requested(calls)).toEqual(['POST /oauth/token'])
+    expect(open.has(jar.get(SESSION_COOKIE)!)).toBe(true)
+    expect(jar.has(LOGOUT_TOKEN)).toBe(true)
+
+    answer = refused
+    await openSession()
+    expect((await post('/api/_druxt/auth/token', exchange)).status).toBe(400)
+    expect(open.size).toBe(0)
+    expect([...jar.keys()]).toEqual([])
+  })
+
+  it('leaves a Drupal session it did not open as it is when Drupal refuses the code', async () => {
+    const { calls, open } = backend({ 'POST /oauth/token': refused })
+    open.set('session-theirs', { name: 'author', logoutToken: 'logout-theirs', csrfToken: 'csrf-theirs' })
+    const { post } = await browser({ [SESSION_COOKIE]: 'session-theirs' })
+    expect((await post('/api/_druxt/auth/token', exchange)).status).toBe(400)
+    expect(requested(calls)).toEqual(['POST /oauth/token'])
+    expect(open.has('session-theirs')).toBe(true)
+  })
+
+  it('keeps the session a code signs in with when Drupal answers the sign-out before it late', async () => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    let asked = 0
+    const sessions = userSessions(accounts)
+    const logout = (sessions.routes as Record<string, (call: Call) => Response | Promise<Response>>)['POST /user/logout']!
+    const { jar, post } = await signedIn(issued, {
+      ...sessions.routes,
+      // Drupal ends the session at once, and its answer is slow.
+      'POST /user/logout': async (call) => {
+        const answer = await logout(call)
+        if (!asked++) await held
+        return answer
+      },
+    })
+    const late = post('/api/_druxt/auth/logout')
+    await vi.waitFor(() => expect(asked).toBe(1))
+    // The visitor comes back from Drupal with a code in another tab of the browser.
+    expect((await post('/api/_druxt/auth/token', exchange)).status).toBe(200)
+    const cookies = [...jar]
+    expect(jar.get('druxt.auth.access_token')).toBe('access-two')
+    release()
+    const response = await late
+    expect(response.status).toBe(204)
+    expect(response.headers.getSetCookie()).toEqual([])
+    expect([...jar]).toEqual(cookies)
+  })
+})
+
 describe('POST /api/_druxt/auth/session, with auth.credentials', () => {
   const SESSION_ROUTE = '/api/_druxt/auth/session'
   beforeEach(() => {

@@ -1,6 +1,7 @@
 import type { NuxtPage } from '@nuxt/schema'
 import { ownValue, trimEndSlashes } from '../routes'
 import type { DruxtAuthSessionOptions } from '../runtime/types'
+import { isDrupalPath, opensDrupalSession } from '../runtime/utils/session'
 
 /**
  * Gets the paths the proxy serves on the site's own origin for a sign-in, with `proxy.api`.
@@ -166,6 +167,21 @@ export const authOptionShapes = (auth: { login?: unknown, scope?: unknown }): { 
     shapes.scope = auth.scope.filter((scope): scope is string => typeof scope === 'string').map((scope) => scope.trim()).filter(Boolean).join(' ') || undefined
   }
   return shapes
+}
+
+/**
+ * Says what is wrong with a `druxt.auth.drupalLogout` that is not a path on Drupal.
+ *
+ * The first sign-in would work with it, and no later sign-out could close the Drupal session. So the build stops.
+ *
+ * @param auth - The `druxt.auth` options.
+ * @returns The message, or undefined when the option is right, unset, or not read on this site.
+ * @internal
+ */
+export const drupalLogoutError = (auth: Omit<DruxtAuthSessionOptions, 'drupalLogout'> & { drupalLogout?: unknown }): string | undefined => {
+  const { drupalLogout, ...rest } = auth
+  if (!opensDrupalSession(rest) || drupalLogout === undefined || isDrupalPath(drupalLogout)) return
+  return `\`druxt.auth.drupalLogout\` is ${JSON.stringify(drupalLogout)}, which is not a path on Drupal. Set a path that starts with one slash, such as \`/user/logout?_format=json\`.`
 }
 
 /**

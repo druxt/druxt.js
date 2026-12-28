@@ -99,6 +99,19 @@ describe('getDrupalJsonApiParams()', () => {
     expect(query).toEqual({ 'filter[c][condition][path]': 'status', 'filter': { c: { condition: { value: '1' } } } })
   })
 
+  it('joins two flat keys under one branch when one holds an object, whichever comes first', () => {
+    const query = (path: string) => ({ 'filter[c][condition][path]': path, 'filter[c]': { condition: { value: '1' } } })
+    const both = { filter: { c: { condition: { path: 'status', value: '1' } } } }
+    expect(getDrupalJsonApiParams(query('status')).getQueryObject()).toMatchObject(both)
+    expect(getDrupalJsonApiParams({ 'filter[c]': { condition: { value: '1' } }, 'filter[c][condition][path]': 'status' }).getQueryObject()).toMatchObject(both)
+    // Two paths are two queries, so the store keeps a collection for each.
+    expect(getDrupalJsonApiParams(query('promote')).getQueryString()).not.toBe(getDrupalJsonApiParams(query('status')).getQueryString())
+    // The object given is not changed.
+    const given = query('status')
+    getDrupalJsonApiParams(given)
+    expect(given).toEqual(query('status'))
+  })
+
   // `JSON.parse()` makes `__proto__` a query's own key. Written back with a plain write, it would name the new
   // query's prototype, and every key of its value would then read as the query's own.
   it('takes nothing from a key named __proto__ of a query object with flat keys', () => {
