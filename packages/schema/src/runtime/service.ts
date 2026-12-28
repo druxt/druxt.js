@@ -17,6 +17,14 @@ export interface SchemaServiceOptions {
   excluded?: readonly string[]
 
   /**
+   * Gives the URL prefix of the site's default language, which is the language of a request for no prefix.
+   *
+   * It can be another language than the build's default, as `defaultLangcode` can be set when the site starts. Its
+   * schema is then the language's own in `localized`. Unset, no prefix gives the built schemas in `chunks`.
+   */
+  defaultPrefix?: () => string | undefined
+
+  /**
    * Gets a schema regenerated since the last cache clear.
    *
    * It resolves to MISSING when Drupal has none, and to undefined when the built chunk is to be used.
@@ -39,7 +47,7 @@ export interface SchemaServiceOptions {
  * @param options - The built chunks, the excluded ids and the refresh.
  * @returns The service.
  */
-export const createSchemaService = ({ chunks, localized = {}, excluded = [], refreshed }: SchemaServiceOptions): DruxtSchemaService => {
+export const createSchemaService = ({ chunks, localized = {}, excluded = [], defaultPrefix, refreshed }: SchemaServiceOptions): DruxtSchemaService => {
   // The error for a schema that does not exist, as opposed to one that failed to load. It has the code 1.x gave it.
   const absent = (id: string) => Object.assign(new Error(`No Druxt schema: ${id}`), { absent: true, code: 'DRUXT_SCHEMA_MISSING' })
 
@@ -60,9 +68,10 @@ export const createSchemaService = ({ chunks, localized = {}, excluded = [], ref
     //
     // An id and a prefix are a site's data, and either can be named after a member every object inherits, such as
     // `constructor`. So a chunk is one the build has under that very key.
-    // No prefix is the default language's. The empty prefix is the language served with none, which has chunks of its
-    // own only when the default language has a prefix.
-    const own = prefix !== undefined ? ownValue(ownValue(localized, prefix), id) : undefined
+    // No prefix is the default language's, which has chunks of its own when it isn't the default the build had. The
+    // empty prefix is the language served with none, which has some only when the build's default has a prefix.
+    const language = prefix ?? defaultPrefix?.()
+    const own = language !== undefined ? ownValue(ownValue(localized, language), id) : undefined
     const chunk = ownValue(chunks, id)
     if (own) {
       try {
