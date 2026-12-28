@@ -361,7 +361,8 @@ export default {
       ]
       return {
         key: JSON.stringify([vm.lang, key]),
-        held: !vm.value && !!loaded,
+        // `false` is a menu whose request failed, which a flush also removes.
+        held: !vm.value && loaded !== undefined,
       }
     },
 
