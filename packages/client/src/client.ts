@@ -54,6 +54,9 @@ const plainHeaders = (headers: Record<string, string> | Headers): HttpCacheHeade
 /** The read methods. Only a read is repeated as the anonymous visitor after the session ends. */
 const READS = new Set(['GET', 'HEAD'])
 
+/** Whether a request takes a status as an answer: a 2xx, or what its `validateStatus` accepts. */
+const accepts = (status: number, options: DruxtRequestOptions): boolean => (options.validateStatus ? options.validateStatus(status) : status >= 200 && status < 300)
+
 // The options a request reads. 1.x handed a request's options to Axios, which read many more, such as `timeout`.
 const REQUEST_OPTIONS = ['method', 'headers', 'body', 'params', 'validateStatus', 'redirect', 'auth', 'bypassCache', 'cacheArea']
 
@@ -84,6 +87,12 @@ const sameOrigin = (a: string, b: string): boolean => {
 
 /** The client headers that carry credentials. They are sent only to the origin Drupal's requests go to. */
 const CREDENTIAL_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie'])
+
+/** The headers that describe a request's body. Fetch takes them off with the body, on a redirect it follows as a GET. */
+const BODY_HEADERS = new Set(['content-encoding', 'content-language', 'content-length', 'content-location', 'content-type'])
+
+/** The URL that a followed redirect ended at, for each response that came from one. */
+const redirectedTo = new WeakMap<object, string>()
 
 /**
  * Whether a request body is a stream: a `ReadableStream` or an async iterable.
@@ -376,7 +385,9 @@ export class DruxtClient {
    * A session with no refresh token cannot refresh. A 401 to its read ends the session, and the read is repeated as
    * the anonymous visitor. A 401 to its write is not retried, and the session is kept.
    *
-   * A stream body is sent once. A 401 to it still refreshes the session, but the request is not sent again.
+   * A stream body is sent once. A 401 to it still refreshes the session, but the request is not sent again. The same
+   * goes for a write whose 401 came after a redirect, as Drupal may have made the write before it redirected. A 401
+   * from another host that a redirect led to is returned as it is.
    *
    * A `params` option is written into the URL as a query, as `buildQueryUrl()` writes one. An option the client does
    * not read, such as Axios's `timeout`, is ignored, with one warning for each.
@@ -438,6 +449,12 @@ export class DruxtClient {
       const given = Object.fromEntries(Object.entries(options.headers || {}).filter(([name]) => name.toLowerCase() !== 'authorization'))
       return this.send<T>(url, anonymous({ ...options, headers: { ...given, Authorization: undefined } }))
     }
+    // The same, for a read Drupal answered with a 401. When the repeat fails too, the 401 is the caller's answer, as in
+    // druxt-auth 0.x: it says the session was refused, and a repeat's 403 or 404 does not.
+    const repeatAfter = async (unauthorized: DruxtResponse<T>): Promise<DruxtResponse<T>> => {
+      const repeated = await repeat().catch(() => undefined)
+      return repeated && accepts(repeated.status, options) ? repeated : unauthorized
+    }
 
     // The token goes only to the origin Drupal's requests go to. Another host gets no token. Its 401 says nothing
     // about Drupal's session, so it causes no refresh, retry or anonymous repeat.
@@ -480,22 +497,27 @@ export class DruxtClient {
     const sent = auth?.held()
     const carried = own && !!auth && (auth.session ? auth.loggedIn : !!auth.accessToken)
 
-    // The first send consumes a stream, so a stream is never sent again. The caller retries with a new one.
-    const once = streamed(options.body)
-
     let response = await this.send<T>(url, options, token())
 
-    if (response.status === 401 && own && auth?.canRefresh && auth.epoch === epoch && sent !== undefined && !auth.heldSince(sent)) {
+    // A redirect may have led to another host, whose 401 says nothing about Drupal's session either.
+    const end = redirectedTo.get(response)
+    const unauthorized = response.status === 401 && own && (end === undefined || sameOrigin(end, this.url('/')))
+
+    // The first send consumes a stream, so a stream is never sent again. The caller retries with a new one. A write
+    // that was redirected is not sent again either, as Drupal may have made it before it answered with the redirect.
+    const once = streamed(options.body) || (!read && end !== undefined)
+
+    if (unauthorized && auth?.canRefresh && auth.epoch === epoch && sent !== undefined && !auth.heldSince(sent)) {
       // Another client wrote the storage after the request was sent, by a sign-in, a sign-out or a refresh of its
       // own. Nothing is refreshed, as the refresh token may be another account's. A read is sent again once, with
       // what the storage holds. A write keeps its 401.
-      if (read && !once) response = auth.loggedIn ? await this.send<T>(url, options, token()) : await repeat()
-    } else if (response.status === 401 && own && auth?.canRefresh) {
+      if (read && !once) response = auth.loggedIn ? await this.send<T>(url, options, token()) : await repeatAfter(response)
+    } else if (unauthorized && auth?.canRefresh) {
       // When another session signed in after the request was sent, the 401 is returned with no refresh or retry.
       if (auth.epoch === epoch) {
         try {
-          // The refresh runs for a stream too. The stream is not sent again, but the caller's own retry then goes out
-          // as the refreshed session.
+          // The refresh runs for a stream and a redirected write too. Neither is sent again, but the caller's own retry
+          // then goes out as the refreshed session.
           await auth.refresh()
           // Another caller that waited on the same refresh may have gone on first, and signed in or out. The request
           // is sent again only as the session it was made for, and otherwise keeps its 401. A read is also sent with
@@ -504,16 +526,16 @@ export class DruxtClient {
           if (same && !once) response = await this.send<T>(url, options, token())
         } catch (error) {
           // The repeat carries no session, so it is made whichever session is held by now.
-          if (refreshRefused(error) && read && !once) response = await repeat()
+          if (refreshRefused(error) && read && !once) response = await repeatAfter(response)
         }
       }
-    } else if (response.status === 401 && auth && carried && sent !== undefined && read) {
+    } else if (unauthorized && auth && carried && sent !== undefined && read) {
       // A read got a 401, and there is nothing to refresh with. Either the session has no refresh token, or another
       // read's refused refresh ended it first. The session the read was sent with ends, unless another was stored
       // since. The read is repeated as the anonymous visitor only when the client is signed out by then. A session
       // stored since can hold the same token, as a site's own token route may hand over. The epoch tells it apart.
       if (auth.epoch === epoch) auth.drop(sent)
-      if (!auth.loggedIn && !once) response = await repeat()
+      if (!auth.loggedIn && !once) response = await repeatAfter(response)
     }
 
     return this.checked(response, options)
@@ -530,7 +552,7 @@ export class DruxtClient {
    * @throws An error whose `response` is the response.
    */
   private checked<T>(response: DruxtResponse<T>, options: DruxtRequestOptions): DruxtResponse<T> {
-    if (!(options.validateStatus || ((status: number) => status >= 200 && status < 300))(response.status)) {
+    if (!accepts(response.status, options)) {
       const error = new Error(`Request failed with status code ${response.status}`) as RequestError
       error.response = response
       throw error
@@ -604,7 +626,8 @@ export class DruxtClient {
    * forwards left off a redirect to another origin than Drupal's.
    *
    * A `303`, or a `301` or `302` to a `POST`, is followed as a `GET` with no body, as fetch follows it. A stream is
-   * read by the first send, so any redirect of one but a `303` rejects, as fetch rejects it.
+   * read by the first send, so any redirect of one but a `303` rejects, as fetch rejects it. The headers that describe
+   * the body, such as `Content-Type`, go with it.
    *
    * Where fetch hides a redirect's target, as a browser does, a `GET` or a `HEAD` is sent again without those
    * headers, and fetch follows it itself. Any other method rejects, as the server may have made the write before it
@@ -631,14 +654,17 @@ export class DruxtClient {
         return this.fetch(url, { ...current, headers: kept(current.headers as Record<string, string>), redirect: 'follow' })
       }
       const location = res.headers.get('location')
-      if (![301, 302, 303, 307, 308].includes(res.status) || !location) return res
+      if (![301, 302, 303, 307, 308].includes(res.status) || !location) {
+        if (hop) redirectedTo.set(res, url)
+        return res
+      }
       if (current.duplex && res.status !== 303) throw new TypeError(`fetch failed: a ${res.status} redirect of a stream, which cannot be sent again`)
       // A path is followed as a path, which the site's own fetch resolves as it did the first.
       const target = new URL(location, new URL(url, NO_ORIGIN))
       const next = target.origin === NO_ORIGIN ? `${target.pathname}${target.search}${target.hash}` : target.href
       const get = res.status === 303 ? method !== 'HEAD' : (res.status === 301 || res.status === 302) && method === 'POST'
       let headers = { ...(current.headers as Record<string, string>) }
-      if (get) headers = Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'content-type'))
+      if (get) headers = Object.fromEntries(Object.entries(headers).filter(([name]) => !BODY_HEADERS.has(name.toLowerCase())))
       if (!sameOrigin(next, this.url('/'))) headers = kept(headers)
       url = next
       const { body, duplex, ...rest } = current
@@ -741,6 +767,8 @@ export class DruxtClient {
       }
 
       sent = { data, status: res.status, statusText: res.statusText, headers: res.headers, url: href }
+      const end = redirectedTo.get(res) ?? (res.redirected ? res.url : undefined)
+      if (end !== undefined) redirectedTo.set(sent, end)
       // Only a JSON object or array is kept. Any other body is handed on with no text, which the cache keeps nothing of.
       const kept = data && typeof data === 'object' ? text : undefined
       return { status: res.status, statusText: res.statusText, headers: plainHeaders(res.headers), body: kept }

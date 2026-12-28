@@ -25,6 +25,23 @@ describe('@druxt/schema/generator', () => {
 })
 
 describe('DruxtSchema', () => {
+  it.each([
+    ['no languages', {}, '/jsonapi/node/article'],
+    ['a default language with no prefix', { prefixes: { en: '', es: 'es' }, defaultLangcode: 'en' }, '/jsonapi/node/article'],
+    ['a default language with a prefix', { prefixes: { en: 'en', es: 'es' }, defaultLangcode: 'en' }, '/en/jsonapi/node/article'],
+  ])('gives config.href as the default language\'s path of the resource type, for %s', async (_name, options, href) => {
+    const article = display('node', 'article', 'default')
+    const list = displays('view', [{ ...article, attributes: { ...article.attributes, content: { field_tags: { type: 'string', label: 'above', weight: 0, settings: {} } } } }])
+    const at = (prefix: string) => ({
+      [`GET ${prefix}/jsonapi`]: index(prefix, ['node--article', 'entity_view_display--entity_view_display', 'field_config--field_config']),
+      [`GET ${prefix}/jsonapi/entity_view_display/entity_view_display`]: () => json(list),
+      [`GET ${prefix}/jsonapi/field_config/field_config`]: () => json({ data: [] }),
+    })
+    const { fetch } = drupal({ ...at(''), ...at('/en') })
+    const { schemas } = await new DruxtSchema(BASE_URL, { druxtClient: new DruxtClient(BASE_URL, { fetch, cache: {}, ...options }) }).get()
+    expect(Object.values(schemas).map((schema) => (schema as unknown as { config: { href: string } }).config.href)).toEqual([href])
+  })
+
   it('generates no schemas when the index does not list the display types', async () => {
     const { calls, druxtSchema } = schemaFor()
     expect((await druxtSchema.get()).schemas).toEqual({})
