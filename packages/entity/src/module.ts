@@ -4,7 +4,7 @@ import { addComponent, addImports, addPlugin, addServerHandler, addServerPlugin,
 import type { DruxtWrapperFields } from '@druxt/core/fields'
 import { getLanguages, optionLanguages } from '@druxt/core'
 import type { DruxtLanguage, DruxtOptions } from '@druxt/core'
-import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE, installDruxtModule } from '@druxt/core/kit'
+import { addDruxtDefaults, addPrebundle, corePrebundle, DRUXT_API_BASE, installWithSettings } from '@druxt/core/kit'
 import type { DruxtEntitySettings } from './runtime/types'
 import { DRUXT_LABEL_FORMATTERS } from './runtime/field'
 import { scanWrapperFields } from './utils/scan'
@@ -35,25 +35,18 @@ export default defineNuxtModule({
     name: '@druxt/entity',
   },
 
-  async setup(options, nuxt) {
+  async setup(inline, nuxt) {
     const { resolve } = createResolver(import.meta.url)
 
     // Read through a plain type, because Nuxt types `druxt` from whichever app was prepared.
     const nuxtOptions = nuxt.options as unknown as { druxt?: DruxtOptions & { entity?: DruxtEntityModuleOptions } }
     // Core, installed below, requires the baseUrl.
     nuxtOptions.druxt = nuxtOptions.druxt || {} as DruxtOptions
-    // Options given with the module entry, as `['@druxt/entity', { query }]`, are `druxt.entity`'s too. As in 1.x, one
-    // given there wins over the same key under `druxt.entity`, and a `baseUrl` is used when the site sets none.
-    const { baseUrl, ...inline } = options as DruxtEntityModuleOptions & { baseUrl?: string }
-    if (baseUrl && !nuxtOptions.druxt.baseUrl) nuxtOptions.druxt.baseUrl = baseUrl
-    if (Object.keys(inline).length) nuxtOptions.druxt.entity = { ...nuxtOptions.druxt.entity, ...inline }
-    // The site's own options. The defaults are resolved below Drupal's settings, so either can change them.
-    const own = nuxtOptions.druxt.entity
+    // The defaults are resolved below Drupal's settings, so the site or Drupal can change them.
     addDruxtDefaults(nuxt, { entity: { query: {}, label: true, labelFormatters: [...DRUXT_LABEL_FORMATTERS], formatters: {}, headingIds: true } })
 
-    for (const name of ['@druxt/core', '@druxt/schema', '@druxt/router']) {
-      await installDruxtModule(nuxt, name)
-    }
+    // The site's own options, once core has merged those of its own entry.
+    const own = await installWithSettings<DruxtEntityModuleOptions>(nuxt, 'entity', inline, ['@druxt/core', '@druxt/schema', '@druxt/router'])
     // Only the site's own options are written, because core may have read them already.
     const publicConfig = nuxt.options.runtimeConfig.public as Record<string, Record<string, unknown>>
     if (own) publicConfig.druxt!.entity = own

@@ -1,4 +1,4 @@
-import { computed, defineComponent, getCurrentInstance, h, inject, onBeforeUnmount, ref, toRaw, useId, watch } from 'vue'
+import { computed, defineComponent, getCurrentInstance, h, inject, onBeforeUnmount, ref, shallowRef, toRaw, useId, watch } from 'vue'
 import type { PropType } from 'vue'
 import { NuxtLink } from '#components'
 import { createError, useRequestEvent } from '#imports'
@@ -157,6 +157,28 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
   const entityLangcode = ref<string | undefined>()
   // The value this module last set on its v-model, so a restore can tell it from a parent's own.
   let fetched: unknown
+  // What the value was loaded for: the field, its display and the language. A read of the same again keeps the value
+  // on the page until the answer arrives.
+  let loadedFor: string | undefined
+  // The resource in the store that the loaded value came from. It is empty while a read is out.
+  const followed = shallowRef<{ type: string, id: string, prefix?: string }>()
+  const inputs = (ctx: DruxtModuleContext): string => JSON.stringify([props.type, props.uuid, props.field, props.mode, props.display, ctx.lang.value])
+  /** Follows the store's copy of the loaded value from here on. */
+  const follow = (ctx: DruxtModuleContext) => {
+    lastContext = ctx
+    loadedFor = inputs(ctx)
+    followed.value = { type: props.type!, id: props.uuid!, prefix: ctx.lang.value }
+  }
+  /** Drops the loaded value, and the model with it when it is this module's own. */
+  const drop = (ctx: DruxtModuleContext) => {
+    if (ctx.model.value !== undefined && toRaw(ctx.model.value) === toRaw(fetched)) ctx.model.value = undefined
+    fetched = undefined
+    loadedFor = undefined
+    value.value = undefined
+    related.value = false
+    linked.value = undefined
+    entityLangcode.value = undefined
+  }
 
   // A form widget's choices: the site's languages, a workflow's states, or a reference's candidates. They are
   // undefined until known, and are sent in the payload when the pipeline loaded them.
@@ -186,6 +208,24 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
   // The last module context, for a save hook, which runs outside the hooks.
   let lastContext: DruxtModuleContext | undefined
   const formContext = inject(DRUXT_ENTITY_FORM, undefined)
+
+  // In the browser, a standalone field follows the store's copy of its own value. When a view reads its rows again, or
+  // an editor saves the entity, the field runs its pipeline again, which the store answers.
+  //
+  // - A copy without the field, or no copy, as after a cache clear, leaves the field as it is.
+  // - A relationship is compared by its `data`, because its links differ between the documents Drupal sends.
+  if (import.meta.client && standalone) {
+    const text = (own: unknown, relationship: boolean): string | undefined => JSON.stringify(relationship ? (own as { data?: unknown } | undefined)?.data : own)
+    watch(() => {
+      const resource = followed.value && store.peekResource(followed.value)
+      if (!resource || !props.field) return undefined
+      const relation = ownValue(resource.relationships, props.field)
+      const stored = text(relation ?? ownValue(resource.attributes, props.field), relation !== undefined)
+      return stored === text(value.value, related.value) ? undefined : stored
+    }, (stored) => {
+      if (stored !== undefined) void lastContext?.refresh()
+    })
+  }
 
   // The field's schema as given or loaded, before the formatter's settings are resolved.
   const raw = computed<DruxtFieldSchema | undefined>(() => (standalone ? loaded.value : props.schema))
@@ -452,19 +492,17 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
     ...(standalone
       ? {
           async fetchConfig(ctx: DruxtModuleContext, run: DruxtModuleRun) {
+            followed.value = undefined
             // For a new entity or field, the last value is dropped. So is the model, when it is this module's own.
-            if (ctx.model.value !== undefined && toRaw(ctx.model.value) === toRaw(fetched)) ctx.model.value = undefined
-            fetched = undefined
-            value.value = undefined
-            related.value = false
-            linked.value = undefined
-            entityLangcode.value = undefined
+            if (loadedFor !== inputs(ctx)) drop(ctx)
             if (!props.type || !props.uuid || !props.field) throw createError({ statusCode: 400, statusMessage: 'DruxtField needs a schema, or a type, uuid and field' })
             const result = await loadFieldSchema(schemaStore!, props, ctx.lang.value)
             // A run that a newer one overtook, as when the field changed, leaves the field to the newer run.
             if (!run.current()) return
             loaded.value = result.schema
             missing.value = result.missing
+            // The display no longer renders the field, so nothing reads a value for it.
+            if (!schema.value?.type) drop(ctx)
           },
         }
       : {}),
@@ -490,6 +528,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
         entityLangcode.value = result.langcode
         fetched = result.value
         ctx.model.value = result.value
+        follow(ctx)
       }
       const form = schema.value
       if (schemaType.value === 'form' && form?.type) {
@@ -905,6 +944,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
             const own = !ctx.model.value || toRaw(ctx.model.value) === toRaw(fetched)
             fetched = value.value
             if (own && value.value !== undefined) ctx.model.value = value.value
+            if (loaded.value && schema.value?.type) follow(ctx)
           },
         }
       : {}),
