@@ -24,8 +24,8 @@ import { dropDrupalSettings, storeDrupalSettings } from '../storage'
  * answer, the last values stay. A logo or favicon stored on the asset route goes back to its URL on Drupal first when
  * this build serves no asset route, so a storage that outlives a restart never links a route that is gone.
  *
- * An object an earlier run published that `public` no longer names is taken out of the public tier as the server starts,
- * whether or not Drupal answers.
+ * An object an earlier run published that `public` no longer names is taken out of the public tier before each read,
+ * whether or not Drupal answers. So when the storage fails as the server starts, the next read does it.
  *
  * With `decoupledSettings` set to `false` as the server starts, it reads nothing, and drops what an earlier run stored.
  */
@@ -81,8 +81,8 @@ export default defineNitroPlugin(async (nitroApp) => {
     await storage.setItem(DRUXT_SETTINGS_ASSETS_KEY, {})
   }
 
-  // Takes out of the public tier each object an earlier run published that `public` no longer names. The first read
-  // would do it too, and Drupal may not answer that one.
+  // Takes out of the public tier each object an earlier run published that `public` no longer names. An answer
+  // from Drupal would do it too, and Drupal may not answer.
   const dropWithdrawn = async (): Promise<void> => {
     const storage = useStorage('druxt')
     if ((await storage.getItem(DRUXT_SETTINGS_ASSETS_KEY)) === null) return
@@ -94,7 +94,20 @@ export default defineNitroPlugin(async (nitroApp) => {
     await storeDrupalSettings('default', { public: { ...rest, ...(kept.length ? { decoupled: { settings: Object.fromEntries(kept) } } : {}) } })
   }
 
+  // Brings what an earlier run stored in line with this build's options, before Drupal is asked. Each read does it, so a
+  // storage that failed at one read is tried again at the next.
+  const settle = async (): Promise<void> => {
+    await dropWithdrawn().catch((error: unknown) => {
+      log('warn', `The stored settings that are no longer published could not be dropped: ${(error as Error)?.message || error}`)
+    })
+    if (proxyAssets) return
+    await pointAssetsAtDrupal().catch((error: unknown) => {
+      log('warn', `The stored logo and favicon could not be pointed back at Drupal: ${(error as Error)?.message || error}`)
+    })
+  }
+
   const read = async (): Promise<void> => {
+    await settle()
     try {
       const client = await useDruxtServerClient()
       // The endpoint can be set at runtime, as it is typed. It is read in the one spelling the build writes.
@@ -141,17 +154,7 @@ export default defineNitroPlugin(async (nitroApp) => {
     return next
   }
 
-  const started = run(async () => {
-    await dropWithdrawn().catch((error: unknown) => {
-      log('warn', `The stored settings that are no longer published could not be dropped: ${(error as Error)?.message || error}`)
-    })
-    if (!proxyAssets) {
-      await pointAssetsAtDrupal().catch((error: unknown) => {
-        log('warn', `The stored logo and favicon could not be pointed back at Drupal: ${(error as Error)?.message || error}`)
-      })
-    }
-    await read()
-  })
+  const started = run(read)
   // A Druxt cache clear reads them again, so a change in Drupal reaches the site without a restart. Nitro takes
   // requests while a plugin runs, so the hook is there before the first read ends.
   nitroApp.hooks.hook('druxt:cache:clear', refresh)

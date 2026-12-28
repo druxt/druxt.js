@@ -220,6 +220,41 @@ describe('createSchemaHold()', () => {
     expect(getSchemaById).toHaveBeenCalledTimes(2)
   })
 
+  // A storage over a network can take one write later than the next. Two clears that ran at once both wrote the count
+  // after the one they read, so a late one put it back under a clear that came after them.
+  it('counts each of its clears in turn, so a late write never brings back schemas from before a clear', async () => {
+    const storage = createStorage()
+    const setItem = storage.setItem.bind(storage)
+    const writes: Array<() => Promise<void>> = []
+    vi.spyOn(storage, 'setItem').mockImplementation(((key: string, value: never) => key.endsWith(':epoch')
+      ? new Promise<void>((resolve, reject) => { writes.push(() => setItem(key, value).then(resolve, reject)) })
+      : setItem(key, value)) as never)
+    let drupal = 'before'
+    const hold = createSchemaHold({ storage, buildId: 'b1', create: async () => ({ getSchemaById: async (id: string) => ({ id, drupal }) }) as never })
+
+    const clears = [hold.clear(), hold.clear()]
+    await vi.waitFor(() => expect(writes.length).toBeGreaterThan(0))
+    await writes.shift()!()
+    expect(await hold.get(ID)).toEqual({ id: ID, drupal: 'before' })
+    drupal = 'after'
+    clears.push(hold.clear())
+    // Of the writes that are out at once, the newest lands first.
+    const idle = () => new Promise((resolve) => { setTimeout(resolve, 5) })
+    for (await idle(); writes.length; await idle()) await writes.pop()!()
+    await Promise.all(clears)
+    expect(await hold.get(ID)).toEqual({ id: ID, drupal: 'after' })
+  })
+
+  it('clears again after a clear that the storage refused', async () => {
+    const storage = createStorage()
+    const hold = createSchemaHold({ storage, buildId: 'b1', create: generator(async (id: string) => ({ id })) })
+    vi.spyOn(storage, 'setItem').mockRejectedValueOnce(new Error('refused'))
+    const [refused, taken] = await Promise.allSettled([hold.clear(), hold.clear()])
+    expect(refused.status).toBe('rejected')
+    expect(taken.status).toBe('fulfilled')
+    expect(await hold.epoch()).toBe(1)
+  })
+
   it('returns a schema generated across a clear to its callers, but does not hold it', async () => {
     let resolve!: (value: unknown) => void
     const getSchemaById = vi.fn(() => new Promise((r) => { resolve = r }))

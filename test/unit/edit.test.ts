@@ -161,6 +161,18 @@ describe('@druxt/core/edit', () => {
     expect(editDraft(staged, 'title', 'Again').status).toBe('idle')
   })
 
+  it('gives a saved new entity\'s draft the language Drupal answered, and leaves the key of any other draft', () => {
+    const blank = createDraft({ type: 'node--page', local: '1' }, { type: 'node--page' })
+    const answer = (langcode: string) => ({ type: 'node--page', id: 'new-id', attributes: { title: 'New', langcode } })
+    expect(applySaved(blank, draftPayload(blank), answer('en'))).toMatchObject({ key: 'node--page:new-id:en', langcode: 'en' })
+    // An editor opened it in a language.
+    const french = createDraft({ type: 'node--page', local: '1', langcode: 'fr' }, { type: 'node--page' })
+    expect(applySaved(french, draftPayload(french), answer('en'))).toMatchObject({ key: 'node--page:new-id:fr', langcode: 'fr' })
+    // A saved entity's draft opened with no language keeps the key its editors hold.
+    const open = createDraft({ type: 'node--page', id: 'new-id' }, { type: 'node--page', id: 'new-id' })
+    expect(applySaved(open, draftPayload(open), answer('en')).key).toBe('node--page:new-id:')
+  })
+
   it('gives the same draft back for a field set to the value it holds, so a staged change stays staged', () => {
     const staged = applySaved(editDraft(draftOf(), 'title', 'Edited'), draftPayload(editDraft(draftOf(), 'title', 'Edited')))
     expect(staged.status).toBe('staged')

@@ -159,10 +159,8 @@ export const createSchemaHold = ({ storage, buildId, create, backend, onError, f
     return generators.get(prefix)!
   }
 
-  const clear = async () => {
-    generators.clear()
-    pending.clear()
-    failures.clear()
+  // Moves the epoch on in storage, and removes the other builds' schemas.
+  const moveOn = async (): Promise<void> => {
     await storage.setItem(epochKey, (await readEpoch()) + 1)
 
     // The other builds' schemas are removed one by one, not with `storage.clear()`. A driver may ignore the base and
@@ -175,6 +173,20 @@ export const createSchemaHold = ({ storage, buildId, create, backend, onError, f
       if (/^schema:[^:]+:epoch$/.test(k)) await storage.setItem(k, (Number(await storage.getItem(k)) || 0) + 1)
       else await storage.removeItem(k)
     }))
+  }
+
+  // The last clear of this process. The next one waits for it, and reads the epoch it wrote: a storage can take the
+  // writes of two that run at once in either order, and a late one would put an older epoch back.
+  let last: Promise<void> = Promise.resolve()
+
+  const clear = (): Promise<void> => {
+    generators.clear()
+    pending.clear()
+    failures.clear()
+    const done = last.then(moveOn)
+    // One that the storage refused is its caller's to try again, and holds up none after it.
+    last = done.catch(() => {})
+    return done
   }
 
   const generate = async (id: string, prefix: string, started: Promise<number>, isCurrent: () => boolean): Promise<SchemaData | typeof MISSING | undefined> => {
