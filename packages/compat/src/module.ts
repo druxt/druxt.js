@@ -1,9 +1,12 @@
-import { addComponent, addImports, addPlugin, addServerPlugin, addVitePlugin, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, useLogger } from '@nuxt/kit'
-import type { Nuxt } from 'nuxt/schema'
+import { readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { addComponent, addImports, addPlugin, addServerPlugin, addVitePlugin, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolveModule, resolvePath, useLogger } from '@nuxt/kit'
+import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import type { DruxtOptions } from '@druxt/core'
 import { addPrebundle, corePrebundle } from '@druxt/core/kit'
-import { isLegacyUnanswered, legacyAlias } from './utils/aliases'
+import { componentFile, isLegacyUnanswered, legacyAlias } from './utils/aliases'
 import { moveLegacyAxios } from './utils/axios'
+import { pageMiddleware } from './utils/page-middleware'
 import { createCompatTransform } from './transform'
 import type { TemplateRewrites } from './transform'
 import { rewriteVText } from './v-text'
@@ -37,15 +40,39 @@ const earlyOptions = (nuxt: Nuxt): Record<string, never> => {
   return {}
 }
 
+/**
+ * Gives each page whose 1.x `middleware` option names `auth` that middleware in its page meta.
+ *
+ * Nuxt 4 reads a page's middleware from its meta alone, and ignores the option. Any other name is left out, because a
+ * Nuxt 2 middleware takes another argument.
+ *
+ * @param nuxt - The Nuxt instance.
+ * @param pages - The site's pages, as Nuxt resolved them. Each page's children are read too.
+ * @param unread - Told the file of a page whose option has a value that the source does not give.
+ */
+const guardPages = async (nuxt: Nuxt, pages: NuxtPage[], unread: (file: string) => void): Promise<void> => {
+  for (const page of pages) {
+    if (page.file) {
+      const file = await resolvePath(page.file)
+      const option = pageMiddleware(nuxt.vfs[page.file] ?? await readFile(file, 'utf8'), file)
+      if (option.unread) unread(file)
+      const own = [page.meta?.middleware ?? []].flat() as string[]
+      if (option.names.includes('auth') && !own.includes('auth')) page.meta = { ...page.meta, middleware: [...own, 'auth'] }
+    }
+    if (page.children) await guardPages(nuxt, page.children, unread)
+  }
+}
+
 /** The options of the compat module, under `compat` in `nuxt.config`. */
 export interface DruxtCompatOptions {
   /**
    * Whether compat warns. The default is `true`.
    *
-   * It covers two kinds of warning:
+   * It covers three kinds of warning:
    *
    * - In development, one warning for each shim on each page load. It names the 2.x replacement.
    * - At build, one warning for each `druxt.axios` key.
+   * - At build, one warning for each page whose `middleware` option has a value that the source does not give.
    */
   warn?: boolean
 }
@@ -122,6 +149,14 @@ export default defineNuxtModule<DruxtCompatOptions>({
       if (guard && !app.middleware.some((middleware) => middleware.name === 'auth')) app.middleware.push({ ...guard, name: 'auth' })
     })
 
+    // The hook runs after Nuxt has read each page's `definePageMeta()`, so the middleware named there is kept.
+    const told = new Set<string>()
+    nuxt.hook('pages:resolved', (pages) => guardPages(nuxt, pages, (file) => {
+      if (options.warn === false || told.has(file)) return
+      told.add(file)
+      useLogger('druxt/compat').warn(`the middleware option of ${file} is known only as the page runs, and Nuxt 4 does not read it. Name the middleware in definePageMeta().`)
+    }))
+
     // The 1.x base component. It is registered globally, as 1.x's components directory registered it, and it can
     // be imported by name.
     const base = await resolvePath(resolve('./runtime/components/DruxtModule'))
@@ -139,6 +174,10 @@ export default defineNuxtModule<DruxtCompatOptions>({
     nuxt.options.vue.compilerOptions.nodeTransforms = [...(nuxt.options.vue.compilerOptions.nodeTransforms || []), createCompatTransform(rewrites)]
 
     // The 1.x package names and deep component paths resolve to compat's aliases. Each import is counted by file.
+    //
+    // A component's path resolves to a module that is made here, over the file that its package registers. It is not
+    // looked up by name, because a site's own component of that name can import the path.
+    const COMPONENT = '\0druxt-compat:'
     const imports: Record<string, number> = {}
     const imported = new Set<string>()
 
@@ -167,7 +206,8 @@ export default defineNuxtModule<DruxtCompatOptions>({
             imported.add(`${file}:${source}`)
             imports[file] = (imports[file] || 0) + 1
           }
-          return await aliasFile(alias)
+          const name = alias.replace(/^components\//, '')
+          return name !== alias && componentFile(name) ? `${COMPONENT}${name}` : await aliasFile(alias)
         }
 
         if (isLegacyUnanswered(source)) {
@@ -176,10 +216,19 @@ export default defineNuxtModule<DruxtCompatOptions>({
         return null
       },
 
+      async load(id) {
+        const name = id.startsWith(COMPONENT) ? id.slice(COMPONENT.length) : ''
+        const original = componentFile(name)
+        if (!original) return null
+        const runtime = dirname(resolveModule(original.runtime, { url: new URL(import.meta.url) }))
+        const files = [await resolvePath(resolve('./runtime/component')), await resolvePath(join(runtime, original.file))]
+        return `import { registeredAlias } from ${JSON.stringify(files[0])}\nimport original from ${JSON.stringify(files[1])}\nexport default registeredAlias(${JSON.stringify(name)}, original)\n`
+      },
+
       // Rewrites `v-text` on a component. It works on the single-file component's source, before the compiler reads
       // it.
       transform(code, id) {
-        if (!id.endsWith('.vue') || id.includes('/node_modules/') || !code.includes('v-text=')) return null
+        if (!id.endsWith('.vue') || id.includes('/node_modules/') || !code.includes('v-text')) return null
         const { code: rewrittenCode, count } = rewriteVText(code)
         if (!count) return null
         if (!rewritten.has(id)) {

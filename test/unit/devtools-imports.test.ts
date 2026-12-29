@@ -87,7 +87,16 @@ describe('the development tools\' imports', () => {
 // A declaration naming @druxt/devtools: `from '…'`, a bare `import '…'`, or an inline `import("…")` type.
 const NAMES_TOOLS = /(?:from|import)\s*(?:\(\s*)?['"]@druxt\/devtools(?:\/[^'"]*)?['"]/
 
+// The file a declaration names, in the same three ways.
+const NAMES_FILE = /(?:from|import)\s*(?:\(\s*)?['"]([^'"]+)['"]/g
+/** Every specifier a declaration names. */
+const named = (source: string): string[] => [...source.matchAll(NAMES_FILE)].map((match) => match[1]!)
+
 describe('core\'s public types', () => {
+  it('follows every way a declaration names another', () => {
+    for (const source of [`import type { A } from './a.js'`, `export * from "./a.js"`, `import './a.js'`, `declare const a: import("./a.js").A`, `type B = import( './a.js' ).A`]) expect(named(source), source).toEqual(['./a.js'])
+  })
+
   it('reads every way a declaration names the tools', () => {
     for (const source of [`import type { A } from '@druxt/devtools'`, `export * from "@druxt/devtools/model"`, `import '@druxt/devtools'`, `declare const a: import("@druxt/devtools").DruxtDevtoolsChannel`, `type B = import( '@druxt/devtools/model' ).X`]) expect(NAMES_TOOLS.test(source), source).toBe(true)
     for (const source of [`import type { A } from '@druxt/devtools-x'`, `import { B } from '@druxt/client'`]) expect(NAMES_TOOLS.test(source), source).toBe(false)
@@ -103,9 +112,9 @@ describe('core\'s public types', () => {
       if (seen.has(file)) return
       seen.add(file)
       const source = readFileSync(file, 'utf8')
-      for (const [, specifier] of source.matchAll(/(?:from|import)\s*['"]([^'"]+)['"]/g)) {
-        if (!specifier!.startsWith('.')) continue
-        const base = join(dirname(file), specifier!).replace(/\.m?js$/, '')
+      for (const specifier of named(source)) {
+        if (!specifier.startsWith('.')) continue
+        const base = join(dirname(file), specifier).replace(/\.m?js$/, '')
         const next = [`${base}.d.ts`, `${base}.d.mts`, join(base, 'index.d.ts')].find((candidate) => { try { return !!readFileSync(candidate) } catch { return false } })
         if (next) visit(next)
       }

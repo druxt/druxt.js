@@ -9,7 +9,7 @@ export interface UseDruxtSite {
   /** The theme whose block layout the site renders. */
   theme: ComputedRef<string | undefined>
   /**
-   * Whether the page renders after the regions. It does when no rendered region holds the theme's main block.
+   * Whether the page renders after the regions. It does when no rendered region shows a main block on this page.
    *
    * A wrapper then renders `<NuxtPage />` itself.
    */
@@ -19,7 +19,7 @@ export interface UseDruxtSite {
    *
    * @param region - The region's machine name, such as `header`.
    */
-  regionProps: (region: string) => { name: string, theme: string | undefined }
+  regionProps: (region: string) => { name: string, theme: string | undefined, langcode: string | undefined }
   /** The module's `v-model`, which is the regions. Writing to it updates the module and its parent. */
   model: Ref<unknown>
 }
@@ -48,13 +48,13 @@ export interface DruxtSiteWrapperProps {
  * @example @lang vue
  * <script setup lang="ts">
  * const props = defineProps(druxtSiteProps)
- * const { regions, regionProps } = useDruxtSite(props)
+ * const { pageUnplaced } = useDruxtSite(props)
  * </script>
  *
  * <template>
  *   <div class="site">
  *     <header><slot name="header" /></header>
- *     <main><slot name="content" /></main>
+ *     <main><slot name="content" /><NuxtPage v-if="pageUnplaced" /></main>
  *     <footer><slot name="footer" /></footer>
  *   </div>
  * </template>
@@ -69,7 +69,7 @@ export const useDruxtSite = (props?: DruxtSiteWrapperProps): UseDruxtSite => {
     regions,
     theme,
     pageUnplaced,
-    regionProps: (region) => ({ name: region, theme: theme.value }),
+    regionProps: (region) => ({ name: region, theme: theme.value, langcode: module?.lang.value }),
     // Outside a module the model is an empty ref. So `model.value` reads undefined, and does not throw.
     model: module?.model ?? ref(undefined),
   }

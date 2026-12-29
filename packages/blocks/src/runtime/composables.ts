@@ -1,8 +1,12 @@
 import { computed, inject } from 'vue'
 import type { ComputedRef, InjectionKey } from 'vue'
-import { useDruxtModuleContext } from '@druxt/core/runtime'
-import type { DruxtBlockPlacement, DruxtBlockPluginSettings } from './types'
+import { useNuxtApp, useRoute } from '#imports'
+import { getDruxtStores } from '@druxt/core/registry'
+import { useDruxtLanguages, useDruxtModuleContext } from '@druxt/core/runtime'
+import { useDruxtSettings } from '@druxt/core/settings'
+import type { DruxtBlockPlacement, DruxtBlockPluginSettings, DruxtBlocksSettings, DruxtBlockVisibility } from './types'
 import { pluginParts } from './visibility/plugin'
+import { isVisible, pagePath } from './visibility/visibility'
 
 /** What `useDruxtBlock()` returns. */
 export interface UseDruxtBlock {
@@ -149,5 +153,62 @@ export const useDruxtBlockRegion = (props?: DruxtBlockRegionWrapperProps): UseDr
     blocks: computed(() => props?.blocks ?? fromModule<DruxtBlockPlacement[]>('blocks') ?? []),
     name: computed(() => props?.name ?? fromModule<string>('name')),
     theme: computed(() => props?.theme ?? fromModule<string>('theme')),
+  }
+}
+
+/** The parts of the router store's route that the visibility check reads. */
+interface RouteForVisibility {
+  /** Whether the page is the front page. */
+  isHomePath?: boolean
+  /** The route's entity. */
+  entity?: { type?: string, bundle?: string, id?: string, langcode?: string }
+  /** The route's view. */
+  view?: { langcode?: string }
+}
+
+/**
+ * Gets the check of whether a placement shows on the page, as `DruxtBlockRegion` makes it.
+ *
+ * The page is the current route, with its entity from the router's store when `@druxt/router` is installed. A
+ * condition the frontend cannot check follows `druxt.blocks.visibility.unknown`.
+ *
+ * Call it in `setup()`. The check it returns follows the route when a computed or a render function makes it.
+ *
+ * @returns A function that takes the language the blocks render in, and returns the check for a placement.
+ *
+ * @example @lang ts
+ * const visibility = useDruxtBlockVisibility()
+ * const shown = computed(() => blocks.value.filter((block) => visibility('en')(block).visible))
+ */
+export const useDruxtBlockVisibility = (): (langcode?: string) => (block: Parameters<typeof isVisible>[0]) => DruxtBlockVisibility => {
+  const nuxtApp = useNuxtApp()
+  const route = useRoute()
+  const settings = useDruxtSettings()
+  const { defaultLangcode } = useDruxtLanguages()
+
+  // The router's store tells whether this is the front page, and it has the route's entity. Blocks never depend on
+  // the router.
+  const useRouterStore = getDruxtStores().druxtRouter
+  const routerStore = useRouterStore ? useRouterStore(nuxtApp.$pinia) as { route?: RouteForVisibility } : undefined
+
+  return (langcode) => {
+    const stored = routerStore?.route || {}
+    // The prefix the site serves the route's language at, or else the blocks', comes off a path that starts with it,
+    // as in 1.x. It is not always the langcode. A page of the site's own can name a language and have no prefix, such
+    // as `/contact`, whose first segment is then part of the path.
+    const served = (route.meta.langcode as string | undefined) || langcode
+    const path = pagePath(route.path, served ? nuxtApp.$druxt.urlPrefix(served) : undefined)
+    const entity = stored.entity
+    const context = {
+      path,
+      front: stored.isHomePath ?? path === '/',
+      systemPath: entity?.type && entity.id ? `/${entity.type}/${entity.id}` : undefined,
+      // A page without a prefix is in the default language, whatever its entity's language is. The entity's langcode
+      // is used only when the site's languages are unknown.
+      lang: langcode || defaultLangcode.value || entity?.langcode || stored.view?.langcode,
+      entity: entity?.type ? { type: entity.type, bundle: entity.bundle } : undefined,
+    }
+    const unknown = (settings.blocks as Partial<DruxtBlocksSettings> | undefined)?.visibility?.unknown === 'show' ? 'show' : 'hide'
+    return (block) => isVisible(block, context, unknown)
   }
 }

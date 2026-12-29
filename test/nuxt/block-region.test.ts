@@ -481,6 +481,53 @@ describe('DruxtBlockRegion', () => {
     expect(ids(placements!.state.value['umami:en'])).toEqual(['umami_after'])
   })
 
+  /** The page's placements, from a module that has made no read in this app yet. */
+  const fresh = async () => {
+    vi.resetModules()
+    const { useDruxtPlacements } = await import('../../packages/blocks/src/runtime/placements')
+    let placements: ReturnType<typeof useDruxtPlacements> | undefined
+    await mountSuspended(defineComponent({
+      setup() {
+        placements = useDruxtPlacements()
+        return () => null
+      },
+    }))
+    return placements!
+  }
+
+  // A clear can overtake the only read there is, as one that a site's own component made. The answer is from before
+  // the clear, so the placements are read once more.
+  it('reads again for a caller whose read a clearCache() overtook, when nothing else has', async () => {
+    const placements = await fresh()
+    const ids = (list?: DruxtBlockPlacement[]) => list?.map((block) => block.attributes.drupal_internal__id)
+    served.set('en', [footer('umami_before', {})])
+    let release = () => {}
+    hold = new Promise<void>((resolve) => { release = resolve })
+    const read = placements.get('umami', 'en')
+    await settle(() => expect(requests).toEqual(['en']))
+    hold = undefined
+    served.set('en', [footer('umami_after', {})])
+    useDruxtStore().clearCache()
+    release()
+    expect(ids(await read)).toEqual(['umami_after'])
+    expect(ids(placements.state.value['umami:en'])).toEqual(['umami_after'])
+    expect(requests).toEqual(['en', 'en'])
+  })
+
+  // The page a server rendered brings its placements in the payload's state, and its components read none.
+  it('takes the placements of a hydrated page with no request, and reads them after a clearCache()', async () => {
+    useState(DRUXT_BLOCKS_STATE).value = { 'umami:en': [footer('umami_hydrated', {})] }
+    const placements = await fresh()
+    expect((await placements.get('umami', 'en')).map((block) => block.id)).toEqual(['umami_hydrated-uuid'])
+    expect(requests).toEqual([])
+
+    useState(DRUXT_BLOCKS_STATE).value = { 'umami:en': [footer('umami_hydrated', {})] }
+    const again = await fresh()
+    useDruxtStore().clearCache()
+    expect(await again.get('umami', 'en')).toHaveLength(EN.length)
+    expect(requests).toEqual(['en'])
+  })
+
   it('throws a TypeError naming the theme for an empty one', async () => {
     const { useDruxtPlacements } = await import('../../packages/blocks/src/runtime/placements')
     const Probe = defineComponent({

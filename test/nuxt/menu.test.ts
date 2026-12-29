@@ -1,12 +1,14 @@
 // cspell:ignore Mostrar submenú (Spanish, in a toggle label example)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { defineComponent, h, ref, useModel } from 'vue'
 import type { Pinia } from 'pinia'
 import type { Component } from 'vue'
 import { clearNuxtData, useNuxtApp, useRouter, useState } from '#imports'
 import { useDruxtModuleContext } from '@druxt/core/runtime'
+// Auto-imported only when druxt.auth is set, which the typecheck app does not set.
+import { useDruxtAuth } from '../../packages/core/src/runtime/auth'
 import { useDruxtStore } from '@druxt/core/store'
 import { missingWrappers } from '@druxt/core/devel'
 import { renderTemplate, validateTemplateRequest } from '../../packages/core/src/runtime/utils/template'
@@ -16,7 +18,7 @@ import { useDruxtMenuStore } from '../../packages/menu/src/runtime/store'
 import { DRUXT_MENU_SOURCE_STATE } from '../../packages/menu/src/runtime/plugins/menu'
 import { druxtMenuProps } from '../../packages/menu/src/runtime/props'
 import { useDruxtMenu } from '../../packages/menu/src/runtime/composables'
-import { fromLinkset } from '../../packages/menu/src/runtime/tree/sources'
+import { fromLinkset, fromMenuItems } from '../../packages/menu/src/runtime/tree/sources'
 import { buildTree } from '../../packages/menu/src/runtime/tree/tree'
 import DruxtMenuComponent from '../../packages/menu/src/runtime/components/DruxtMenu'
 import type { DruxtMenuLink } from '../../packages/menu/src/runtime/types'
@@ -29,6 +31,9 @@ import { matchAnyPath, nest, payloadKeys, settle } from './helpers'
 import { INHERITED_KEYS, UNKEPT_KEYS } from '../inherited'
 
 enableAutoUnmount(afterEach)
+
+// A sign-in and a sign-out reload the app. The page stays here, so its reads can be counted.
+mockNuxtImport('reloadNuxtApp', () => async () => {})
 
 // DruxtMenu one level deeper, so it keeps its own name and a stable useId(), with wrapper candidates of its own.
 const menu = (components: Record<string, Component> = {}) => nest(defineComponent({ ...DruxtMenuComponent, components }) as Component)
@@ -91,7 +96,8 @@ describe('DruxtMenu', () => {
     expect(reads()).toEqual(['GET /en/system/menu/main/linkset'])
     const nav = wrapper.find('nav')
     expect(nav.classes()).toEqual(['druxt-menu', 'druxt-menu--main'])
-    expect(nav.attributes('aria-label')).toBe('main')
+    // No source gives the menu's own label, and its machine name is no label.
+    expect(nav.attributes('aria-label')).toBeUndefined()
     expect(nav.findAll(':scope > ul.druxt-menu__items > li').map((li) => li.find('a').text())).toEqual(['Home', 'Articles', 'Recipes', 'Explore', 'Drupal'])
     // Every level, with no JavaScript: no disclosure button, nothing hidden.
     expect(nav.findAll('li li li').map((li) => li.text())).toEqual(['Reset password'])
@@ -221,6 +227,23 @@ describe('DruxtMenu', () => {
     expect((seen.at(-1)!.items as DruxtMenuLink[]).map((item) => item.title)).toEqual(['Home', 'Articles', 'Recipes', 'Explore', 'Drupal'])
     // A site wrapper renders its own root: the classes and the label land on it.
     expect(wrapper.find('.recorded').classes()).toEqual(['recorded', 'druxt-menu', 'druxt-menu--main'])
+    expect(wrapper.find('.recorded').attributes('aria-label')).toBeUndefined()
+  })
+
+  it('names the nav by the label, or by the site\'s own aria attribute', async () => {
+    const labelled = await mountSuspended(menu(), { props: { label: 'Main navigation' }, route: '/en' })
+    await settle(() => expect(labelled.find('nav').attributes('aria-label')).toBe('Main navigation'))
+    labelled.unmount()
+    const byHeading = await mountSuspended(menu(), { attrs: { 'aria-labelledby': 'menu-heading' }, route: '/en' })
+    await settle(() => expect(byHeading.find('nav').attributes('aria-labelledby')).toBe('menu-heading'))
+    expect(byHeading.find('nav').attributes('aria-label')).toBeUndefined()
+  })
+
+  it('renders the list alone, with no nav, for a site that has one around the menu', async () => {
+    const wrapper = await mountSuspended(menu(), { props: { wrapper: false }, route: '/en' })
+    await settle(() => expect(wrapper.find('ul.druxt-menu__items').exists()).toBe(true))
+    expect(wrapper.find('nav').exists()).toBe(false)
+    expect(wrapper.findAll('.druxt-menu__items > li > a').map((a) => a.text())).toContain('Articles')
   })
 
   // 1.x passed the attributes a wrapper writes on the slot on to each of the menu's items.
@@ -376,6 +399,54 @@ describe('DruxtMenu', () => {
       await nuxtApp.callHook('app:suspense:resolve')
       await settle(() => expect(wrapper.findAll('a').map((a) => a.text())).toEqual(['My account']))
       expect(reads()).toEqual(['GET /en/system/menu/main/linkset'])
+    } finally {
+      auth.clearTokens()
+    }
+  })
+
+  // Every menu of the page has a prerender's copy to replace. They are flushed together, so no menu's flush overtakes
+  // the read another one's brought.
+  it('finds the source and reads each menu once, for one who arrives signed in on a prerendered page with several', async () => {
+    const nuxtApp = useNuxtApp()
+    const auth = nuxtApp.$druxt.auth!
+    auth.setTokens({ access_token: 'visitor', token_type: 'Bearer' })
+    try {
+      useDruxtMenuStore().links = {}
+      source().value = 'jsonapi_menu_items'
+      const document = (title: string) => ({ data: [{ type: 'menu_link_content--menu_link_content', id: title, attributes: { title, url: '/en/user', enabled: true, menu_name: 'main', parent: '', weight: 0 } }] })
+      for (const name of ['main', 'footer']) {
+        const key = `druxt:DruxtMenu:en:${JSON.stringify([name, 0, 0, undefined, undefined, 0])}:wrapper`
+        nuxtApp.payload.data[key] = {
+          is: 'DruxtWrapper', options: ['DruxtMenuDefault'], settings: { source: 'auto', query: {} },
+          wrapperProps: [], listens: false, state: { key: JSON.stringify(['en', menuKey(name, 'jsonapi_menu_items')]), copy: fromMenuItems([document('Prerendered')] as never, 'en') },
+        }
+      }
+      // Drupal takes a moment to answer, as it does for a real page.
+      const later = async (body: unknown, status = 200) => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        return json(body, status)
+      }
+      site({
+        'GET /en/system/menu/main/linkset': () => later({}, 404),
+        'GET /en/system/menu/footer/linkset': () => later({}, 404),
+        'GET /en/jsonapi/menu_items/main': () => later(document('My account')),
+        'GET /en/jsonapi/menu_items/footer': () => later(document('My orders')),
+      })
+      const Menu = menu()
+      const page = defineComponent({ setup: () => () => ['main', 'footer', 'main'].map((name) => h(Menu, { name })) })
+      nuxtApp.isHydrating = true
+      const wrapper = await mountSuspended(page, { route: '/en' }).finally(() => { nuxtApp.isHydrating = false })
+      expect(requested(calls)).toEqual([])
+      await nuxtApp.callHook('app:suspense:resolve')
+      await settle(() => expect(wrapper.findAll('a').map((a) => a.text())).toEqual(['My account', 'My orders', 'My account']))
+      await settle()
+      expect(requested(calls).sort()).toEqual([
+        'GET /en/jsonapi/menu_items/footer',
+        'GET /en/jsonapi/menu_items/main',
+        'GET /en/system/menu/main/linkset',
+      ])
+      // Unmounted before the sign-out below, which would have the menus read again.
+      wrapper.unmount()
     } finally {
       auth.clearTokens()
     }
@@ -585,6 +656,49 @@ describe('DruxtMenu', () => {
     store.flush()
     store.resetSource()
     await settle(() => expect(wrapper.findAll('a').map((a) => a.text())).toEqual(['My account']))
+  })
+
+  // A session change flushes the menus as the tokens change, and `useDruxtAuth()` then empties every cache.
+  it.each([
+    ['sign-out', true, false],
+    ['sign-out through the site\'s server', true, true],
+    ['password sign-in', false, false],
+  ])('finds the source and reads the menu once more after a %s', async (_, signedIn, server) => {
+    const auth = useNuxtApp().$druxt.auth!
+    // The server ends the session it keeps, so the browser is signed out as the route answers.
+    const logoutUrl = `${window.location.origin}/api/_druxt/auth/logout`
+    if (server) auth.options.logoutUrl = logoutUrl
+    const stop = useNuxtApp().$druxt.onRequest((event) => { if (event.type === 'end' && event.url.endsWith('/auth/logout')) auth.clearTokens() })
+    if (signedIn) auth.setTokens({ access_token: 'visitor', token_type: 'Bearer' })
+    const later = async (body: unknown, status = 200) => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      return json(body, status)
+    }
+    const document = () => ({ data: [{ type: 'menu_link_content--menu_link_content', id: 'x', attributes: { title: auth.loggedIn ? 'My account' : 'Log in', url: '/en/user', enabled: true, menu_name: 'main', parent: '', weight: 0 } }] })
+    site({
+      'GET /en/system/menu/main/linkset': () => later({}, 404),
+      'GET /en/jsonapi/menu_items/main': () => later(document()),
+      'GET /oauth/userinfo': () => later({ sub: '1', name: 'Editor' }),
+      [`POST ${logoutUrl}`]: () => new Response(null, { status: 204 }),
+      [`POST ${window.location.origin}/api/_druxt/auth/token`]: () => json({ access_token: 'next', token_type: 'Bearer' }),
+    })
+    source().value = undefined
+    let session!: ReturnType<typeof useDruxtAuth>
+    const Menu = menu()
+    const wrapper = await mountSuspended(defineComponent({ setup: () => { session = useDruxtAuth(); return () => h(Menu) } }), { route: '/en' })
+    try {
+      await settle(() => expect(wrapper.text()).toBe(signedIn ? 'My account' : 'Log in'))
+      calls.length = 0
+      await (signedIn ? session.logout() : session.loginWithPassword({ username: 'editor', password: 'sesame' }))
+      await settle(() => expect(wrapper.text()).toBe(signedIn ? 'Log in' : 'My account'))
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(requested(calls).filter((call) => call.includes('/main'))).toEqual(['GET /en/system/menu/main/linkset', 'GET /en/jsonapi/menu_items/main'])
+    } finally {
+      wrapper.unmount()
+      stop()
+      delete auth.options.logoutUrl
+      auth.clearTokens()
+    }
   })
 
   // 1.x kept a menu's items on the page while it read again. Here a flush empties the menu at once, so the links
@@ -805,7 +919,7 @@ describe('DruxtMenu', () => {
       const wrapper = await mountSuspended(menu(), { route: '/en' })
       await settle(() => expect(wrapper.find('nav').exists()).toBe(true))
       expect(wrapper.html()).not.toContain('druxt-menu')
-      expect(wrapper.find('nav').attributes('aria-label')).toBe('main')
+      expect(wrapper.find('nav').attributes('class')).toBeUndefined()
     } finally {
       drupalSettings.value = {}
     }

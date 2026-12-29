@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { addPrebundle, addServerExternals, corePrebundle } from '../../packages/core/src/kit'
 import { loadNuxt } from './offline-nuxt'
@@ -18,6 +19,21 @@ const includeOf = async (app: string): Promise<string[]> => {
   return include
 }
 
+// Each package, and the code it ships to the browser. Server routes run in Nitro only.
+const browserCode: Record<string, [string, string]> = {
+  '@druxt/blocks': ['packages/blocks', 'src/runtime'],
+  '@druxt/breadcrumb': ['packages/breadcrumb', 'src/runtime'],
+  '@druxt/client': ['packages/client', 'src'],
+  '@druxt/compat': ['packages/compat', 'src/runtime'],
+  '@druxt/core': ['packages/core', 'src/runtime'],
+  '@druxt/entity': ['packages/entity', 'src/runtime'],
+  '@druxt/menu': ['packages/menu', 'src/runtime'],
+  '@druxt/router': ['packages/router', 'src/runtime'],
+  '@druxt/site': ['packages/site', 'src/runtime'],
+  '@druxt/schema': ['packages/schema', 'src/runtime'],
+  '@druxt/views': ['packages/views', 'src/runtime'],
+}
+
 let include: string[] = []
 let routerOnly: string[] = []
 beforeAll(async () => {
@@ -26,21 +42,16 @@ beforeAll(async () => {
 }, 120_000)
 
 describe('optimizeDeps.include', () => {
-  it.each([
-    '@druxt/core > drupal-jsonapi-params',
-    '@druxt/schema > drupal-jsonapi-params',
-    '@druxt/schema > @druxt/core > drupal-jsonapi-params',
-    '@druxt/router > @druxt/core > drupal-jsonapi-params',
-    '@druxt/entity > drupal-jsonapi-params',
-    '@druxt/entity > @druxt/core > drupal-jsonapi-params',
-    '@druxt/views > @druxt/core > drupal-jsonapi-params',
-    '@druxt/menu > @druxt/core > drupal-jsonapi-params',
-    '@druxt/breadcrumb > @druxt/core > drupal-jsonapi-params',
-    '@druxt/blocks > @druxt/core > drupal-jsonapi-params',
-    '@druxt/site > @druxt/core > drupal-jsonapi-params',
-    '@druxt/core > @druxt/client > http-cache-semantics',
-    '@druxt/router > @druxt/core > @druxt/client > http-cache-semantics',
-  ])('lists %s, once', (entry) => {
+  // Each entry's first package is the module that adds it. So a module's entries here are those of an app that lists
+  // the module alone.
+  it.each(Object.keys(browserCode).filter((name) => name !== '@druxt/client'))('has both of core\'s chains through %s, once', (name) => {
+    const chain = name === '@druxt/core' ? name : `${name} > @druxt/core`
+    for (const entry of [`${chain} > drupal-jsonapi-params`, `${chain} > @druxt/client > http-cache-semantics`]) {
+      expect(include.filter((e) => e === entry), entry).toHaveLength(1)
+    }
+  })
+
+  it.each(['@druxt/schema > drupal-jsonapi-params', '@druxt/entity > drupal-jsonapi-params'])('lists %s, once', (entry) => {
     expect(include.filter((e) => e === entry)).toHaveLength(1)
   })
 
@@ -74,21 +85,6 @@ describe('addPrebundle()', () => {
   })
 })
 
-// Each package, and the code it ships to the browser. Server routes run in Nitro only.
-const browserCode: Record<string, [string, string]> = {
-  '@druxt/blocks': ['packages/blocks', 'src/runtime'],
-  '@druxt/breadcrumb': ['packages/breadcrumb', 'src/runtime'],
-  '@druxt/client': ['packages/client', 'src'],
-  '@druxt/compat': ['packages/compat', 'src/runtime'],
-  '@druxt/core': ['packages/core', 'src/runtime'],
-  '@druxt/entity': ['packages/entity', 'src/runtime'],
-  '@druxt/menu': ['packages/menu', 'src/runtime'],
-  '@druxt/router': ['packages/router', 'src/runtime'],
-  '@druxt/site': ['packages/site', 'src/runtime'],
-  '@druxt/schema': ['packages/schema', 'src/runtime'],
-  '@druxt/views': ['packages/views', 'src/runtime'],
-}
-
 const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
   const path = join(dir, entry.name)
   if (entry.isDirectory()) return entry.name === 'server' ? [] : files(path)
@@ -96,18 +92,28 @@ const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true 
 })
 
 // The packages a source imports at runtime: not type-only imports, relative paths, Nuxt's # aliases or Node built-ins.
+// TypeScript reads the source, as `import('x')` in a type looks the same in the text and imports nothing.
 const importsIn = (source: string): string[] => {
-  const specifiers = [
-    ...source.matchAll(/^\s*import\s*['"]([^'"]+)['"]/gm),
-    ...source.matchAll(/^\s*(?:import|export)(?!\s+type\b)\s[^'"]*?\bfrom\s*['"]([^'"]+)['"]/gm),
-    // import('x'), import(`x`) with no placeholder, require('x') and import x = require('x').
-    ...source.matchAll(/\b(?:import|require)\(\s*['"`]([^'"`$]+)['"`]\s*\)/g),
-  ].map((match) => match[1]!)
+  const specifiers: string[] = []
+  const add = (node: ts.Node | undefined) => {
+    if (node && ts.isStringLiteralLike(node)) specifiers.push(node.text)
+  }
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword) add(node.moduleSpecifier)
+    else if (ts.isExportDeclaration(node) && !node.isTypeOnly) add(node.moduleSpecifier)
+    else if (ts.isExternalModuleReference(node)) add(node.expression)
+    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) add(node.arguments[0])
+    ts.forEachChild(node, visit)
+  }
+  visit(ts.createSourceFile('source.ts', source, ts.ScriptTarget.Latest))
   return specifiers
     .filter((specifier) => !/^(?:[./#]|node:)/.test(specifier))
     .map((specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/'))
 }
-const importsOf = (file: string): string[] => importsIn(readFileSync(file, 'utf8'))
+// A single-file component's scripts are its source.
+const scriptsOf = (file: string, source: string): string =>
+  (file.endsWith('.vue') ? [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1]).join('\n') : source)
+const importsOf = (file: string): string[] => importsIn(scriptsOf(file, readFileSync(file, 'utf8')))
 
 describe('the import scan', () => {
   it('finds static, dynamic and require imports, and skips type-only ones', () => {
@@ -126,6 +132,8 @@ describe('the import scan', () => {
       "export const k = 'not-an-import'",
       "import { l } from './relative'",
       "import { m } from 'node:fs'",
+      "type N = import('type-position').default",
+      "let o: typeof import('typeof-position')",
     ].join('\n')
     expect(importsIn(source).sort()).toEqual(['@scope/reexport', 'dynamic', 'multiline', 'required', 'side-effect', 'static', 'template', 'ts-required'])
   })
@@ -157,7 +165,8 @@ const unbundled = (name: string, entries: string[]): string[] => {
 
 describe('the browser runtime', () => {
   it.each(Object.keys(browserCode))('of %s imports only ESM packages or pre-bundled ones', (name) => {
-    expect(unbundled(name, include)).toEqual([])
+    // The client is no module, so its entries are those of the modules that depend on it.
+    expect(unbundled(name, include.filter((entry) => name === '@druxt/client' || entry.startsWith(`${name} > `)))).toEqual([])
   })
 
   it('would fail on a CommonJS import with no pre-bundle entry', () => {

@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineAsyncComponent, defineComponent, h } from 'vue'
 import type { Component } from 'vue'
 import { createError, useNuxtApp, useState } from '#imports'
 import { useDruxtModuleContext } from '@druxt/core/runtime'
@@ -262,6 +262,44 @@ describe('DruxtBlock', () => {
     await wrapper.setProps({ uuid: undefined, block: placement('umami_content') })
     await settle(() => expect(wrapper.find('.site-block').text()).toBe('umami_content'))
     expect(requests).toEqual(['umami_branding', BANNER.id])
+  })
+
+  // The module starts a read for the new name at once, and the one before goes on to its end.
+  it('renders the block its newest id names when the read of the one before ends last', async () => {
+    const DruxtBlockDefault = defineComponent({
+      props: druxtBlockProps,
+      setup(props) {
+        const { block: placed } = useDruxtBlock(props)
+        return () => h('p', { class: 'site-block' }, placed.value?.attributes.drupal_internal__id)
+      },
+    })
+    const answers: Record<string, () => void> = {}
+    for (const [name, found] of [['slow_block', BRANDING], ['quick_block', BANNER]] as const) {
+      registerEndpoint(`/api/_druxt/blocks/-/-/${name}`, async () => {
+        requests.push(name)
+        await new Promise<void>((resolve) => { answers[name] = resolve })
+        return { theme: 'umami', placement: found }
+      })
+    }
+    // The newest block's wrapper is loaded when it is first needed, so its read is still out when the older one ends.
+    let load = () => {}
+    const loaded = new Promise<void>((resolve) => { load = resolve })
+    const Lazy = defineAsyncComponent(async () => {
+      await loaded
+      return DruxtBlockDefault
+    })
+    const wrapper = await mountSuspended(block({ DruxtBlockSystemBrandingBlockUmami: DruxtBlockDefault, DruxtBlockBlockContentUmami: Lazy }), { props: { id: 'slow_block' }, route: '/' })
+    await settle(() => expect(requests).toEqual(['slow_block']))
+    await wrapper.setProps({ id: 'quick_block' })
+    await settle(() => expect(requests).toEqual(['slow_block', 'quick_block']))
+    answers.quick_block!()
+    await settle()
+    answers.slow_block!()
+    await settle()
+    load()
+    await settle(() => expect(wrapper.find('.site-block').exists()).toBe(true))
+    await settle()
+    expect(wrapper.find('.site-block').text()).toBe('umami_banner_home')
   })
 
   it('renders DRUXT_E08002 in development when given no id, uuid or block', async () => {

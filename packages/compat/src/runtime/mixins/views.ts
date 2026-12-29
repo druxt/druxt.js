@@ -1,8 +1,8 @@
-import type { ComponentOptionsMixin, PropType } from 'vue'
+import type { ComponentInternalInstance, ComponentOptionsMixin, PropType } from 'vue'
 import { isMapKey, ownValue } from '@druxt/core/routes'
 import { druxtViewProps } from '@druxt/views/runtime'
 import { DruxtEntityContextMixin } from './entity'
-import { langcode, legacyModelMixin } from './model'
+import { givenValue, langcode, legacyModelMixin } from './model'
 
 type Display = { display_plugin?: string, display_options?: Record<string, unknown> }
 type View = { display?: Record<string, Display> } | undefined
@@ -29,6 +29,12 @@ interface LegacyViewModel { page?: number | null, filter?: Record<string, unknow
 
 /** Each view wrapper's model as it was last seen, as JSON, by instance. */
 const lastModel = new WeakMap<object, string>()
+
+/** The page, the filters and the sort that the view's parent binds, under their 1.x names. One it does not bind is left out. */
+const boundModel = (vm: { $parent?: Parent | null }): LegacyViewModel => {
+  const { page, filters, sort } = (moduleOf(vm)?.$props || {}) as { page?: number, filters?: Record<string, unknown>, sort?: string }
+  return { ...(page === undefined ? {} : { page }), ...(filters === undefined ? {} : { filter: filters }), ...(sort === undefined ? {} : { sort }) }
+}
 
 /** Merges one object over another, deeply. 1.x merged the display over the default display this way. */
 const merge = (base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> => {
@@ -68,14 +74,23 @@ type Row = { type?: string, options?: { view_mode?: string } } | undefined
  *
  * The 1.x `model` carried `page`, `filter` and `sort`, and the module fetched on each change. The 2.x view takes
  * them from its parent, as `v-model:page`, `v-model:filters` and `v-model:sort`. So a change to this model is emitted
- * from the module as `update:page`, `update:filters` or `update:sort`. A parent that binds them paginates.
+ * from the module as `update:page`, `update:filters` or `update:sort`. A parent that binds them paginates, and what it
+ * sets them to is the model's.
+ *
+ * The 2.x module's own model is the view's results. So this mixin has no `modelValue`, and new results leave the
+ * wrapper's `model` as it is.
  */
 export const DruxtViewsViewMixin: ComponentOptionsMixin = {
-  mixins: [DruxtEntityContextMixin, legacyModelMixin(Object as PropType<unknown>, () => ({ page: null }))],
+  mixins: [DruxtEntityContextMixin],
   props: {
     ...passed,
+    value: { type: Object as PropType<LegacyViewModel>, default: () => ({ page: null }) },
     count: { type: Number, default: 0 },
     langcode,
+  },
+  emits: ['input'],
+  data(this: { $: ComponentInternalInstance, $parent?: Parent | null, value: LegacyViewModel }) {
+    return { model: givenValue(this) === undefined ? { ...this.value, ...boundModel(this) } : this.value }
   },
   computed: {
     /** The display's pager option, as Views configures it, or `false` when it has none. */
@@ -100,15 +115,30 @@ export const DruxtViewsViewMixin: ComponentOptionsMixin = {
       return merge((displays.default || {}) as Record<string, unknown>, displays[id] as Record<string, unknown>)
     },
   },
-  created(this: { $: object, model: LegacyViewModel | undefined }) {
+  created(this: { $: object, $watch: (source: () => string, callback: (to: string, from: string) => void) => void, $parent?: Parent | null, model: LegacyViewModel | undefined }) {
     lastModel.set(this.$, JSON.stringify(this.model || {}))
+    // What the parent sets its page, its filters or its sort to is the model's too. The model as last seen has it, so
+    // the parent does not hear it again.
+    this.$watch(() => JSON.stringify(boundModel(this)), (_to, from) => {
+      // One the parent no longer sets is empty again, as 1.x's model had it.
+      const empty: LegacyViewModel = { page: null, filter: {}, sort: null }
+      const cleared = Object.fromEntries(Object.keys(JSON.parse(from)).map((key) => [key, empty[key as keyof LegacyViewModel]]))
+      this.model = Object.assign(this.model || {}, cleared, boundModel(this))
+      lastModel.set(this.$, JSON.stringify(this.model))
+    })
   },
   watch: {
+    value(this: { model: unknown }, to: unknown) {
+      this.model = to
+    },
     // The watcher is deep, because a wrapper sets `model.page` in place. The old and the new value are then the
     // same object. So the model as last seen is kept apart, to tell what changed.
     model: {
       deep: true,
-      handler(this: { $: object, $parent?: Parent | null }, to: LegacyViewModel | undefined) {
+      handler(this: { $: object, $parent?: Parent | null, $emit: (event: string, ...args: unknown[]) => void, value: unknown }, to: LegacyViewModel | undefined, was: LegacyViewModel | undefined) {
+        // 1.x emitted `input` for a model the wrapper replaced, and none for one it changed in place.
+        if (to !== was && to !== this.value) this.$emit('input', to)
+
         const from = JSON.parse(lastModel.get(this.$) || '{}') as LegacyViewModel
         lastModel.set(this.$, JSON.stringify(to || {}))
 

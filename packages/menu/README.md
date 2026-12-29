@@ -137,7 +137,7 @@ How many requests a menu costs in a cold process:
 | `minDepth`                                                   | `number`          | `0`              | The first level to render, as Drupal counts levels, `1` for the top. Its children take its place. |
 | `maxDepth`                                                   | `number`          |                  | The last level to render. Every level when not set.                                               |
 | `parentId`                                                   | `string`          |                  | The link the tree starts below, such as `views_view:views.recipes.page_1`.                        |
-| `label`                                                      | `string`          |                  | The navigation's accessible name, its `aria-label`. The menu's name when not set.                 |
+| `label`                                                      | `string`          |                  | The navigation's accessible name, its `aria-label`. Left out when not set.                        |
 | `collapsible`                                                | `boolean`         | `false`          | Renders a disclosure button on each link with children, which hides them until it is opened.      |
 | `langcode`                                                   | `string`          |                  | The language to read the menu under. The route's langcode when not set.                           |
 | `v-model`                                                    | `DruxtMenuLink[]` |                  | The menu's items as a tree. Items from the parent render with no request.                         |
@@ -154,7 +154,7 @@ Because each instance cuts the tree to the levels it shows, a header and a foote
 Without a wrapper of the site's, a menu renders:
 
 ```html
-<nav class="druxt-menu druxt-menu--main" aria-label="main">
+<nav class="druxt-menu druxt-menu--main">
   <ul class="druxt-menu__items">
     <li class="druxt-menu__item druxt-menu__item--active druxt-menu__item--active-trail">
       <a href="/en" class="druxt-menu__link druxt-menu__link--active" aria-current="page">Home</a>
@@ -169,6 +169,8 @@ Without a wrapper of the site's, a menu renders:
 - A link with no URL renders as text. So does one with a `javascript:`, `data:`, `vbscript:` or `blob:` URL.
 - `druxt.classes.menu: false` drops every menu class, as `druxt.classes` does for the other parts.
 - A menu with no links renders no element, whatever the site set on it.
+- Set `label` when a page has more than one navigation, so a screen reader can tell them apart. No menu source gives Drupal's own label for the menu, so Druxt adds none. A menu block passes its block's label.
+- `<DruxtMenu :wrapper="false" />` renders the `ul` with no `nav` around it, for a site that has its own. It skips the site's wrapper components too.
 
 With `collapsible`:
 

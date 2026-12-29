@@ -17,7 +17,7 @@ import { placementPrefix, readPlacements } from '../placements'
 const prefixes = languages.map((language) => language.prefix).filter(Boolean)
 const langcodes = Object.fromEntries(languages.map((language) => [language.langcode, language.prefix]))
 
-/** The block placements the process holds, by `<theme>:<prefix>`. `-` stands for no prefix. */
+/** The block placements the process holds, by `<theme>:<language>`. `-` stands for no language. */
 type PlacementHold = DruxtConfigHold<DruxtBlockPlacement[]>
 
 // A process has one hold. The runtime config gives one `baseUrl`, and the storage keys carry the build's id.
@@ -33,14 +33,17 @@ export const SIGN_IN_RETRY = 60
 /**
  * Gets the key the placements are held under, for a theme and the name of a language in a path.
  *
+ * A language is named by its prefix. One served with no prefix is named by its langcode, because no prefix would ask
+ * for the default language, which can be another one.
+ *
  * @param theme - The theme, such as `umami`.
- * @param name - `-` for no prefix, a prefix, or a langcode.
+ * @param name - `-` for the default language, a prefix, or a langcode.
  * @returns The key. Undefined for a theme or a language the build did not see, which is never read.
  */
 export const placementKey = (theme: string, name = '-'): string | undefined => {
   const prefix = placementPrefix(name || '-', prefixes, langcodes)
   if (prefix === undefined || !themes.includes(theme)) return undefined
-  return `${theme}:${prefix || '-'}`
+  return `${theme}:${prefix || name || '-'}`
 }
 
 /**
@@ -62,10 +65,11 @@ export const usePlacementHold = (): PlacementHold => {
       buildId: (config.app as { buildId?: string }).buildId || 'dev',
       failureMaxAge: SIGN_IN_RETRY,
       read: async (key) => {
-        // The key is `<theme>:<prefix>`, and `-` stands for no prefix.
+        // The key is `<theme>:<language>`, and `-` stands for no language. The client gives a langcode its prefix, and
+        // reads the default language when there is none.
         const at = key.lastIndexOf(':')
         const theme = key.slice(0, at)
-        const prefix = key.slice(at + 1) === '-' ? '' : key.slice(at + 1)
+        const language = key.slice(at + 1) === '-' ? '' : key.slice(at + 1)
         const settings = (await druxtSettingsFrom(config)).blocks as Partial<DruxtBlocksSettings> | undefined
         const keep = Array.isArray(settings?.query?.fields) ? settings.query.fields : []
 
@@ -73,9 +77,9 @@ export const usePlacementHold = (): PlacementHold => {
         try {
           client = await useDruxtServerClient()
         } catch {
-          return { value: await readPlacements(await useDruxtAnonymousClient(), theme, prefix, keep), maxAge: SIGN_IN_RETRY }
+          return { value: await readPlacements(await useDruxtAnonymousClient(), theme, language, keep), maxAge: SIGN_IN_RETRY }
         }
-        return { value: await readPlacements(client, theme, prefix, keep) }
+        return { value: await readPlacements(client, theme, language, keep) }
       },
     })
   }
@@ -89,7 +93,7 @@ const notFound = (message: string) => createError({ statusCode: 404, statusMessa
  * Gets a theme's placements for a language, from the hold.
  *
  * @param theme - The theme.
- * @param name - `-` for no prefix, a prefix, or a langcode.
+ * @param name - `-` for the default language, a prefix, or a langcode.
  * @returns The placements.
  * @throws A 404, with no read, for a theme or a language the build did not see.
  */
@@ -106,7 +110,7 @@ export const heldPlacements = async (theme: string, name?: string): Promise<Drux
  * It comes from the placements held for its theme.
  *
  * @param block - The placement's machine name, such as `umami_branding`, or its uuid.
- * @param name - `-` for no prefix, a prefix, or a langcode.
+ * @param name - `-` for the default language, a prefix, or a langcode.
  * @returns The theme and the placement.
  * @throws A 404, with no read, for a placement or a language the build did not see. Also a 404 when the theme's held
  * placements do not have the placement.
