@@ -2,6 +2,7 @@ import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { namesBackend } from '../standalone/payload'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -63,5 +64,23 @@ describe('drupalFront()', () => {
       await front.close()
       await new Promise((done) => backend.close(done))
     }
+  })
+})
+
+// The standalone tests read a page with it, to find text that names the backend.
+describe('namesBackend()', () => {
+  it('finds the backend under each spelling of its host', () => {
+    const isBackend = namesBackend(new URL('http://drupal.example.com:8888'))
+    for (const host of ['drupal.example.com', 'localhost', '127.0.0.1', '[::1]']) {
+      expect(isBackend(`http://${host}:8888`)).toBe(true)
+      expect(isBackend(`<a href="http://${host}:8888/en">`)).toBe(true)
+    }
+    expect(isBackend('/en/recipes')).toBe(false)
+  })
+
+  it('passes over a port that only starts with the backend\'s', () => {
+    const isBackend = namesBackend(new URL('http://127.0.0.1:8888'))
+    expect(isBackend('http://127.0.0.1:88880/en')).toBe(false)
+    expect(isBackend('http://127.0.0.1:88880/en http://127.0.0.1:8888/en')).toBe(true)
   })
 })
