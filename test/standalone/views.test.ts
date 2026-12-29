@@ -47,6 +47,9 @@ afterAll(() => drupal.close())
 /** The results requests the fake Drupal received since the test began, decoded. */
 const asked = () => drupal.received.map(({ url }) => decodeURIComponent(url)).filter((url) => url.startsWith('/jsonapi/views/'))
 
+/** The query of each results request the fake Drupal received for a view, whole. */
+const queries = (id: string) => asked().filter((url) => url.startsWith(`/jsonapi/views/${id}/`)).map((url) => url.split('?').slice(1).join('?') || 'no query')
+
 describe('@druxt/views, installed alone: views placed on a page', async () => {
   await setup({
     rootDir: fileURLToPath(new URL('./fixtures/views', import.meta.url)),
@@ -72,6 +75,9 @@ describe('@druxt/views, installed alone: views placed on a page', async () => {
     expect(section(html, 'listing')).toContain('listing rows for views-filter[title]=soup&views-sort[sort_by]=created')
     expect(section(html, 'second')).toContain('second rows for page=0,3')
     expect(section(html, 'plain')).toContain('plain rows for no query')
+    expect(queries('listing')).toEqual(['views-filter[title]=soup&views-sort[sort_by]=created'])
+    expect(queries('second')).toEqual(['page=0,3'])
+    expect(queries('plain')).toEqual(['no query'])
   })
 
   // A page's URL holds the state of every view on it, and keys that are nobody's. A view takes what is its own, and
@@ -85,7 +91,7 @@ describe('@druxt/views, installed alone: views placed on a page', async () => {
   ])('renders a view on the server when the URL holds %s', async (_, path, id, expected) => {
     const html = await $fetch<string>(path)
     expect(section(html, id)).toContain(expected)
-    // Drupal was asked once for the view, for what the view owns of the URL.
-    expect(asked().filter((url) => url.startsWith(`/jsonapi/views/${id}/`))).toHaveLength(1)
+    // Drupal was asked once for the view, for what the view owns of the URL and nothing more.
+    expect(queries(id)).toEqual([expected.replace(`${id} rows for `, '')])
   })
 })

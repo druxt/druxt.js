@@ -244,13 +244,17 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
   // it off still opens with what its own keys hold in the URL.
   const route = useRoute()
   const router = useRouter()
-  const passed = Object.keys(instance?.vnode.props || {})
-  const bound = ['filters', 'sort', 'page'].some((name) => passed.includes(name) || passed.includes(`onUpdate:${name}`))
+  //
+  // A parent can start or stop doing so after the view has mounted, so its props are read each time.
+  const bound = (): boolean => {
+    const passed = Object.keys(instance?.vnode.props || {})
+    return ['filters', 'sort', 'page'].some((name) => passed.includes(name) || passed.includes(`onUpdate:${name}`))
+  }
   // The `route` setting as the last read resolved it: from `druxt.views`, the wrapper's, then the `settings` prop. It
   // is sent in the payload, because a hydrating view resolves no settings.
   const routeSetting = ref<boolean | undefined>()
   const writesRoute = (): boolean => {
-    if (bound) return false
+    if (bound()) return false
     const own = (props.settings as { route?: unknown } | undefined)?.route
     if (own !== undefined) return own !== false
     if (routeSetting.value !== undefined) return routeSetting.value
@@ -306,7 +310,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
   /** Sets the models to what the URL holds of the view's own keys. */
   const fromRoute = (): void => {
     const keys = routeKeys()
-    if (!keys || bound) return
+    if (!keys || bound()) return
     const state = viewRouteState(route.query as never, keys)
     if (!sameFilters(state.filters, filters.value)) filters.value = state.filters
     if ((state.sort || undefined) !== (sort.value || undefined)) sort.value = state.sort
@@ -315,7 +319,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
   }
   // The view starts with what the URL names, before its configuration is read. Its first read and its key then carry
   // the URL's state, on the server and at hydration alike, and `open()` only has to drop what is not the view's own.
-  const guess = bound ? undefined : viewRouteGuess(route.query as never)
+  const guess = bound() ? undefined : viewRouteGuess(route.query as never)
   if (guess) {
     if (Object.keys(guess.filters).length) filters.value = guess.filters
     if (guess.sort) sort.value = guess.sort
@@ -395,7 +399,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
     // `route` setting off takes its page alone, and keeps the filters and the sort it has.
     watch(displayId, () => {
       const keys = routeKeys()
-      if (!opened || !keys || bound) return
+      if (!opened || !keys || bound()) return
       if (writesRoute()) return fromRoute()
       const own = viewRouteState(route.query as never, keys).page
       if (own !== ((page.value as number | undefined) || 0)) page.value = own

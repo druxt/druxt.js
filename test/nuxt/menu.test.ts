@@ -606,6 +606,64 @@ describe('DruxtMenu', () => {
     await settle(() => expect(wrapper.findAll('a').map((a) => a.text())).toEqual(['Log in']))
   })
 
+  // As on 1.x, where a flush brought a read and the read replaced what a wrapper had written.
+  it('replaces the items a wrapper wrote with the menu read after a flush', async () => {
+    const linkset = (title: string) => json({ linkset: [{ item: [{ href: '/x', title, hierarchy: ['0'] }] }] })
+    site({ 'GET /en/system/menu/main/linkset': () => linkset('Drupal') })
+    let model: ReturnType<typeof useDruxtMenu>['model'] | undefined
+    const Wrapper = defineComponent({
+      props: druxtMenuProps,
+      setup: (props, { slots }) => {
+        model = useDruxtMenu(props).model
+        return () => h('div', slots.default?.())
+      },
+    })
+    const wrapper = await mountSuspended(menu({ DruxtMenuMain: Wrapper }), { route: '/en' })
+    await settle(() => expect(wrapper.text()).toBe('Drupal'))
+    model!.value = [{ ...(model!.value as DruxtMenuLink[])[0]!, title: 'Written' }]
+    await settle(() => expect(wrapper.text()).toBe('Written'))
+    site({ 'GET /en/system/menu/main/linkset': () => linkset('Next visitor') })
+    useDruxtMenuStore().flush()
+    useDruxtMenuStore().resetSource()
+    await settle(() => expect(wrapper.text()).toBe('Next visitor'))
+  })
+
+  it('reads a menu whose source failed to answer again when the menus are flushed, and not before', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    source().value = undefined
+    site({ 'GET /en/system/menu/main/linkset': () => json({ errors: [] }, 502) })
+    const wrapper = await mountSuspended(menu(), { route: '/en' })
+    await settle(() => expect(reads()).toHaveLength(1))
+    await settle()
+    expect(reads()).toHaveLength(1)
+    const store = useDruxtMenuStore()
+    // A flush of another language's menus is not this one's.
+    store.flush({ prefix: 'es' })
+    await settle()
+    expect(reads()).toHaveLength(1)
+    // Drupal is still away: the flush brings one read, and its failure no other.
+    store.flush()
+    await settle(() => expect(reads()).toHaveLength(2))
+    await settle()
+    expect(reads()).toHaveLength(2)
+    site()
+    useDruxtStore().clearCache()
+    await settle(() => expect(wrapper.find('nav').exists()).toBe(true))
+  })
+
+  it('reads a menu Drupal refused once, and again after a flush', async () => {
+    site({ 'GET /en/system/menu/main/linkset': () => json({}, 403) })
+    const wrapper = await mountSuspended(menu(), { route: '/en' })
+    await settle(() => expect(reads()).toHaveLength(1))
+    await settle()
+    expect(reads()).toHaveLength(1)
+    expect(wrapper.find('nav').exists()).toBe(false)
+    site()
+    useDruxtMenuStore().flush()
+    await settle(() => expect(wrapper.find('nav').exists()).toBe(true))
+    expect(reads()).toHaveLength(1)
+  })
+
   it('reads nothing after a flush for a menu given by v-model, and keeps its items', async () => {
     const calls: string[] = []
     site({ 'GET /en/system/menu/main/linkset': () => { calls.push('linkset'); return json(linksetEn) } })

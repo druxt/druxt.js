@@ -377,7 +377,9 @@ describe('DruxtBreadcrumb', () => {
     const options = useNuxtApp().$druxt.options
     const before = { prefixes: options.prefixes, defaultLangcode: options.defaultLangcode }
     Object.assign(options, { prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' })
-    useState(DRUXT_LANGUAGES_STATE).value = [{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'es', default: true }]
+    const languages = useState(DRUXT_LANGUAGES_STATE)
+    const languagesBefore = languages.value
+    languages.value = [{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'es', default: true }]
     const drupalSettings = useState(DRUXT_SETTINGS_DRUPAL_KEY('default'))
     drupalSettings.value = { breadcrumb: { homeLabel: { en: 'Start', es: 'Portada' } } }
     try {
@@ -388,6 +390,7 @@ describe('DruxtBreadcrumb', () => {
       expect(rendered(wrapper)).toEqual([['Start', '/', undefined], ['How to', undefined, 'page']])
     } finally {
       drupalSettings.value = {}
+      languages.value = languagesBefore
       Object.assign(options, before)
     }
   })
@@ -670,6 +673,117 @@ describe('DruxtBreadcrumb', () => {
     site({ '/es/recipes/borscht': page('/es/recipes/borscht', 'Borscht con costillas') }, routes)
     useDruxtRouterStore().flushRoutes()
     await settle(() => expect(rendered(wrapper).at(-1)).toEqual(['Borscht con costillas', undefined, 'page']))
+  })
+
+  it('reads a page above again when its route is flushed, alone', async () => {
+    site({ '/a': page('/a', 'A'), '/a/b': page('/a/b', 'B') })
+    const wrapper = await mountSuspended(breadcrumb(), { route: '/a/b' })
+    await settle(() => expect(rendered(wrapper).map(([text]) => text)).toEqual(['Home', 'A', 'B']))
+    site({ '/a': page('/a', 'A renamed') })
+    useDruxtRouterStore().flushRoutes({ path: '/a' })
+    await settle(() => expect(rendered(wrapper).map(([text]) => text)).toEqual(['Home', 'A renamed', 'B']))
+    expect(lookups()).toEqual(['/a'])
+  })
+
+  it('reads a page above again when a flush of another path overtakes its lookup', async () => {
+    let release: () => void = () => {}
+    let asked = 0
+    site({
+      '/a': () => (asked++ ? (page('/a', 'A') as () => Response)() : new Promise<Response>((resolve) => { release = () => resolve((page('/a', 'A') as () => Response)()) })),
+      '/a/b': page('/a/b', 'B'),
+    })
+    const wrapper = await mountSuspended(breadcrumb(), { route: '/a/b' })
+    await settle(() => expect(useDruxtRouterStore().routes['/a/b']?.label).toBe('B'))
+    useDruxtRouterStore().flushRoutes({ path: '/other' })
+    release()
+    await settle(() => expect(rendered(wrapper).map(([text]) => text)).toEqual(['Home', 'A', 'B']))
+  })
+
+  /** A breadcrumb whose path the test changes, with every value its parent hears. */
+  const followed = async (first: string, props: Record<string, unknown> = {}) => {
+    const path = ref(first)
+    const heard: string[][] = []
+    const Breadcrumb = breadcrumb()
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(Breadcrumb, { ...props, 'path': path.value, 'onUpdate:modelValue': (value: DruxtCrumb[]) => { heard.push(value.map((crumb) => crumb.text)) } }),
+    }), { route: '/' })
+    return { path, heard, wrapper }
+  }
+
+  it.each([
+    ['the router', {}],
+    ['a menu', { menu: 'main' }],
+  ])('gives its parent no trail of an earlier path when that read from %s ends last', async (_, props) => {
+    let release: () => void = () => {}
+    site({
+      '/en/recipes/a': () => new Promise<Response>((resolve) => { release = () => resolve((page('/en/recipes/a', 'A') as () => Response)()) }),
+      '/en/recipes/b': page('/en/recipes/b', 'B'),
+    })
+    const { path, heard, wrapper } = await followed('/en/recipes/a', { langcode: 'en', ...props })
+    await settle(() => expect(lookups()).toContain('/en/recipes/a'))
+    path.value = '/en/recipes/b'
+    await settle(() => expect(rendered(wrapper).at(-1)![0]).toBe('B'))
+    release()
+    await settle()
+    expect(rendered(wrapper).at(-1)![0]).toBe('B')
+    expect(heard.length).toBeGreaterThan(0)
+    expect(heard.filter((texts) => texts.includes('A'))).toEqual([])
+  })
+
+  it('builds the trail of the path it has now when flushes overtake every attempt to read the menu', async () => {
+    site({ '/en/recipes/a': page('/en/recipes/a', 'A'), '/en/recipes/b': page('/en/recipes/b', 'B') })
+    const { path, wrapper } = await followed('/en/recipes/a', { langcode: 'en', menu: 'main' })
+    await settle(() => expect(rendered(wrapper).map(([text]) => text)).toEqual(['Home', 'Recipes', 'A']))
+
+    const store = useDruxtMenuStore()
+    const get = store.get
+    let overtaken = 2
+    // The store gives nothing when a flush landed during each of its own attempts.
+    vi.spyOn(store, 'get').mockImplementation((...args) => (overtaken-- > 0 ? Promise.resolve(undefined) : get.apply(store, args)))
+    path.value = '/en/recipes/b'
+    await settle(() => expect(rendered(wrapper).map(([text]) => text)).toEqual(['Home', 'Recipes', 'B']))
+  })
+
+  it('labels a page outside the menu when a flush of the routes overtakes its lookup', async () => {
+    let release: () => void = () => {}
+    let asked = 0
+    const answer = page('/en/recipes/borscht', 'Borscht') as () => Response
+    site({ '/en/recipes/borscht': () => (asked++ ? answer() : new Promise<Response>((resolve) => { release = () => resolve(answer()) })) })
+    const wrapper = await mountSuspended(breadcrumb(), { props: { menu: 'main' }, route: '/en/recipes/borscht' })
+    await settle(() => expect(lookups()).toHaveLength(1))
+    useDruxtRouterStore().flushRoutes()
+    release()
+    await settle(() => expect(rendered(wrapper).map(([text]) => text)).toEqual(['Home', 'Recipes', 'Borscht']))
+  })
+
+  // As on 1.x, where the crumbs were the model, until the next read replaced it.
+  it.each([
+    ['its path changes', 'path'],
+    ['the routes are flushed', 'flush'],
+  ])('renders the crumbs a wrapper writes to the model, until %s', async (_, ends) => {
+    site({ '/level-1': page('/level-1', 'Level 1'), '/other': page('/other', 'Other') })
+    let api: ReturnType<typeof useDruxtBreadcrumb> | undefined
+    const Wrapper = defineComponent({
+      props: druxtBreadcrumbProps,
+      setup: (props, { slots }) => {
+        api = useDruxtBreadcrumb(props)
+        return () => h('nav', slots.default?.())
+      },
+    })
+    const wrapper = await mountSuspended(breadcrumb({ DruxtBreadcrumbDefault: Wrapper }), { props: { path: '/level-1' }, route: '/' })
+    const texts = () => rendered(wrapper).map(([text]) => text)
+    await settle(() => expect(texts()).toEqual(['Home', 'Level 1']))
+    api!.model.value = [{ text: 'Written', current: true }]
+    await settle(() => expect(texts()).toEqual(['Written']))
+    expect(api!.levels.value.map((level) => level.crumb.text)).toEqual(['Written'])
+    if (ends === 'path') {
+      await wrapper.setProps({ path: '/other' })
+      await settle(() => expect(texts()).toEqual(['Home', 'Other']))
+    } else {
+      useDruxtRouterStore().flushRoutes()
+      await settle(() => expect(texts()).toEqual(['Home', 'Level 1']))
+    }
+    expect((api!.model.value as DruxtCrumb[]).map((crumb) => crumb.text)).toEqual(texts())
   })
 
   it('outputs no breadcrumb classes under druxt.classes breadcrumb false', async () => {
