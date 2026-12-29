@@ -7,6 +7,7 @@ import { defineComponent, h, ref } from 'vue'
 import type { Component } from 'vue'
 import { clearNuxtData, useNuxtApp } from '#imports'
 import { useDruxtStore } from '@druxt/core/store'
+import { useDruxtEditStore } from '@druxt/core/edit-store'
 import type { Schema } from '@druxt/schema/types'
 import DruxtEntityComponent from '../../packages/entity/src/runtime/components/DruxtEntity'
 import DruxtEntityFormComponent from '../../packages/entity/src/runtime/components/DruxtEntityForm'
@@ -618,6 +619,47 @@ describe('form widget defaults', () => {
       expect(writes().map((call) => call.method)).toEqual(['POST', 'POST', 'PATCH'])
       const saved = (sent(writes().at(-1)).data.relationships as { field_tags: { data: Array<{ id: string }> } }).field_tags.data.map((item) => item.id)
       expect(saved).toEqual([PASTRY, ids.First, ids.Second])
+    })
+
+    it('opens no draft and creates no other entry once a sign-out came during a create, and saves the entries on the next submit', async () => {
+      const ids: Record<string, string> = { First: 'c0c0c0c0-0000-4000-8000-0000000000e1', Second: 'c0c0c0c0-0000-4000-8000-0000000000e2' }
+      let release: (() => void) | undefined
+      site({
+        'POST /jsonapi/taxonomy_term/tags': (call) => {
+          const name = String((sent(call).data.attributes as { name: string }).name)
+          const created = json({ data: { ...sent(call).data, id: ids[name] } }, 201)
+          return name === 'First' ? new Promise<Response>((resolve) => { release = () => resolve(created) }) : created
+        },
+        'POST /jsonapi/node/recipe': (call) => json({ data: { ...sent(call).data, id: RECIPE } }, 201),
+      })
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h('main', [h(DruxtEntityFormComponent as Component, { type: 'node--recipe' })]),
+      }), { attachTo: document.body })
+      await settle(() => expect(widget(wrapper, 'field_tags').find('input[role="combobox"]').exists()).toBe(true))
+      await wrapper.find('input[name="title[0]"]').setValue('Flan')
+      const tagsWidget = widget(wrapper, 'field_tags')
+      const add = async (text: string) => {
+        await tagsWidget.find('input[role="combobox"]').setValue(text)
+        await settle(() => expect(tagsWidget.findAll('[role="option"]').map((option) => option.text())).toContain(`Add “${text}”`))
+        await tagsWidget.findAll('[role="option"]').find((option) => option.text() === `Add “${text}”`)!.trigger('click')
+      }
+      await add('First')
+      await add('Second')
+      await submit(wrapper)
+      await settle(() => expect(release).toBeDefined())
+      useDruxtStore().clearCache({ drafts: true })
+      release!()
+      await settle(() => expect(wrapper.find('.druxt-form__status').text()).not.toBe('Saving…'))
+      await settle()
+      expect(Object.keys(useDruxtEditStore().drafts)).toEqual([])
+      expect(writes()).toHaveLength(1)
+
+      // The form keeps what is on screen, and the term already created.
+      await submit(wrapper)
+      await settle(() => expect(writes()).toHaveLength(3))
+      expect(writes().map((call) => new URL(call.url).pathname)).toEqual(['/jsonapi/taxonomy_term/tags', '/jsonapi/taxonomy_term/tags', '/jsonapi/node/recipe'])
+      const saved = (sent(writes().at(-1)).data.relationships as { field_tags: { data: Array<{ id: string }> } }).field_tags.data.map((item) => item.id)
+      expect(saved).toEqual([ids.First, ids.Second])
     })
 
     it('picks media by name, with each one\'s thumbnail', async () => {
