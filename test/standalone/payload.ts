@@ -88,14 +88,14 @@ export const strings = (value: unknown, found: string[] = [], seen = new Set<unk
 
 /**
  * Whether a string names the backend, under any spelling of its host: the configured origin's, `localhost` or
- * `127.0.0.1` with its port.
+ * `127.0.0.1` with its port. A longer port that starts with the same digits is another server's.
  *
  * @param backend - The configured backend URL.
  */
 export const namesBackend = (backend: URL) => {
   const port = backend.port || (backend.protocol === 'https:' ? '443' : '80')
   const hosts = [...new Set([backend.host, `localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`])]
-  return (text: string): boolean => hosts.some((host) => text.includes(host))
+  return (text: string): boolean => hosts.some((host) => text.split(host).slice(1).some((after) => !/^\d/.test(after)))
 }
 
 /**
