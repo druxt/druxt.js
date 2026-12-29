@@ -5,7 +5,7 @@ import { enableAutoUnmount } from '@vue/test-utils'
 import { defineComponent, h, ref, useModel } from 'vue'
 import type { Pinia } from 'pinia'
 import type { Component } from 'vue'
-import { clearNuxtData, useNuxtApp, useRouter, useState } from '#imports'
+import { clearNuxtData, useNuxtApp, useRouter, useRuntimeConfig, useState } from '#imports'
 import { useDruxtModuleContext } from '@druxt/core/runtime'
 // Auto-imported only when druxt.auth is set, which the typecheck app does not set.
 import { useDruxtAuth } from '../../packages/core/src/runtime/auth'
@@ -468,6 +468,95 @@ describe('DruxtMenu', () => {
     await settle()
     expect(wrapper.findAll('nav > ul > li > a').map((a) => a.text())).toEqual(['Home', 'Articles', 'Recipes', 'Explore', 'Drupal'])
     expect(reads()).toEqual([])
+  })
+
+  // The page a browser loads has the menu store in its payload, beside the prerender's copy of the links. A client
+  // navigation gets the copy alone.
+  describe('on the prerendered page a browser loads', () => {
+    const anonymous = ['Home', 'Articles', 'Recipes', 'Explore', 'Drupal']
+    const titles = (wrapper: { findAll: (selector: string) => Array<{ text: () => string }> }) => wrapper.findAll('nav > ul > li > a').map((a) => a.text())
+    const druxt = () => useRuntimeConfig().public.druxt as { staticBuild?: boolean }
+    const auth = () => useNuxtApp().$druxt.auth!
+    const signIn = {
+      // The browser has the tokens.
+      token: () => auth().setTokens({ access_token: 'visitor', token_type: 'Bearer' }),
+      // The site's server has the tokens, and the browser a marker of the session.
+      marker: () => {
+        auth().options.session = true
+        auth().setTokens({ access_token: '', token_type: 'Bearer' })
+      },
+      none: () => {},
+    }
+
+    /** A prerendered page's data: the menu's reference into the store, and the prerender's copy of its links. */
+    const stored = menuKey('main', 'linkset')
+    const data = () => ({
+      [`druxt:DruxtMenu:en:${JSON.stringify(['main', 0, 0, undefined, undefined, 0])}:wrapper`]: {
+        is: 'DruxtWrapper', options: ['DruxtMenuMain', 'DruxtMenuDefault'], settings: { source: 'auto', query: {} },
+        wrapperProps: [], listens: false, state: { key: JSON.stringify(['en', stored]), copy: fromLinkset(linksetEn, 'en') },
+      },
+    })
+
+    /** Loads the page: the payload as the prerender wrote it, hydrated, and then ready. */
+    const load = async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.payload.prerenderedAt = 1
+      useDruxtMenuStore().links = { en: { [stored]: fromLinkset(linksetEn, 'en') } }
+      Object.assign(nuxtApp.payload.data, data())
+      site({ 'GET /en/system/menu/main/linkset': () => json({ linkset: [{ item: [{ href: '/en/user', title: 'My account', hierarchy: ['0'] }] }] }) })
+      nuxtApp.isHydrating = true
+      const wrapper = await mountSuspended(menu(), { route: '/en' }).finally(() => { nuxtApp.isHydrating = false })
+      // The page hydrates with the prerender's links, which are what its markup has.
+      expect(titles(wrapper)).toEqual(anonymous)
+      expect(reads()).toEqual([])
+      await nuxtApp.callHook('app:suspense:resolve')
+      await settle()
+      await settle()
+      return wrapper
+    }
+
+    afterEach(() => {
+      delete useNuxtApp().payload.prerenderedAt
+      for (const key of Object.keys(data())) delete useNuxtApp().static.data[key]
+      delete druxt().staticBuild
+      auth().clearTokens()
+      delete auth().options.session
+    })
+
+    it.each([
+      ['whose browser has the tokens, on a static build', 'token', true],
+      ['whose browser has the tokens, beside a server', 'token', false],
+      ['whose tokens the site\'s server has', 'marker', false],
+    ] as const)('reads the menu once more with the access of a signed-in visitor %s', async (_, session, staticBuild) => {
+      druxt().staticBuild = staticBuild
+      signIn[session]()
+      expect(auth().loggedIn).toBe(true)
+      const first = await load()
+      expect(titles(first)).toEqual(['My account'])
+      expect(reads()).toEqual(['GET /en/system/menu/main/linkset'])
+      first.unmount()
+      // A navigation to another prerendered page loads its data, which has the prerender's copy. The menu is the
+      // visitor's own, from the store, and nothing more is read.
+      Object.assign(useNuxtApp().static.data, data())
+      const next = await mountSuspended(menu(), { route: '/en/recipes' })
+      await settle()
+      expect(titles(next)).toEqual(['My account'])
+      expect(reads()).toHaveLength(1)
+      next.unmount()
+    })
+
+    it.each([
+      ['an anonymous visitor', 'none', false],
+      // No server is there to send the visitor's token, so Drupal would answer as it answered the build, or not at all.
+      ['a visitor whose tokens a site\'s server has, on a static build', 'marker', true],
+    ] as const)('keeps the prerender\'s menu, and reads nothing, for %s', async (_, session, staticBuild) => {
+      druxt().staticBuild = staticBuild
+      signIn[session]()
+      const wrapper = await load()
+      expect(titles(wrapper)).toEqual(anonymous)
+      expect(reads()).toEqual([])
+      wrapper.unmount()
+    })
   })
 
   // A language prefix can be any path segment, one every object inherits a member for too, such as `constructor`.
