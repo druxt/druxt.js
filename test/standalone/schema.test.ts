@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest'
 import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 import { configGet, drush, hasDrush } from './drush'
+import { payloadValues } from './payload'
 import { standalone } from './standalone'
 
 const ID = 'node--recipe--default--view'
 // The clear count the server put in the payload: devalue stores each value in a flat array, and an object holds indexes.
 const payloadEpoch = (html: string): unknown => {
-  const data = JSON.parse(/<script type="application\/json" data-nuxt-data[^>]*>(.*?)<\/script>/s.exec(html)![1]!) as unknown[]
+  const data = payloadValues(html)
   const state = data.find((x) => x && typeof x === 'object' && '$sdruxt:schema:epoch' in x) as Record<string, number> | undefined
   return state ? data[state['$sdruxt:schema:epoch']!] : undefined
 }

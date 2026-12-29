@@ -83,6 +83,16 @@ const requests = (store: object): Map<string, Request> => {
 // The stored lists of the menus Drupal refused. The page renders such a menu empty, and the next read asks again.
 const refused = new WeakSet<object>()
 
+// The stored lists this app read itself. Any other list came with the page.
+const readLists = new WeakSet<object>()
+
+/**
+ * Whether a stored list is one this app read, and not one that came with the page.
+ *
+ * @param links - The list, as the store has it.
+ */
+export const menuReadHere = (links: DruxtMenuLink[]): boolean => readLists.has(toRaw(links))
+
 // The last flush of each store, for a menu on the page that has no key to see its links go by.
 const flushes = new WeakMap<object, ShallowRef<FlushMenuContext>>()
 
@@ -279,6 +289,7 @@ export const useDruxtMenuStore = defineStore('druxtMenu', {
               const links = await readMenu(druxt, { name, source, prefix, query, fresh: past || attempt > 0 })
               if (!request.stale) {
                 const kept = storeLinks(this, prefix, key, links)
+                readLists.add(toRaw(kept))
                 if (menuRefused(links)) refused.add(toRaw(kept))
                 return kept
               }

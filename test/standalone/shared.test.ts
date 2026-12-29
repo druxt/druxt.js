@@ -2,11 +2,11 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch, setup } from '@nuxt/test-utils/e2e'
 import { withoutComments } from '../html'
-import { page } from './payload'
+import { page, payloadValues } from './payload'
 
 /** The keys of the payload's `data`, the entries useAsyncData sent. Devalue stores each value in a flat array, and an object holds indexes. */
 const payloadKeys = (html: string): string[] => {
-  const data = JSON.parse(/<script type="application\/json" data-nuxt-data[^>]*>(.*?)<\/script>/s.exec(html)![1]!) as unknown[]
+  const data = payloadValues(html)
   // A reactive value is written as ["ShallowReactive", index] or ["Reactive", index].
   const at = (index: number): unknown => {
     const value = data[index]

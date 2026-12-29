@@ -1,7 +1,7 @@
 // Server render probes: one fetch per route, timed, then the HTML analysed.
 import { performance } from 'node:perf_hooks'
 
-const NUXT_SCRIPT = /<script[^>]*>\s*window\.__NUXT__=([\s\S]*?)<\/script>/
+const NUXT_SCRIPT = /<script\b[^>]*>\s*window\.__NUXT__=([\s\S]*?)<\/script\b[^>]*>/i
 const ERROR_KEY = /[{,]error:/
 
 function extractErrorState(nuxtPayload) {
