@@ -17,11 +17,11 @@
       {{ edit ? '🔒 Lock editing' : '🔓 Enable editing' }}
     </button>
 
-    <DruxtMenu ref="menu" :name="menu">
-      <template #default="{ component, propsData }">
-        <component :is="component" v-bind="propsData">
+    <DruxtMenu v-model="model" :name="menu">
+      <template #default="{ items }">
+        <ul>
           <li
-            v-for="(item, index) in model"
+            v-for="(item, index) in model || items"
             :key="item.entity.id"
             :class="{ edit }"
             style="
@@ -52,11 +52,11 @@
               {{ item.entity.attributes.title }}
             </NuxtLink>
           </li>
-        </component>
+        </ul>
       </template>
     </DruxtMenu>
 
-    <div v-if="edit && model.length" style="margin-top: 2rem">
+    <div v-if="edit && model" style="margin-top: 2rem">
       <h2>JSON:API payload preview</h2>
       <p
         >After reordering, this is the payload that would be sent to update the
@@ -80,24 +80,9 @@ export default {
   data: () => ({
     edit: false,
     menu: 'main',
-    model: [],
+    // The menu sets its items here once it has read them. A list given to it, an empty one too, takes their place.
+    model: undefined,
   }),
-
-  watch: {
-    '$refs.menu.items'(items) {
-      if (items) this.model = [...items]
-    },
-  },
-
-  mounted() {
-    this.$watch(
-      () => this.$refs.menu?.items,
-      (items) => {
-        if (items) this.model = [...items]
-      },
-      { immediate: true },
-    )
-  },
 
   methods: {
     moveUp(index) {

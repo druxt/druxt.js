@@ -6,8 +6,9 @@ import { compileTemplate } from '@vue/compiler-sfc'
 import { createCompatTransform as compatTransform, rewriteVText } from '../../packages/compat/src/transform'
 import type { TemplateRewrites } from '../../packages/compat/src/transform'
 import { isLegacyUnanswered, LEGACY_COMPONENTS, legacyAlias } from '../../packages/compat/src/utils/aliases'
+import { loadNuxt } from './offline-nuxt'
 
-const aliases = join(dirname(fileURLToPath(import.meta.url)), '../../packages/compat/src/runtime/aliases/components')
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..')
 
 type SfcNodeTransform = NonNullable<NonNullable<Parameters<typeof compileTemplate>[0]['compilerOptions']>['nodeTransforms']>[number]
 
@@ -78,9 +79,29 @@ describe('the 1.x import aliases', () => {
     expect(isLegacyUnanswered(`druxt-blocks/dist/components/blocks/${name}.vue`)).toBe(false)
   })
 
-  it('has the alias file of every component it answers', () => {
-    for (const name of LEGACY_COMPONENTS) expect(existsSync(join(aliases, `${name}.ts`)), name).toBe(true)
-  })
+  it('gives each component by its path the file that its module registers', async () => {
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/compat-axios'),
+      ready: true,
+      overrides: { _prepare: true, modules: ['@druxt/compat', '@druxt/entity', '@druxt/blocks', '@druxt/site', '@druxt/views'], druxt: { baseUrl: 'https://drupal.test' } } as Record<string, unknown>,
+    })
+    try {
+      const config = { plugins: [] as Array<{ name: string, resolveId: (source: string, importer?: string) => Promise<string | null>, load: (id: string) => Promise<string | null> }> }
+      await nuxt.callHook('vite:extend', { nuxt, config } as never)
+      const plugin = config.plugins.find(({ name }) => name === 'druxt:compat:aliases')!
+      const registered: Array<{ pascalName: string, filePath: string }> = []
+      await nuxt.callHook('components:extend', registered as never)
+      for (const name of LEGACY_COMPONENTS.filter((name) => name !== 'DruxtModule')) {
+        const id = await plugin.resolveId(`druxt/dist/components/${name}.vue`, '/site/pages/index.vue')
+        const code = await plugin.load(id!)
+        const [, file] = code!.match(/import original from "([^"]+)"/)!
+        expect(existsSync(file!), name).toBe(true)
+        expect(registered.find(({ pascalName }) => pascalName === name)?.filePath, name).toBe(file)
+      }
+    } finally {
+      await nuxt.close()
+    }
+  }, 120_000)
 
   it('does not answer what 2.x has no equivalent of, and says so', () => {
     expect(legacyAlias('druxt/dist/plugins/druxt.js')).toBeUndefined()
@@ -133,6 +154,29 @@ describe('v-text on a component', () => {
     expect(rewriteVText(source)).toEqual({ code: source, count: 0 })
     expect(rewriteVText(`<template><NuxtLink to="/x"${space}v-text="label" /></template>`).code)
       .toBe('<template><NuxtLink to="/x">{{ label }}</NuxtLink></template>')
+  })
+
+  it('takes white space around the equals sign, of the directive and of another attribute', () => {
+    expect(rewriteVText('<template><NuxtLink v-text = "label" /></template>')).toEqual({ code: '<template><NuxtLink>{{ label }}</NuxtLink></template>', count: 1 })
+    expect(rewriteVText('<template><NuxtLink title = "x" v-text="label"></NuxtLink></template>').code).toBe('<template><NuxtLink title = "x">{{ label }}</NuxtLink></template>')
+  })
+
+  it('leaves the text of another attribute alone, and rewrites the directive after it', () => {
+    const title = `<NuxtLink title=" v-text='label'" />`
+    expect(rewriteVText(`<template>${title}</template>`)).toEqual({ code: `<template>${title}</template>`, count: 0 })
+    expect(rewriteVText(`<template><NuxtLink title=" v-text='a'" v-text="b" /></template>`).code).toBe(`<template><NuxtLink title=" v-text='a'">{{ b }}</NuxtLink></template>`)
+  })
+
+  it('leaves a script alone, whatever its strings and comments have in them', () => {
+    const link = '<NuxtLink v-text="label" />'
+    const script = `<script>\nconst hint = '<template>'\nconst example = '${link}'\n</script>\n`
+    expect(rewriteVText(`${script}<template>${link}</template>`)).toEqual({ code: `${script}<template><NuxtLink>{{ label }}</NuxtLink></template>`, count: 1 })
+  })
+
+  it('leaves a component with children, and a tag that is never closed', () => {
+    for (const source of ['<template><NuxtLink v-text="label">Text</NuxtLink></template>', '<template><div><NuxtLink v-text="label"></div></template>']) {
+      expect(rewriteVText(source)).toEqual({ code: source, count: 0 })
+    }
   })
 
   it('takes an unquoted attribute value in its stride', () => {

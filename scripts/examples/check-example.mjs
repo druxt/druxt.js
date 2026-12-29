@@ -20,8 +20,11 @@ export const MANIFEST = 'example.json'
 const TEXT = ['name', 'title', 'description', 'druxt', 'renderer', 'backend']
 // A Druxt line: `0.x`, `2.x`, or a compat branch's `2.x-compat`.
 const LINE = /^\d+\.x(?:-compat)?$/
-// A reference to a package outside the registry, which a clone of the example alone does not have.
-const OUTSIDE = /^(?:link|portal|file|workspace):/
+// A reference to a package outside the registry, which a clone of the example alone does not have. A package manager
+// takes a path with no protocol too.
+const OUTSIDE = /^(?:(?:link|portal|file|workspace):|\.{1,2}(?:[\\/]|$)|[\\/]|~[\\/]|[a-z]:[\\/])/i
+// A package manager and its version, as Corepack reads them. A version can end with a hash.
+const MANAGER = /^(?:npm|pnpm|yarn|bun)@\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/
 // Where a package names what it depends on, and what it overrides.
 const DEPENDENCIES = ['dependencies', 'devDependencies', 'optionalDependencies', 'resolutions', 'overrides']
 const SMOKE = ['mjs', 'js', 'ts', 'mts', 'cjs'].map((extension) => `test/smoke.spec.${extension}`)
@@ -34,6 +37,10 @@ const readJson = (file) => {
     return { invalid: error.message }
   }
 }
+
+/** Lists each version that a field names, with its path. An npm override can have overrides of its own inside it. */
+const versions = (value, path) => Object.entries(value || {}).flatMap(([name, spec]) =>
+  typeof spec === 'string' ? [{ path: `${path}.${name}`, spec }] : spec && typeof spec === 'object' ? versions(spec, `${path}.${name}`) : [])
 
 /**
  * Checks an example's directory against the contract.
@@ -66,11 +73,10 @@ export const checkExample = (directory, { branch } = {}) => {
   if (pkg.missing || pkg.invalid) fail('package', `package.json is ${pkg.missing ? 'missing' : `not valid JSON: ${pkg.invalid}`}.`)
   else {
     const value = pkg.value || {}
-    const outside = DEPENDENCIES.flatMap((field) =>
-      Object.entries(value[field] || {}).filter(([, spec]) => typeof spec === 'string' && OUTSIDE.test(spec)).map(([name, spec]) => `${field}.${name} (${spec})`))
+    const outside = DEPENDENCIES.flatMap((field) => versions(value[field], field)).filter(({ spec }) => OUTSIDE.test(spec)).map(({ path, spec }) => `${path} (${spec})`)
     if (outside.length) fail('standalone', `package.json depends on a file outside the repository: ${outside.join(', ')}. Depend on the published package, so a clone of the example alone installs.`)
-    if (typeof value.packageManager !== 'string' || !value.packageManager) fail('package-manager', 'package.json has no packageManager. Name the one the example installs with, and its version.')
-    const scripts = ['dev', 'test'].filter((script) => !value.scripts?.[script])
+    if (typeof value.packageManager !== 'string' || !MANAGER.test(value.packageManager)) fail('package-manager', 'package.json has no packageManager with a version. Name the one the example installs with, such as yarn@4.18.1.')
+    const scripts = ['dev', 'test'].filter((script) => typeof value.scripts?.[script] !== 'string' || !value.scripts[script].trim())
     if (scripts.length) fail('scripts', `package.json has no ${scripts.join(' or ')} script. dev starts the example, and test runs its browser specs.`)
   }
 
@@ -94,7 +100,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2)
   const at = args.indexOf('--branch')
   const branch = at === -1 ? undefined : args[at + 1]
-  const directory = resolve(args.find((arg, index) => !arg.startsWith('--') && index !== at + 1) || '.')
+  const directory = resolve(args.find((arg, index) => !arg.startsWith('--') && (at === -1 || index !== at + 1)) || '.')
   const failures = checkExample(directory, { branch })
   for (const failure of failures) console.error(`${failure.rule}: ${failure.message}`)
   if (failures.length) process.exit(1)

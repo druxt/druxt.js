@@ -23,7 +23,7 @@ import { DruxtSchema as DruxtSchemaGenerator } from '@druxt/schema/generator'
 import * as site from '../../packages/compat/src/runtime/aliases/druxt-site'
 import * as blocks from '../../packages/compat/src/runtime/aliases/druxt-blocks'
 import * as breadcrumb from '../../packages/compat/src/runtime/aliases/druxt-breadcrumb'
-import DruxtEntityAlias from '../../packages/compat/src/runtime/aliases/components/DruxtEntity'
+import { registeredAlias } from '../../packages/compat/src/runtime/component'
 import { drupal, index, individual, json, PAGE_UUID, pageNode, viewResults } from '../unit/fake-drupal'
 import linksetEn from '../unit/fixtures/menu/linkset.main.en.json'
 import { settle } from './helpers'
@@ -164,6 +164,28 @@ describe('the Vuex-shaped $store, for the 1.x views store druxt/views', () => {
     expect('druxt/views' in store.state).toBe(true)
   })
 
+  it('keeps every value of a parameter that a query string repeats', async () => {
+    const { fetch, calls } = drupal({
+      'GET /jsonapi': index('', ['node--article']),
+      'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+    })
+    vi.stubGlobal('fetch', fetch)
+    await createLegacyStore().dispatch('druxt/views/getResults', { viewId: 'frontpage', displayId: 'page_1', query: 'views-filter[tags][]=a&views-filter[tags][]=b&page=1' })
+    const { searchParams } = new URL(calls.find((call) => call.url.includes('/views/'))!.url)
+    expect([...searchParams]).toEqual([['views-filter[tags][]', 'a'], ['views-filter[tags][]', 'b'], ['page', '1']])
+  })
+
+  it('follows the views store from a state that is kept', async () => {
+    const store = createLegacyStore()
+    const state = store.state['druxt/views'] as { results: Record<string, unknown> }
+    expect(state.results).toEqual({})
+    await store.dispatch('druxt/views/getResults', { viewId: 'frontpage', displayId: 'page_1' })
+    expect(Object.keys(state.results)).toEqual(['frontpage'])
+    expect(store.state['druxt/views']).toBe(state)
+    store.commit('druxt/views/flushResults', {})
+    expect(state.results).toEqual({})
+  })
+
   it('flushes with flushResults, and refuses addResults by its 1.x name', async () => {
     const store = createLegacyStore()
     await store.dispatch('druxt/views/getResults', { viewId: 'frontpage', displayId: 'page_1' })
@@ -242,7 +264,7 @@ describe('Nuxt 2\'s fetch() and head() options', () => {
 
   it('restores the data the server carried for the component instead of fetching, when hydrating', async () => {
     const nuxtApp = useNuxtApp()
-    const key = 'druxt:compat:fetch:carried'
+    const key = 'druxt:compat:fetch:carried:0'
     nuxtApp.payload.data[key] = { text: 'from the server' }
     const hydrating = vi.spyOn(nuxtApp, 'isHydrating', 'get').mockReturnValue(true)
     let runs = 0
@@ -264,6 +286,49 @@ describe('Nuxt 2\'s fetch() and head() options', () => {
     expect(runs).toBe(0)
     delete nuxtApp.payload.data[key]
   })
+
+  it('restores the error of a fetch() that failed on the server, and does not run it', async () => {
+    const nuxtApp = useNuxtApp()
+    const key = 'druxt:compat:fetch:failed:0'
+    nuxtApp.payload.data[key] = { _error: { message: 'offline', statusCode: 503 } }
+    const hydrating = vi.spyOn(nuxtApp, 'isHydrating', 'get').mockReturnValue(true)
+    const run = vi.fn()
+    const wrapper = await mountSuspended(defineComponent({
+      name: 'Failed',
+      mixins: [legacyOptionsMixin as never],
+      fetchKey: 'failed',
+      fetch: run,
+      render(this: { $fetchState: { pending: boolean, error: { message: string } | null } }) {
+        return h('p', `${this.$fetchState.pending}:${this.$fetchState.error?.message}`)
+      },
+    } as never))
+    hydrating.mockRestore()
+    await settle()
+    expect(wrapper.text()).toBe('false:offline')
+    expect(run).not.toHaveBeenCalled()
+    delete nuxtApp.payload.data[key]
+  })
+
+  it('runs a fetch() once for calls that overlap', async () => {
+    const releases: Array<() => void> = []
+    const wrapper = await mountSuspended(defineComponent({
+      name: 'Overlapping',
+      mixins: [legacyOptionsMixin as never],
+      fetch: () => new Promise<void>((resolve) => { releases.push(resolve) }),
+      render(this: { $fetchState: { pending: boolean } }) {
+        return h('p', String(this.$fetchState.pending))
+      },
+    } as never))
+    const vm = wrapper.vm as unknown as { $fetch: () => Promise<void> }
+    const second = vm.$fetch()
+    expect(releases).toHaveLength(1)
+    releases[0]!()
+    await second
+    await settle(() => expect(wrapper.text()).toBe('false'))
+    void vm.$fetch()
+    expect(releases).toHaveLength(2)
+    releases[1]!()
+  })
 })
 
 describe('the 1.x package aliases', () => {
@@ -278,7 +343,40 @@ describe('the 1.x package aliases', () => {
     expect(Object.keys(site)).toEqual(['DruxtSiteMixin'])
     expect(Object.keys(blocks).sort()).toEqual(['DruxtBlocksBlockMixin', 'DruxtBlocksRegionMixin'])
     expect(Object.keys(breadcrumb)).toEqual(['DruxtBreadcrumbMixin'])
-    expect(typeof DruxtEntityAlias).toBe('object')
+  })
+
+  describe('of a component, by its 1.x path', () => {
+    const Original = defineComponent({
+      name: 'DruxtEntity',
+      props: { type: String, modelValue: String },
+      emits: ['update:modelValue'],
+      setup: (props, { emit, slots }) => () => h('button', { onClick: () => emit('update:modelValue', 'new') }, [`${props.type}:${props.modelValue}`, slots.default?.()]),
+    })
+
+    // A site's override of the name renders the component it imports, as `<Original v-bind="$attrs" />`.
+    it('render the component of the module, inside a site\'s own component of that name', async () => {
+      const Alias = registeredAlias('DruxtEntity', Original)
+      const Site = defineComponent({ name: 'DruxtEntity', inheritAttrs: false, setup: (_, { attrs }) => () => h('section', [h(Alias, attrs)]) })
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(Site, { type: 'node--page' }) }), { global: { components: { DruxtEntity: Site } } })
+      expect(wrapper.findAll('section')).toHaveLength(1)
+      expect(wrapper.find('button').text()).toContain('node--page')
+    })
+
+    it('render through a component that extends them, with the props that it declares', async () => {
+      const Extended = defineComponent({ name: 'MyEntity', extends: registeredAlias('DruxtEntity', Original) as never, props: { type: { type: String, default: 'node--article' } } })
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(Extended as never, { modelValue: 'given' }, { default: () => ' slot' }) }))
+      expect(wrapper.find('button').text()).toBe('node--article:given slot')
+    })
+
+    // A template's `:value` is rewritten by the tag's name, and a site can import the component under another one.
+    it('take the 1.x value and input, under any name', async () => {
+      const input = vi.fn()
+      const Alias = registeredAlias('DruxtEntity', Original)
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(Alias, { type: 'node--page', value: 'given', onInput: input }) }))
+      expect(wrapper.find('button').text()).toBe('node--page:given')
+      await wrapper.find('button').trigger('click')
+      expect(input).toHaveBeenCalledExactlyOnceWith('new')
+    })
   })
 
   // 1.x's `DruxtSchema` is the class that generates schemas, which a site constructs with its Drupal's base URL.

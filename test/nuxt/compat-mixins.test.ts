@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import type { Component } from 'vue'
 import { useNuxtApp, useRouter, useState } from '#imports'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
@@ -192,6 +192,52 @@ describe('the 1.x wrapper mixins under the 2.x modules', () => {
     await settle(() => expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')?.at(-1)).toEqual([2]))
   })
 
+  // 1.x's view model has the page, the filters and the sort. The 2.x module's model is the view's results.
+  it('DruxtViewsViewMixin: a new page of results leaves the model its page, which a parent that binds it requests', async () => {
+    const View = under(DruxtViewComponent, {
+      DruxtViewFrontpagePage1: legacy(DruxtViewsViewMixin, (vm) => h('div', { class: 'view', onClick: () => { (vm.model as { page: number | null }).page = 1 } }, JSON.stringify(vm.model))),
+    })
+    const requested: string[] = []
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index('', ['view--view', 'node--article']),
+      'GET /jsonapi/view/view': () => json({ data: [viewConfig().data] }),
+      'GET /jsonapi/views/frontpage/page_1': (call) => {
+        requested.push(new URL(call.url).search)
+        return json(viewResults())
+      },
+    }).fetch)
+    const page = ref<number | undefined>()
+    const heard: unknown[] = []
+    const bound = await mountSuspended(defineComponent({ setup: () => () => h(View, { 'viewId': 'frontpage', 'displayId': 'page_1', 'page': page.value, 'onUpdate:page': (to: number) => { heard.push(to); page.value = to } }) }))
+    await settle(() => expect(bound.find('.view').exists()).toBe(true))
+    expect(bound.find('.view').text()).toBe('{"page":null}')
+    await bound.find('.view').trigger('click')
+    await settle(() => expect(requested.at(-1)).toBe('?page=1'))
+    await settle()
+    expect(bound.find('.view').text()).toBe('{"page":1}')
+    expect([heard, page.value]).toEqual([[1], 1])
+    // The page the parent goes to is the wrapper's too, and the parent does not hear it again.
+    page.value = 2
+    await settle(() => expect(bound.find('.view').text()).toBe('{"page":2}'))
+    await settle()
+    expect([heard, page.value]).toEqual([[1], 2])
+    page.value = undefined
+    await settle(() => expect(bound.find('.view').text()).toBe('{"page":null}'))
+    await settle()
+    expect(heard).toEqual([1])
+    bound.unmount()
+
+    // Without a binding the model changes, and nothing is requested. The README says so.
+    useDruxtViewsStore().flushResults()
+    const free = await mountSuspended(View, { props: { viewId: 'frontpage', displayId: 'page_1' } })
+    await settle(() => expect(free.find('.view').exists()).toBe(true))
+    const before = requested.length
+    await free.find('.view').trigger('click')
+    await settle()
+    expect(free.find('.view').text()).toBe('{"page":1}')
+    expect(requested).toHaveLength(before)
+  })
+
   it('DruxtViewsViewMixin: gives a view wrapper the langcode as a prop', async () => {
     const answers = {
       'GET /jsonapi/view/view': () => json({ data: [viewConfig().data] }),
@@ -321,11 +367,95 @@ describe('the 1.x wrapper mixins under the 2.x modules', () => {
     await settle(() => expect(wrapper.text()).toBe('false:true'))
   })
 
+  // 1.x's mixins loaded in fetch(), so a failed load was in $fetchState.error, and $fetch() loaded again.
+  it('DruxtSchemaMixin: a failed load is in $fetchState.error, and $fetch() loads again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(useNuxtApp().$druxtSchema.import).mockRejectedValueOnce(new Error('offline'))
+    type State = { pending: boolean, error: Error | null, timestamp: number }
+    const read = (vm: Record<string, unknown>) => h('p', `${String((vm.$fetchState as State).pending)}:${(vm.$fetchState as State).error?.message ?? 'none'}:${vm.schema ? (vm.schema as { id: string }).id : 'none'}`)
+    const mixin = { mixins: [legacyOptionsMixin, DruxtSchemaMixin] } as unknown as Component
+    const wrapper = await mountSuspended(legacy(mixin, read), { props: { type: 'node--page' } })
+    await settle(() => expect(wrapper.text()).toBe('false:offline:none'))
+    const vm = wrapper.vm as unknown as { $fetch: () => Promise<void>, $fetchState: State }
+    expect(Date.now() - vm.$fetchState.timestamp).toBeLessThan(60_000)
+    await vm.$fetch()
+    await settle(() => expect(wrapper.text()).toBe('false:none:node--page--default--view'))
+    // 1.x's $fetch() recorded a failure, and did not reject. The schema stays.
+    vi.mocked(useNuxtApp().$druxtSchema.import).mockRejectedValueOnce(new Error('offline again'))
+    await vm.$fetch()
+    await settle(() => expect(wrapper.text()).toBe('false:offline again:node--page--default--view'))
+  })
+
+  it('DruxtSchemaMixin: a component with a fetch() of its own runs that with $fetch()', async () => {
+    let runs = 0
+    const own = defineComponent({ mixins: [legacyOptionsMixin as never, DruxtSchemaMixin as never], fetch() { runs += 1 }, render: () => h('p') } as never)
+    const wrapper = await mountSuspended(own, { props: { type: 'node--page' } as never })
+    await settle()
+    await (wrapper.vm as unknown as { $fetch: () => Promise<void> }).$fetch()
+    expect(runs).toBe(2)
+  })
+
+  it('DruxtRouterEntityMixin: getResource() and getEntity() pass on the query and bypassCache', async () => {
+    let vm: Record<string, unknown> = {}
+    await mountSuspended(legacy(DruxtRouterEntityMixin, (self) => {
+      vm = self
+      return h('p')
+    }), { props: { type: 'node--page', uuid: PAGE_UUID } })
+    await settle()
+    const read = vi.spyOn(useDruxtStore(), 'getResource')
+    const query = { include: 'uid' }
+    const asked = { type: 'node--page', id: PAGE_UUID, query, bypassCache: true }
+    expect(await (vm.getResource as (query: object) => Promise<{ data: { id: string } }>)(asked)).toMatchObject({ data: { id: PAGE_UUID } })
+    expect(await (vm.getEntity as (query: object) => Promise<{ id: string }>)(asked)).toMatchObject({ id: PAGE_UUID })
+    expect(read.mock.calls).toEqual([[{ ...asked, prefix: undefined }], [{ ...asked, prefix: undefined }]])
+  })
+
   it('DruxtFieldMixin: the items from the model, for a value and for a relationship', async () => {
     const plain = await mountSuspended(legacy(DruxtFieldMixin, (vm) => h('p', JSON.stringify(vm.items))), { props: { schema: { id: 'title' }, value: 'One' } })
     expect(plain.text()).toBe('["One"]')
     const related = await mountSuspended(legacy(DruxtFieldMixin, (vm) => h('p', JSON.stringify(vm.items))), { props: { schema: { id: 'uid', settings: { display: { view_mode: 'teaser' } } }, relationship: true, modelValue: { data: { type: 'user--user', id: 'u1' } } } })
     expect(related.text()).toBe('[{"type":"user--user","uuid":"u1","mode":"teaser"}]')
+  })
+
+  // The 2.x module gives a wrapper its model as `modelValue` alone.
+  it('the views pager and filters mixins: a modelValue with no value is the model, before the value\'s default', async () => {
+    const shown = (vm: Record<string, unknown>) => h('p', JSON.stringify(vm.model))
+    const model = async (mixin: Component, props: Record<string, unknown>) => (await mountSuspended(legacy(mixin, shown), { props })).text()
+    expect(await model(DruxtViewsPagerMixin, { modelValue: 3 })).toBe('3')
+    expect(await model(DruxtViewsFiltersMixin, { modelValue: { type: 'recipe' } })).toBe('{"type":"recipe"}')
+    // A value that is given is the model, and the default is for a wrapper given neither.
+    expect(await model(DruxtViewsPagerMixin, { value: 1, modelValue: 3 })).toBe('1')
+    expect(await model(DruxtViewsPagerMixin, {})).toBe('0')
+    expect(await model(DruxtViewsFiltersMixin, {})).toBe('{}')
+  })
+
+  // 1.x's pager emitted each change of its model, a return to the first page included.
+  it('DruxtViewsPagerMixin: a pager given no value emits input for a return to its default', async () => {
+    const pager = await mountSuspended(legacy(DruxtViewsPagerMixin, (vm) => h('button', { onClick: () => { vm.model = vm.model ? 0 : 2 } })))
+    await pager.find('button').trigger('click')
+    await pager.find('button').trigger('click')
+    expect(pager.emitted('input')).toEqual([[2], [0]])
+  })
+
+  it('DruxtFieldMixin: a parent clears the model with undefined, and hears nothing of it', async () => {
+    const Wrapper = legacy(DruxtFieldMixin, (vm) => h('p', JSON.stringify([vm.model ?? null, vm.items])))
+    for (const prop of ['value', 'modelValue']) {
+      const field = await mountSuspended(Wrapper, { props: { schema: { id: 'title' }, [prop]: 'old' } })
+      expect(field.text()).toBe('["old",["old"]]')
+      await field.setProps({ [prop]: undefined })
+      expect(field.text(), prop).toBe('[null,[]]')
+      expect(field.emitted('input'), prop).toBeUndefined()
+      expect(field.emitted('update:modelValue'), prop).toBeUndefined()
+    }
+    // With both given, the one that is left is the model.
+    const both = await mountSuspended(Wrapper, { props: { schema: { id: 'title' }, value: 'first', modelValue: 'second' } })
+    await both.setProps({ value: undefined })
+    expect(both.text()).toBe('["second",["second"]]')
+    // A pager goes back to its first page.
+    const pager = await mountSuspended(legacy(DruxtViewsPagerMixin, (vm) => h('p', String(vm.model))), { props: { modelValue: 3 } })
+    await pager.setProps({ modelValue: undefined })
+    expect(pager.text()).toBe('0')
+    expect(pager.emitted('update:modelValue')).toBeUndefined()
   })
 
   it('the views filter, pager and sorts mixins: value in, input and update:modelValue out', async () => {

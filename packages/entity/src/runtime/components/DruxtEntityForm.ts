@@ -697,6 +697,11 @@ export default defineComponent({
     const module: DruxtModuleContract = {
       ...contract,
 
+      /**
+       * Loads the form display's schema, as DruxtEntity does for a view.
+       *
+       * Development names each component of the display that has no widget and no field, which the form skips.
+       */
       async fetchConfig(ctx, run) {
         keep(ctx)
         await contract.fetchConfig!(ctx, run)
@@ -715,7 +720,13 @@ export default defineComponent({
         }
       },
 
-      /** Loads the entity, as DruxtEntity does, and keeps a copy for a reset. */
+      /**
+       * Loads the entity, as DruxtEntity does, and keeps a copy for a reset.
+       *
+       * @param ctx - The module context: the language, the client and the model.
+       * @param settings - The merged settings, whose `query` names the fields and includes to ask for.
+       * @param run - This run of the module, which tells whether a newer one has started.
+       */
       async fetchData(ctx, settings, run) {
         keep(ctx)
         const before = model.value
@@ -749,6 +760,8 @@ export default defineComponent({
        * - `default`, which renders the form error, the fields, the buttons and the status.
        *
        * A form nested in a reference field's `default` renders its fields only.
+       *
+       * @param ctx - The module context: the language, the client and the model.
        */
       slots: (ctx) => {
         keep(ctx)

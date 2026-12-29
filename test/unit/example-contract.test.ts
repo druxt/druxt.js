@@ -1,7 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 // The checker is a plain script, so an example can copy it and run it with Node alone.
 import { checkExample } from '../../scripts/examples/check-example.mjs'
 
@@ -60,13 +62,34 @@ describe('checkExample()', () => {
     expect(rules(example(), { branch: 'feature/standalone' })).toEqual([])
   })
 
-  it.each(['link:../druxt', 'portal:../druxt', 'file:../druxt.tgz', 'workspace:^'])('refuses a dependency on %s, which needs a file outside the repository', (spec) => {
+  it.each(['link:../druxt', 'portal:../druxt', 'file:../druxt.tgz', 'workspace:^', '../druxt', './vendor/druxt', '/opt/druxt', '~/druxt', 'C:\\\\druxt', '..'])('refuses a dependency on %s, which needs a file outside the repository', (spec) => {
     for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'resolutions', 'overrides']) {
       const [failure, ...rest] = checkExample(example({ 'package.json': JSON.stringify({ ...pkg, [field]: { druxt: spec } }) }))
       expect(rest).toEqual([])
       expect(failure?.rule).toBe('standalone')
       expect(failure?.message).toContain(`${field}.druxt`)
     }
+  })
+
+  it('refuses one in a nested override', () => {
+    const overrides = { parent: { '.': '^1.0.0', 'child': { druxt: 'file:../druxt' } }, other: { '.': '../other' } }
+    const [failure, ...rest] = checkExample(example({ 'package.json': JSON.stringify({ ...pkg, overrides }) }))
+    expect(rest).toEqual([])
+    expect(failure?.rule).toBe('standalone')
+    expect(failure?.message).toContain('overrides.parent.child.druxt (file:../druxt), overrides.other.. (../other)')
+    expect(rules(example({ 'package.json': JSON.stringify({ ...pkg, overrides: { parent: { druxt: '^1.0.0' } } }) }))).toEqual([])
+  })
+
+  it.each(['yarn', 'yarn@', 'yarn@latest', 'not-a-package-manager@1.0.0', 'yarn@4', true])('refuses %s as the package manager, which names no version to install with', (packageManager) => {
+    expect(rules(example({ 'package.json': JSON.stringify({ ...pkg, packageManager }) }))).toEqual(['package-manager'])
+  })
+
+  it.each(['npm@11.0.0', 'pnpm@10.0.0-rc.1', 'yarn@4.18.1+sha512.abc123', 'bun@1.3.0'])('takes %s as the package manager', (packageManager) => {
+    expect(rules(example({ 'package.json': JSON.stringify({ ...pkg, packageManager }) }))).toEqual([])
+  })
+
+  it('needs each script to be a command', () => {
+    for (const script of [true, 42, '', ' ']) expect(rules(example({ 'package.json': JSON.stringify({ ...pkg, scripts: { dev: script, test: 'playwright test' } }) }))).toEqual(['scripts'])
   })
 
   it('needs a package manager, and the dev and test scripts', () => {
@@ -91,5 +114,34 @@ describe('checkExample()', () => {
     const failures = checkExample(example({ 'example.json': null, 'test/smoke.spec.mjs': null, 'README.md': '# Druxt site\n' }))
     expect(failures.map((failure: { rule: string }) => failure.rule)).toEqual(['manifest', 'smoke-spec', 'stackblitz', 'backend'])
     for (const failure of failures) expect(failure.message.length).toBeGreaterThan(20)
+  })
+})
+
+describe('the druxt-site example\'s config', () => {
+  it('signs in with the example backend\'s consumer, and reads menu links that have an entity', async () => {
+    vi.stubGlobal('defineNuxtConfig', (config: unknown) => config)
+    // By a path in a variable, as the example's types are its own and not the tests'.
+    const file = fileURLToPath(new URL('../../examples/druxt-site/nuxt.config.ts', import.meta.url))
+    const { default: config } = await import(file) as { default: unknown }
+    vi.unstubAllGlobals()
+    const signIn = JSON.parse(readFileSync(new URL('../../examples/drupal/modules/druxt_examples/druxt_examples.sign-in.json', import.meta.url), 'utf8')) as { clientId: string, scope: string }
+    expect(config).toMatchObject({ druxt: { auth: { clientId: signIn.clientId, scope: signIn.scope }, menu: { source: 'jsonapi_menu_items' } } })
+  })
+})
+
+describe('the script', () => {
+  const script = resolve(dirname(fileURLToPath(import.meta.url)), '../../scripts/examples/check-example.mjs')
+  /** Runs the script in one example, on the arguments given. */
+  const run = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' })
+
+  it('checks the directory it is given, with and without a branch, and the current one by default', () => {
+    const good = example()
+    const bad = example({ 'example.json': null })
+    for (const args of [[bad], [bad, '--branch', '2.x'], ['--branch', '2.x', bad]]) {
+      const { status, stderr } = run(good, ...args)
+      expect([status, stderr.split(':')[0]], args.join(' ')).toEqual([1, 'manifest'])
+    }
+    expect(run(good).status).toBe(0)
+    expect(run(good, '--branch', '0.x').stderr).toContain('manifest-branch')
   })
 })
