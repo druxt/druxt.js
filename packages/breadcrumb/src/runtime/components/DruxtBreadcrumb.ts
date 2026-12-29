@@ -1,7 +1,7 @@
-import { computed, defineComponent, h, provide, ref, toRaw, useId, watch } from 'vue'
+import { computed, defineComponent, h, provide, ref, shallowRef, toRaw, useId, watch } from 'vue'
 import { createError, useNuxtApp, useRoute } from '#imports'
-import { druxtLink, druxtModuleEmits, druxtModuleProps, useDruxtClasses, useDruxtLanguages, useDruxtModule } from '@druxt/core/runtime'
-import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
+import { druxtLink, druxtModuleEmits, druxtModuleProps, useDruxtClasses, useDruxtLanguages, useDruxtModule, useDruxtPageLangcode } from '@druxt/core/runtime'
+import type { DruxtModuleContext, DruxtModuleContract, DruxtModuleRun } from '@druxt/core/runtime'
 import { useDruxtSettings } from '@druxt/core/settings'
 import { getDruxtStores } from '@druxt/core/registry'
 import { isMapKey, ownValue } from '@druxt/core/routes'
@@ -176,6 +176,9 @@ export default defineComponent({
     /** Whether the trail renders the prerender's copy. It does when the restore found the stores lacked what it names. */
     const fromCopy = ref(false)
 
+    // The module context, once a hook has it. With it, a store change after a read reaches the model.
+    const module = shallowRef<DruxtModuleContext>()
+
     // The crumbs the parent gave through `v-model` render in place of the breadcrumb's own.
     let fetched: unknown
     const given = ref(0)
@@ -186,6 +189,26 @@ export default defineComponent({
         given.value++
       }
     })
+
+    // Lets go of the crumbs a wrapper wrote, so the next read replaces them. The crumbs a parent gives stay.
+    const release = () => {
+      if (!owned.value || props.modelValue) return
+      owned.value = false
+      fetched = module.value?.model.value
+    }
+    if (import.meta.client) {
+      // The crumbs the breadcrumb's wrapper wrote to the model render in place of its own too, as on 1.x. A bound
+      // parent gets them first, and gives them back through the watcher above.
+      watch(() => module.value?.model.value, (value) => {
+        if (!value || toRaw(value) === toRaw(fetched) || toRaw(value) === toRaw(props.modelValue)) return
+        owned.value = true
+        given.value++
+      })
+      // Another path, menu or language replaces the crumbs a wrapper wrote. The watcher is synchronous, so the read
+      // that follows the change finds them gone.
+      const lang = useDruxtPageLangcode(() => props.langcode)
+      watch([() => props.path || route.path, () => props.home, () => props.menu, lang], release, { flush: 'sync' })
+    }
 
     const settings = () => druxtSettings.breadcrumb as Partial<DruxtBreadcrumbSettings> | undefined
 
@@ -207,7 +230,7 @@ export default defineComponent({
 
     /** The levels of the trail. They are built from the stores, or are the given crumbs. */
     const levels = computed<DruxtBreadcrumbLevel[]>(() => {
-      if (owned.value) return ((props.modelValue as DruxtCrumb[] | undefined) || []).map((crumb) => ({ crumb, siblings: [] }))
+      if (owned.value) return (((module.value?.model.value ?? props.modelValue) as DruxtCrumb[] | undefined) || []).map((crumb) => ({ crumb, siblings: [] }))
       const source = read.value
       if (!source) return []
       if (fromCopy.value && source.copy) return source.copy
@@ -227,9 +250,6 @@ export default defineComponent({
 
     provide(DRUXT_BREADCRUMB, { levels })
 
-    // The module context, once a hook has it. With it, a store change after a read reaches the model.
-    let module: DruxtModuleContext | undefined
-
     /** Sets the breadcrumb's own crumbs on the model, unless the parent gave its own. */
     const publish = (ctx: DruxtModuleContext) => {
       if (owned.value) return
@@ -238,28 +258,55 @@ export default defineComponent({
       ctx.model.value = crumbs.value
     }
     // The watcher stops with the instance, as any watcher made in setup does.
-    watch(crumbs, () => { if (module) publish(module) })
+    watch(crumbs, () => { if (module.value) publish(module.value) })
 
     // A flush, such as a cache clear or the one at a browser login, empties the store under a trail that was read.
-    // The trail is then read again.
+    // The trail is then read again, in place of what its wrapper wrote too, as on 1.x.
     if (import.meta.client) {
-      // The page's own route is what both sources read. A path trail is built from it, and a menu trail takes its
-      // last crumb from it when the page is no link of the menu. The key is watched, not the routes object, so a
-      // flush of the one path is seen as a flush of every path is. Only a route that was held and then went counts:
-      // a trail restored from a prerendered page's own copy never had its route in the store.
+      const readAgain = () => {
+        release()
+        if (!owned.value) void module.value?.refresh()
+      }
+      // The page's own route is what both sources read. A path trail is built from it and the routes above it, and a
+      // menu trail takes its last crumb from it when the page is no link of the menu. The keys are watched, not the
+      // routes object, so a flush of one path is seen as a flush of every path is. Only a route that was held and
+      // then went counts: a trail restored from a prerendered page's own copy never had its routes in the store.
       watch(() => {
         const source = read.value
         // The `path` prop can be any text. Its route is held once the router's store has it as its own.
-        return { path: source?.path, held: !!source && !!ownValue(routerStore.routes, source.path) }
+        return { path: source?.path, held: source ? routePaths(source).filter((to) => !!ownValue(routerStore.routes, to)) : [] }
       }, (now, before) => {
         const source = read.value
-        if (!source || now.path !== before.path || !before.held || now.held) return
-        const reads = source.source === 'path' || (source.source === 'menu' && !!source.key && outsideMenu(source))
-        if (reads && module && !owned.value) void module.refresh()
+        if (!source || now.path !== before.path || before.held.every((to) => now.held.includes(to))) return
+        if (source.source === 'path' || (!!source.key && outsideMenu(source))) readAgain()
       })
-      watch(() => read.value?.source === 'menu' && !!read.value.key && !stored.value, (missing) => {
-        if (missing && module && !owned.value) void module.refresh()
-      })
+      watch(() => read.value?.source === 'menu' && !!read.value.key && !stored.value, (missing) => { if (missing) readAgain() })
+    }
+
+    /** The paths whose routes a trail is built from: the page's own, and for a path trail those above it. */
+    const routePaths = (source: DruxtBreadcrumbRead): string[] =>
+      source.source === 'path' && !isFrontPath(source.path, source.lang) ? [source.path, ...parentPaths(source.path, source.lang)] : [source.path]
+
+    /**
+     * Reads routes into the router's store, at once, so a parent's lookup never waits for another's. A lookup that
+     * throws counts as no route.
+     *
+     * A flush that lands while the lookups are out keeps their answers out of the store. They are then read again, as
+     * 1.x read once more, up to three times in all. The store keeps no route under a key such as `__proto__`, so such a
+     * path is read once.
+     *
+     * @param paths - The paths.
+     * @param run - Tells whether the read is still the current one.
+     * @returns The first path's route.
+     */
+    const readRoutes = async (paths: string[], run: DruxtModuleRun): Promise<DruxtStoredRoute | undefined> => {
+      let routes: Array<DruxtStoredRoute | undefined> = []
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        routes = await Promise.all(paths.map((to) => routerStore.getRoute(to).catch(() => undefined)))
+        const lost = paths.some((to, index) => routes[index] && !routes[index].error && isMapKey(to) && !ownValue(routerStore.routes, to))
+        if (!lost || !run.current()) break
+      }
+      return routes[0]
     }
 
     /** On a prerender, puts the built trail beside the references, for a page payload that carries no store. */
@@ -308,10 +355,15 @@ export default defineComponent({
        * Reads what the trail needs into the stores.
        *
        * That is the routes of the path and of every path above it, read at once, or the menu. A `v-model` value
-       * needs nothing.
+       * needs nothing. The path or the language may change during the read. The answers are then in the stores, and
+       * the page keeps the trail of the newer read.
+       *
+       * @param ctx - The module context: the language, the client and the model.
+       * @param _settings - The settings, which the read does not use.
+       * @param run - Tells whether this read is still the current one.
        */
-      async fetchData(ctx) {
-        module = ctx
+      async fetchData(ctx, _settings, run) {
+        module.value = ctx
         if (owned.value) return
         const path = normalPath(props.path || route.path)
         const { langcode, prefix: lang } = trailLanguage(ctx.lang.value, path)
@@ -324,15 +376,20 @@ export default defineComponent({
           // The menu is read under the langcode, as DruxtMenu reads it, so the two share one read.
           const menu = { name: props.menu, prefix: langcode || '' }
 
-          // A flush landed during every attempt, so there is nothing to build.
-          if (!await menuStore.get(menu, ctx.client)) return
+          // The store gives nothing when a flush landed during each of its attempts. The menu is then asked for again,
+          // as nothing else would read it for this path.
+          while (!await menuStore.get(menu, ctx.client)) {
+            if (!run.current()) return
+          }
+          if (!run.current()) return
 
           const key = menuStore.keyFor(menu)
           const source: DruxtBreadcrumbRead = { source: 'menu', path, lang, langcode, systemPath: systemPath(lang), ...(key ? { key: JSON.stringify([menu.prefix, key]) } : {}) }
 
           // A page that is no menu link, such as a recipe under Recipes, ends the trail with its route's label. So the
           // route is read. That costs no request when the route middleware has already read it.
-          if (outsideMenu(source)) await routerStore.getRoute(path).catch(() => undefined)
+          if (outsideMenu(source)) await readRoutes([path], run)
+          if (!run.current()) return
 
           fromCopy.value = false
           read.value = source
@@ -345,14 +402,8 @@ export default defineComponent({
         // with a 404, so they are not looked up, and their trail is the front page's crumb.
         const ownPage = !props.path && typeof route.name === 'string' && route.name.startsWith('druxt-auth-')
         if (!ownPage && !isFrontPath(path, lang)) {
-          // The lookups run at once, so a parent's lookup never waits for another's. A lookup that throws counts as
-          // no route.
-          const lookup = () => Promise.all([path, ...parentPaths(path, lang)].map((to) => routerStore.getRoute(to).catch(() => undefined)))
-          let [page] = await lookup()
-          // A flush that lands while the lookups are out keeps their answers out of the store. They are then read
-          // again, as 1.x read once more, up to three times in all. The store keeps no route under a key such as
-          // `__proto__`, so such a path is read once.
-          for (let attempt = 1; attempt < 3 && page && !page.error && isMapKey(path) && !ownValue(routerStore.routes, path); attempt += 1) [page] = await lookup()
+          const page = await readRoutes([path, ...parentPaths(path, lang)], run)
+          if (!run.current()) return
           if (unreadable(page)) {
             throw createError({ statusCode: page?.error?.statusCode || 500, message: `${DRUXT_E10001}: Drupal gave no route for ${path}, so the breadcrumb has nothing to build its trail from.` })
           }
@@ -429,13 +480,13 @@ export default defineComponent({
        * restore is a miss, and the trail is read again. Another prerendered page's shared entry gives no copy.
        */
       restore(ctx) {
-        module = ctx
+        module.value = ctx
         const source = read.value
         if (!owned.value && source) {
           const missed = (source.source === 'menu' && source.key && !stored.value)
             || (source.source === 'menu' && outsideMenu(source) && !ownValue(routerStore.routes, source.path))
             || (source.source === 'path' && !isFrontPath(source.path, source.lang)
-              && [source.path, ...parentPaths(source.path, source.lang)].some((to) => !ownValue(routerStore.routes, to)))
+              && routePaths(source).some((to) => !ownValue(routerStore.routes, to)))
           if (missed && !source.copy) return false
           fromCopy.value = !!missed
         }
