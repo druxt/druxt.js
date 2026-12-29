@@ -5,14 +5,14 @@ import { druxtModuleEmits, druxtModuleProps, useDruxtClasses, useDruxtDevtools, 
 import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
 import { getDruxtStores } from '@druxt/core/registry'
 import { isMapKey, ownValue } from '@druxt/core/routes'
-import { useDruxtSettings } from '@druxt/core/settings'
+import { useDruxtSettings, useDruxtStaticBuild } from '@druxt/core/settings'
 import type { DruxtModuleSettings } from '@druxt/core/types'
 import { DRUXT_MENU } from '../composables'
 import type { DruxtMenuContext } from '../composables'
 import { useDruxtMenuDevtools } from '../utils/devtools'
 import { DRUXT_E09001, DRUXT_E09002 } from '../fetch'
 import { toggleLabel } from '../utils/toggle'
-import { menuFlush, useDruxtMenuStore } from '../store'
+import { menuFlush, menuReadHere, useDruxtMenuStore } from '../store'
 import type { DruxtMenuLink, DruxtMenuQuerySettings, DruxtMenuSettings, DruxtMenuSource } from '../types'
 import { flatten, trailLinks } from '../tree/search'
 import { markTrail, trailIds } from '../tree/trail'
@@ -20,8 +20,8 @@ import { buildTree } from '../tree/tree'
 import { element } from '../utils/element'
 import DruxtMenuItem from './DruxtMenuItem'
 
-/** The language prefixes whose menus a prerender's copy put in each store, until the page is ready. */
-const copied = new WeakMap<object, Set<string>>()
+/** The language prefixes whose menus in each store are a prerender's, until the page is ready. */
+const prerendered = new WeakMap<object, Set<string>>()
 
 /** A class binding, as Vue takes one. */
 const classProp = { type: [String, Array, Object] as PropType<string | unknown[] | Record<string, unknown>>, default: undefined }
@@ -318,6 +318,11 @@ export default defineComponent({
     }
     provide(DRUXT_MENU, context)
 
+    /** Notes that the store's menus of a prefix are a prerender's. */
+    const notePrerendered = (prefix: string) => {
+      prerendered.set(store, (prerendered.get(store) || new Set<string>()).add(prefix))
+    }
+
     /** Sets the menu's own items on the model, unless others were given. */
     const publish = (ctx: DruxtModuleContext) => {
       if (owned.value) return
@@ -362,15 +367,20 @@ export default defineComponent({
       watch(flushed, readAgain)
     }
 
-    // The links a prerender's copy puts in the store are the ones an anonymous visitor may see. For a visitor who
-    // arrives signed in, the menus of each such language are flushed once the page has hydrated, and each is read again
-    // with the visitor's access, as 1.x read it. The first menu to be ready flushes them for every menu of the page, so
-    // no flush overtakes a read another one brought.
+    // A prerender's links are the ones an anonymous visitor may see. They come in the store of the page the browser
+    // loads, and in the copy of a page it navigates to. For a visitor who arrives signed in, the menus of each such
+    // language are flushed once the page has hydrated, and each is read again with the visitor's access, as 1.x read
+    // it. The first menu to be ready flushes them for every menu of the page, so no flush overtakes a read another one
+    // brought.
     if (import.meta.client) {
+      const { enabled: staticBuild } = useDruxtStaticBuild()
       onNuxtReady(() => {
-        const prefixes = copied.get(store)
-        copied.delete(store)
-        if (!prefixes || !nuxtApp.$druxt.auth?.loggedIn) return
+        const prefixes = prerendered.get(store)
+        prerendered.delete(store)
+        const auth = nuxtApp.$druxt.auth
+        if (!prefixes || !auth?.loggedIn) return
+        // A static build has no server to send a token that only a server has, so the browser cannot read as the visitor.
+        if (staticBuild && auth.session) return
         for (const prefix of prefixes) store.flush({ prefix })
         store.resetSource()
       })
@@ -506,6 +516,8 @@ export default defineComponent({
        *
        * When the store lacks the key, the prerender's copy is put in the store. With no copy, the restore is a miss,
        * and the menu is read again. Another prerendered page's shared entry gives no copy.
+       *
+       * When the browser loaded a prerendered page, the links that came in its store are the prerender's too.
        */
       restore(ctx) {
         module.value = ctx
@@ -515,8 +527,10 @@ export default defineComponent({
           // The store can keep no menus under a prefix such as `__proto__`, so such a copy is not put in it.
           if (isMapKey(prefix)) {
             store.links = { ...store.links, [prefix]: { ...ownValue(store.links, prefix), [menu]: copy.value } }
-            copied.set(store, (copied.get(store) || new Set<string>()).add(prefix))
+            notePrerendered(prefix)
           }
+        } else if (!owned.value && stored.value && nuxtApp.payload.prerenderedAt && !menuReadHere(stored.value)) {
+          notePrerendered((JSON.parse(key.value!) as [string, string])[0])
         }
         if (!owned.value && !key.value) keyless = ctx.lang.value || ''
         noteSource(ctx, read.source)
