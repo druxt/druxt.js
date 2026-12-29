@@ -126,6 +126,54 @@ describe('viewRouteGuess()', () => {
   })
 })
 
+describe('a query with a key nested thousands of levels deep, or with thousands of keys', () => {
+  const recipesKeys = { filters: ['tags'], sorts: [], pagerId: 0, paged: false }
+  const levels = (count: number) => '[a]'.repeat(count)
+
+  // 1.x read five levels, with the default of the library that parsed its URLs.
+  it('leaves out a filter nested deeper than five levels, and reads the rest of the query', () => {
+    const page = { [`tags${levels(5_000)}`]: 'x', 'title': 'soup' }
+    expect(viewPageState(recipes, {}, page).filters).toEqual({ title: 'soup' })
+    const placed = { [`filter[tags]${levels(5_000)}`]: 'x', 'filter[title]': 'soup' }
+    expect(viewRouteGuess(placed).filters).toEqual({ title: 'soup' })
+    expect(viewRouteState(placed, recipesKeys).filters).toEqual({})
+  })
+
+  it('reads a filter nested five levels deep', () => {
+    const value = { a: { a: { a: { a: { a: 'x' } } } } }
+    expect(viewPageState(recipes, {}, { [`tags${levels(5)}`]: 'x' }).filters).toEqual({ tags: value })
+    expect(viewRouteState({ [`filter[tags]${levels(5)}`]: 'x' }, recipesKeys).filters).toEqual({ tags: value })
+  })
+
+  /** A query that counts how often its keys are listed. */
+  const counted = (query: Record<string, string>) => {
+    const seen = { times: 0 }
+    return { seen, query: new Proxy(query, { ownKeys: (target) => {
+      seen.times++
+      return Reflect.ownKeys(target)
+    } }) }
+  }
+
+  it('goes through the query once, however many parts and filters it has', () => {
+    const page: Record<string, string> = {}
+    const placed: Record<string, string> = {}
+    for (let index = 0; index < 50; index += 1) {
+      page[`tags[${index}]`] = String(index)
+      page[`other${index}[min]`] = '1'
+      placed[`filter[tags][${index}]`] = String(index)
+      placed[`filter[other${index}][min]`] = '1'
+    }
+    const read = counted(page)
+    const { filters } = viewPageState(recipes, {}, read.query)
+    expect(filters.tags).toHaveLength(50)
+    expect(Object.keys(filters)).toHaveLength(51)
+    expect(read.seen.times).toBe(1)
+    const guess = counted(placed)
+    expect(viewRouteGuess(guess.query).filters).toEqual(filters)
+    expect(guess.seen.times).toBe(1)
+  })
+})
+
 describe('viewRouteQuery()', () => {
   const keys = { filters: ['difficulty'], sorts: ['created'], pagerId: 0, paged: true }
 

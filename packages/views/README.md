@@ -60,7 +60,7 @@ Then render a view by its machine name and its display:
 `DruxtView` reads the view's configuration entity, then its results from `/jsonapi/views/<view>/<display>`, under the URL's language.
 
 - A signed-in visitor reads the configuration with their token. A token's scope can allow fewer reads than the anonymous role, and Drupal then answers with no view. The configuration is then read again as the anonymous visitor, and the view renders as it does signed out.
-- A view whose configuration nobody can read still reads its results, as on 1.x. Its rows render in the default view mode, with no exposed controls. Filters and a sort aren't sent then, from the URL or from a parent, because nothing says which the display exposes. Development warns on each such read.
+- A view whose configuration nobody can read still reads its results, as on 1.x. Its rows render in the default view mode, with no exposed controls. Filters and a sort aren't sent then, from the URL or from a parent, because nothing says which the display exposes. For a view placed on a page, the URL's page isn't sent either, because nothing says which pager is the view's. A `page` from a parent is sent. Development warns on each such read.
 
 ## DruxtView
 
@@ -352,7 +352,7 @@ A view placed on a page keeps its exposed filters, its sort and its page in the 
 ```
 
 - An exposed filter is under `filter[<identifier>]`, the sort under `sort`, and the page under `page`.
-- A filter's named parts and its several values are each under a key below the filter's own: `filter[price][min]=5` and `filter[tags][0]=12`.
+- A filter's named parts and its several values are each under a key below the filter's own: `filter[price][min]=5` and `filter[tags][0]=12`. Parts are read up to five levels deep.
 - A value back at its default is removed, and the rest of the query stays as it is.
 - A filter change replaces the history entry. The pager's and the sorts' controls add one, and the back button then returns to the results before. The pager's controls are links to their pages.
 - The view follows the URL when something else changes it, such as the back button. It leaves a URL it read as the link wrote it, and shows the page the URL names with a filter.
@@ -363,7 +363,7 @@ On a page with more than one view, each view keeps to its own keys. Its page goe
 
 The `route` setting turns this off: `:settings="{ route: false }"` for one view, or `druxt.views.route: false` for every view. A view with it off still opens with the values of its own keys in the URL. After that it neither writes the URL nor follows it. When its `display-id` changes, it opens the new display at that display's page in the URL.
 
-A parent that binds `v-model:filters`, `v-model:sort` or `v-model:page`, or passes one of them, keeps that state itself. The view then leaves the URL alone. A [view page](#view-pages) keeps its state in the URL under Drupal's own names, by its `query` option.
+A parent that binds `v-model:filters`, `v-model:sort` or `v-model:page`, or passes one of them, keeps that state itself. The view then leaves the URL alone, for as long as the parent does so. A [view page](#view-pages) keeps its state in the URL under Drupal's own names, by its `query` option.
 
 ## View pages
 
