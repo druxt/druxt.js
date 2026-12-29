@@ -1196,7 +1196,7 @@ export default defineNuxtModule<DruxtOptions>({
     addImports({ name: 'useDruxtSiteLink', from: resolve('./runtime/files') })
 
     // What a site's own modules and wrappers are built from, and the languages the build read.
-    for (const name of ['useDruxtModule', 'useDruxtModuleContext', 'druxtModuleProps', 'druxtModuleEmits', 'useDruxtDevtools', 'useDruxtPageTitle', 'useDruxtLanguages']) {
+    for (const name of ['useDruxtModule', 'useDruxtModuleContext', 'druxtModuleProps', 'druxtModuleEmits', 'useDruxtDevtools', 'useDruxtPageTitle', 'useDruxtLanguages', 'useDruxtPageLangcode']) {
       addImports({ name, from: resolve('./runtime/index') })
     }
     addPlugin(resolve('./runtime/plugins/pinia'))

@@ -891,6 +891,47 @@ describe('includes a bundle cannot answer', () => {
     expect(recipeCalls().map((call) => [includesOf(call).includes('field_refused_with_uid'), includesOf(call).includes('uid')])).toEqual([[false, true], [false, false]])
   })
 
+  it('asks for an unconfirmed include again once an include Drupal refused beside it is gone', async () => {
+    refusals()
+    const relationships = { ...recipe.relationships, field_valid_beside: { data: { type: 'taxonomy_term--tags', id: TAG } } }
+    const answer = individual({ ...recipe, relationships }, RESOURCES) as (call: Call) => Response
+    // Drupal refuses a reference of the display's, so both requests with an include fail.
+    refusing([], {
+      [`GET /jsonapi/node/recipe/${RECIPE}`]: (call: Call) => (new URL(call.url).searchParams.get('include') || '').includes('field_media_image')
+        ? json({ errors: [{ status: '400', title: 'Bad Request' }] }, 400)
+        : answer(call),
+    })
+    const include = ['field_valid_beside']
+    const first = await Recipe({ query: { include } })
+    await settle(() => expect(first.find('.druxt-field__item--field-summary').exists()).toBe(true))
+    expect(recipeCalls().map((call) => [includesOf(call).includes('field_valid_beside'), includesOf(call).includes('field_media_image')])).toEqual([[true, true], [false, true], [false, false]])
+    first.unmount()
+    forget()
+    // Without the display's references, the include is one Drupal answers.
+    const second = await Recipe({ query: { include, depth: 0 } })
+    await settle(() => expect(second.find('.druxt-field__item--field-summary').exists()).toBe(true))
+    expect(recipeCalls().map(includesOf)).toEqual([['field_valid_beside']])
+  })
+
+  it('drops only the field include Drupal refuses for a type with no display, and leaves it out of the next read', async () => {
+    refusals()
+    const answer = individual(RESOURCES.at(-1)!, RESOURCES) as (call: Call) => Response
+    refusing([], {
+      [`GET /jsonapi/file/file/${FILE}`]: (call: Call) => (new URL(call.url).searchParams.get('include') || '').includes('field_not_of_files')
+        ? json({ errors: [{ status: '400', title: 'Bad Request' }] }, 400)
+        : answer(call),
+    })
+    const File = () => mountSuspended(defineComponent({ setup: () => () => h(DruxtEntityComponent as Component, { type: 'file--file', uuid: FILE, settings: { query: { include: ['field_not_of_files', 'uid'] } } }) }))
+    const fileIncludes = () => resourceCalls().filter((r) => r.includes('/file/file/')).map(includesOf)
+    const first = await File()
+    await settle(() => expect(fileIncludes()).toEqual([['field_not_of_files', 'uid'], ['uid']]))
+    first.unmount()
+    forget()
+    await File()
+    await settle()
+    expect(fileIncludes()).toEqual([['uid']])
+  })
+
   it('remembers no refusal when the reads without the include fail too', async () => {
     refusals()
     let refuseAll = true
