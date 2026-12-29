@@ -218,7 +218,7 @@ A wrapper gets three props: `items`, the menu's `name`, and the `parentId` when 
 
 `trail`, `siblingsOf()` and `find()` read the whole menu, whatever the instance's depth.
 
-Items a wrapper writes to `model` render in place of Drupal's, in the browser. A change of the menu's name or language replaces them, unless a parent binds `v-model`.
+Items a wrapper writes to `model` render in place of Drupal's, in the browser. A change of the menu's name or language replaces them, and so does a flush of the menus, unless a parent binds `v-model`.
 
 A wrapper can render Druxt's own items with `<slot />`. Attributes on the slot go to each item of the top level, as on 1.x: `<slot class="card" />` puts the class on each.
 

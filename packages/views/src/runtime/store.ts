@@ -229,12 +229,13 @@ export const useDruxtViewsStore = defineStore('druxtViews', {
       }
       answers.add(results)
 
-      // A response that arrives after a flush is returned but not stored, because it may be stale.
-      if (since !== generation(this)) return results
-      // A read that started later has answered already, as one past the store does. Its results are the newer ones, so
-      // they stay, and this read answers with them. A later read that failed stored nothing, and stops nothing.
+      // A read that started later has answered already, as one past the store does, or one after a flush. Its results
+      // are the newer ones, so they stay, and this read answers with them. A later read that failed stored nothing,
+      // and stops nothing.
       const stored = this.results[key]
       if (stored && number < (reads.stored.get(key) || 0)) return stored
+      // A response that arrives after a flush is returned but not stored, because it may be stale.
+      if (since !== generation(this)) return results
       reads.stored.set(key, number)
       this.results[key] = results
       return results
