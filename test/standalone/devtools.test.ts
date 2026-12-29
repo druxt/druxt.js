@@ -1,10 +1,11 @@
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch, setup } from '@nuxt/test-utils/e2e'
+import { payloadValues } from './payload'
 
 /** What the server render carried to the browser for the Requests panel: each request's side, path and page. */
 const serverRecords = (html: string): Array<{ side: unknown, path: unknown, page: unknown }> => {
-  const data = JSON.parse(/<script type="application\/json" data-nuxt-data[^>]*>(.*?)<\/script>/s.exec(html)![1]!) as unknown[]
+  const data = payloadValues(html)
   // Devalue stores each value once, in a flat array, and an object or an array holds indexes.
   const at = (index: number): unknown => {
     const value = data[index]

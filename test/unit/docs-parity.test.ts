@@ -1,8 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { pageEntries } from '../../scripts/docs-parity/baseline.mjs'
 import { compare, strictFailures } from '../../scripts/docs-parity/compare.mjs'
-import { sourceEntries } from '../../scripts/docs-parity/source.mjs'
+import { fileEntries, sourceEntries } from '../../scripts/docs-parity/source.mjs'
 
 const root = fileURLToPath(new URL('./fixtures/docs-parity', import.meta.url))
 /** An inventory entry or a report row, as far as these tests read it: the scripts' JSDoc types them as plain objects. */
@@ -10,6 +13,24 @@ type Entry = { package: string, id: string }
 
 const entries = sourceEntries(root, ['client', 'core', 'router']) as Entry[]
 const entry = (pkg: string, id: string) => entries.find((e) => e.package === pkg && e.id === id)
+
+describe('fileEntries', () => {
+  // The script is read as Vue's own parser reads it, whatever the case and the white space of its closing tag.
+  it.each([
+    ['a script', "<script lang=\"ts\">\n/** Renders a card. */\nexport default defineComponent({ name: 'DruxtCard' })\n</script >\n"],
+    ['a setup script', '<script setup lang="ts">\n/** Renders a card. */\nconst card = 1\n</SCRIPT>\n'],
+    ['a script beside a setup script', "<script setup>\nconst card = 1\n</script>\n<script>\n/** Renders a card. */\nexport default defineComponent({ name: 'DruxtCard' })\n</script\t>\n"],
+  ])('reads the doc of a single-file component with %s', (_, source) => {
+    const dir = mkdtempSync(join(tmpdir(), 'druxt-docs-parity-'))
+    try {
+      const file = join(dir, 'DruxtCard.vue')
+      writeFileSync(file, source)
+      expect(fileEntries(file, 'core')).toEqual([expect.objectContaining({ id: 'DruxtCard', description: true })])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('sourceEntries', () => {
   it('reads a props object as one entry per key, described by its JSDoc', () => {

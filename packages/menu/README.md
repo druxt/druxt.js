@@ -101,7 +101,8 @@ With `druxt.proxy.api` on, the module proxies the linkset endpoint, `/system/men
 A static build, as `nuxt generate` makes it, has no server to proxy:
 
 - Its pages contain their menus, as an anonymous visitor may see them.
-- A visitor who arrives signed in gets the page's menus read again once the page has hydrated, with their own access.
+- A visitor who arrives signed in gets the page's menus read again once the page has hydrated, with their own access. A page that a server build prerenders does the same.
+- That takes a browser that has the visitor's token. With `druxt.proxy.api` on and `druxt.auth.exposeToken` off, only a server has it, so on a static build the page keeps its menus.
 - When the browser has to read a menu, for such a visitor, after a sign-in or on a language it has not seen, it asks Drupal.
 - For that request, Drupal needs CORS headers for the site's origin on the linkset path and on `/jsonapi`. Set them in `cors.config` of Drupal's `services.yml`.
 

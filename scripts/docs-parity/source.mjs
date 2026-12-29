@@ -7,6 +7,7 @@
 // setup (as `<Component>.druxt.<hook>`), and a Pinia store's state.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { parse as parseComponent } from '@vue/compiler-sfc'
 import ts from 'typescript'
 
 const COMPONENT_GROUPS = ['props', 'computed', 'methods', 'druxt', 'watch']
@@ -353,10 +354,9 @@ function parse(file) {
   let code = readFileSync(file, 'utf8')
   let setup = false
   if (file.endsWith('.vue')) {
-    const script = code.match(/<script(?![^>]*\bsetup\b)[^>]*>([\s\S]*?)<\/script>/)
-    const setupScript = script ? undefined : code.match(/<script[^>]*\bsetup\b[^>]*>([\s\S]*?)<\/script>/)
+    const { script, scriptSetup } = parseComponent(code).descriptor
     setup = !script
-    code = script ? script[1] : setupScript ? setupScript[1] : ''
+    code = (script || scriptSetup)?.content || ''
   }
   const result = { source: ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true), setup }
   parsed.set(file, result)
