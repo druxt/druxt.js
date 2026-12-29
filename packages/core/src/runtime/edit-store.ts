@@ -156,6 +156,10 @@ const DRUXT_E_EDIT_DESTINATION = 'DRUXT_E01003'
 /**
  * Adds a draft's edits to another draft of the same entity.
  *
+ * A field that the staying draft's own save has sent, and that has no edit now, was set back while the save runs. That
+ * is its editor's latest value, so it wins too. The save's answer makes it an edit. After a discard, this holds only for
+ * a field edited since.
+ *
  * @param draft - The draft that stays. Its own edits and pristine values win.
  * @param added - The draft whose edits, and pristine values the other lacks, are added.
  * @returns The new draft.
@@ -166,7 +170,10 @@ const joinDrafts = (draft: DruxtDraft, added: DruxtDraft): DruxtDraft => {
     attributes: { ...added.pristine.attributes, ...draft.pristine.attributes },
     relationships: { ...added.pristine.relationships, ...draft.pristine.relationships },
   }
-  return added.dirty.filter((field) => !draft.dirty.includes(field)).reduce((joined, field) => {
+  const { payload, discarded, touched = [] } = draft.pending || {}
+  const sent = Object.keys({ ...payload?.attributes, ...payload?.relationships }).filter((field) => !discarded || touched.includes(field))
+  const own = new Set([...draft.dirty, ...sent])
+  return added.dirty.filter((field) => !own.has(field)).reduce((joined, field) => {
     const relationship = Object.hasOwn(added.edits.relationships, field)
     return editDraft(joined, field, added.edits[relationship ? 'relationships' : 'attributes'][field], { relationship, origin: added.origin })
   }, rebaseDraft(draft, pristine))
