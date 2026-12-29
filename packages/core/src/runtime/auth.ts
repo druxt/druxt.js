@@ -1,4 +1,4 @@
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 import type { DruxtPublicAuthOptions, UserInfo } from '@druxt/client'
 import { DRUXT_API_BASE, trimEndSlashes } from '@druxt/core/routes'
@@ -236,11 +236,24 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
   // Empties the caches. The drafts are closed too, so the next user never sees this one's unsaved edits.
   const forget = () => useDruxtStore(nuxtApp.$pinia).clearCache({ drafts: true })
 
-  // Empties the caches and reloads the app on a path, after a sign-in or a sign-out.
-  const after = async (path: string) => {
-    forget()
-    await reloadNuxtApp({ path: router.resolve(sitePath(path)).href, force: true })
+  // Runs a sign-in or a sign-out, and empties the caches once. They are emptied as the visitor changes, before
+  // anything on the page reads as the next one. Emptied later, the page would read it all a second time.
+  const changeVisitor = async (change: () => Promise<unknown>): Promise<void> => {
+    let emptied = false
+    const stop = watch(() => !!auth?.loggedIn, () => {
+      emptied = true
+      forget()
+    }, { flush: 'sync' })
+    try {
+      await change()
+    } finally {
+      stop()
+    }
+    if (!emptied) forget()
   }
+
+  // Reloads the app on a path, after a sign-in or a sign-out.
+  const reload = (path: string) => reloadNuxtApp({ path: router.resolve(sitePath(path)).href, force: true })
 
   // Finishes the authorization code grant from the callback's query.
   const finishCallback = async ({ code, state, error, error_description: description }: { code?: unknown, state?: unknown, error?: unknown, error_description?: unknown }): Promise<void> => {
@@ -271,11 +284,12 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
       throw Object.assign(new Error('The sign-in did not come from this site, or was already used.'), { name: DRUXT_AUTH_CALLBACK_REFUSED })
     }
     const { auth: client } = requireAuth()
-    await client.exchangeCode({ code, verifier: flow.verifier, redirectUri: flow.redirectUri }).catch(async (failure: unknown) => {
+    const { verifier, redirectUri } = flow
+    await changeVisitor(() => client.exchangeCode({ code, verifier, redirectUri })).catch(async (failure: unknown) => {
       await endSession()
       return signedOut(failure)
     })
-    return after(flow.redirect || home)
+    await reload(flow.redirect || home)
   }
 
   return {
@@ -288,13 +302,13 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
     fetchUser,
 
     async loginWithPassword(credentials, redirect = home) {
-      await requireSignedOut().auth.loginWithPassword(credentials).catch(signedOut)
+      const { auth } = requireSignedOut()
+      await changeVisitor(() => auth.loginWithPassword(credentials)).catch(signedOut)
       // The page is the new user's from here, and reading who they are can take a while. A session that ended with no
       // sign-out leaves its user and its open drafts behind.
       user.value = null
-      forget()
       await fetchUser()
-      return after(redirect)
+      await reload(redirect)
     },
 
     // The authorization code grant. The visitor goes to Drupal and comes back through the callback page.
@@ -355,12 +369,14 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
       const { auth } = requireAuth()
       // A client that keeps its own tokens asks the site's server for nothing at its sign-out. A Drupal session the
       // server opened is ended by the sign-out route, so it is asked here. Its failure keeps no one signed in.
-      if (!auth.session && auth.options.logoutUrl) {
-        await nuxtApp.$druxt.request(auth.options.logoutUrl, { method: 'POST', auth: false }).catch(() => undefined)
-      }
-      await auth.logout()
+      await changeVisitor(async () => {
+        if (!auth.session && auth.options.logoutUrl) {
+          await nuxtApp.$druxt.request(auth.options.logoutUrl, { method: 'POST', auth: false }).catch(() => undefined)
+        }
+        await auth.logout()
+      })
       user.value = null
-      return after(redirect)
+      await reload(redirect)
     },
 
     async resetPassword(value, identifier = /@/.test(value) ? 'mail' : 'name') {

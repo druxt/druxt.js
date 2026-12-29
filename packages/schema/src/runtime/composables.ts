@@ -1,6 +1,6 @@
 import { computed, ref, toValue } from 'vue'
 import type { MaybeRefOrGetter, Ref } from 'vue'
-import { useAsyncData, useNuxtApp } from '#imports'
+import { createError, useAsyncData, useNuxtApp } from '#imports'
 import { useDruxtLanguages, useDruxtPageLangcode } from '@druxt/core/runtime'
 import { schemaIdFor } from './utils/schemaId'
 import { useDruxtSchemaStore } from './store'
@@ -18,15 +18,16 @@ const landed = new WeakMap<object, Map<string, number>>()
  *
  * @param context - The resource type, or the entity type and bundle, with the mode and the schema type. It can also
  *   have a language, as its `langcode` or its URL `prefix`. The language defaults to the URL's.
- * @returns The `schema`, a `pending` flag, and a `refresh` function that loads the schema again. The schema stays
- *   until the new one arrives. When the load fails, `refresh` rejects and the schema stays.
+ * @returns The `schema`, a `pending` flag, the `error` the last load failed with, and a `refresh` function that loads
+ *   the schema again. The schema stays until the new one arrives. When the load fails, `refresh` rejects and the
+ *   schema stays.
  *
  * @example @lang vue
  * <script setup lang="ts">
  * const { schema } = useDruxtSchema({ resourceType: 'node--article' })
  * </script>
  */
-export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { schema: Ref<Schema | undefined>, pending: Ref<boolean>, refresh: () => Promise<void> } => {
+export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { schema: Ref<Schema | undefined>, pending: Ref<boolean>, error: Ref<Error | undefined>, refresh: () => Promise<void> } => {
   const id = computed(() => schemaIdFor(toValue(context)) || '')
   const { languages, defaultLangcode } = useDruxtLanguages()
 
@@ -88,7 +89,12 @@ export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { sche
       if (key() === asked) {
         nuxtApp.payload.data[asked] = asyncData.data.value = schema ?? null
         refreshed.set(asked, (refreshed.get(asked) || 0) + 1)
+        asyncData.error.value = undefined
       }
+    } catch (err) {
+      // As a first load's failure is kept, beside the schema on the page.
+      if (key() === asked) asyncData.error.value = createError(err as Error)
+      throw err
     } finally {
       reloads.value -= 1
     }
@@ -97,6 +103,7 @@ export const useDruxtSchema = (context: MaybeRefOrGetter<SchemaContext>): { sche
   return {
     schema: computed(() => asyncData.data.value ?? undefined),
     pending: computed(() => asyncData.pending.value || reloads.value > 0),
+    error: computed(() => asyncData.error.value ?? undefined),
     refresh,
   }
 }
