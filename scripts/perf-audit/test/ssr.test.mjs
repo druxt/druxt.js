@@ -42,6 +42,11 @@ test('analyseHtml tolerates script tag attributes', () => {
   assert.equal(result.errorState, null)
 })
 
+test('analyseHtml reads a script tag in upper case, with white space in its closing tag', () => {
+  const state = '(function(a){return {error:null}}(null));'
+  assert.equal(analyseHtml(`<SCRIPT>window.__NUXT__=${state}</SCRIPT >`).nuxtBytes, state.length)
+})
+
 test('analyseHtml extracts nested error objects', () => {
   const html = '<script>window.__NUXT__=(function(a){return {layout:"default",error:{statusCode:500,message:"boom",data:{path:"/x"}},state:{}}}(null));</script>'
   const result = analyseHtml(html)
