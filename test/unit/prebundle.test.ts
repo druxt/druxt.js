@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { parse as parseComponent } from 'vue/compiler-sfc'
 import { addPrebundle, addServerExternals, corePrebundle } from '../../packages/core/src/kit'
 import { loadNuxt } from './offline-nuxt'
 
@@ -110,9 +111,12 @@ const importsIn = (source: string): string[] => {
     .filter((specifier) => !/^(?:[./#]|node:)/.test(specifier))
     .map((specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/'))
 }
-// A single-file component's scripts are its source.
-const scriptsOf = (file: string, source: string): string =>
-  (file.endsWith('.vue') ? [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1]).join('\n') : source)
+// A single-file component's scripts are its source, as Vue's own parser reads them.
+const scriptsOf = (file: string, source: string): string => {
+  if (!file.endsWith('.vue')) return source
+  const { script, scriptSetup } = parseComponent(source).descriptor
+  return [script, scriptSetup].map((block) => block?.content ?? '').join('\n')
+}
 const importsOf = (file: string): string[] => importsIn(scriptsOf(file, readFileSync(file, 'utf8')))
 
 describe('the import scan', () => {
@@ -136,6 +140,18 @@ describe('the import scan', () => {
       "let o: typeof import('typeof-position')",
     ].join('\n')
     expect(importsIn(source).sort()).toEqual(['@scope/reexport', 'dynamic', 'multiline', 'required', 'side-effect', 'static', 'template', 'ts-required'])
+  })
+
+  it('reads both scripts of a single-file component, whatever the case and the white space of a closing tag', () => {
+    const component = "<template>\n  <p>import 'template'</p>\n</template>\n<script lang=\"ts\">\nimport 'first'\n</script >\n<script setup lang=\"ts\">\nimport 'second'\n</SCRIPT>\n"
+    expect(importsIn(scriptsOf('Component.vue', component))).toEqual(['first', 'second'])
+    expect(importsIn(scriptsOf('source.ts', "import 'first'"))).toEqual(['first'])
+  })
+
+  // Vue compiles a block by its exact name, so an upper-case opening tag is no script and its text never runs.
+  it('reads no import from a block whose opening tag is in upper case, as Vue compiles none', () => {
+    const component = "<script>\nimport 'first'\n</script>\n<SCRIPT>\nimport 'custom'\n</SCRIPT>\n"
+    expect(importsIn(scriptsOf('Component.vue', component))).toEqual(['first'])
   })
 })
 

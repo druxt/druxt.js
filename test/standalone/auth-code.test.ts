@@ -7,6 +7,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { fetch, setup, url } from '@nuxt/test-utils/e2e'
 import type { DruxtClient as Client } from '@druxt/client'
 import { installPackages } from './installed'
+import { page } from './payload'
 
 const CODE = 'code-test'
 
@@ -59,7 +60,7 @@ describe('@druxt/core, one Consumer for a password sign-in and Drupal\'s own, wi
    */
   const browser = async () => {
     const html = await (await fetch('/', { headers: { accept: 'text/html' } })).text()
-    const script = html.match(/<script>(window\.__NUXT__=[\s\S]*?)<\/script>/)?.[1] || ''
+    const script = [...page(html).querySelectorAll('script')].map((element) => element.textContent || '').find((text) => text.startsWith('window.__NUXT__=')) || ''
     const window: { __NUXT__?: { config: { public: { druxt: unknown } } } } = {}
     runInNewContext(script, { window })
     const installed = new URL('./fixtures/auth-code/node_modules/@druxt/', import.meta.url)
