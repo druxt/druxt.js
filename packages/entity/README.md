@@ -400,8 +400,13 @@ The query settings include related resources and choose the fields a request ret
 `include` is an array of relationship ids to include in the returned resources.
 
 - A wrapper's include applies to every bundle the wrapper matches.
-- An include the bundle can't answer is left out before the request. That is a field JSON:API Extras disables, a field it doesn't list, or a `field_*` that none of the bundle's displays shows.
-- If Drupal still answers 400, the entity is read again without its includes, and the server logs `DRUXT_E04004`.
+- With JSON:API Extras, an include the bundle can't answer is left out before the request. That is a field JSON:API Extras disables, or one it doesn't list.
+- Without JSON:API Extras, every include is sent, as 1.x sent it. A `field_*` is unconfirmed when none of these shows it: the display the entity renders, and the bundle's `default` view and form displays.
+- If Drupal answers 400 to a request with an unconfirmed include, the entity is read again without the unconfirmed ones.
+- That refusal is remembered for the resource type and its list of includes. Later reads leave the unconfirmed ones out at once. A wrapper's include then costs about one refused request for each type that lacks the field.
+- The server remembers it until it restarts, and a browser until the page is reloaded. A cache clear doesn't reset it. Restart the server after you add the field to the bundle.
+- If Drupal answers 400 to any other request with includes, the entity is read again without any include.
+- The server logs each refused list of includes once, with `DRUXT_E04004`.
 - A field JSON:API Extras disables is left out of the entity's own `fields` too. Drupal drops such a field from its answer, and each later read of the entity would then send another request for it.
 
 ### `schema`
@@ -439,7 +444,7 @@ In development, a wrapper that reads a field its request didn't fetch warns with
 
 ### `depth`
 
-`depth` is how many levels of the display's references the entity's request includes. A view display's references arrive with the entity in one request.
+`depth` is how many levels of the display's references the entity's request includes. A view display's references arrive with the entity in one request. An `include` Drupal refuses adds a request, as `include` describes under [Entity queries](#entity-queries).
 
 - A label's target comes with only its label and path.
 - A referenced entity rendered in a view mode comes whole, as does an image's or a file's file.
@@ -648,8 +653,8 @@ A link field's target is the path Drupal resolved for it, its `resolvable_uri`. 
 
 An image's `src` and a file's link are Drupal's file URL, resolved for the site.
 
-- With `proxy.files` on, the URL stays on the site.
-- Otherwise it's absolute on `druxt.filesUrl` or `druxt.baseUrl`.
+- With `proxy.files` on, the URL of a file in the proxied files directory stays on the site.
+- Otherwise, as for a private file under `/system/files`, it's absolute on `druxt.filesUrl` or `druxt.baseUrl`.
 - A static build has no server to proxy the files, so the URL is absolute there too. With `druxt.static.files`, a public file keeps a URL on the site.
 - A text field's processed HTML gets the same treatment for each `src` and `href` under the files path, such as an inline image.
 
