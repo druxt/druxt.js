@@ -470,6 +470,24 @@ describe('the router module, without the site\'s own pages', () => {
   }, 120_000)
 })
 
+describe('the router module, with its wildcard off', () => {
+  // 1.x read `router.pages` only when it added its wildcard route.
+  it('keeps the site\'s pages with `pages` off too, as 1.x did', async () => {
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/prebundle/router'),
+      ready: true,
+      overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', router: { wildcard: false, pages: false } } } as Record<string, unknown>,
+    })
+    try {
+      const pages: NuxtPage[] = [{ name: 'about', path: '/about', file: join(nuxt.options.srcDir, 'pages', 'about.vue') }]
+      await nuxt.callHook('pages:extend', pages)
+      expect(pages.map((page) => page.name)).toEqual(['about'])
+    } finally {
+      await nuxt.close()
+    }
+  }, 120_000)
+})
+
 describe('the router module\'s pages default', () => {
   // Each app sets no `router.pages` of its own, and has the wildcard route on.
   const load = (app: string, config: Record<string, unknown> = {}) => loadNuxt({
