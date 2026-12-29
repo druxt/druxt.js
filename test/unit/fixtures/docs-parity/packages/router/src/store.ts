@@ -1,6 +1,12 @@
 // A Pinia store: its state, getters and actions.
 import { defineStore } from 'pinia'
 
+/** The hooks that the component spreads. */
+export const sharedContract = {
+  /** The wrapper candidates. */
+  componentOptions: () => [['Default']],
+}
+
 /** The routes store. */
 export const useDruxtRouterStore = defineStore('druxtRouter', {
   /** The routes, by path. */

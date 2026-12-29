@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { declaresExpose, renderSection, tagSlots, templateSlots } from '../../scripts/docs/components.mjs'
+import { componentFiles, declaresExpose, renderSection, tagSlots, templateSlots } from '../../scripts/docs/components.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'druxt-components-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -11,6 +11,14 @@ const write = (name: string, source: string) => {
   writeFileSync(file, source)
   return file
 }
+
+describe('componentFiles', () => {
+  it('lists the components in nested directories, by their path', () => {
+    mkdirSync(join(dir, 'components/blocks'), { recursive: true })
+    for (const name of ['DruxtBlock.ts', 'DruxtBlock.test.ts', 'types.d.ts', 'blocks/DruxtBlockMenu.vue', 'blocks/README.md']) write(`components/${name}`, '')
+    expect(componentFiles(join(dir, 'components'))).toEqual(['DruxtBlock.ts', 'blocks/DruxtBlockMenu.vue'])
+  })
+})
 
 describe('templateSlots', () => {
   it('reads a default slot, a named slot and a bound object', () => {

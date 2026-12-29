@@ -23,8 +23,8 @@ describe('private references', () => {
 
   it('appear in no tracked file that ships or documents the packages', () => {
     const files = shipped()
-    // Positive control: the scan reads the packages, the tests, the changesets, the examples and the scripts.
-    expect(files).toEqual(expect.arrayContaining(['packages/entity/README.md', 'test/nuxt/entity.test.ts', '.changeset/entity-on-nuxt-4.md', 'README.md', 'examples/README.md', 'scripts/release/check.mjs']))
+    // Positive control: the scan reads the packages, the tests, the changesets' directory by its config, which a release keeps, the examples and the scripts.
+    expect(files).toEqual(expect.arrayContaining(['packages/entity/README.md', 'test/nuxt/entity.test.ts', '.changeset/config.json', 'README.md', 'examples/README.md', 'scripts/release/check.mjs']))
     const found = files.flatMap((file) => {
       let text: string
       try {

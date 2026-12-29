@@ -21,6 +21,9 @@ export function apiPages(text) {
   return pages
 }
 
+/** The cells of a table's row. A pipe with a backslash before it is a cell's own. */
+const cells = (row) => row.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim())
+
 /**
  * The entries of one page: every `<a name>` anchor jsdoc2md writes, with what
  * follows it up to the next anchor.
@@ -44,15 +47,16 @@ export function pageEntries(page) {
       .join(' ').trim()
     // Rows of parameter tables only: jsdoc2md also writes Properties tables.
     const params = []
-    for (const table of chunk.matchAll(/^\| Param \|.*\n\| ---.*\n((?:\|.*\n?)*)/gm)) {
-      params.push(...table[1].matchAll(/^\| ([^|]+)\|[^|]*\|\s*([^|]*?)\s*\|$/gm))
+    for (const [, head, body] of chunk.matchAll(/^(\| Param \|.*)\n\| ---.*\n((?:\|.*\n?)*)/gm)) {
+      const column = cells(head).indexOf('Description')
+      params.push(...body.trimEnd().split('\n').map((row) => cells(row)[column] || ''))
     }
     entries.push({
       package: pkg,
       id: normalise(anchor[1]),
       description: description.length > 0,
       params: params.length,
-      describedParams: params.filter((p) => p[2].length > 0).length,
+      describedParams: params.filter(Boolean).length,
       examples: (chunk.match(/^\*\*Example\*\*/gm) || []).length,
     })
   }

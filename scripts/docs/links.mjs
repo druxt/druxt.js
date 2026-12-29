@@ -1,5 +1,6 @@
 // Roots the relative links TypeDoc writes at the routes druxtjs.org serves, as 1.x docgen rooted every link.
 import { posix } from 'node:path'
+import { mapProse } from './markdown.mjs'
 
 // A target may hold one level of balanced parentheses, `(a(b))`, and no deeper.
 const link = /\]\(<?((?:[^()\s>]|\([^()\s]*\))+)>?((?:\s+"[^"]*")?)\)/g
@@ -23,12 +24,9 @@ export function routeOf(path) {
  */
 export function routeLinks(contents, page) {
   const dir = posix.dirname(`/${page}`)
-  return contents
-    .split(/(^(?:```|~~~)[^\n]*\n[\s\S]*?\n(?:```|~~~)[ \t]*$|`[^`\n]*`)/gm)
-    .map((part, i) => i % 2 ? part : part.replace(link, (match, target, title) => {
+  return mapProse(contents, (part) => part.replace(link, (match, target, title) => {
       if (/^(?:[a-z][a-z0-9+.-]*:|[#/])/i.test(target)) return match
       const [path, hash] = target.split('#')
       return `](${routeOf(posix.resolve(dir, path))}${hash === undefined ? '' : `#${hash}`}${title})`
-    }))
-    .join('')
+  }))
 }

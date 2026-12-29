@@ -7,7 +7,7 @@ yarn build:docs
 node scripts/docs/build.mjs --out docs/nuxt/content --ref v2.0.0 --packages client,core
 ```
 
-- `--out`: the content directory. Its `api/` directory is emptied first.
+- `--out`: the content directory. Its `api/` and `modules/` directories are deleted first, with everything in them, also when `--packages` names only some packages. Keep no page of your own in either.
 - `--ref`: the git ref that source links point at, `HEAD` by default.
 - `--packages`: the packages to render, every workspace package with a `src/` by default.
 
@@ -15,9 +15,9 @@ node scripts/docs/build.mjs --out docs/nuxt/content --ref v2.0.0 --packages clie
 
 ## What runs
 
-- `build.mjs` empties `api/` and renders each package. It runs `yarn prepare:types` first when `test/types/.nuxt` is missing.
+- `build.mjs` deletes `api/` and `modules/`, and renders each package. It runs `yarn prepare:types` first when `test/types/.nuxt` is missing.
 - `typedoc.mjs` renders one package with TypeDoc and typedoc-plugin-markdown. The client renders against its own tsconfig. A Nuxt package renders twice into one directory: `src/runtime` against `tsconfig.runtime.json`, and the build-time files in `src/` against `tsconfig.node.json`.
-- `components.mjs` runs after TypeDoc. It reads every component in `src/runtime/components` with vue-component-meta, appends a `## Component` section (props, events, slots, and exposed values when the component calls `expose`) to its page, writes the page of each `.vue` component, and writes `components/README.md`. The checker does not see the slots of an options-API component, so a `.vue` file's slots come from its template and a `.ts` component documents its own with `@slot <name> { props } - description` tags in the docblock above `export default`.
+- `components.mjs` runs after TypeDoc. It reads every component in `src/runtime/components`, and in the directories below it, with vue-component-meta, appends a `## Component` section (props, events, slots, and exposed values when the component calls `expose`) to its page, writes the page of each `.vue` component, and writes `components/README.md`. The checker does not see the slots of an options-API component, so a `.vue` file's slots come from its template and a `.ts` component documents its own with `@slot <name> { props } - description` tags in the docblock above `export default`.
 - `frontmatter.mjs` titles each page and writes its frontmatter.
 - `deprecations.mjs` writes `modules/<pkg>/.deprecations.json` for every package, and `modules/<pkg>/deprecations.md` for a package that has any. It reads a package's `src/deprecations.ts`, and the compat package's `src/removed.ts`, from the source. The JSON has the shape Druxt 0.x writes too, so the site renders both lines alike. Its name starts with a dot, so the site does not make a page of it.
 

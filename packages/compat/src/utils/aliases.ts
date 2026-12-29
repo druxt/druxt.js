@@ -9,6 +9,43 @@ export const LEGACY_PACKAGES = ['druxt', 'druxt-blocks', 'druxt-breadcrumb', 'dr
  */
 export const LEGACY_COMPONENTS = ['Druxt', 'DruxtDebug', 'DruxtModule', 'DruxtWrapper', 'DruxtEntity', 'DruxtEntityForm', 'DruxtEntityFormButtons', 'DruxtField', 'DruxtRouterEntity', 'DruxtBlock', 'DruxtBlockRegion', 'DruxtBreadcrumb', 'DruxtMenu', 'DruxtRouter', 'DruxtSite', 'DruxtView', 'DruxtMenuItem', 'DruxtBlockSystemMenuBlock', 'DruxtBlockBlockContent', 'DruxtBlockPageTitleBlock', 'DruxtBlockSystemMainBlock'] as const
 
+/** The 2.x package of each component, and its path below the package's `runtime/components/`. */
+const COMPONENT_FILES: Readonly<Record<Exclude<(typeof LEGACY_COMPONENTS)[number], 'DruxtModule'>, readonly [name: string, file?: string]>> = {
+  Druxt: ['core'],
+  DruxtDebug: ['core'],
+  DruxtWrapper: ['core'],
+  DruxtEntity: ['entity'],
+  DruxtEntityForm: ['entity'],
+  DruxtEntityFormButtons: ['entity'],
+  DruxtField: ['entity'],
+  DruxtRouterEntity: ['entity'],
+  DruxtBlock: ['blocks'],
+  DruxtBlockRegion: ['blocks'],
+  DruxtBlockSystemMenuBlock: ['blocks', 'blocks/DruxtBlockSystemMenuBlock'],
+  DruxtBlockBlockContent: ['blocks', 'blocks/DruxtBlockBlockContent'],
+  DruxtBlockPageTitleBlock: ['blocks', 'blocks/DruxtBlockPageTitleBlock'],
+  DruxtBlockSystemMainBlock: ['blocks', 'blocks/DruxtBlockSystemMainBlock'],
+  DruxtBreadcrumb: ['breadcrumb'],
+  DruxtMenu: ['menu'],
+  DruxtMenuItem: ['menu'],
+  DruxtRouter: ['router'],
+  DruxtSite: ['site'],
+  DruxtView: ['views'],
+}
+
+/**
+ * Gets the 2.x file of a component that a 1.x site imports by a deep path.
+ *
+ * @param name - The component's name.
+ * @returns The package whose runtime has it, and its path beside that runtime's index. It is undefined for
+ * `DruxtModule`, which compat has itself, and for any other name.
+ */
+export const componentFile = (name: string): { runtime: string, file: string } | undefined => {
+  if (!Object.hasOwn(COMPONENT_FILES, name)) return undefined
+  const [owner, file = name] = COMPONENT_FILES[name as keyof typeof COMPONENT_FILES]
+  return { runtime: `@druxt/${owner}/runtime`, file: `components/${file}` }
+}
+
 /**
  * Gets what a 1.x import specifier resolves to.
  *
@@ -16,7 +53,7 @@ export const LEGACY_COMPONENTS = ['Druxt', 'DruxtDebug', 'DruxtModule', 'DruxtWr
  * `druxt-router/dist/components`, which no other 1.x package had.
  *
  * @param specifier - The import specifier.
- * @returns A path below compat's `runtime/aliases/`, or undefined when compat does not answer the specifier.
+ * @returns A path below compat's `runtime/aliases/`, or `components/` and the name of a component, or undefined when compat does not answer the specifier.
  */
 export const legacyAlias = (specifier: string): string | undefined => {
   if (specifier === 'vuex') return 'vuex'

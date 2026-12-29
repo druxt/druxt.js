@@ -6,40 +6,73 @@ import { warnRemoved } from './warn'
 /** Nuxt 2's `$fetchState`. */
 export interface LegacyFetchState { pending: boolean, error: unknown, timestamp: number }
 
-/** A component's `fetch()`: its payload key, its `$fetchState`, and the function that runs it. */
-interface Fetching { key: string, state: LegacyFetchState, run: () => Promise<void> }
+/** A component's `fetch()`: its `$fetchState`, and the function that runs it. */
+interface Fetching { state: LegacyFetchState, run: () => Promise<void> }
 
 const fetching = new WeakMap<ComponentInternalInstance, Fetching>()
 
 /**
  * Gets a component's `$fetchState`.
  *
- * A component that defines `fetch()` gets its own state. Any other component gets a state whose `pending` follows a
- * mixin's loading.
+ * A component that defines `fetch()` gets its own state. Any other component gets the state of a mixin's loading.
  *
  * In 1.x the schema mixin and the router entity mixin defined `fetch()` themselves. So a component on one of them
  * read `$fetchState.pending` without a `fetch()` of its own.
  *
  * @param instance - The component's instance.
- * @param pending - Tells whether the mixin is loading.
+ * @param loading - Gives the state of the mixin's loading. It need only have `pending`.
  * @returns The fetch state.
  */
-export const legacyFetchState = (instance: ComponentInternalInstance, pending: () => boolean): LegacyFetchState => fetching.get(instance)?.state || { pending: pending(), error: null, timestamp: 0 }
+export const legacyFetchState = (instance: ComponentInternalInstance, loading: () => Partial<LegacyFetchState> & { pending: boolean }): LegacyFetchState => fetching.get(instance)?.state || { error: null, timestamp: 0, ...loading() }
 
 /**
- * How many components with a `fetch()` each app has created.
+ * Runs a component's own `fetch()`, as Nuxt 2's `$fetch()` did.
  *
- * The count keys each component by its place in creation order, as Nuxt 2 keyed them.
+ * @param instance - The component's instance.
+ * @returns A promise that resolves when it ends, or undefined for a component without a `fetch()`.
  */
-const counters = new WeakMap<object, number>()
+export const legacyFetch = (instance: ComponentInternalInstance): Promise<void> | undefined => fetching.get(instance)?.run()
+
+/**
+ * How many components with a `fetch()` each app has created, in all and for each `fetchKey`.
+ *
+ * A count keys a component by its place in creation order, as Nuxt 2 keyed them.
+ */
+const counters = new WeakMap<object, Map<string | undefined, number>>()
+
+/** Counts one more component of a name, or of every name, and gives how many came before it. */
+const countOf = (app: object, name?: string): number => {
+  let counts = counters.get(app)
+  if (!counts) counters.set(app, counts = new Map())
+  const count = counts.get(name) || 0
+  counts.set(name, count + 1)
+  return count
+}
 
 /** The prefix of a `fetch()` entry's key in the payload. */
 const PAYLOAD = 'druxt:compat:fetch:'
+
+/** The options of a component that Nuxt 2's `fetch()` reads. Nuxt 2 called each with the component as `this`. */
+interface FetchOptions {
+  fetch?: (this: Host) => unknown
+  fetchOnServer?: boolean | ((this: Host) => unknown)
+  fetchKey?: string | ((this: Host, getCounter: (name?: string) => number) => unknown)
+  name?: string
+}
 
 type Host = Record<string, unknown> & { $: ComponentInternalInstance, $options: Record<string, unknown>, $data: Record<string, unknown> }
 
 /** Copies the component's own data, without its reactivity, as Nuxt 2 serialized it after `fetch()`. */
 const snapshot = (vm: Host): Record<string, unknown> => ({ ...toRaw(vm.$data) })
+
+/** What Nuxt 2 sent for a `fetch()` that failed, in place of the component's data. */
+interface FailedFetch { _error?: { message: string, statusCode: number } }
+
+/** Makes the error to send from what a `fetch()` threw, as Nuxt 2 did. */
+const failedFetch = (thrown: unknown): FailedFetch => {
+  const { message, statusCode, status } = (typeof thrown === 'string' ? { message: thrown } : thrown || {}) as { message?: string, statusCode?: number, status?: number }
+  return { _error: { message: message || String(thrown), statusCode: statusCode || status || 500 } }
+}
 
 /** Writes the payload's data back into the component's data. A key the component does not declare is skipped. */
 const restore = (vm: Host, data: Record<string, unknown>): void => {
@@ -99,10 +132,12 @@ const inheritSsrRender = (component: Renderable): void => {
  * `fetch()`:
  *
  * - It runs on the server before the render, and its data is sent in the payload, as Nuxt 2's was.
- * - The client restores that data at hydration, and runs `fetch()` only on a later navigation.
- * - `fetchOnServer: false` runs it on the client only.
- * - `fetchKey` names the payload entry. Without it, the component's place in creation order does.
- * - `this.$fetch()` runs it again.
+ * - The client restores that data at hydration, and runs `fetch()` only on a later navigation. For a `fetch()` that
+ *   failed, it restores the error.
+ * - `fetchOnServer` runs it on the client only, when it is `false` or a function that returns `false`.
+ * - `fetchKey` names the payload entry, and components with one name are counted. Without it, the component's place in
+ *   creation order names the entry.
+ * - `this.$fetch()` runs it again. A call while it runs gives the same promise.
  * - `this.$fetchState` holds `pending`, `error` and `timestamp`.
  *
  * `head()` becomes `useHead()`, with each item's `hid` as its `key`.
@@ -117,30 +152,21 @@ export const legacyOptionsMixin: ComponentOptionsMixin = {
   },
   methods: {
     $fetch(this: Host): Promise<void> {
-      return fetching.get(this.$)?.run() ?? Promise.resolve()
+      return legacyFetch(this.$) ?? Promise.resolve()
     },
   },
   beforeCreate() {
     const instance = getCurrentInstance()!
     if (import.meta.server) inheritSsrRender(instance.type as Renderable)
     const vm = instance.proxy as unknown as Host
-    const options = vm.$options as { fetch?: (this: Host) => unknown, fetchOnServer?: boolean | (() => boolean), fetchKey?: string | ((base: string) => string), head?: unknown, name?: string }
+    const options = vm.$options as FetchOptions
     if (typeof options.fetch !== 'function') return
 
     const name = options.name || (instance.type as { __name?: string }).__name || 'a component'
     warnRemoved('fetchOption', name)
 
-    // The payload key is the `fetchKey` option. Without one, it is the route and the component's place in creation
-    // order. A `fetchKey` function is given that default.
-    const nuxtApp = useNuxtApp()
-    const route = useRoute()
-    const count = counters.get(nuxtApp) || 0
-    counters.set(nuxtApp, count + 1)
-    const base = `${route.fullPath}:${count}`
-    const key = PAYLOAD + (typeof options.fetchKey === 'function' ? options.fetchKey(base) : options.fetchKey || base)
-
     const state = reactive<LegacyFetchState>({ pending: true, error: null, timestamp: Date.now() })
-    const run = async (): Promise<void> => {
+    const load = async (): Promise<void> => {
       state.pending = true
       state.error = null
       try {
@@ -152,19 +178,14 @@ export const legacyOptionsMixin: ComponentOptionsMixin = {
         state.timestamp = Date.now()
       }
     }
-    fetching.set(instance, { key, state, run })
-
-    // On the server, `fetch()` runs before the render, and the component's data goes into the payload.
-    const onServer = typeof options.fetchOnServer === 'function' ? options.fetchOnServer() : options.fetchOnServer !== false
-    if (import.meta.server && onServer) {
-      onServerPrefetch(async () => {
-        await run()
-        nuxtApp.payload.data[key] = snapshot(vm)
-      })
-    }
+    let running: Promise<void> | undefined
+    const run = (): Promise<void> => running ??= load().finally(() => {
+      running = undefined
+    })
+    fetching.set(instance, { state, run })
   },
   created(this: Host) {
-    const options = this.$options as { head?: unknown, fetchOnServer?: boolean | (() => boolean), name?: string }
+    const options = this.$options as FetchOptions & { head?: unknown }
     if (options.head !== undefined) {
       const name = options.name || (this.$.type as { __name?: string }).__name || 'a component'
       warnRemoved('headOption', name)
@@ -173,14 +194,34 @@ export const legacyOptionsMixin: ComponentOptionsMixin = {
     }
 
     const entry = fetching.get(this.$)
-    if (!entry || import.meta.server) return
+    if (!entry) return
+
+    // Both options are read here, once the component's props and data are there, as Nuxt 2 read them.
+    //
+    // The payload key is the `fetchKey` option. A name that components share is counted, and a function is given the
+    // counter. Without one, the key is the route and the component's place in creation order.
+    const nuxtApp = useNuxtApp()
+    const { fetchKey, fetchOnServer } = options
+    const place = countOf(nuxtApp)
+    const counter = (name = options.name || ''): number => countOf(nuxtApp, name)
+    const named = typeof fetchKey === 'function' ? fetchKey.call(this, counter) : fetchKey && `${fetchKey}:${counter(fetchKey)}`
+    const key = `${PAYLOAD}${named || `${useRoute().fullPath}:${place}`}`
+    const onServer = (typeof fetchOnServer === 'function' ? fetchOnServer.call(this) : fetchOnServer) !== false
+
+    // On the server, `fetch()` runs before the render, and the component's data goes into the payload.
+    if (import.meta.server) {
+      if (onServer) onServerPrefetch(async () => {
+        await entry.run()
+        nuxtApp.payload.data[key] = entry.state.error ? failedFetch(entry.state.error) : snapshot(this)
+      })
+      return
+    }
 
     // At hydration the data comes from the payload. Otherwise `fetch()` runs in the browser.
-    const nuxtApp = useNuxtApp()
-    const onServer = typeof options.fetchOnServer === 'function' ? options.fetchOnServer() : options.fetchOnServer !== false
-    const carried = nuxtApp.payload.data[entry.key] as Record<string, unknown> | undefined
+    const carried = nuxtApp.payload.data[key] as (Record<string, unknown> & FailedFetch) | undefined
     if (nuxtApp.isHydrating && onServer && carried) {
-      restore(this, carried)
+      if (carried._error) entry.state.error = carried._error
+      else restore(this, carried)
       entry.state.pending = false
       return
     }

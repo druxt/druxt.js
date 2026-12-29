@@ -1,4 +1,32 @@
-// The text of a Markdown table cell, for the pages the docs scripts write.
+// The text of a Markdown table cell, for the pages the docs scripts write, and the code in a page.
+
+// A fence ends at a line with the character it starts with, at least as many times. A shorter one is a line in it.
+const FENCE = '^(?:(`{3,})[^`\\n]*\\n(?:[\\s\\S]*?\\n)??\\1`*|(~{3,})(?!~)[^\\n]*\\n(?:[\\s\\S]*?\\n)??\\2~*)[ \\t]*$'
+
+/**
+ * Removes a page's fenced code.
+ *
+ * @param {string} text - The page's Markdown.
+ * @returns {string} The Markdown without it. Code spans stay.
+ */
+export const withoutFences = (text) => text.replace(new RegExp(FENCE, 'gm'), '')
+
+/**
+ * Rewrites a page's Markdown outside its fenced code and code spans.
+ *
+ * @param {string} text - The page's Markdown.
+ * @param {(prose: string) => string} rewrite - Gives the text to have in place of each part that is not code.
+ * @returns {string} The Markdown, with its code as it was.
+ */
+export const mapProse = (text, rewrite) => {
+  const parts = []
+  let at = 0
+  for (const code of text.matchAll(new RegExp(`${FENCE}|\`[^\`\\n]*\``, 'gm'))) {
+    parts.push(rewrite(text.slice(at, code.index)), code[0])
+    at = code.index + code[0].length
+  }
+  return [...parts, rewrite(text.slice(at))].join('')
+}
 
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim()
 

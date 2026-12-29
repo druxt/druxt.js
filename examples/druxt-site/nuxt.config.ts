@@ -1,5 +1,6 @@
 // The 1.x druxt-site example on Nuxt 4, through @druxt/compat: its theme under components/druxt and its example
-// pages are the 1.x files, untouched. What changed is this file, package.json and the Nuxt 2 route file names.
+// pages are the 1.x files. What changed is this file, package.json, the Nuxt 2 route file names and the menu editing
+// page, which takes the menu's items through `v-model`.
 const baseUrl = process.env.DRUXT_BASE_URL || 'http://127.0.0.1:8888'
 
 export default defineNuxtConfig({
@@ -26,13 +27,17 @@ export default defineNuxtConfig({
   },
   druxt: {
     baseUrl,
+    // The consumer of the example backend, and the scope it grants. Drupal returns a visitor who signs in to
+    // http://localhost:3004/callback, so sign in with the example on that port.
+    auth: { clientId: 'druxt', scope: 'druxt_examples' },
     entity: {
       components: { fields: false },
       query: {
         schema: true,
       },
     },
-    menu: {},
+    // The menu editing page reads each link's entity, which a link from a linkset does not have.
+    menu: { source: 'jsonapi_menu_items' },
     proxy: {
       api: true,
     },

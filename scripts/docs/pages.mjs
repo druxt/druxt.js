@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, join, posix, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import GithubSlugger from 'github-slugger'
-import { cell } from './markdown.mjs'
+import { cell, mapProse, withoutFences } from './markdown.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -96,10 +96,7 @@ _Note: The contents of this file were automatically generated from the [\`packag
 
   // Links to repository files would be dead on the site, so they point at the files on GitHub.
   // Code spans and fences stay as written.
-  const contributing = readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8')
-    .split(/(^(?:```|~~~)[^\n]*\n[\s\S]*?\n(?:```|~~~)[ \t]*$|`[^`\n]*`)/gm)
-    .map((part, i) => i % 2 ? part : part.replace(/\]\((?![a-z][a-z0-9+.-]*:|[#/])([^)\s]+)\)/gi, (_, target) => `](https://github.com/druxt/druxt.js/blob/${ref}/${target.replace(/^\.\//, '')})`))
-    .join('')
+  const contributing = mapProse(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8'), (part) => part.replace(/\]\((?![a-z][a-z0-9+.-]*:|[#/])([^)\s]+)\)/gi, (_, target) => `](https://github.com/druxt/druxt.js/blob/${ref}/${target.replace(/^\.\//, '')})`))
   written.push(write(out, 'how-to/contributing.md', contributing))
   return written
 }
@@ -111,13 +108,14 @@ const markdownFiles = (dir) => readdirSync(dir).flatMap((name) => {
 
 // The tutorials, guides and other modules' pages belong to the site, so an absolute target is checked only below what this tree writes.
 const ownsTarget = (target, pages) => /^\/(?:api|components)(?:[/#]|$)/.test(target) || target === '/how-to/contributing' ||
-  [...pages.keys()].some((rel) => rel.startsWith('modules/') && target === `/${rel.replace(/\/README\.md$/, '')}`)
+  [...pages.keys()].some((rel) => /^modules\/[^/]+\/README\.md$/.test(rel) && `${target}/`.startsWith(`/${rel.replace(/README\.md$/, '')}`))
 
-const withoutCode = (text) => text.replace(/^(```|~~~)[^\n]*\n[\s\S]*?\n\1[ \t]*$/gm, '').replace(/`[^`\n]*`/g, '')
+const withoutCode = (text) => withoutFences(text).replace(/`[^`\n]*`/g, '')
 
 const slugs = (text) => {
   const slugger = new GithubSlugger()
-  return new Set([...withoutCode(text).matchAll(/^#{1,6}[ \t]+(.+?)[ \t#]*$/gm)].map((m) => slugger.slug(m[1])))
+  // A heading's anchor has the text of the code in it.
+  return new Set([...withoutFences(text).matchAll(/^#{1,6}[ \t]+(.+?)[ \t#]*$/gm)].map((m) => slugger.slug(m[1])))
 }
 
 /**

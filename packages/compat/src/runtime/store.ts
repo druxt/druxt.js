@@ -26,6 +26,15 @@ const viewsDocument = (results: ViewResults): Record<string, unknown> => ({
   ...(results.links ? { links: results.links } : {}),
 })
 
+/** Reads a query string as a query. A parameter that it repeats has each of its values, in a list. */
+const queryOf = (search: string): Record<string, string | string[]> => {
+  const params = new URLSearchParams(search)
+  return Object.fromEntries([...new Set(params.keys())].map((name) => {
+    const values = params.getAll(name)
+    return [name, values.length > 1 ? values : values[0]!]
+  }))
+}
+
 /**
  * The 1.x calls that moved on 2.x.
  *
@@ -38,7 +47,7 @@ export const MOVED_STORE_CALLS: Readonly<Record<string, MovedStoreCall>> = {
     to: ['druxtViews', 'getResults'],
     payload: (context) => {
       const { query } = (context || {}) as { query?: unknown }
-      return typeof query === 'string' ? { ...(context as object), query: Object.fromEntries(new URLSearchParams(query)) } : context
+      return typeof query === 'string' ? { ...(context as object), query: queryOf(query) } : context
     },
     result: (results) => (results ? viewsDocument(results as ViewResults) : false),
   },
@@ -101,8 +110,8 @@ const ignoredHash = (type: string, payload: unknown): DruxtRemovedName | undefin
 export interface MovedStoreState {
   /** The 2.x store's namespace. */
   from: string
-  /** Makes the 1.x state from the 2.x one. */
-  state: (state: unknown) => unknown
+  /** Makes the 1.x state over the 2.x one. It reads the 2.x state each time it is read, as a site can keep it. */
+  state: (read: () => unknown) => unknown
 }
 
 /**
@@ -114,9 +123,9 @@ export interface MovedStoreState {
 export const MOVED_STORE_STATE: Readonly<Record<string, MovedStoreState>> = {
   'druxt/views': {
     from: 'druxtViews',
-    state: (state) => {
+    state: (read) => ({ get results() {
       const results: Record<string, Record<string, Record<string, Record<string, unknown>>>> = {}
-      for (const [key, value] of Object.entries((state as { results?: Record<string, ViewResults> } | undefined)?.results || {})) {
+      for (const [key, value] of Object.entries((read() as { results?: Record<string, ViewResults> } | undefined)?.results || {})) {
         // The key is `<view>:<display>:<prefix>:<hash>`. Its prefix is percent-encoded, and empty for none.
         const [view, display, prefix, hash] = key.split(':') as [string, string, string, string]
         const language = prefix ? decodeURIComponent(prefix) : 'undefined'
@@ -127,8 +136,8 @@ export const MOVED_STORE_STATE: Readonly<Record<string, MovedStoreState>> = {
         const queries = ownValue(languages, language) || (languages[language] = {})
         queries[hash] = viewsDocument(value)
       }
-      return { results }
-    },
+      return results
+    } }),
   },
 }
 
@@ -213,11 +222,12 @@ export const createLegacyStore = (pinia?: Pinia): LegacyStore => {
     const moved = ownValue(MOVED_STORE_STATE, namespace)
     return moved && Object.hasOwn(stores, moved.from) ? moved : undefined
   }
+  const movedStates: Record<string, unknown> = {}
   const state = new Proxy({} as Record<string, unknown>, {
     get: (_target, namespace) => {
       if (typeof namespace !== 'string') return undefined
       const moved = movedState(namespace)
-      return moved ? moved.state(stateOf(moved.from)) : stateOf(namespace)
+      return moved ? movedStates[namespace] ??= moved.state(() => stateOf(moved.from)) : stateOf(namespace)
     },
     has: (_target, namespace) => typeof namespace === 'string' && (Object.hasOwn(stores, namespace) || !!movedState(namespace)),
     ownKeys: () => [...Object.keys(stores), ...Object.keys(MOVED_STORE_STATE).filter((namespace) => !!movedState(namespace))],

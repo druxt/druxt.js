@@ -1,6 +1,12 @@
 // A composable: its own name, with its parameter tags.
 import { computed } from 'vue'
 
+/** Named as the contract in store.ts is. */
+export const sharedContract = {
+  /** Nothing the component has. */
+  unrelated: () => [],
+}
+
 /**
  * One entity of a route.
  *

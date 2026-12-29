@@ -54,6 +54,25 @@ describe('checkLinks', () => {
     expect(checkLinks(out)).toEqual(['api/packages/core/CHANGELOG.md: ./gone', 'api/packages/core/CHANGELOG.md: #nope'])
   })
 
+  it('reports a dead child route of a module it wrote, and leaves the routes of other modules', () => {
+    const out = tree({
+      'modules/router/README.md': '# Router\n\n[d](/modules/router/deprecations) [o](/modules/druxt/deprecations) [s](/modules/router-extra)\n',
+      'modules/menu/README.md': '# Menu\n\n[d](/modules/menu/deprecations)\n',
+      'modules/menu/deprecations.md': '# Deprecations\n',
+    })
+    expect(checkLinks(out)).toEqual(['modules/router/README.md: /modules/router/deprecations'])
+  })
+
+  it('resolves the anchor of a heading with code in it', () => {
+    const out = tree({ 'api/a.md': '# Alpha\n\n### `fields`\n\n### The `mode` prop\n\n[f](#fields) [m](#the-mode-prop) [n](#the--prop)\n' })
+    expect(checkLinks(out)).toEqual(['api/a.md: #the--prop'])
+  })
+
+  it('ignores links in a fence that shows a shorter fence', () => {
+    const out = tree({ 'api/a.md': '# Alpha\n\n````md\n```js\nx\n```\n\n[f](./nope)\n````\n\n~~~\n```\n[g](./nope)\n~~~~\n\n[h](./dead)\n' })
+    expect(checkLinks(out)).toEqual(['api/a.md: ./dead'])
+  })
+
   it('reads a target with balanced parentheses and ignores links in code', () => {
     const out = tree({
       'api/a.md': '# Alpha\n\n[p](./b_(x)) `[c](./nope)`\n\n```md\n[f](./nope)\n```\n',
@@ -76,6 +95,11 @@ describe('routeLinks', () => {
   it('leaves code, external, anchor and absolute links alone', () => {
     const text = '`[c](a.md)` [e](https://x.test/a.md) [h](#x) [a](/api/x.md)\n\n```md\n[f](b.md)\n```\n'
     expect(routeLinks(text, 'api/packages/core/index.md')).toBe(text)
+  })
+
+  it('leaves a fence that shows a shorter fence alone, and roots the link after it', () => {
+    const fence = '````md\n```js\nx\n```\n\n[literal](types.md)\n````\n'
+    expect(routeLinks(`${fence}\n[t](types.md)\n`, 'api/packages/core/index.md')).toBe(`${fence}\n[t](/api/packages/core/types)\n`)
   })
 
   it('makes a dead absolute route a dead link', () => {

@@ -98,6 +98,26 @@ describe('@druxt/schema', () => {
     expect(seen).toStrictEqual({ empty: undefined, none: undefined })
   })
 
+  it('error is what the last load failed with, until a load succeeds', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const imported = vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockRejectedValueOnce(new Error('offline'))
+    let refresh: () => Promise<void> = async () => {}
+    const wrapper = await mountSuspended(defineComponent({
+      setup() {
+        const loaded = useDruxtSchema({ resourceType: 'node--failed' })
+        refresh = loaded.refresh
+        return () => h('p', `${loaded.error.value?.message ?? 'none'}:${loaded.schema.value?.id ?? 'none'}`)
+      },
+    }))
+    await settle(() => expect(wrapper.text()).toBe('offline:none'))
+    imported.mockResolvedValue({ id: 'node--failed--default--view' } as never)
+    await refresh()
+    await settle(() => expect(wrapper.text()).toBe('none:node--failed--default--view'))
+    imported.mockRejectedValueOnce(new Error('offline again'))
+    await expect(refresh()).rejects.toThrow('offline again')
+    await settle(() => expect(wrapper.text()).toBe('offline again:node--failed--default--view'))
+  })
+
   it('refresh() loads the schema again, and keeps the one on the page until it arrives', async () => {
     const fields = (id: string) => ({ ...schema, fields: [{ id }] }) as never
     const spy = vi.spyOn(useNuxtApp().$druxtSchema, 'import').mockResolvedValue(fields('title'))

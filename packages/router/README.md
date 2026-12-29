@@ -309,7 +309,7 @@ On a Druxt page, read the language from the route. `useRoute().meta.langcode` is
 
 ## Deprecations
 
-The retired `DruxtRouter` client pass-through methods and `druxtRouter` store resource members are listed, with their replacements, on the [deprecations page](https://druxtjs.org/modules/router/deprecations).
+The [deprecations page of `@druxt/compat`](https://druxtjs.org/modules/compat/deprecations) lists what 2.x changed or removed from the 1.x router. Each entry has its replacement.
 
 ## API
 

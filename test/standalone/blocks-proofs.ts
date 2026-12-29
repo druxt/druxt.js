@@ -34,14 +34,21 @@ export const placed = async (html: string, prefix: string): Promise<Placed[]> =>
   // Each block's data is keyed by its uuid, the third of its inputs.
   const blocks = new Map(Object.entries(data).filter(([key]) => key.startsWith('druxt:DruxtBlock:'))
     .map(([key, value]) => [(JSON.parse(/:(\[.*\]):/.exec(key)![1]!) as unknown[])[2] as string, value.is]))
-  // The block elements, outermost only, in page order: a region renders its blocks in its order, regions in the app's.
-  const elements = [...page(html).querySelectorAll('.druxt-block')].filter((element) => !element.parentElement?.closest('.druxt-block'))
+  // Each region's block elements, outermost only, in the region's order. The app names each region on the element around
+  // it, so a block the app renders outside any region is never taken for a region's.
+  const document = page(html)
+  const elements = new Map<string, Element[]>()
+  const elementsOf = (region: string): Element[] => {
+    if (!elements.has(region)) elements.set(region, ([...document.querySelectorAll(`[data-region="${region}"] .druxt-block`)] as unknown as Element[]).filter((element) => !element.parentElement?.closest('.druxt-block')))
+    return elements.get(region)!
+  }
   return regions.flatMap(([, region]) => region.state!.blocks!).map((id) => {
     const placement = byId.get(id)!
     const { plugin, region } = placement.attributes
     // A block that renders nothing has no element: the next element is another plugin's.
     const own = `druxt-block--${plugin.split(':')[0]!.replaceAll('_', '-')}`
-    const element = elements[0]?.classList.contains(own) ? elements.shift() : undefined
+    const left = elementsOf(region)
+    const element = left[0]?.classList.contains(own) ? left.shift() : undefined
     const text = element?.textContent?.replace(/\s+/g, ' ').trim()
     return {
       id,

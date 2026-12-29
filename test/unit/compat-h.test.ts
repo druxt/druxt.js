@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { defineComponent, isVNode } from 'vue'
 import type { VNode } from 'vue'
 import { createLegacyH, legacyCreateElement as h } from '../../packages/compat/src/runtime/h'
+import { registeredAlias } from '../../packages/compat/src/runtime/component'
 
 const node = (value: unknown): VNode => {
   expect(isVNode(value)).toBe(true)
@@ -51,6 +52,13 @@ describe('the 1.x createElement over Vue 3', () => {
     const vnode = node(h(defineComponent({ name: 'DruxtEntity' }), { props: { value: 'v' }, on: { input: a, click: a }, nativeOn: { click: b }, staticClass: 's', class: { c: true } }))
     expect(vnode.props).toMatchObject({ modelValue: 'v', 'onUpdate:modelValue': a, class: 's c' })
     expect(vnode.props!.onClick).toEqual([b, a])
+  })
+
+  it('treats a component imported by its 1.x path as a Druxt tag', () => {
+    const input = () => {}
+    const vnode = node(h(registeredAlias('DruxtEntity', {}), { props: { value: 'v' }, on: { input } }))
+    expect(vnode.props).toMatchObject({ modelValue: 'v', 'onUpdate:modelValue': input })
+    expect(vnode.props).not.toHaveProperty('value')
   })
 
   it('resolves names through the resolver it is created with', () => {

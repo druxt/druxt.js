@@ -101,7 +101,7 @@ describe('the API reference', () => {
     const wrapper = page('api/packages/core/runtime/components/DruxtWrapper.md')
     // Declared with SlotsType, for its render function: the checker's type text.
     expect(wrapper).toContain('### Slots')
-    expect(wrapper).toMatch(/\| `default` \| \[Record<string, unknown>\] \|/)
+    expect(wrapper).toMatch(/\| `default` \| Record<string, unknown> \|/)
     expect(wrapper).not.toContain('### Exposed')
     expect(wrapper).toMatch(/^---\ntitle: DruxtWrapper\n---\n\nThe default wrapper of the Druxt Wrapper theming system/)
     // The framework's own props (`ref`, `key`) are not the component's.

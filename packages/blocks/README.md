@@ -208,7 +208,7 @@ defineProps(druxtBlockProps)
 </template>
 ```
 
-A site's `DruxtBlockDefault` no longer catches core's plugins, because each resolves its bundled default first. Theme a core plugin with a wrapper named for it.
+A site's `DruxtBlockDefault` no longer catches the plugins that have a [bundled default](#the-bundled-defaults), because each resolves that first. Theme such a plugin with a wrapper named for it. Any other plugin, such as core's `search_form_block`, still gets `DruxtBlockDefault`.
 
 ## Composables
 
@@ -225,7 +225,7 @@ A wrapper declares its props, and passes them to its composable. Nuxt auto-impor
 - `labelVisible` is true when the placement's `label_display` is `visible`.
 - Without props, the values come from the `DruxtBlock` or the `DruxtBlockRegion` that renders the wrapper.
 
-`@druxt/blocks/runtime` also exports `useDruxtBlockContext()`, for a component inside a block, and `useDruxtPlacements()`, for the page's placements. `@druxt/blocks/visibility` exports `isVisible()`, `pagePath()` and `pluginParts()`, which don't use Vue or Nuxt.
+`@druxt/blocks/runtime` also exports `useDruxtBlockContext()`, for a component inside a block, and `useDruxtPlacements()`, for the page's placements. Its `useDruxtBlockVisibility()` checks a placement against the current page, as a region does. `@druxt/blocks/visibility` exports `isVisible()`, `pagePath()` and `pluginParts()`, which don't use Vue or Nuxt.
 
 ## Placements
 

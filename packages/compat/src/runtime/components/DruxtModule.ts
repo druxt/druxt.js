@@ -65,14 +65,14 @@ interface Held {
   isCreated: Ref<boolean>
 
   /**
-   * The module's `data()` after `fetchData`.
+   * The module's `data()` after `fetchData`, with the model when `fetchData` set it.
    *
    * It is carried in the payload, so a hydrating page restores it without a fetch.
    */
   legacy: ShallowRef<Record<string, unknown> | undefined>
 
-  /** Whether the pipeline ran in this instance. It is false when the payload was restored into the instance. */
-  ranHere: boolean
+  /** The model that this instance's `fetchData` set last, and the one it replaced. */
+  fetchedModel?: { value: unknown, before: unknown }
 
   /** An error that `this.error()` recorded. The hook it was recorded in throws it. */
   errored?: unknown
@@ -104,7 +104,10 @@ interface Held {
 
 const held = new WeakMap<ComponentInternalInstance, Held>()
 
-/** The base component's own data keys. They are left out of the payload, because each instance builds its own. */
+/**
+ * The base component's own data keys. They are left out of the payload, because each instance builds its own. A model
+ * that `fetchData` set is added to it.
+ */
 const OWN_DATA = new Set(['model', 'fetchState', 'component'])
 
 /** The 1.x `this.component`: the wrapper that resolved, its candidates and settings, and what it is given. */
@@ -189,6 +192,44 @@ const legacyComponent = (vm: Proxy, resolved: Resolved): LegacyComponent => ({
 /** Copies the module's `data()` for the payload: the module's own keys, without their reactivity. */
 const snapshot = (vm: Proxy): Record<string, unknown> =>
   Object.fromEntries(Object.entries(toRaw(vm.$data) as Record<string, unknown>).filter(([key]) => !OWN_DATA.has(key)))
+
+/** The value or the modelValue that the parent gives. */
+const givenModel = (vm: Proxy): unknown => {
+  const { value, modelValue } = vm.$props as { value?: unknown, modelValue?: unknown }
+  return value !== undefined ? value : modelValue
+}
+
+/** Passes the module's model to core's, which the wrapper reads. No `input` is emitted for the parent's own value. */
+const passModel = (vm: Proxy, entry: Held, quiet = vm.model === (vm.$props as { value?: unknown }).value): void => {
+  if (entry.ctx.model.value === vm.model) return
+  entry.quiet = quiet
+  try {
+    entry.ctx.model.value = vm.model
+  } finally {
+    entry.quiet = false
+  }
+}
+
+/**
+ * Writes what a payload carried into the instance's `data()`, as Nuxt 2 restored a `fetch()`.
+ *
+ * The payload is the server's, another instance's, or this instance's own once an overtaken fetch has set its data.
+ * It is written at once, because a watcher does not run again on the server.
+ */
+const restoreData = (vm: Proxy, entry: Held): void => {
+  const carried = entry.legacy.value
+  if (!carried) return
+  const data = vm.$data as Record<string, unknown>
+  for (const [key, value] of Object.entries(carried)) {
+    if (key in data) data[key] = value
+  }
+  // The payload has no model, so the one that an overtaken fetch set goes back to what it replaced.
+  if (!('model' in carried) && entry.fetchedModel && entry.fetchedModel.value === vm.model) vm.model = entry.fetchedModel.before
+  passModel(vm, entry)
+  if (entry.resolved.value) vm.component = legacyComponent(vm, entry.resolved.value)
+  vm.fetchState.pending = false
+  vm.fetchState.error = null
+}
 
 /**
  * The 1.x `DruxtModule`, on the 2.x contract.
@@ -277,23 +318,17 @@ export default defineComponent({
   },
 
   watch: {
-    // A new `value` from the parent becomes the model.
-    value(value: unknown) {
+    // A new `value` from the parent becomes the model, and one the parent clears clears it.
+    value() {
       const vm = this as unknown as Proxy
-      if (value !== undefined && value !== vm.model) vm.model = value
+      vm.model = givenModel(vm)
     },
     // A change to the module's own model is passed to core's model. From there it reaches the wrapper and the
     // parent, as 1.x's `input` did. A value the parent set itself is not sent back to it.
-    model(value: unknown) {
+    model() {
       const vm = this as unknown as Proxy
       const entry = held.get(vm.$)
-      if (!entry?.ctx || entry.ctx.model.value === value) return
-      entry.quiet = value === (vm.$props as { value?: unknown }).value
-      try {
-        entry.ctx.model.value = value
-      } finally {
-        entry.quiet = false
-      }
+      if (entry?.ctx) passModel(vm, entry)
     },
   },
 
@@ -325,11 +360,12 @@ export default defineComponent({
       (instance.type as { components?: Record<string, Component> }).components?.[name] || instance.appContext.components[name]
     const contract: DruxtModuleContract = {
       async fetchConfig() {
-        entry().ranHere = true
         entry().run = { is: 'DruxtWrapper', options: [] }
         await entry().ready
         vm.fetchState.pending = true
         vm.fetchState.error = null
+        // An error recorded outside a hook is not this fetch's.
+        entry().errored = undefined
         // What this fetch is for, for a module with `druxt.stored`.
         entry().fetchKey = storedOf(vm)?.key
         entry().staleAnswer = false
@@ -350,12 +386,16 @@ export default defineComponent({
         return (settings ? settings.call(options(vm), vm, wrapperSettings) : wrapperSettings) as never
       },
       async fetchData(_ctx, settings) {
+        const before = vm.model
         try {
           await outcome(() => options(vm).fetchData?.call(vm, settings as Record<string, unknown>))
         } finally {
           vm.fetchState.pending = false
         }
-        legacy.value = snapshot(vm)
+        // The model is sent too when the hook set it, on this fetch or on one before it.
+        if (vm.model !== before && vm.model !== givenModel(vm)) entry().fetchedModel = { value: vm.model, before }
+        const model = entry().fetchedModel
+        legacy.value = { ...snapshot(vm), ...(model && model.value === vm.model ? { model: toRaw(vm.model) } : {}) }
         // What 1.x kept in `this.component` once a fetch had ended.
         const { is, options: candidates } = entry().run
         const wrapper = await readWrapperData(registered(is))
@@ -367,6 +407,10 @@ export default defineComponent({
         // A flush is read from the store itself, as 1.x read it from the store's `flush*` mutations. A cache clear
         // during a module's first fetch changes nothing `stored` says: the store held nothing before it or after.
         const now = import.meta.client ? storedOf(vm) : undefined
+        // The render that follows reads both. A watcher sets them later in the browser, and not at all on the server,
+        // where no parent hears an `input`.
+        passModel(vm, entry(), import.meta.server || undefined)
+        vm.component = legacyComponent(vm, resolved.value)
         const flushed = entry().flushed || flushGeneration(entry().ctx.store) !== entry().generation
         if (now && (flushed || entry().staleAnswer || now.key !== entry().fetchKey)) {
           queueMicrotask(() => {
@@ -378,7 +422,8 @@ export default defineComponent({
         if (!entry().isCreated.value) return {}
         return { ...(options(vm).propsData?.call(vm, vm) || {}) }
       },
-      slots: () => legacySlots(vm, entry().h),
+      // The development tools ask for a hydrating module's slots before `data()` has run, too.
+      slots: () => (entry().isCreated.value ? legacySlots(vm, entry().h) : {}),
       template: options(vm).template as DruxtModuleContract['template'],
       // The 1.x `value` is one of the module's own inputs, as the language is. A change to it runs the pipeline
       // again.
@@ -386,7 +431,11 @@ export default defineComponent({
       state: { legacy, resolved },
       // A payload with no legacy data was built by something other than this module. It is not restored, so the
       // module fetches again.
-      restore: () => legacy.value !== undefined,
+      restore: () => {
+        // A payload can be there before `data()` has run. `created()` then writes it.
+        if (entry().isCreated.value) restoreData(vm, entry())
+        return legacy.value !== undefined
+      },
     }
 
     let created = () => {}
@@ -395,12 +444,10 @@ export default defineComponent({
     })
 
     // A name in `slots(h)` resolves as 1.x resolved it: against the module's own components, then the app's.
-    const h = createLegacyH((name) => {
-      const local = (instance.type as { components?: Record<string, Component> }).components?.[name]
-      return local || instance.appContext.components[name] || name
-    })
+    // The module's own have those of the module it extends.
+    const h = createLegacyH((name) => (vm.$options.components?.[name] as Component | undefined) || instance.appContext.components[name] || name)
 
-    held.set(instance, { render: () => null as never, route: useRoute(), page: useDruxtPageLangcode(), ctx: undefined as never, h, ready, created, isCreated: ref(false), legacy, ranHere: false, staleAnswer: false, flushed: false, generation: 0, quiet: false, run: { is: 'DruxtWrapper', options: [] }, resolved, registered })
+    held.set(instance, { render: () => null as never, route: useRoute(), page: useDruxtPageLangcode(), ctx: undefined as never, h, ready, created, isCreated: ref(false), legacy, staleAnswer: false, flushed: false, generation: 0, quiet: false, run: { is: 'DruxtWrapper', options: [] }, resolved, registered })
     entry().render = useDruxtModule(instance.props as DruxtModuleProps, contract)
 
     // `useDruxtModule()` provided the context for this instance's children, so the instance's own `inject()` cannot
@@ -431,7 +478,7 @@ export default defineComponent({
     // Core's model comes back as `this.model`. A wrapper that emits `update:modelValue` sets it, and so does the
     // parent.
     watch(() => ctx.model.value, (value) => {
-      if (value !== undefined && value !== vm.model) vm.model = value
+      if (value !== vm.model) vm.model = value
     })
 
     // A resolved wrapper means the fetch has settled, whether it came from a fetch or from the payload.
@@ -460,15 +507,8 @@ export default defineComponent({
       })
     }
 
-    // The data the payload carried, from the server's fetch, is written into this instance's `data()`, as Nuxt 2
-    // restored a `fetch()`. It is skipped when the pipeline ran in this instance.
-    watch(entry.legacy, (data) => {
-      if (!data || entry.ranHere) return
-      for (const [key, value] of Object.entries(data)) {
-        if (key in (vm.$data as Record<string, unknown>)) (vm.$data as Record<string, unknown>)[key] = value
-      }
-      vm.fetchState.pending = false
-    }, { immediate: true })
+    // The data the payload carried before `data()` had run. The pipeline has not run here yet: it waits for this.
+    restoreData(vm, entry)
   },
 
   methods: {

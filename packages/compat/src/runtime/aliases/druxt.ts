@@ -9,9 +9,13 @@ export { default as DruxtModule } from '../components/DruxtModule'
  *
  * Its helpers for component options are in `useDruxtModule()`.
  */
-// eslint-disable-next-line @typescript-eslint/no-extraneous-class -- the 1.x name stays constructible, to fail where it is constructed.
 export class DruxtClass {
   constructor() {
+    this.gone()
+  }
+
+  /** Fails where the site constructs the class. */
+  private gone(): never {
     throw new Error('[druxt/compat] DruxtClass is gone in 2.x: a module is written on useDruxtModule(), or on compat\'s DruxtModule.')
   }
 }

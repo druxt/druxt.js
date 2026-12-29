@@ -53,7 +53,7 @@ function doc(node) {
  */
 function arity(node) {
   let fn = node
-  if (ts.isPropertyAssignment(node)) fn = node.initializer
+  if (ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node)) fn = node.initializer
   if (ts.isVariableStatement(node)) fn = node.declarationList.declarations[0]?.initializer
   if (!fn || !('parameters' in fn) || !Array.isArray(fn.parameters)) return 0
   return fn.parameters.reduce((n, p) => n + 1 + (ts.isObjectBindingPattern(p.name) ? p.name.elements.length : 0), 0)
@@ -69,6 +69,9 @@ function unwrap(expression) {
   return e
 }
 
+/** The members an object has: of those with one name, the last, which replaces the others. */
+const effective = (list) => [...new Map(list.map((member) => [member.name, member])).values()]
+
 /**
  * The members of an object literal, with each `...spread` of an identifier
  * replaced by the members of the object it names.
@@ -79,14 +82,14 @@ function unwrap(expression) {
  * @returns {{ name: string, node: ts.Node }[]} The members, by name.
  */
 function members(object, resolve, depth = 0) {
-  return object.properties.flatMap((property) => {
+  return effective(object.properties.flatMap((property) => {
     if (ts.isSpreadAssignment(property)) {
       const target = depth < 5 && ts.isIdentifier(property.expression) ? resolve(property.expression.text) : undefined
       return target ? members(target, resolve, depth + 1) : []
     }
     const name = memberName(property)
     return name ? [{ name, node: property }] : []
-  })
+  }))
 }
 
 /**
@@ -129,14 +132,14 @@ function contractMembers(expression, scope, depth = 0) {
   const e = unwrap(expression)
   if (!e || depth > 9) return []
   if (ts.isObjectLiteralExpression(e)) {
-    return e.properties.flatMap((property) => {
+    return effective(e.properties.flatMap((property) => {
       if (ts.isSpreadAssignment(property)) return contractMembers(property.expression, scope, depth + 1)
       const name = memberName(property)
       if (!name) return []
       // `{ componentOptions }`: the JSDoc is on the declaration it is short for.
       const declaration = ts.isShorthandPropertyAssignment(property) && scope.declared.get(name)
       return [{ name, node: declaration ? declaration.parent.parent : property }]
-    })
+    }))
   }
   if (ts.isIdentifier(e)) {
     const given = scope.given.get(e.text)
@@ -431,8 +434,21 @@ function packageDeclaration(root, pkg, name, kind) {
 }
 
 /**
+ * The file a relative import names.
+ *
+ * @param {string} from - The importing file.
+ * @param {string} specifier - The import, such as `./props`.
+ * @returns {string | undefined} The file, or nothing when there is none.
+ */
+function importedFile(from, specifier) {
+  const target = path.resolve(path.dirname(from), specifier)
+  return [target, target.replace(/\.m?js$/, '.ts'), `${target}.ts`, `${target}.vue`, path.join(target, 'index.ts')]
+    .find((file) => /\.(?:ts|vue)$/.test(file) && existsSync(file))
+}
+
+/**
  * Resolves an identifier in a file to the object literal it names, or to the function: declared in the file,
- * imported from `@druxt/<package>`, or else in its own package.
+ * imported from the file or the `@druxt/<package>` it names, or else in its own package.
  *
  * @param {ts.SourceFile} source - The file.
  * @param {string} pkg - Its package.
@@ -448,8 +464,12 @@ function resolver(source, pkg, root) {
       if (!bindings || !ts.isNamedImports(bindings)) continue
       const element = bindings.elements.find((e) => e.name.text === name)
       if (!element) continue
-      const from = statement.moduleSpecifier.text.match(/^@druxt\/([\w-]+)/)
-      return packageDeclaration(root, from ? from[1] : pkg, (element.propertyName || element.name).text, kind)
+      const imported = (element.propertyName || element.name).text
+      const specifier = statement.moduleSpecifier.text
+      const from = specifier.match(/^@druxt\/([\w-]+)/)
+      const file = specifier.startsWith('.') && importedFile(source.fileName, specifier)
+      // A file that only passes the name on, such as an index, does not declare it.
+      return (file && declaredIn(parse(file).source, pkg, root, imported, kind)) || packageDeclaration(root, from ? from[1] : pkg, imported, kind)
     }
     return packageDeclaration(root, pkg, name, kind)
   }

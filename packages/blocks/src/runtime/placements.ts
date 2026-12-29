@@ -131,13 +131,15 @@ export const useDruxtPlacements = (): DruxtPlacements => {
    * Reads once for each key. Callers share a read in flight, and what it returns is held under the key.
    *
    * A read that a cache clear overtook is not held. It was made before the clear, as for the last visitor, and the
-   * read after the clear may have landed first.
+   * read after the clear may have landed first. When nothing has read since the clear, the read is made again.
    */
   const share = <T>(key: string, read: () => Promise<T>, held: (value: T) => DruxtBlockPlacement[]): Promise<T> => {
     const pending = inFlight()
     if (!pending.has(key)) {
       const request = read().then((value) => {
-        if (reads.get(nuxtApp)?.pending === pending) state.value = { ...state.value, [key]: held(value) }
+        if (reads.get(nuxtApp)?.pending !== pending) return value
+        if (inFlight() !== pending) return share(key, read, held)
+        state.value = { ...state.value, [key]: held(value) }
         return value
       }).finally(() => {
         if (pending.get(key) === request) pending.delete(key)
@@ -146,6 +148,10 @@ export const useDruxtPlacements = (): DruxtPlacements => {
     }
     return pending.get(key) as Promise<T>
   }
+
+  // The placements of a hydrated page count for the caches the page starts with. A clear before the first read then
+  // empties them too.
+  inFlight()
 
   return {
     state,

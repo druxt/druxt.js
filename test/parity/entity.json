@@ -1052,7 +1052,7 @@
       "to": [
         {
           "file": "test/nuxt/entity-form.test.ts",
-          "test": "restores the entity as it was loaded, clears the errors, reads \"Reset\" and emits reset"
+          "test": "restores the entity as it was loaded while the store holds a copy without fields"
         }
       ]
     },

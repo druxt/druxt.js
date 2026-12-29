@@ -2,6 +2,7 @@
 import { defineComponent } from 'vue'
 import { druxtModuleProps, useDruxtModule } from '@druxt/core/runtime'
 import type { DruxtModuleContract } from '@druxt/core/runtime'
+import { sharedContract } from './store'
 
 /** Renders the route for a path. */
 export default defineComponent({
@@ -15,6 +16,7 @@ export default defineComponent({
 
   setup(props) {
     const contract: DruxtModuleContract = {
+      ...sharedContract,
       /** Fetches the route. */
       async fetchConfig() {},
 

@@ -113,14 +113,24 @@ export function compare({ baseline, baselineText, packages = [], inventory, root
   // Several 1.x entries can map to one 2.x entry, such as a DruxtModule
   // method every 1.x component page repeated: it is counted once, against the
   // best documented of them, and owned by the package that now defines it.
+  //
+  // The best documented has the highest score, and another can still have more examples or parameters than it. So
+  // each count is compared with the most that any of them had.
   const claimed = new Set()
   const matched = new Set()
-  const sorted = [...before].sort((x, y) => score(y) - score(x))
-  const rows = sorted.map((b) => {
+  const sorted = [...before].sort((x, y) => score(y) - score(x)).map((b) => ({ b, found: notPorted.has(b.package) ? [] : find(b) }))
+  const most = new Map()
+  for (const { b, found: [a] } of sorted) {
+    if (!a) continue
+    const key = `${a.package}:${a.id}`
+    const had = most.get(key) || { description: false, describedParams: 0, examples: 0 }
+    most.set(key, { description: had.description || b.description, describedParams: Math.max(had.describedParams, b.describedParams), examples: Math.max(had.examples, b.examples) })
+  }
+  const rows = sorted.map(({ b, found }) => {
     if (notPorted.has(b.package)) {
       return { package: b.package, duplicate: false, id: b.id, status: 'notPorted', lostDescription: false, lostParams: 0, lostExamples: 0, before: b }
     }
-    const [a, ...also] = find(b)
+    const [a, ...also] = found
     for (const x of [a, ...also]) if (x) matched.add(`${x.package}:${x.id}`)
     const owner = `${b.package}:${b.id}`
     // `*.druxt.template` matches that member on every owner, and `Druxt.*` every member of one owner.
@@ -133,16 +143,17 @@ export function compare({ baseline, baselineText, packages = [], inventory, root
     const key = a && `${a.package}:${a.id}`
     const duplicate = !!key && claimed.has(key)
     if (key) claimed.add(key)
+    const had = most.get(key)
     return {
       package: a ? a.package : b.package,
       duplicate,
       id: b.id,
       status,
       decision,
-      lostDescription: !duplicate && !!a && b.description && !a.description,
+      lostDescription: !duplicate && !!a && had.description && !a.description,
       // Only parameters 2.x still has: Vue 3's `this` replaced 1.x's vm argument, for one.
-      lostParams: !duplicate && a ? Math.max(0, Math.min(b.describedParams, Math.max(a.arity, a.params)) - a.describedParams) : 0,
-      lostExamples: !duplicate && a ? Math.max(0, b.examples - a.examples) : 0,
+      lostParams: !duplicate && a ? Math.max(0, Math.min(had.describedParams, Math.max(a.arity, a.params)) - a.describedParams) : 0,
+      lostExamples: !duplicate && a ? Math.max(0, had.examples - a.examples) : 0,
       before: b,
       after: a,
     }

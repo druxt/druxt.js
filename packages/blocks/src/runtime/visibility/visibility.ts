@@ -10,6 +10,27 @@ import { ownValue, trimEndSlashes } from '@druxt/core/routes'
 const selected = (value: unknown): string[] => (value && typeof value === 'object' ? Object.entries(value as Record<string, unknown>).filter(([, v]) => !!v).map(([key]) => key) : [])
 
 /**
+ * Tells whether a path matches one page pattern, as 1.x did.
+ *
+ * Only `*` is a wildcard. The literal parts between are looked for in order, each once, so a pattern with several
+ * wildcards takes no longer than one read of the path for each part.
+ */
+const matchPage = (pattern: string, path: string): boolean => {
+  const [first = '', ...rest] = pattern.split('*')
+  const last = rest.pop()
+  if (last === undefined) return path === pattern
+  if (!path.startsWith(first)) return false
+
+  let offset = first.length
+  for (const part of rest) {
+    const at = path.indexOf(part, offset)
+    if (at === -1) return false
+    offset = at + part.length
+  }
+  return path.slice(offset).endsWith(last)
+}
+
+/**
  * Tells whether a path matches Drupal's page patterns, as Drupal's path matcher does.
  *
  * - There is one pattern on each line.
@@ -20,11 +41,8 @@ const selected = (value: unknown): string[] => (value && typeof value === 'objec
  */
 const matchPages = (pages: string, path: string, front: boolean): boolean => {
   const patterns = pages.toLowerCase().split(/\r?\n|\r/).map((line) => line.trim()).filter(Boolean)
-  return patterns.some((pattern) => {
-    if (pattern === '<front>') return front
-    const expression = pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
-    return new RegExp(`^${expression}$`).test(path.toLowerCase())
-  })
+  const lowered = path.toLowerCase()
+  return patterns.some((pattern) => (pattern === '<front>' ? front : matchPage(pattern, lowered)))
 }
 
 /**
@@ -57,7 +75,8 @@ const CHECKS: Record<string, Check> = {
   },
   language: (condition, { lang }) => {
     const langcodes = selected(condition.langcodes)
-    return !langcodes.length || (!!lang && langcodes.includes(lang))
+    if (!langcodes.length) return true
+    return lang ? langcodes.includes(lang) : undefined
   },
   node_type: bundleCheck('node'),
 }
@@ -84,7 +103,7 @@ const checkFor = (key: string, condition: DruxtBlockCondition): Check | undefine
  *
  * - `request_path`: its page patterns, one on each line, with `*` and `<front>`. They are matched against the path
  *   without its language prefix, then against the system path of the route's entity, such as `/node/1`.
- * - `language`: the page's langcode.
+ * - `language`: the page's langcode. A page whose language is not known hides a block limited by language.
  * - `entity_bundle:<type>` and the legacy `node_type`: the type and bundle of the route's entity. A page without an
  *   entity of that type hides the block, because Drupal denies a block whose context is missing.
  *
@@ -95,7 +114,7 @@ const checkFor = (key: string, condition: DruxtBlockCondition): Check | undefine
  *
  * The function is pure. It uses no Vue or Nuxt.
  *
- * @param block - The placement.
+ * @param block - The placement. Only its `visibility` is read.
  * @param context - The page.
  * @param unknown - What happens to a block with a condition the frontend cannot check. It is the
  * `druxt.blocks.visibility.unknown` setting.
@@ -105,7 +124,7 @@ const checkFor = (key: string, condition: DruxtBlockCondition): Check | undefine
  * isVisible(block, { path: '/recipes/borscht', systemPath: '/node/1', front: false, lang: 'en' }, 'hide')
  * // { visible: false, unchecked: ['user_role'] }
  */
-export const isVisible = (block: DruxtBlockPlacement, context: DruxtBlockVisibilityContext, unknown: DruxtBlockUnknownVisibility): DruxtBlockVisibility => {
+export const isVisible = (block: { attributes: Pick<DruxtBlockPlacement['attributes'], 'visibility'> }, context: DruxtBlockVisibilityContext, unknown: DruxtBlockUnknownVisibility): DruxtBlockVisibility => {
   const visibility = block.attributes.visibility
   const conditions = visibility && typeof visibility === 'object' && !Array.isArray(visibility) ? Object.entries(visibility) : []
   const unchecked: string[] = []

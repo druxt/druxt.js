@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { pageEntries } from '../../scripts/docs-parity/baseline.mjs'
 import { compare, strictFailures } from '../../scripts/docs-parity/compare.mjs'
 import { sourceEntries } from '../../scripts/docs-parity/source.mjs'
 
@@ -66,6 +67,21 @@ describe('sourceEntries', () => {
     expect(entry('client', 'DruxtClient.getResource')).toMatchObject({ description: true, arity: 4, params: 4, describedParams: 4 })
     expect(entry('client', 'DruxtClient.baseUrl')).toMatchObject({ description: true })
   })
+
+  it('reads the parameters of a class field that is a function', () => {
+    expect(entry('client', 'DruxtClient.getIndex')).toMatchObject({ description: true, arity: 1, params: 0 })
+  })
+
+  it('reads the last definition of a prop or a hook that a component spreads and then defines again', () => {
+    for (const id of ['DruxtInline.props.modelValue', 'DruxtInline.druxt.slots']) {
+      expect(entries.filter((e) => e.package === 'core' && e.id === id), id).toEqual([expect.objectContaining({ description: false })])
+    }
+  })
+
+  it('reads a relative import from the file it names, where another file declares the same name', () => {
+    expect(entry('router', 'DruxtRouter.druxt.componentOptions')).toMatchObject({ description: true })
+    expect(entry('router', 'DruxtRouter.druxt.unrelated')).toBeUndefined()
+  })
 })
 
 // A tiny 1.x API reference, in the shape druxt-docgen wrote into llms-full.txt.
@@ -77,7 +93,40 @@ const page = (pkg: string, anchors: string[]) => [
 const baselineText = ['# Docs', '', '# API', '', page('router', ['module_DruxtRouter.props.mode']), page('entity', ['module_DruxtEntity.props.mode'])].join('\n')
 const doc = { description: true, arity: 0, params: 0, describedParams: 0, examples: 0 }
 
+describe('pageEntries', () => {
+  const params = (table: string[]) => pageEntries({
+    url: 'https://druxtjs.org/api/packages/router/router',
+    body: ['<a name="DruxtRouter+getRoute"></a>', '', '### .getRoute(path)', 'Described.', '', ...table, ''].join('\n'),
+  })
+
+  it('reads a described parameter from a table with a Default column', () => {
+    expect(params(['| Param | Type | Default | Description |', '| --- | --- | --- | --- |', '| path | <code>string</code> | <code>&quot;/&quot;</code> | The route path. |', '| [other] | <code>string</code> | <code>x</code> |  |']))
+      .toEqual([expect.objectContaining({ params: 2, describedParams: 1 })])
+  })
+
+  it('reads a described parameter whose type has a pipe in it', () => {
+    expect(params(['| Param | Type | Description |', '| --- | --- | --- |', '| context | <code>object</code> \\| <code>string</code> | The context. |']))
+      .toEqual([expect.objectContaining({ params: 1, describedParams: 1 })])
+  })
+})
+
 describe('compare', () => {
+  it('counts what a merged entry lost by the best documented of its 1.x entries in each respect, once', () => {
+    const row = (name: string, text: string) => `| ${name} | <code>string</code> | ${text} |`
+    const entryOf = (name: string, params: number, examples: number) => [
+      `<a name="module_${name}"></a>`, `### ${name}`, 'Described.', '',
+      ...(params ? ['| Param | Type | Description |', '| --- | --- | --- |', ...Array.from({ length: params }, (_, i) => row(`p${i}`, 'A value.')), ''] : []),
+      ...Array.from({ length: examples }, () => '**Example**  \n'),
+    ]
+    const text = ['# API', '', 'Source: https://druxtjs.org/api/packages/router/index', '', ...entryOf('One', 3, 0), ...entryOf('Two', 0, 1), ...entryOf('Three', 0, 1)].join('\n')
+    const report = compare({
+      baselineText: text,
+      inventory: [{ package: 'router', id: 'target', ...doc, arity: 3 }],
+      decisions: { renamed: { 'router:One': 'target', 'router:Two': 'target', 'router:Three': 'target' } },
+    })
+    expect(report.totals).toMatchObject({ kept: 1, merged: 2, lost: 0, lostParams: 3, lostExamples: 1 })
+  })
+
   it('reports a package not yet ported apart, and --strict ignores it', () => {
     const report = compare({
       baselineText,

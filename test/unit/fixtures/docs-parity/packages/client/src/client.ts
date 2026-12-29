@@ -1,4 +1,4 @@
-// A class: its methods and accessors.
+// A class: its methods, accessors and fields.
 
 /** The JSON:API client. */
 export class DruxtClient {
@@ -6,6 +6,9 @@ export class DruxtClient {
   get baseUrl(): string {
     return '/'
   }
+
+  /** Gets the index. */
+  getIndex = (prefix?: string): string => `${prefix}/jsonapi`
 
   /**
    * Gets a resource.

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h, ref, toRaw } from 'vue'
+import { createSSRApp, defineComponent, h, nextTick, ref, toRaw } from 'vue'
 import type { Component } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import DruxtModule from '../../packages/compat/src/runtime/components/DruxtModule'
 import { useNuxtApp } from '#imports'
 import { useDruxtStore } from '@druxt/core/store'
@@ -128,6 +129,106 @@ describe('the 1.x DruxtModule on the 2.x contract', () => {
     const key = payloadKeys().find((k) => data[k]?.state?.legacy)
     expect(key).toBeDefined()
     expect(data[key!]!.state!.legacy).toEqual({ items: ['one', 'two'], fetched: 1 })
+  })
+
+  // Only fetchData sets the model here, as 1.x's DruxtView did. Nuxt 2 sent the whole of data(), the model with it.
+  const setsModel = {
+    ...fetching,
+    async fetchData(this: { model: unknown, items: string[] }) {
+      this.items = ['one']
+      this.model = 'fetched'
+    },
+    slots(this: { model: unknown, component: { is: string, options: string[], settings: Record<string, unknown> } }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+      const { is, options, settings } = this.component
+      return { default: () => h('p', { class: 'state' }, JSON.stringify([this.model, is, options, settings])) }
+    },
+    settings: () => ({ given: true }),
+  }
+
+  it('sends a model that fetchData set in the payload, and restores it for the module and its wrapper', async () => {
+    const models: unknown[] = []
+    const module = (key: string) => legacyModule({ ...setsModel, componentOptions: () => [[key]] }, {
+      [`DruxtLegacy${key}`]: defineComponent({ props: { modelValue: { type: String, default: undefined } }, setup: (props) => () => {
+        models.push(props.modelValue)
+        return h('p', { class: 'model' }, props.modelValue)
+      } }),
+    })
+    const first = await mountSuspended(module('Sent'))
+    await settle(() => expect(first.find('.model').text()).toBe('fetched'))
+    const nuxtApp = useNuxtApp()
+    const key = payloadKeys().find((k) => (nuxtApp.payload.data[k] as { is?: string } | undefined)?.is === 'DruxtLegacySent')!
+    const payload = structuredClone(toRaw(nuxtApp.payload.data[key]))
+    first.unmount()
+    await nextTick()
+    models.length = 0
+    nuxtApp.payload.data[key] = payload
+    nuxtApp.isHydrating = true
+    try {
+      const hydrated = await mountSuspended(module('Sent'))
+      expect([...new Set(models)]).toEqual(['fetched'])
+      expect((hydrated.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { model: unknown }).model).toBe('fetched')
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+  })
+
+  // Nothing unmounts a server's app, so its name keeps its entry apart from the other tests'.
+  it('has this.component and the model for the markup the server renders after its fetch', async () => {
+    const Page = legacyModule(setsModel, {}, { name: 'DruxtServed', async serverPrefetch(this: { $fetch: () => Promise<void> }) { await this.$fetch() } })
+    const nuxtApp = useNuxtApp()
+    const app = createSSRApp(Page)
+    Object.assign(app._context.provides, nuxtApp.vueApp._context.provides)
+    Object.assign(app._context.components, nuxtApp.vueApp._context.components)
+    app.config.globalProperties = nuxtApp.vueApp.config.globalProperties
+    ;(app as unknown as { $nuxt: unknown }).$nuxt = nuxtApp
+    const html = (await renderToString(app)).replaceAll('&quot;', '"')
+    expect(html).toContain('["fetched","DruxtWrapper",["DruxtServedList","DruxtServedDefault"],{"given":true}]')
+  })
+
+  it('puts its data back after an overtaken fetch sets it last', async () => {
+    let release = () => {}
+    const first = new Promise<void>((resolve) => { release = resolve })
+    const wrapper = await mountSuspended(legacyModule({
+      ...fetching,
+      async fetchData(this: { lang: string, items: string[], model: unknown }) {
+        const { lang } = this
+        if (lang === 'en') await first
+        this.items = [lang]
+        this.model = lang
+      },
+    }, { DruxtLegacyDefault: defineComponent({ props: { items: Array }, setup: (p) => () => h('p', { class: 'items' }, (p.items as string[]).join(',')) }) }), { props: { langcode: 'en' } })
+    await wrapper.setProps({ langcode: 'es' })
+    await settle(() => expect(wrapper.find('.items').text()).toBe('es'))
+    release()
+    await settle()
+    expect(wrapper.find('.items').text()).toBe('es')
+    expect((wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { model: unknown }).model).toBe('es')
+  })
+
+  it('clears this.model when the parent sets its value, or its modelValue, to undefined', async () => {
+    const state = { ...fetching, slots(this: { model: unknown }, h: (tag: unknown, data?: unknown, children?: unknown) => unknown) {
+      return { default: () => h('p', { class: 'state' }, String(this.model)) }
+    } }
+    for (const prop of ['value', 'modelValue']) {
+      const model = ref<string | undefined>('given')
+      const Module = legacyModule(state)
+      const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(Module, { [prop]: model.value }) }))
+      await settle(() => expect(wrapper.find('.state').text()).toBe('given'))
+      model.value = undefined
+      await settle(() => expect(wrapper.find('.state').text(), prop).toBe('undefined'))
+    }
+  })
+
+  it('fetches again after this.error() outside a hook', async () => {
+    const wrapper = await mountSuspended(legacyModule(fetching))
+    await settle()
+    const vm = wrapper.findComponent({ name: 'DruxtLegacy' }).vm as unknown as { error: (error: unknown) => void, $fetch: () => Promise<void>, fetched: number, fetchState: { error: unknown } }
+    vm.error(new Error('outside'))
+    expect(vm.fetchState.error).toEqual(new Error('outside'))
+    await vm.$fetch()
+    await settle()
+    expect(vm.fetchState.error).toBeNull()
+    expect(vm.fetched).toBe(2)
   })
 
   // 0.26.0 gave a 1.x module two things for a store it reads from: `druxt.stored` and `this.isFetchCurrent()`.
@@ -452,5 +553,18 @@ describe('the 1.x DruxtModule on the 2.x contract', () => {
     }))
     await settle(() => expect(wrapper.find('em.own').exists()).toBe(true))
     expect(wrapper.find('em.own').text()).toBe('mine')
+  })
+
+  it('resolves a name in slots(h) against the components of the module it extends', async () => {
+    const base = defineComponent({
+      name: 'LegacyBase',
+      extends: DruxtModule,
+      components: { LegacyInner: defineComponent({ setup: () => () => h('em', { class: 'inner' }, 'inherited') }) },
+    } as never)
+    const wrapper = await mountSuspended(legacyModule({
+      ...fetching,
+      slots: (h: (tag: unknown) => unknown) => ({ default: () => h('LegacyInner') }),
+    }, {}, { extends: base }))
+    await settle(() => expect(wrapper.find('em.inner').exists()).toBe(true))
   })
 })

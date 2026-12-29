@@ -1,6 +1,6 @@
 // Documents the Vue components: a `## Component` section from vue-component-meta, and the components index.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from '@vue/compiler-sfc'
 import { createChecker } from 'vue-component-meta'
@@ -23,6 +23,17 @@ reference pages carry the full props, slots and examples.
 const table = (head, rows) => rows.length
   ? [`| ${head.join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`, ...rows.map((row) => `| ${row.join(' | ')} |`), ''].join('\n')
   : ''
+
+/**
+ * Lists a components directory's components, those in nested directories too.
+ *
+ * @param {string} dir - The directory.
+ * @returns {string[]} The `.ts` and `.vue` files, by their path in it, in order.
+ */
+export const componentFiles = (dir) => readdirSync(dir, { recursive: true })
+  .map((file) => file.split(sep).join('/'))
+  .filter((file) => /\.(ts|vue)$/.test(file) && !/\.(test|d)\.ts$/.test(file))
+  .sort()
 
 // The first sentence of a description, on one line.
 const firstSentence = (text = '') => (text.replace(/\s+/g, ' ').trim().match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text.replace(/\s+/g, ' ').trim())
@@ -125,8 +136,9 @@ export async function renderComponents({ out, packages, pages }) {
     checker ??= createChecker(join(root, 'tsconfig.runtime.json'), { forceUseTs: true, schema: { ignore: [] } })
 
     const entries = []
-    for (const file of readdirSync(dir).filter((name) => /\.(ts|vue)$/.test(name) && !/\.(test|d)\.ts$/.test(name)).sort()) {
-      const name = file.replace(/\.[^.]+$/, '')
+    for (const file of componentFiles(dir)) {
+      const path = file.replace(/\.[^.]+$/, '')
+      const name = basename(path)
       let meta
       try {
         meta = checker.getComponentMeta(join(dir, file))
@@ -138,7 +150,7 @@ export async function renderComponents({ out, packages, pages }) {
         : file.endsWith('.vue') ? templateSlots(join(dir, file), meta.exposed) : tagSlots(join(dir, file))
       const section = renderSection(meta, slots, declaresExpose(join(dir, file)))
 
-      const rel = `api/packages/${pkg}/runtime/components/${name}.md`
+      const rel = `api/packages/${pkg}/runtime/components/${path}.md`
       const target = join(out, rel)
       if (file.endsWith('.vue')) {
         mkdirSync(dirname(target), { recursive: true })
