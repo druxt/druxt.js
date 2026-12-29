@@ -474,6 +474,34 @@ describe('a detection that a flush, a reset or a clear overtakes', () => {
     expect(titles(await store.get({ name: 'main' }))).toEqual(['Anonymous'])
   })
 
+  // As on a sign-in's callback page, whose menus are read while the visitor's tokens arrive. What the last visitor was
+  // answered is asked again, for the source and the menu, and the answer that finds the source is the menu.
+  it.each(['linkset', 'items'])('reads the menu once more, with the source, when a sign-in arrives while the %s is asked for', async (during) => {
+    readMenu.mockImplementation(realReadMenu)
+    source.value = undefined
+    const requests: string[] = []
+    const loggedIn = ref(false)
+    const arrive = (request: string) => {
+      const first = !requests.includes(request)
+      requests.push(request)
+      // The sign-in empties every cache once the tokens are stored.
+      if (first && request === during) {
+        loggedIn.value = true
+        client.clearCache()
+        store.flush()
+      }
+      return loggedIn.value && !first
+    }
+    client = new DruxtClient(BASE_URL, { fetch: drupal({
+      'GET /system/menu/main/linkset': () => { arrive('linkset'); return json({}, 404) },
+      'GET /jsonapi/menu_items/main': () => items(arrive('items') ? 'My account' : 'Anonymous'),
+    }).fetch })
+    const store = useDruxtMenuStore()
+    watchDruxtMenuLogin(store, () => loggedIn.value)
+    expect(titles(await store.get({ name: 'main' }))).toEqual(['My account'])
+    expect(requests).toEqual(['linkset', 'items', 'linkset', 'items'])
+  })
+
   it('reads the menu again when its prefix is flushed', async () => {
     const { store, release } = held('Old', () => linkset('New'), '/es')
     const reading = store.get({ name: 'main', prefix: 'es' })

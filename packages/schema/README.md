@@ -84,7 +84,7 @@ Read the module's settings at runtime with `useDruxtSettings().schema`. `$druxt.
 
 | Call                                   | What it does                                                         | Returns                                                    |
 | -------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `useDruxtSchema(context)`              | Loads a schema in a component. The context can be a ref or a getter. | `{ schema, pending, refresh }`                             |
+| `useDruxtSchema(context)`              | Loads a schema in a component. The context can be a ref or a getter. | `{ schema, pending, error, refresh }`                      |
 | `useDruxtSchemaStore().get(context)`   | Loads a schema outside a component, and keeps it in the store.       | The schema, or `undefined` when Drupal has no such display |
 | `useDruxtSchemaStore().flushSchemas()` | Removes the stored schemas, so each is loaded again.                 | Nothing                                                    |
 | `$druxtSchema.import(id, prefix?)`     | Gets a schema by id. The store loads through it.                     | The schema                                                 |
@@ -116,7 +116,7 @@ A schema id is `<entity type>--<bundle>--<mode>--<view|form>`.
 
 ```vue
 <script setup lang="ts">
-const { schema, pending, refresh } = useDruxtSchema({
+const { schema, pending, error, refresh } = useDruxtSchema({
   resourceType: 'node--article',
   mode: 'default',
   schemaType: 'view',
@@ -125,6 +125,7 @@ const { schema, pending, refresh } = useDruxtSchema({
 ```
 
 - `schema` is `undefined` until it loads.
+- `error` is what the last load failed with, and `undefined` once a load succeeds.
 - The schema is sent to the browser in the payload when the server rendered with it.
 - A mode that Drupal has no display for, or whose schema fails to load, falls back to the `default` mode's schema.
 - Its `prefix` defaults to the URL's language. The store's `get()` reads the default language without one.

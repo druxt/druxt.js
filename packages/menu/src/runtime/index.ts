@@ -8,6 +8,9 @@ export { druxtMenuProps } from './props'
 export { DRUXT_MENU, useDruxtMenu } from './composables'
 export type { DruxtMenuContext, DruxtMenuItemOptions, DruxtMenuWrapperProps, UseDruxtMenu } from './composables'
 
+// The component. The module registers it globally, so a local registration is a choice.
+export { default as DruxtMenuComponent } from './components/DruxtMenu'
+
 // The store.
 export { useDruxtMenuStore, watchDruxtMenuLogin } from './store'
 export type { DruxtMenuService, DruxtMenuState, DruxtMenuTreeHelpers, FlushMenuContext, GetMenuContext } from './store'
