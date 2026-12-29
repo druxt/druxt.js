@@ -562,6 +562,30 @@ describe('DruxtEntityForm', () => {
       expect(sent(writes()[1]).data.attributes).toEqual({ status: true })
     })
 
+    it('sends a value the display does not show once the site sets it back while a batch save of its change is out', async () => {
+      const save = held()
+      const answered = (value: boolean) => json({ data: { ...page, attributes: { ...page.attributes, status: value } } })
+      site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: individual({ ...page, attributes: { ...page.attributes, status: true } }), [`PATCH /jsonapi/node/page/${PAGE_UUID}`]: save.reply })
+      const { wrapper, model } = await mountForm({ type: 'node--page', uuid: PAGE_UUID }, { bind: true })
+      await settle(() => expect(input(wrapper, '.druxt-form__widget--string input').value).toBe('About Druxt'))
+      const publish = (value: boolean) => { model.value = { ...model.value, attributes: { ...model.value!.attributes as object, status: value } } }
+      publish(false)
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      const batch = useDruxtEditStore().saveAll()
+      await settle(() => expect(writes()).toHaveLength(1))
+      publish(true)
+      await settle()
+      await save.release(answered(false))
+      await batch
+      await settle(() => expect(status(wrapper).text()).toBe('Unsaved changes'))
+      expect((model.value!.attributes as { status?: boolean }).status).toBe(true)
+
+      site({ [`PATCH /jsonapi/node/page/${PAGE_UUID}`]: () => answered(true) })
+      await wrapper.find('form').trigger('submit')
+      await settle(() => expect(status(wrapper).text()).toBe('Saved'))
+      expect(sent(writes()[0]).data.attributes).toEqual({ status: true })
+    })
+
     // Neither copy has an id, so nothing tells an edit of the new entity from another new entity. 1.x did the same.
     it('keeps a value the parent gives a new entity while its first save is out, over the saved entity', async () => {
       const save = held()
