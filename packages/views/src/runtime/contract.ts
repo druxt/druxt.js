@@ -16,6 +16,7 @@ import { viewRouteGuess, viewRouteQuery, viewRouteState } from './page-state'
 import type { DruxtViewRouteKeys } from './page-state'
 import { viewQuery } from './query'
 import { matchesResultsKey, resultsKey } from './resultsKey'
+import { goBack, trackWrite } from './utils/page'
 import type { DruxtViewConfig, DruxtViewFilterValue, DruxtViewResults } from './types'
 
 /**
@@ -378,7 +379,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       writing++
       written = flat(next)
       const to = { path: route.path, hash: route.hash, query: next }
-      void (add ? router.push(to) : router.replace(to)).finally(() => {
+      void trackWrite(router, add ? router.push(to) : router.replace(to)).finally(() => {
         writing--
         if (pendingQueries.get(router) === next) pendingQueries.delete(router)
         // Another navigation committed in place of this write, such as the back button's. No write is held now, and
@@ -465,6 +466,26 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
     /**
      * The wrapper candidates, as 1.x named them: the view with its display, the view's uuid with its display, then
      * the view, its uuid, and the display alone.
+     *
+     * In a language, each name also has a form with the langcode at its end. That form is tried first.
+     *
+     * @example <caption>The order, with no langcode</caption> @lang js
+     * [
+     *   'DruxtView[ViewId][DisplayId]',
+     *   'DruxtView[UUID][DisplayId]',
+     *   'DruxtView[ViewId]',
+     *   'DruxtView[UUID]',
+     *   'DruxtView[DisplayId]',
+     * ]
+     *
+     * @example <caption>The page_1 display of the frontpage view</caption> @lang js
+     * [
+     *   'DruxtViewFrontpagePage1',
+     *   'DruxtViewC3b2c1a0000040008000000000000001Page1',
+     *   'DruxtViewFrontpage',
+     *   'DruxtViewC3b2c1a0000040008000000000000001',
+     *   'DruxtViewPage1',
+     * ]
      */
     componentOptions: () => [
       [props.viewId, displayId()],
@@ -615,7 +636,8 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         // are that page's, so they stay.
         if (asked === shownPage) return
         if (import.meta.dev) console.warn(`[druxt] DruxtView could not read page ${asked} of ${props.viewId}, so it keeps page ${shownPage}.`)
-        page.value = shownPage
+        // The click's navigation can still be out. The run is still the current one unless something else has changed.
+        await goBack(router, () => { if (run.current()) page.value = shownPage })
         return
       }
       // A newer read has started, as for a second filter change. Its rows are the view's, whichever answer arrives

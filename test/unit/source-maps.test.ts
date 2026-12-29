@@ -20,8 +20,9 @@ const scripts = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
 const fault = (file: string): string | undefined => {
   const name = relative(root, file)
   const code = readFileSync(file, 'utf8')
-  // A file with no code of its own, such as a re-export of types alone, has nothing to map.
-  if (!code.trim()) return undefined
+  // A file with no code of its own has nothing to map: a re-export of types alone, or an entry whose code the bundler
+  // put in a chunk it shares with another entry, which leaves imports and re-exports.
+  if (!code.replace(/^(?:import|export) (?:[^'"\n]* from )?['"][^'"\n]*['"];?$/gm, '').replace(/^\/\/# sourceMappingURL=.*$/gm, '').trim()) return undefined
   const url = /\/\/# sourceMappingURL=(\S+)\s*$/.exec(code)?.[1]
   if (!url) return `${name}: no sourceMappingURL`
   const mapFile = resolve(dirname(file), url)

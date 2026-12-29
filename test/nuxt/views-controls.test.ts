@@ -483,6 +483,36 @@ describe('DruxtView\'s default controls', () => {
     }
   })
 
+  // The view writes its own page to the URL here. The failed read can end before the click's navigation does.
+  it.each([
+    ['cannot be read', 404, ['push /listing?page=1', 'replace /listing']],
+    ['is read', 200, ['push /listing?page=1']],
+  ])('adds one history entry for a pager click on a placed view, when the page %s before the navigation ends', async (_, status, expected) => {
+    site()
+    const router = useRouter()
+    if (!router.hasRoute('test-listing')) router.addRoute({ name: 'test-listing', path: '/listing', component: { render: () => null } })
+    const wrapper = await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1' }, route: '/listing' })
+    await settle()
+    if (status !== 200) vi.stubGlobal('fetch', async () => json({ errors: [{ status: String(status) }] }, status))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { history } = router.options
+    const entries: string[] = []
+    const spies = [
+      vi.spyOn(history, 'push').mockImplementation((to) => { entries.push(`push ${to}`) }),
+      vi.spyOn(history, 'replace').mockImplementation((to) => { entries.push(`replace ${to}`) }),
+    ]
+    const remove = router.beforeEach(() => new Promise<void>((resolve) => { setTimeout(resolve, 20) }))
+    try {
+      await wrapper.find('nav.druxt-view-pager [rel="next"]').trigger('click')
+      await settle(() => expect(entries).toEqual(expected))
+      await settle()
+      expect(entries).toEqual(expected)
+    } finally {
+      remove()
+      for (const spy of [warn, ...spies]) spy.mockRestore()
+    }
+  })
+
   // A static site has no Drupal at all: the view's own config cannot be read again either, nor the JSON:API index.
   it('keeps the rows and the page when nothing can be read after the first render', async () => {
     const config = viewConfig()
