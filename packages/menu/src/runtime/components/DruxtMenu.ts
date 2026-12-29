@@ -12,7 +12,7 @@ import type { DruxtMenuContext } from '../composables'
 import { useDruxtMenuDevtools } from '../utils/devtools'
 import { DRUXT_E09001, DRUXT_E09002 } from '../fetch'
 import { toggleLabel } from '../utils/toggle'
-import { useDruxtMenuStore } from '../store'
+import { menuFlush, useDruxtMenuStore } from '../store'
 import type { DruxtMenuLink, DruxtMenuQuerySettings, DruxtMenuSettings, DruxtMenuSource } from '../types'
 import { flatten, trailLinks } from '../tree/search'
 import { markTrail, trailIds } from '../tree/trail'
@@ -248,11 +248,14 @@ export default defineComponent({
       })
       // Another menu or language replaces the items a wrapper wrote, unless the parent gives items. The watcher is
       // synchronous, so the read that follows the change finds them gone.
-      watch([() => props.name, lang], () => {
-        if (!owned.value || props.modelValue) return
-        owned.value = false
-        fetched = module.value?.model.value
-      }, { flush: 'sync' })
+      watch([() => props.name, lang], () => release(), { flush: 'sync' })
+    }
+
+    // Lets go of the items a wrapper wrote, so the next read replaces them. The items a parent gives stay.
+    const release = () => {
+      if (!owned.value || props.modelValue) return
+      owned.value = false
+      fetched = module.value?.model.value
     }
 
     const mark = (links: DruxtMenuLink[]) => markTrail(links, { path: route.path, systemPath: systemPath.value, prefix: prefix.value })
@@ -331,12 +334,24 @@ export default defineComponent({
     // hydration, this is the site's setting.
     let read: { source: DruxtMenuSource, query: DruxtMenuQuerySettings } = { source: (druxtSettings.menu as Partial<DruxtMenuSettings> | undefined)?.source || 'auto', query: {} }
 
+    // The prefix of a menu whose last read ended with no key, as when a source failed to answer. Such a menu has
+    // nothing in the store to miss after a flush.
+    let keyless: string | undefined
+
     // A flush, such as the one at a browser login, empties the store under a menu that was read. The menu is then
-    // read again.
+    // read again, in place of what its wrapper wrote too, as on 1.x.
     if (import.meta.client) {
-      watch(() => !!key.value && !stored.value, (missing) => {
-        if (missing && !owned.value) void module.value?.refresh()
-      })
+      const readAgain = () => {
+        release()
+        if (!owned.value) void module.value?.refresh()
+      }
+      watch(() => !!key.value && !stored.value, (missing) => { if (missing) readAgain() })
+      // Each flush is heard as it is made. The menu then reads once for all of those in a tick.
+      const flushed = ref(0)
+      watch(menuFlush(store), ({ prefix }) => {
+        if (keyless !== undefined && (prefix === undefined || prefix === keyless)) flushed.value++
+      }, { flush: 'sync' })
+      watch(flushed, readAgain)
     }
 
     // Whether this instance put a prerender's copy of the links in the store. They are the links an anonymous visitor
@@ -406,6 +421,7 @@ export default defineComponent({
         const prefix = ctx.lang.value || ''
         read = { source: (settings.source as DruxtMenuSource | undefined) || 'auto', query: (settings.query as DruxtMenuQuerySettings | undefined) || {} }
         const menu = { name: props.name, prefix, query: read.query, source: read.source }
+        keyless = undefined
         const links = await store.get(menu, ctx.client)
 
         // A flush landed during every attempt, so there is nothing to build. A menu unmounted during the read emits
@@ -413,6 +429,7 @@ export default defineComponent({
         if (!links || !run.current()) return
 
         const stored = store.keyFor(menu)
+        if (!stored) keyless = prefix
         key.value = stored ? JSON.stringify([prefix, stored]) : undefined
         copy.value = import.meta.prerender && stored ? links : undefined
         noteSource(ctx, read.source)
@@ -492,6 +509,7 @@ export default defineComponent({
             prerendered = true
           }
         }
+        if (!owned.value && !key.value) keyless = ctx.lang.value || ''
         noteSource(ctx, read.source)
         publish(ctx)
       },

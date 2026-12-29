@@ -16,6 +16,9 @@ const first = (value: RouteValue): string | undefined => {
 // A filter's parts as they are read: each part's name, and the parts below it or the values the URL has for it.
 type Parts = Map<string, Parts | string[]>
 
+/** How many levels a filter's parts are read to. 1.x read five, with qs. */
+const MAX_LEVELS = 5
+
 /**
  * The parts a key names below a filter's own key: `filter[tags][0]` below `filter[tags]` is `['0']`.
  *
@@ -62,7 +65,8 @@ const readFilter = (query: Record<string, RouteValue>, base: string): { held: bo
     if (!path) continue
     held = true
     // A part is the filter's own name in Drupal. One a value cannot be kept under, such as `__proto__`, is left out.
-    if (!path.length || !path.every(isMapKey)) continue
+    // So is one nested deeper than any filter's, as a URL can have thousands of levels.
+    if (!path.length || path.length > MAX_LEVELS || !path.every(isMapKey)) continue
     const values = (Array.isArray(raw) ? raw : [raw]).filter((value): value is string => typeof value === 'string' && value !== '')
     if (!values.length) continue
     let at = parts
@@ -95,6 +99,28 @@ const filterPairs = (key: string, value: unknown): Array<[string, string]> => {
   return text === '' ? [] : [[key, text]]
 }
 
+/**
+ * A query's keys and values, grouped by the filter each is for.
+ *
+ * Every filter is then read from its own keys, and the query is gone through once.
+ *
+ * @param query - The route's query.
+ * @param nameOf - Gives the name of a key's filter, or nothing for a key that is no filter's.
+ * @returns Each filter's part of the query, in the order the query names them.
+ */
+const byFilter = (query: Record<string, RouteValue>, nameOf: (key: string) => string | undefined): Array<[string, Record<string, RouteValue>]> => {
+  const groups = new Map<string, Array<[string, RouteValue]>>()
+  for (const [key, raw] of Object.entries(query)) {
+    const name = nameOf(key)
+    // A value written to `__proto__` would name the map's prototype, so that filter is not kept.
+    if (!name || name === '__proto__') continue
+    const group = groups.get(name)
+    if (group) group.push([key, raw])
+    else groups.set(name, [[key, raw]])
+  }
+  return [...groups].map(([name, entries]) => [name, Object.fromEntries(entries)])
+}
+
 // The filter a view page's key is for. A key with parts, such as `range[min]`, is one of the name before its first bracket.
 const nameOf = (key: string): string => /^([^[\]]+)(?:\[[^[\]]*\])+$/.exec(key)?.[1] ?? key
 
@@ -121,18 +147,12 @@ export const viewPageState = (page: DruxtViewPage, params: Record<string, RouteV
   const state: DruxtViewPageState = { arguments: args, filters: {}, sort: undefined, page: 0 }
   if (page.query === false) return state
 
-  for (const [key, raw] of Object.entries(query)) {
-    const name = nameOf(key)
-    if (name !== key) {
-      const value = name === SORT || name === PAGE || name === '__proto__' ? undefined : readFilter(query, name).value
-      if (value !== undefined) state.filters[name] = value
-      continue
-    }
-    const value = first(raw)
-    if (value === undefined) continue
-    if (name === SORT) state.sort = value
-    else if (name === PAGE) state.page = Math.max(0, Number.parseInt(value, 10) || 0)
-    else state.filters[name] = value
+  state.sort = first(ownValue(query, SORT))
+  state.page = Math.max(0, Number.parseInt(first(ownValue(query, PAGE)) || '', 10) || 0)
+  for (const [name, own] of byFilter(query, nameOf)) {
+    if (name === SORT || name === PAGE) continue
+    const value = readFilter(own, name).value
+    if (value !== undefined) state.filters[name] = value
   }
   return state
 }
@@ -169,14 +189,18 @@ export const viewPageQuery = (state: Pick<DruxtViewPageState, 'filters' | 'sort'
 export const viewPageChange = (query: Record<string, RouteValue>, state: Pick<DruxtViewPageState, 'filters' | 'sort' | 'page'>): Record<string, RouteValue> => {
   const { filters } = viewPageState({ viewId: '' }, {}, query)
   const next: Array<[string, RouteValue]> = []
-  const names = new Set<string>()
+  // Whether the change leaves each filter the query names as it was. A filter is compared once, for all its keys.
+  const names = new Map<string, boolean>()
   for (const [key, raw] of Object.entries(query)) {
     if (key === SORT || key === PAGE) continue
     const name = nameOf(key)
-    const now = filterPairs(name, ownValue(state.filters, name))
-    if (JSON.stringify(now) === JSON.stringify(filterPairs(name, ownValue(filters, name)))) next.push([key, raw])
-    else if (!names.has(name)) next.push(...now)
-    names.add(name)
+    if (!names.has(name)) {
+      const now = filterPairs(name, ownValue(state.filters, name))
+      const same = JSON.stringify(now) === JSON.stringify(filterPairs(name, ownValue(filters, name)))
+      names.set(name, same)
+      if (!same) next.push(...now)
+    }
+    if (names.get(name)) next.push([key, raw])
   }
   const added = Object.fromEntries(Object.entries(state.filters).filter(([name]) => !names.has(name)))
   return { ...Object.fromEntries(next), ...viewPageQuery({ ...state, filters: added }) }
@@ -285,10 +309,8 @@ export const viewRouteQuery = (query: Record<string, RouteValue>, keys: DruxtVie
  */
 export const viewRouteGuess = (query: Record<string, RouteValue>): DruxtViewRouteState => {
   const filters: Record<string, DruxtViewFilterValue> = {}
-  for (const key of Object.keys(query)) {
-    const name = /^filter\[([^[\]]+)\](?:\[[^[\]]*\])*$/.exec(key)?.[1]
-    if (!name || name === '__proto__') continue
-    const value = readFilter(query, filterKey(name)).value
+  for (const [name, own] of byFilter(query, (key) => /^filter\[([^[\]]+)\](?:\[[^[\]]*\])*$/.exec(key)?.[1])) {
+    const value = readFilter(own, filterKey(name)).value
     if (value !== undefined) filters[name] = value
   }
   return {

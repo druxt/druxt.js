@@ -112,45 +112,61 @@ export const menuQuery = (source: DruxtMenuSourceName, name: string, query: Drux
 export const menuKey = (name: string, source: DruxtMenuSourceName | undefined, query?: DruxtMenuQuerySettings): string =>
   JSON.stringify([name, source ?? null, source ? menuQuery(source, name, query) : ''])
 
-// How many times each client's source was forgotten, as at a login or a logout.
-const forgets = new WeakMap<DruxtClient, number>()
-// Where a client stands: its cache generation, and how many times its source was forgotten.
-const standing = (client: DruxtClient): string => `${client.cacheGeneration || 0}:${forgets.get(client) || 0}`
+// How many times what detection read for each client was let go, as at a login, a logout or a flush. Those of one
+// language are counted under its prefix, and those of every language under `undefined`.
+const forgets = new WeakMap<DruxtClient, Map<string | undefined, number>>()
+// Where a client stands for a prefix: its cache generation, and how many times what detection read there was let go.
+const standing = (client: DruxtClient, prefix: string): string =>
+  [client.cacheGeneration || 0, forgets.get(client)?.get(undefined) || 0, forgets.get(client)?.get(prefix) || 0].join(':')
 
 // What detection read, by client and URL. The read that follows takes it once, and does not ask again. It is kept
-// with where the client stood when it was asked for. So nothing asked for before a clear, a login or a logout is
-// handed on after it.
+// with where the client stood when it was asked for. So nothing asked for before a clear, a login, a logout or a flush
+// is handed on after it.
 const probed = new WeakMap<DruxtClient, Map<string, { asked: string, data: unknown }>>()
-const keepProbe = (client: DruxtClient, url: string, data: unknown, asked: string): void => {
-  if (asked !== standing(client)) return
+const keepProbe = (client: DruxtClient, prefix: string, url: string, data: unknown, asked: string): void => {
+  if (asked !== standing(client, prefix)) return
   if (!probed.has(client)) probed.set(client, new Map())
   probed.get(client)!.set(url, { asked, data })
 }
-const takeProbe = (client: DruxtClient, url: string): { data: unknown } | undefined => {
+const takeProbe = (client: DruxtClient, prefix: string, url: string): { data: unknown } | undefined => {
   const held = probed.get(client)?.get(url)
   if (!held) return undefined
   probed.get(client)!.delete(url)
-  return held.asked === standing(client) ? { data: held.data } : undefined
+  return held.asked === standing(client, prefix) ? { data: held.data } : undefined
+}
+
+/**
+ * Lets go of what detection read for a client, and of what a detection still in flight reads.
+ *
+ * A flush of the menus calls it, so no read after the flush takes a document from before it.
+ *
+ * @param client - The Druxt client.
+ * @param prefix - The URL language's prefix whose documents to let go. Every language's when not given.
+ */
+export const forgetProbes = (client: DruxtClient, prefix?: string): void => {
+  if (prefix === undefined) probed.delete(client)
+  const counts = forgets.get(client) || new Map<string | undefined, number>()
+  forgets.set(client, counts.set(prefix, (counts.get(prefix) || 0) + 1))
 }
 
 // Whether a source answers for a menu. A refusal answers false. Any other failure, such as a 5xx, a timeout or no
 // response, is thrown. Development reports it first as DRUXT_E09002, naming the source and the status.
 const answers = async (client: DruxtClient, source: DruxtMenuSourceName, prefix: string, name: string): Promise<boolean> => {
   const menu = encodeURIComponent(name)
-  const asked = standing(client)
+  const asked = standing(client, prefix)
   try {
     if (source === 'linkset') {
       const url = under(client.urlPrefix(prefix), `/system/menu/${menu}/linkset`)
       const { data } = await client.get<{ linkset?: unknown }>(url, MENU_AREA)
       const answered = Array.isArray(data?.linkset)
-      if (answered) keepProbe(client, url, data, asked)
+      if (answered) keepProbe(client, prefix, url, data, asked)
       return answered
     }
     if (source === 'jsonapi_menu_items') {
       const url = client.buildQueryUrl(under(client.urlPrefix(prefix), `${client.options.endpoint}/menu_items/${menu}`), '')
       const { data } = await client.get<{ data?: unknown }>(url, MENU_AREA)
       const answered = Array.isArray(data?.data)
-      if (answered) keepProbe(client, url, data, asked)
+      if (answered) keepProbe(client, prefix, url, data, asked)
       return answered
     }
     const collection = await client.getCollection(MENU_LINK_CONTENT, `filter[menu_name]=${menu}&page[limit]=1`, prefix, MENU_AREA)
@@ -202,8 +218,7 @@ const signedIn = new WeakMap<DruxtClient, Held>()
 export const forgetSource = (client: DruxtClient): void => {
   held.delete(client.indexKey)
   signedIn.delete(client)
-  probed.delete(client)
-  forgets.set(client, (forgets.get(client) || 0) + 1)
+  forgetProbes(client)
 }
 
 /**
@@ -293,13 +308,23 @@ const withoutLinks = (resource: JsonApiResource): JsonApiResource => {
   } as JsonApiResource
 }
 
-// Reads the menu from its source, as links, with the documents it came from. A fresh read never takes detection's
-// answer.
+// The reads Drupal refused, by the list each returned.
+const refusals = new WeakSet<DruxtMenuLink[]>()
+
+/**
+ * Tells whether Drupal refused a menu read, with a 403 or a 404. An empty menu that Drupal answered is not refused.
+ *
+ * @param links - A list `readMenu()` returned.
+ */
+export const menuRefused = (links: DruxtMenuLink[]): boolean => refusals.has(links)
+
+// Reads the menu from its source, as links, with the documents it came from. A fresh read replaces detection's answer,
+// so it drops the answer and never returns it.
 const fetchMenu = async (client: DruxtClient, source: DruxtMenuSourceName, name: string, prefix: string, query: string, fresh: boolean): Promise<{ links: DruxtMenuLink[], documents: unknown[] }> => {
   const menu = encodeURIComponent(name)
   const read = async <T>(url: string): Promise<T> => {
-    const probe = fresh ? undefined : takeProbe(client, url)
-    return probe ? probe.data as T : (await client.get<T>(url, fresh ? { ...MENU_AREA, bypassCache: true } : MENU_AREA)).data
+    const probe = takeProbe(client, prefix, url)
+    return probe && !fresh ? probe.data as T : (await client.get<T>(url, fresh ? { ...MENU_AREA, bypassCache: true } : MENU_AREA)).data
   }
   // A link goes under the prefix the site serves the language at, which is not always its langcode.
   const at = client.urlPrefix(prefix)
@@ -370,7 +395,9 @@ export const readMenu = async (client: DruxtClient, options: DruxtMenuReadOption
       // A refused read gives no links, and is kept nowhere. The next one asks Drupal again.
       if (!refused(error)) throw error
       drop()
-      return [] as DruxtMenuLink[]
+      const none: DruxtMenuLink[] = []
+      refusals.add(none)
+      return none
     })
     const drop = () => { if (cache.reads.get(key) === request) cache.reads.delete(key) }
     cache.reads.set(key, request)
