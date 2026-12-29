@@ -1021,7 +1021,7 @@ References in a select or buttons:
 - Beyond 200 candidates, the select or the buttons search instead.
 - Labels sorted by name are sorted in the language with `Intl.Collator`.
 - A reader who may not list the target sees the current labels, read only.
-- A read that fails any other way leaves the widget with no candidates, and development notes it with `DRUXT_E04009`.
+- When the list fails any other way, the widget has no candidates. After a failed search it still shows the matches of the search before. Development notes both with `DRUXT_E04009`.
 
 Fallbacks:
 

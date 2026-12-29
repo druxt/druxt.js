@@ -9,7 +9,11 @@ import { catchAllPages, dropSitePages, routerPages } from './utils/pages'
 
 /** The `druxt.router` options in nuxt.config. */
 export interface DruxtRouterModuleOptions {
-  /** Whether to keep the site's own page routes. It is on when the site, or a layer it extends, has a pages directory. */
+  /**
+   * Whether to keep the site's own page routes. It is on when the site, or a layer it extends, has a pages directory.
+   *
+   * It is read only when `wildcard` is on, as on 1.x. With `wildcard` off, the site's page routes stay.
+   */
   pages: boolean
 
   /** Whether to add the wildcard routes that DruxtRouter renders. */
