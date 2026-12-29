@@ -468,8 +468,11 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
 
   // Before the form saves, the entities a picker offered to create are created, and the field points at them. A
   // failed create is the field's error, and the form does not save.
+  //
+  // Once a sign-in or a sign-out closed the form's draft, no other is created. The one that was being created still
+  // takes its id, so the next save doesn't create it again.
   if (formContext?.beforeSave) {
-    const off = formContext.beforeSave(async () => {
+    const off = formContext.beforeSave(async (stopped, apply) => {
       const ctx = lastContext
       const field = schema.value
       if (!ctx || !field) return []
@@ -479,7 +482,7 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
       const tried = new Set<string>()
       // A target's id is Drupal's own. It is a term to create only when the picker has it as one, whatever its name.
       const next = () => targets(ctx.model.value).find(({ id }) => !tried.has(id) && !!ownValue(pending.value, id))
-      for (let target = next(); target; target = next()) {
+      for (let target = next(); target && !stopped(); target = next()) {
         const { id: temporary } = target
         tried.add(temporary)
         const create = ownValue(pending.value, temporary)!
@@ -487,7 +490,9 @@ function fieldContract(props: DruxtFieldContractProps): DruxtModuleContract {
           const result = await ctx.client.createResource({ type: create.type, attributes: { [labelKeyFor(create.type)]: create.label } }, ctx.lang.value)
           const id = result.data.data.id
           const data = targets(ctx.model.value).map((item) => (item.id === temporary ? { type: create.type, id } : item))
-          ctx.model.value = { ...(ctx.model.value as object), data: isMultiple(field, ctx.model.value) ? data : data[0] ?? null }
+          apply(() => {
+            ctx.model.value = { ...(ctx.model.value as object), data: isMultiple(field, ctx.model.value) ? data : data[0] ?? null }
+          })
           const { [temporary]: _done, ...rest } = pending.value
           pending.value = rest
         } catch {

@@ -1149,7 +1149,7 @@ describe('DruxtEntity, the label of a full page', () => {
       // prototype of every object for `__proto__`. It is given a schema under the display's id, hidden from loops.
       const reached = (useDruxtSchemaStore().schemas as unknown as Record<string, unknown>)[name]
       if (typeof reached === 'function' || (typeof reached === 'object' && reached !== null)) {
-        Object.defineProperty(reached, 'node--page--default--view', { value: SCHEMAS['node--page--default--view'], configurable: true })
+        Object.defineProperty(reached, 'node--page--default--view', { value: SCHEMAS['node--page--default--view'], configurable: true, writable: true })
       }
       const nuxtApp = useNuxtApp()
       nuxtApp.payload.data[`druxt:DruxtEntity:${JSON.stringify(['node--page', PAGE_UUID, 'default', undefined, undefined, 0])}:wrapper`] = {
@@ -1164,8 +1164,10 @@ describe('DruxtEntity, the label of a full page', () => {
         nuxtApp.isHydrating = false
         changed()
       }
-      // The store holds no schema under the prefix, so the entity renders no field of a display.
-      expect(received).toEqual({})
+      // The store holds no schema under the prefix, so the entity loads its display. One found on the inherited member
+      // would render with no load.
+      expect(vi.mocked(useNuxtApp().$druxtSchema.import).mock.calls).toEqual([['node--page--default--view', undefined]])
+      await settle(() => expect(received.field_body).toBeDefined())
     })
   })
 })
