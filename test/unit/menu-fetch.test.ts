@@ -209,6 +209,18 @@ describe('resolveSource()', () => {
     expect(to(calls, '/system/menu/main/linkset')).toHaveLength(4)
   })
 
+  it('lets go of a detection\'s answer once a fresh read has replaced it', async () => {
+    let title = 'Before'
+    const { fetch } = backend({ 'GET /system/menu/main/linkset': () => json({ linkset: [{ item: [{ href: '/x', title, hierarchy: ['0'] }] }] }) })
+    runtime.isServer = () => false
+    const druxt = client(fetch)
+    await resolveSource(druxt, 'auto', '')
+    title = 'After'
+    const read = async (fresh: boolean) => (await readMenu(druxt, { name: 'main', source: 'linkset', prefix: '', fresh })).map((link) => link.title)
+    expect(await read(true)).toEqual(['After'])
+    expect(await read(false)).toEqual(['After'])
+  })
+
   it('throws, and holds nothing, when Drupal fails other than by refusing', async () => {
     const failing = backend({ 'GET /system/menu/main/linkset': refuse(500) })
     await expect(resolveSource(client(failing.fetch), 'auto', '')).rejects.toThrow('500')

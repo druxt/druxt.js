@@ -160,6 +160,18 @@ describe('useDruxtViewsStore()', () => {
       expect(await title(older)).toBe('Old')
       expect(await title(store.getResults(context))).toBe('Old')
     })
+
+    it('give the newer results to a read that a flush overtook, once a read after the flush has answered', async () => {
+      const store = useDruxtViewsStore()
+      const older = store.getResults(context)
+      store.flushResults({})
+      const newer = store.getResults(context)
+      answers[1]!.resolve('New')
+      expect(await title(newer)).toBe('New')
+      answers[0]!.resolve('Old')
+      expect(await title(older)).toBe('New')
+      expect(await title(store.getResults(context))).toBe('New')
+    })
   })
 
   it('reads past the store when told to bypass it', async () => {
