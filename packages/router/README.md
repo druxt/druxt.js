@@ -68,6 +68,8 @@ The `modules` entry takes the same options, as 1.x's did: `['@druxt/router', { w
 | `pages`      | `boolean` | `true` if `pages/` exists | Whether to keep the pages of `pages/`, in the site and its layers. A page a module registers, such as core's sign-in page, always stays. |
 | `wildcard`   | `boolean` | `true`                    | Whether to install the wildcard route.                                                                                                   |
 
+`pages` is read only when `wildcard` is on, as on 1.x. With `wildcard` off, the site's own pages stay.
+
 `middleware` is off for any value that is set and falsy, as on 1.x: `false`, or the `0` that an environment variable gives.
 
 The module installs [`@druxt/core`](https://druxtjs.org/modules/core), and uses its options:
