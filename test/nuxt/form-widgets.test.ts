@@ -488,6 +488,27 @@ describe('form widget defaults', () => {
       expect(sent(writes()[1]).data.relationships).toEqual({ field_tags: { data: [{ type: 'taxonomy_term--tags', id: EGG }, { type: 'taxonomy_term--tags', id: NEW_TAG }] } })
     })
 
+    it('keeps the matches of the last search when the next one fails', async () => {
+      let failed = 0
+      site({
+        'GET /jsonapi/taxonomy_term/tags': (call) => {
+          if (params(call).get('filter[name][value]') !== 'egg') return collection(tags.filter((tag) => tag.id === EGG))
+          failed++
+          return json({ errors: [{ status: '500', title: 'Internal Server Error' }] }, 500)
+        },
+      })
+      const wrapper = await mountRecipe()
+      const tagsWidget = widget(wrapper, 'field_tags')
+      const search = tagsWidget.find('input[role="combobox"]')
+      const matches = () => tagsWidget.findAll('[role="option"]').map((option) => option.text()).filter((text) => !text.startsWith('Add '))
+      await search.setValue('eg')
+      await settle(() => expect(matches()).toEqual(['Egg']))
+      await search.setValue('egg')
+      await settle(() => expect(warned.filter((message) => message.startsWith('[druxt] DRUXT_E04009: field_tags'))).toHaveLength(1))
+      expect(failed).toBeGreaterThan(0)
+      expect(matches()).toEqual(['Egg'])
+    })
+
     it('drops a search that answers after a match was picked, leaving the search box and its matches empty', async () => {
       // The search for "e" waits until the test lets it go. Any other answers at once.
       let release: (() => void) | undefined
