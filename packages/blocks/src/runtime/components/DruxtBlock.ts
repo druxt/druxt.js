@@ -192,6 +192,12 @@ export default defineComponent({
      */
     const menuEmpty = ref(false)
 
+    /** The menu of a menu block, such as `main`, when `@druxt/menu` is installed. */
+    const menuOf = (block?: DruxtBlockPlacement): string | undefined => {
+      const { plugin, pluginId } = pluginParts(block?.attributes.plugin || '')
+      return plugin === 'system_menu_block' && getDruxtStores().druxtMenu ? pluginId : undefined
+    }
+
     /**
      * The placement that was read. It is set on a prerender only.
      *
@@ -214,14 +220,22 @@ export default defineComponent({
     let module: DruxtModuleContext | undefined
     // A cache clear, such as the one a sign-in or a sign-out makes, empties the page's placements at the next read.
     // A block that read its own placement then reads it again, as 1.x read it again, and renders what it has until
-    // the answer arrives. This runs in the browser.
+    // the answer arrives. A block that is given its placement reads none, and a menu block then reads its menu again:
+    // one with no link before can have some for the visitor who signed in. This runs in the browser.
     if (import.meta.client) {
       watch(placement, (shown) => {
         if (shown && !props.block) last.value = shown
       }, { immediate: true })
       const store = useDruxtStore()
       watch(() => store.resources, () => {
-        if (module && !props.block && !copy.value) void module.refresh()
+        if (module && (props.block ? menuOf(props.block) : !copy.value)) void module.refresh()
+      })
+
+      // A new version of the placement, as a region gives it after an editor's change, has the uuid it had. Its
+      // wrapper and its menu are then found again. Its attributes are not among the inputs, because the inputs are the
+      // key of the block's data in the payload.
+      watch(() => props.block, (block, before) => {
+        if (module && block && block.id === before?.id && JSON.stringify(block.attributes) !== JSON.stringify(before.attributes)) void module.refresh()
       })
     }
 
@@ -274,7 +288,7 @@ export default defineComponent({
        * It throws a 400 with `DRUXT_E08002` when none of `block`, `uuid` and `id` is given. It throws a 404 when the
        * build read no such placement.
        */
-      async fetchConfig(ctx) {
+      async fetchConfig(ctx, run) {
         module = ctx
         if (props.block) {
           read.value = undefined
@@ -294,6 +308,8 @@ export default defineComponent({
           throw createError({ statusCode: 404, statusMessage: 'Not Found', message: `404: No block placement '${name}' was found among the placements the build read.` })
         }
 
+        // Another id, uuid or language has its own read by now, which sets these.
+        if (!run.current()) return
         read.value = JSON.stringify([found.key, found.placement.id])
         copy.value = import.meta.prerender ? found.placement : undefined
       },
@@ -304,22 +320,28 @@ export default defineComponent({
        * The menu is read through the menu store, under the block's language and with the site's settings. The block's
        * `DruxtMenu` reads it the same way, so the two share one read.
        *
-       * A menu with no link at the block's levels makes the block empty.
+       * A menu with no link at the block's levels makes the block empty. A block that was empty stays so until the
+       * answer to a new read arrives.
        *
        * A read that fails in any way but a refusal throws. So the block renders its error, as the `DruxtMenu` would.
        *
        * @param ctx - The module context, whose language and client the read takes.
+       * @param _settings - The module's settings, which the read does not use.
+       * @param run - The run, which sets nothing once a newer one has started.
        */
-      async fetchData(ctx) {
-        menuEmpty.value = false
+      async fetchData(ctx, _settings, run) {
         const block = placement.value
-        const { plugin, pluginId } = pluginParts(block?.attributes.plugin || '')
+        const name = menuOf(block)
         const useMenuStore = getDruxtStores().druxtMenu
-        if (!block || plugin !== 'system_menu_block' || !pluginId || !useMenuStore) return
+        if (!block || !name || !useMenuStore) {
+          menuEmpty.value = false
+          return
+        }
 
         const store = useMenuStore(nuxtApp.$pinia) as unknown as MenuStore
         const site = (settings.menu || {}) as { source?: string, query?: Record<string, unknown> }
-        const links = await store.get({ name: pluginId, prefix: ctx.lang.value || '', source: site.source, query: site.query }, ctx.client)
+        const links = await store.get({ name, prefix: ctx.lang.value || '', source: site.source, query: site.query }, ctx.client)
+        if (!run.current()) return
         const level = Math.max(Number(block.attributes.settings.level) || 1, 1)
         const depth = Number(block.attributes.settings.depth) || 0
 

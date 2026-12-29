@@ -832,6 +832,29 @@ describe('DruxtEntityForm', () => {
       expect(status(wrapper).classes()).toEqual(['druxt-form__status'])
     })
 
+    it('restores the entity as it was loaded while the store holds a copy without fields', async () => {
+      const again = held()
+      let reads = 0
+      site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: () => ((reads += 1) === 1 ? json({ data: page }) : again.reply()) })
+      const { wrapper } = await mountForm({ type: 'node--page', uuid: PAGE_UUID })
+      const title = () => input(wrapper, '.druxt-form__widget--string input').value
+      await settle(() => expect(title()).toBe('About Druxt'))
+      await titleInput(wrapper).setValue('Changed')
+
+      // A collection asked for with one field answers before the entity's own read does, and stores the page without
+      // the rest.
+      useDruxtStore().flushResource({ type: 'node--page', id: PAGE_UUID })
+      await settle(() => expect(reads).toBe(2))
+      useDruxtStore().addResource({ resource: { data: { type: 'node--page', id: PAGE_UUID } }, partial: true })
+      await wrapper.find('form').trigger('reset')
+      await settle(() => expect(status(wrapper).text()).toBe('Reset'))
+      expect(title()).toBe('About Druxt')
+
+      await again.release(json({ data: page }))
+      await settle()
+      expect(title()).toBe('About Druxt')
+    })
+
     it('restores a new entity to blank, and a saved one to what was saved', async () => {
       const { wrapper } = await mountForm({ type: 'node--page' })
       await titleInput(wrapper).setValue('Draft')

@@ -18,11 +18,11 @@ import { useDruxtBlockLabel } from '../../utils/label'
  * @example <caption>A site's own page title for Umami, DruxtBlockPageTitleBlockUmami.vue</caption> @lang vue
  * <script setup lang="ts">
  * const props = defineProps(druxtBlockProps)
- * const route = useDruxtRouterStore().route
+ * const router = useDruxtRouterStore()
  * </script>
  *
  * <template>
- *   <h1 class="page-title">{{ route.label }}</h1>
+ *   <h1 class="page-title">{{ router.route.label }}</h1>
  * </template>
  */
 export default defineComponent({

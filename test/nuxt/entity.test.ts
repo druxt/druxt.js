@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h, reactive, ref, useModel } from 'vue'
+import { defineComponent, h, reactive, ref, useModel, watch } from 'vue'
 import type { Component, ComponentObjectPropsOptions, PropType } from 'vue'
 import { clearNuxtData, useNuxtApp, useRuntimeConfig, useState } from '#imports'
 import { DRUXT_PAGE_TITLE_STATE, useDruxtModuleContext, useDruxtPageTitle } from '@druxt/core/runtime'
@@ -144,6 +144,31 @@ describe('DruxtEntity', () => {
     await settle(() => expect(wrapper.find('.echo').text()).toBe(PAGE_UUID))
     await settle()
     expect(emits).toBeLessThanOrEqual(2)
+  })
+
+  it('loads another entity after a wrapper echoed the one it was handed, when the request limits its fields', async () => {
+    const OTHER = 'd8dfd355-7f2f-4fc3-a149-288e4e293bde'
+    site({ [`GET /jsonapi/node/page/${OTHER}`]: individual({ ...umamiPageNode, id: OTHER }, [userResource]) })
+    // Development hands the wrapper a guarded copy of the entity, and the wrapper writes that one to the model.
+    const Echo = defineComponent({
+      props: { entity: { type: Object, default: undefined } },
+      druxt: { query: { schema: true } },
+      setup(props) {
+        const module = useDruxtModuleContext()!
+        watch(() => props.entity, (value) => { module.model.value = value }, { immediate: true })
+        return () => h('p', { class: 'echo' }, String(props.entity?.id))
+      },
+    })
+    const uuid = ref(PAGE_UUID)
+    const Entity = entity({ DruxtEntityNodePage: Echo })
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(Entity, { type: 'node--page', uuid: uuid.value }) }))
+    await settle(() => expect(wrapper.find('.echo').text()).toBe(PAGE_UUID))
+    await settle()
+    uuid.value = OTHER
+    await settle(() => expect(resourceCalls(calls)).toContain(`GET /jsonapi/node/page/${OTHER}`))
+    await settle(() => expect(wrapper.find('.echo').text()).toBe(OTHER))
+    // The echo is the module's own entity, so nothing was read twice.
+    expect(resourceCalls(calls)).toEqual([`GET /jsonapi/node/page/${PAGE_UUID}`, `GET /jsonapi/node/page/${OTHER}`])
   })
 
   it('loads the schema and the entity, resolves the wrapper, and hands it the entity, fields and schema', async () => {
