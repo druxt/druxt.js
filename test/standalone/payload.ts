@@ -2,9 +2,27 @@ import { Window } from 'happy-dom'
 
 // Reads a server render's Nuxt payload back into values, as the browser's hydration does, for the standalone checks.
 
-/** The payload's flat devalue array, from the page's script tag. */
-const flat = (html: string): unknown[] => {
-  const json = /<script type="application\/json" data-nuxt-data[^>]*>(.*?)<\/script>/s.exec(html)?.[1]
+/**
+ * The page as a document, to query as a browser would.
+ *
+ * @param html - The server-rendered page.
+ */
+export const page = (html: string): Document => new (new Window().DOMParser)().parseFromString(html, 'text/html') as unknown as Document
+
+/**
+ * The text of the page's payload script tag, or an empty string for a page with none.
+ *
+ * @param html - The server-rendered page.
+ */
+export const payloadText = (html: string): string => page(html).querySelector('script[data-nuxt-data]')?.textContent || ''
+
+/**
+ * The payload's flat devalue array. It stores each value once, and an object or an array holds indexes.
+ *
+ * @param html - The server-rendered page.
+ */
+export const payloadValues = (html: string): unknown[] => {
+  const json = payloadText(html)
   return json ? JSON.parse(json) as unknown[] : []
 }
 
@@ -18,7 +36,7 @@ const SPECIAL: Record<number, unknown> = { [-1]: undefined, [-2]: undefined, [-3
  * @param html - The server-rendered page.
  */
 export const readPayload = (html: string): Record<string, unknown> => {
-  const values = flat(html)
+  const values = payloadValues(html)
   const seen = new Map<number, unknown>()
   const at = (index: number): unknown => {
     if (index < 0) return SPECIAL[index]
@@ -79,13 +97,6 @@ export const namesBackend = (backend: URL) => {
   const hosts = [...new Set([backend.host, `localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`])]
   return (text: string): boolean => hosts.some((host) => text.includes(host))
 }
-
-/**
- * The page as a document, to query as a browser would.
- *
- * @param html - The server-rendered page.
- */
-export const page = (html: string): Document => new (new Window().DOMParser)().parseFromString(html, 'text/html') as unknown as Document
 
 /**
  * The Druxt module entries of a server render's payload that hold a prerender's `copy`, in their state or the

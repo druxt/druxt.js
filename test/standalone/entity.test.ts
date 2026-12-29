@@ -2,12 +2,11 @@ import { writeFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 import { drush, hasDrush } from './drush'
+import { payloadText, payloadValues } from './payload'
 import { standalone } from './standalone'
 
 const RECIPE = '/en/recipes/borscht-with-pork-ribs'
 
-/** The payload's flat array: devalue stores each value once, and an object holds indexes. */
-const payload = (html: string): unknown[] => JSON.parse(/<script type="application\/json" data-nuxt-data[^>]*>(.*?)<\/script>/s.exec(html)![1]!) as unknown[]
 /** A payload value, through Nuxt's reducers, such as `["ShallowReactive", index]`. */
 const at = (data: unknown[], index: number): unknown => {
   const value = data[index]
@@ -15,7 +14,7 @@ const at = (data: unknown[], index: number): unknown => {
 }
 /** The keys of the payload's data. */
 const dataKeys = (html: string): string[] => {
-  const data = payload(html)
+  const data = payloadValues(html)
   return Object.keys(at(data, (at(data, 0) as Record<string, number>).data!) as Record<string, number>)
 }
 
@@ -41,7 +40,7 @@ standalone('entity', RECIPE, ['Borscht with pork ribs</h1>', 'druxt-field__item-
     // The core store holds the recipe, and the schema store its display.
     expect(html).toContain('druxtSchema')
     expect(html).toContain('node--recipe--full--view')
-    expect(payload(html)).toContain('Borscht with pork ribs')
+    expect(payloadValues(html)).toContain('Borscht with pork ribs')
   })
 
   // Before display-driven includes, a full recipe cost five: the node, its category, its tag, its media and the file.
@@ -52,7 +51,7 @@ standalone('entity', RECIPE, ['Borscht with pork ribs</h1>', 'druxt-field__item-
     expect(html).toMatch(/<img [^>]*src="[^"]+"/)
     const requests = await resourceRequests()
     // The payload's size, for the record of what it carries.
-    if (process.env.DRUXT_PAYLOAD_FILE) writeFileSync(process.env.DRUXT_PAYLOAD_FILE, String(/<script type="application\/json" data-nuxt-data[^>]*>(.*?)<\/script>/s.exec(html)![1]!.length))
+    if (process.env.DRUXT_PAYLOAD_FILE) writeFileSync(process.env.DRUXT_PAYLOAD_FILE, String(payloadText(html).length))
     expect(requests, requests.join('\n')).toHaveLength(1)
     expect(new URL(requests[0]!).searchParams.get('include')!.split(',').sort()).toEqual(['field_media_image', 'field_media_image.field_media_image', 'field_recipe_category', 'field_tags'])
   })

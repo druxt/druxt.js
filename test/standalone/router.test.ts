@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest'
 import { fetch, url } from '@nuxt/test-utils/e2e'
+import { payloadValues } from './payload'
 import { standalone } from './standalone'
 
 // The Pinia state the server put in the payload: devalue stores each value in a flat array, and an object holds indexes.
 const routerState = (html: string): Record<string, unknown> | undefined => {
-  const data = JSON.parse(/<script type="application\/json" data-nuxt-data[^>]*>(.*?)<\/script>/s.exec(html)![1]!) as unknown[]
+  const data = payloadValues(html)
   const pinia = data.find((x) => x && typeof x === 'object' && 'druxtRouter' in x) as Record<string, number> | undefined
   const state = pinia ? data[pinia['druxtRouter']!] as Record<string, number> | undefined : undefined
   return state
@@ -24,7 +25,7 @@ standalone('router', '/en/recipes/borscht-with-pork-ribs', ['<link rel="canonica
   it('carries no backend origin in the router\'s state', async () => {
     const host = new URL(process.env.DRUXT_BASE_URL || 'http://127.0.0.1:8888').host
     const html = await (await fetch('/en/recipes/borscht-with-pork-ribs', { headers: { accept: 'text/html' } })).text()
-    const data = JSON.parse(/<script type="application\/json" data-nuxt-data[^>]*>(.*?)<\/script>/s.exec(html)![1]!) as unknown[]
+    const data = payloadValues(html)
     // devalue's flat array: every value the router's state reaches, followed through its indexes.
     const reached = new Set<number>()
     const walk = (index: number) => {
@@ -83,7 +84,7 @@ standalone('router', '/en/recipes/borscht-with-pork-ribs', ['<link rel="canonica
     expect(html).toMatch(/<h2[^>]*>Not Found<\/h2>/)
     expect(html).toMatch(/<p[^>]*>Unable to resolve path \/nothing-here-at-all\.<\/p>/)
     // The public runtime config names the backend on purpose: nothing else may.
-    const config = /<script>window\.__NUXT__=\{\};window\.__NUXT__\.config=.*?<\/script>/s
+    const config = /<script\b[^>]*>window\.__NUXT__=\{\};window\.__NUXT__\.config=.*?<\/script\b[^>]*>/is
     expect(html).toMatch(config)
     expect(html.replace(config, '')).not.toContain(host)
   })
