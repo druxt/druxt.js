@@ -260,6 +260,14 @@ const DRUXT_E_REJECTED_INCLUDE = 'DRUXT_E04004'
 // The refused request shapes already logged. Each is logged once for each process.
 const loggedRejections = new Set<string>()
 
+// The include lists Drupal answered 400 for, each with its resource type. Each has an include no display confirms, and
+// the read without that include was answered. Later reads of the type leave it out at once.
+//
+// They are kept for the process: a server's renders share them, and a page keeps its own until it is reloaded. An entry
+// holds a type and field names alone, and which fields a bundle has is the same for every visitor. A cache clear keeps
+// them, because each sign-in, sign-out and save clears a cache, and none of those adds a field to a bundle.
+const refusedIncludes = new Set<string>()
+
 /** The code development logs for a display the schema filter excluded. */
 const DRUXT_E_SCHEMA_EXCLUDED = 'DRUXT_E02001'
 
@@ -843,35 +851,43 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
   }
 
   /**
-   * Removes the includes this bundle cannot answer from the settings.
+   * Sorts the settings' includes by whether this bundle can answer them.
    *
-   * An include is removed when it names:
+   * A wrapper's `druxt.query.include` applies to every bundle the wrapper matches, so it can name a field this bundle
+   * lacks. An include is left out when it names:
    *
    * - A field the index disables.
    * - A field the index does not list, when it lists fields.
-   * - Without such a list, a configurable field, `field_*`, that none of the bundle's displays shows.
    *
-   * A wrapper's `druxt.query.include` applies to every bundle the wrapper matches, so it can name a field this bundle
-   * lacks. A base field, such as `uid`, is kept, because the displays do not show every one.
+   * Without such a list, a configurable field, `field_*`, is unconfirmed when neither the display the entity renders
+   * nor the bundle's `default` view and form displays show it. Nothing at run time lists the bundle's other displays,
+   * so the field can still exist. A base field, such as `uid`, is taken as confirmed, because the displays do not show
+   * every one.
+   *
+   * In the browser on a static build that is not `hybrid`, an unconfirmed include is left out when the store's copy of
+   * the entity lacks it. There is no Drupal to ask.
+   *
+   * @returns The includes to ask for, `asked`, and those of them a display confirms, `confirmed`.
    */
-  const withoutForeignIncludes = async (ctx: DruxtModuleContext, entitySettings: DruxtEntitySettings): Promise<DruxtEntitySettings> => {
-    const include = entitySettings.query?.include
-    if (!Array.isArray(include) || !include.length) return entitySettings
+  const sortIncludes = async (ctx: DruxtModuleContext, include: unknown): Promise<{ asked: string[], confirmed: string[] }> => {
+    if (!Array.isArray(include) || !include.length) return { asked: [], confirmed: [] }
+    const nameOf = (path: string) => path.split('.')[0]!
     const { disabled, listed } = await servedFields(ctx, props.type)
+    const asked = (include as string[]).filter((path) => !disabled.has(nameOf(path)) && (!listed || listed.has(nameOf(path))))
+    if (listed) return { asked, confirmed: asked }
     const prefix = schemaPrefix(ctx)
-    const displays = listed ? [] : (await Promise.all([
+    const displays = (await Promise.all([
       schema.value,
       schemaStore.get({ resourceType: props.type, mode: 'default', schemaType: 'view', prefix }).catch(() => undefined),
       schemaStore.get({ resourceType: props.type, mode: 'default', schemaType: 'form', prefix }).catch(() => undefined),
     ])).filter((display): display is Schema => !!display)
     const shown = new Set(displays.flatMap((display) => display.fields.map((field) => field.id)))
-    const kept = include.filter((path) => {
-      const name = path.split('.')[0]!
-      if (disabled.has(name)) return false
-      if (listed) return listed.has(name)
-      return !name.startsWith('field_') || !displays.length || shown.has(name)
-    })
-    return kept.length === include.length ? entitySettings : { ...entitySettings, query: { ...entitySettings.query, include: kept } }
+    const confirmed = asked.filter((path) => !nameOf(path).startsWith('field_') || !displays.length || shown.has(nameOf(path)))
+    if (import.meta.client && staticBuild.enabled && !staticBuild.hybrid) {
+      const held = store.peekResource({ type: props.type, id: props.uuid!, prefix: ctx.lang.value })?.relationships || {}
+      return { asked: asked.filter((path) => confirmed.includes(path) || Object.hasOwn(held, nameOf(path))), confirmed }
+    }
+    return { asked, confirmed }
   }
 
   /**
@@ -923,9 +939,12 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     // The entity this run reads. An answer that arrives after the type or the uuid changed is for another entity.
     const asked = identity()
     const prefix = ctx.lang.value
-    // The settings, without a wrapper's include of a field this bundle lacks or does not serve. A wrapper's settings
-    // apply to every bundle it matches, and Drupal answers 400 for such an include.
-    const entitySettings = await withoutForeignIncludes(ctx, settings as unknown as DruxtEntitySettings)
+    const entitySettings = settings as unknown as DruxtEntitySettings
+    const { asked: askedIncludes, confirmed } = await sortIncludes(ctx, entitySettings.query?.include)
+    // Drupal refuses a request as a whole, so a refusal is remembered for the whole list of includes.
+    const includeKey = JSON.stringify([props.type, askedIncludes])
+    // Whether the request has an include no display confirms, which Drupal may refuse.
+    let unconfirmed = askedIncludes.length > confirmed.length && !refusedIncludes.has(includeKey)
     // A view's references arrive with the entity, as deep as `query.depth`, so each nested entity reads the store.
     const references = schemaTypeOf() === 'view'
       ? await displayInclude(schema.value, {
@@ -946,32 +965,61 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
       if (kept.length && kept.length < own.length) built.addFields(props.type, kept)
       return built
     }
-    // A label of the entity's own type needs its label fields in the entity's own fieldset.
-    const query = served(getQuery(querySettings, schema.value, props.type, [...new Set([...required, ...(references?.rootFields || [])])], references))
-    // The root's fields when they are limited, with the relationships the store adds. They are for the development
-    // safety net, which stays quiet about a field the resource type does not serve: asking for it changes nothing.
-    const limited = ownValue((query.getQueryObject() as { fields?: Record<string, string> }).fields, props.type)
-    fetchedFields = limited ? new Set([...limited.split(','), ...unserved, ...(references?.include || []).map((path) => path.split('.')[0]!)]) : undefined
-    const read = (q: ReturnType<typeof getQuery>) => store.getResource({ type: props.type, id: props.uuid!, query: q, prefix, bypassCache: settings.query?.bypassCache === true })
-    let lastQuery = query
+    /** Builds a read's query: the settings with these includes, and the display's references. */
+    const plan = (include: string[]): ReturnType<typeof getQuery> => {
+      // A label of the entity's own type needs its label fields in the entity's own fieldset.
+      const all = [...new Set([...required, ...(references?.rootFields || [])])]
+      const query = served(getQuery({ ...querySettings, query: { ...querySettings.query, include } }, schema.value, props.type, all, references))
+      // The root's fields when they are limited, with the relationships the store adds. They are for the development
+      // safety net, which stays quiet about a field the resource type does not serve: asking for it changes nothing.
+      const limited = ownValue((query.getQueryObject() as { fields?: Record<string, string> }).fields, props.type)
+      fetchedFields = limited ? new Set([...limited.split(','), ...unserved, ...[...include, ...(references?.include || [])].map((path) => path.split('.')[0]!)]) : undefined
+      return query
+    }
+    let lastQuery = plan(unconfirmed ? askedIncludes : confirmed)
+    const read = () => store.getResource({ type: props.type, id: props.uuid!, query: lastQuery, prefix, bypassCache: settings.query?.bypassCache === true })
+    const includesOf = (): string | undefined => {
+      const { include } = lastQuery.getQueryObject() as { include?: string[] | string }
+      return Array.isArray(include) ? include.join(',') : include
+    }
+    const ask = async (): Promise<Awaited<ReturnType<typeof read>>> => {
+      let answer = await read()
+      let narrowed = false
+      // Drupal refused the request, such as for an include it cannot answer. The refusal is logged, on the server in
+      // production too. The read is tried again without the includes no display confirms, then without any, so the
+      // entity still renders.
+      for (let includes = includesOf(); answer.error?.statusCode === 400 && includes; includes = includesOf()) {
+        const shape = JSON.stringify([props.type, includes])
+        if ((import.meta.server || import.meta.dev) && !loggedRejections.has(shape)) {
+          loggedRejections.add(shape)
+          const without = unconfirmed ? askedIncludes.filter((path) => !confirmed.includes(path)).join(',') : 'its includes'
+          const log = (nuxtApp.$druxt as { log?: { warn: (...args: unknown[]) => void } } | undefined)?.log
+          ;(log?.warn ?? console.warn)(`[druxt] ${DRUXT_E_REJECTED_INCLUDE}: Drupal answered 400 for ${props.type} with include=${includes}, so it was read again without ${without}. Check each include names a relationship the bundle serves, such as a wrapper's druxt.query.include.`)
+        }
+        if (unconfirmed) {
+          unconfirmed = false
+          narrowed = true
+          lastQuery = plan(confirmed)
+        } else {
+          lastQuery = served(getQuery({ ...querySettings, query: { ...querySettings.query, include: [] } }, schema.value, props.type, required))
+          fetchedFields = undefined
+        }
+        answer = await read()
+      }
+      // Remembered only when the entity was then read: a 400 with some other cause says nothing about the includes.
+      if (narrowed && !answer.error && identity() === asked) refusedIncludes.add(includeKey)
+      return answer
+    }
     // Read before the request, to tell afterwards whether a cache clear overtook it.
     let since = flushGeneration(store)
-    let result = await read(query)
-    // Drupal refused the request, such as for an include it cannot answer. The refusal is logged, on the server in
-    // production too. The read is tried once more without any include, so the entity still renders.
-    const include = (query.getQueryObject() as { include?: string[] | string }).include
-    const includes = Array.isArray(include) ? include.join(',') : include
-    if (result.error?.statusCode === 400 && includes) {
-      const shape = JSON.stringify([props.type, includes])
-      if ((import.meta.server || import.meta.dev) && !loggedRejections.has(shape)) {
-        loggedRejections.add(shape)
-        const log = (nuxtApp.$druxt as { log?: { warn: (...args: unknown[]) => void } } | undefined)?.log
-        ;(log?.warn ?? console.warn)(`[druxt] ${DRUXT_E_REJECTED_INCLUDE}: Drupal answered 400 for ${props.type} with include=${includes}, so it was read again without its includes. Check each include names a relationship the bundle serves, such as a wrapper's druxt.query.include.`)
-      }
-      const retried = served(getQuery({ ...querySettings, query: { ...querySettings.query, include: [] } }, schema.value, props.type, required))
-      fetchedFields = undefined
-      lastQuery = retried
-      result = await read(retried)
+    let result = await ask()
+    // A cache clear overtook the read. The store kept none of the answer, which may be from before the clear, such as
+    // a signed-in copy after a sign-out, or a refusal after a sign-in. The entity is read once more, as 1.x read it.
+    // The store then holds it, or answers with a newer copy stored meanwhile, and the entity follows the store from
+    // there. A clear can overtake that read too, so there is one more read for each.
+    while (since !== flushGeneration(store) && identity() === asked && run.current()) {
+      since = flushGeneration(store)
+      result = await ask()
     }
     // A refused read, with no includes or after the retry, is logged with its status and the request's shape. It is
     // logged on the server in production too, so a page never renders its comment for it without a trace.
@@ -985,14 +1033,6 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
         const log = (nuxtApp.$druxt as { log?: { warn: (...args: unknown[]) => void } } | undefined)?.log
         ;(log?.warn ?? console.warn)(`[druxt] ${DRUXT_E_REJECTED_INCLUDE}: Drupal answered ${status} for ${url}, so ${props.type} renders nothing.`)
       }
-    }
-    // A cache clear overtook the read. The store kept none of the answer, which may be from before the clear, such as
-    // a signed-in copy after a sign-out. The entity is read once more, as 1.x read it. The store then holds it, or
-    // answers with a newer copy stored meanwhile, and the entity follows the store from there. A clear can overtake
-    // that read too, so there is one more read for each.
-    while (since !== flushGeneration(store) && !result.error && identity() === asked && run.current()) {
-      since = flushGeneration(store)
-      result = await read(lastQuery)
     }
     // The module moved to another entity while this one loaded, so the answer is dropped. The run for the new type
     // or uuid sets the model. So is the answer of a run that a newer one overtook, as when the language or the mode
@@ -1041,7 +1081,8 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
    * They come from the stores, narrowed to the fields the server's render had, because the store may hold more by
    * then. Else they come from a copy.
    *
-   * @returns Whether it missed: the payload names an entity the store lacks, with no copy to fall back on.
+   * @returns Whether it missed: the payload names an entity or a display that the stores lack, with no copy to fall
+   *   back on. A resource type with no display has none in the payload, so it does not miss.
    */
   const restoreHeld = (): boolean => {
     const entity = held.value
@@ -1074,7 +1115,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     const loaded = ownValue(byPrefix, ref.id)
     const fallback = ref.fields ? ownValue(byPrefix, ref.fields) : undefined
     schema.value = loaded && (!ref.fields || fallback) ? (fallback ? { ...loaded, fields: fallback.fields } : loaded) : ref.copy
-    return missed
+    return missed || !schema.value
   }
 
   return {
@@ -1283,8 +1324,9 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
      */
     restore(ctx) {
       lastContext = ctx
-      // A miss is an entity the store lacks, with no copy. It answers false, and core reads again. Core does so once
-      // for each instance and key, and never for data this instance produced itself. A flush lets it try again.
+      // A miss is an entity or a display the stores lack, with no copy. It answers false, and core reads again. Core
+      // does so once for each instance and key, and never for data this instance produced itself. A flush lets it try
+      // again.
       const missed = restoreHeld()
       // Decided before `fetched` moves. The model is this module's own when it is empty, or when it is the entity the
       // module last set.

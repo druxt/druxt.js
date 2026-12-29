@@ -336,6 +336,36 @@ describe('an entity whose read a cache clear overtook, as in 1.x', () => {
     await settle(() => expect(titles(wrapper)).toEqual(['Stored']))
   })
 
+  it('reads the entity again when the store was cleared while Drupal refused it, as a sign-in does', async () => {
+    const refusal = { errors: [{ status: '403', title: 'Forbidden' }] }
+    let signedIn = false
+    let answers = 0
+    site({
+      [`GET /jsonapi/node/page/${PAGE_UUID}`]: ((call: Call) => {
+        answers++
+        const response = signedIn ? (individual(first) as (call: Call) => Response)(call) : json(refusal, 403)
+        if (!signedIn) {
+          signedIn = true
+          useDruxtStore().clearCache()
+        }
+        return response
+      }) as Reply,
+    })
+    const { wrapper } = await mountOne()
+    await settle(() => expect(titles(wrapper)).toEqual(['First page']))
+    await settle()
+    expect(answers).toBe(2)
+  })
+
+  it('asks once for an entity Drupal refuses, when nothing cleared the store meanwhile', async () => {
+    site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: () => json({ errors: [{ status: '403', title: 'Forbidden' }] }, 403) })
+    const { wrapper } = await mountOne()
+    await settle(() => expect(reads()).toBe(1))
+    await settle()
+    expect(reads()).toBe(1)
+    expect(wrapper.find('article').exists()).toBe(false)
+  })
+
   it('shows a newer copy stored while its read was out, in place of the answer from before the clear', async () => {
     const page = holdable(individual(first) as Reply)
     site({ [`GET /jsonapi/node/page/${PAGE_UUID}`]: page.reply })
