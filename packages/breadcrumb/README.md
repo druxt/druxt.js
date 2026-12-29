@@ -37,7 +37,7 @@ export default defineNuxtConfig({
 })
 ```
 
-The module installs `@druxt/core` and `@druxt/router` itself. Core requires `druxt.baseUrl`. A trail from a menu is an optional integration: it needs `@druxt/menu` installed and in the modules. The breadcrumb does not install it, and a trail from the router works without it.
+The module installs `@druxt/core` and `@druxt/router` itself. Core requires `druxt.baseUrl`. A trail from a menu is an optional integration: it needs `@druxt/menu` installed and in the modules. The breadcrumb does not install it, and a trail from the router works without it. The package's types import a type from `@druxt/menu`. A project that turns TypeScript's `skipLibCheck` off needs it installed for a type check. Nuxt turns `skipLibCheck` on.
 
 Then render the trail of the current page:
 
@@ -139,6 +139,8 @@ A wrapper declares `druxtBreadcrumbProps` and calls `useDruxtBreadcrumb()`. Both
 | `current` | The current page's crumb, when the trail has one.                                 |
 | `levels`  | The levels of the trail. Each is a `crumb` with its `siblings`.                   |
 | `model`   | The module's `v-model`, the crumbs. Writing it updates the module and its parent. |
+
+Crumbs a wrapper writes to `model` render in place of the breadcrumb's own, in the browser. A change of the path, the menu, `home` or the language replaces them, and so does a flush of its routes or its menu, unless a parent binds `v-model`.
 
 A level's `siblings` are the menu links beside its crumb, with the crumb's own link. With them, a menu trail can render a dropdown at each level. The siblings are empty for the home crumb, and for every crumb of a router trail.
 
