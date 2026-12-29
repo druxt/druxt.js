@@ -3,7 +3,7 @@ import type { Component, PropType, Ref, VNodeChild } from 'vue'
 import type { JsonApiError, JsonApiResource } from '@druxt/client'
 import { entityAnchors } from '@druxt/core/anchors'
 import { draftResource } from '@druxt/core/edit'
-import type { DruxtDraft } from '@druxt/core/edit'
+import type { DruxtDraft, DruxtDraftPayload } from '@druxt/core/edit'
 import { useDruxtEditStore } from '@druxt/core/edit-store'
 import type { DruxtEditingSettings } from '@druxt/core/edit-store'
 import { isMapKey, ownValue } from '@druxt/core/routes'
@@ -13,7 +13,7 @@ import { druxtModuleEmits, druxtModuleProps, useDruxtAnchors, useDruxtClasses, u
 import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
 import { entityContract, failureText } from '../contract'
 import { DRUXT_ENTITY_FORM } from '../form'
-import type { DruxtEntityFormStatus } from '../form'
+import type { DruxtEntityFormContext, DruxtEntityFormStatus } from '../form'
 import type { DruxtEntityModel, DruxtEntitySettings } from '../types'
 import { labelFor } from '../field'
 import { matchesField } from '../fields'
@@ -176,7 +176,7 @@ export default defineComponent({
     const anchors = useDruxtAnchors()
     const devtools = useDruxtDevtools()
     // The steps the fields run before a save, such as a picker creating the terms it offered.
-    const steps = new Set<() => Promise<JsonApiError[]>>()
+    const steps = new Set<Parameters<NonNullable<DruxtEntityFormContext['beforeSave']>>[0]>()
     // A form inside another form's field renders a `<div>` with the entity's widgets. It has no buttons and no status.
     const nested = !!inject(DRUXT_ENTITY_FORM, undefined)
     const errors = useModel(props, 'errors') as Ref<JsonApiError[] | undefined>
@@ -222,6 +222,16 @@ export default defineComponent({
     })
     // Whether the form runs its own steps before the draft's save, such as creating a picker's new terms.
     const preparing = ref(false)
+    // Whether a step sets a value of its own now, such as the id of a term it created.
+    let applying = false
+    const apply = (change: () => void) => {
+      applying = true
+      try {
+        change()
+      } finally {
+        applying = false
+      }
+    }
     /** Whether a save runs. That is the form's steps, or the draft's write, whichever editor started it. */
     const submitting = computed({
       get: () => preparing.value || draft.value?.status === 'saving',
@@ -267,6 +277,9 @@ export default defineComponent({
       // typed while another entity loads belongs to neither entity, so it never reaches the draft. Input typed while
       // the same entity is read again, as after a cache clear, does. The read's own answer is not an edit.
       if (setting || loading() || contract.settingLoaded()) return
+      // A sign-in or a sign-out closed the draft while the fields' steps run. What a step sets then is on screen for
+      // the next edit or submit, and doesn't open the draft again. What a person types meanwhile is an edit, and does.
+      if (applying && !draft.value) return
       const current = liveDraft()
       if (current && entity.type === current.type && (entity.id || undefined) === current.id) edits.update(current.key, entity, origin)
     }
@@ -281,10 +294,15 @@ export default defineComponent({
      * Moves the form's own copy on to the draft's pristine values, for each field whose value on screen is the pristine
      * one. A save by any editor makes what it sent pristine, and a later change of it is an edit again.
      *
-     * A field that shows another value keeps the copy it was loaded with, such as a revision id only the draft has a
-     * newer one of.
+     * It moves on for each field the save sent too. One that shows another value was changed while the save was out,
+     * such as set back to its old value, and is an edit of what was saved.
+     *
+     * Any other field that shows another value keeps the copy it was loaded with, such as a revision id only the draft
+     * has a newer one of.
+     *
+     * @param sent - What the save sent, when a save made the values pristine.
      */
-    const followPristine = () => {
+    const followPristine = (sent?: DruxtDraftPayload) => {
       const copyOf = saved.value
       const pristine = draft.value?.pristine
       if (!copyOf?.id || pristine?.id !== copyOf.id || model.value.id !== copyOf.id) return
@@ -292,8 +310,8 @@ export default defineComponent({
         const own = copyOf[part] as Record<string, unknown> | undefined
         const shown = model.value[part] as Record<string, unknown> | undefined
         const text = (value: unknown) => asJson(part === 'relationships' ? (value as { data?: unknown } | undefined)?.data : value)
-        return Object.entries(pristine[part] || {}).filter(([id, value]) => isMapKey(id) && text(value) === text(ownValue(shown, id)) && text(value) !== text(ownValue(own, id)))
-          .map(([id, value]) => [id, copy(ownValue(shown, id) ?? value ?? null)] as const)
+        return Object.entries(pristine[part] || {}).filter(([id, value]) => isMapKey(id) && (text(value) === text(ownValue(shown, id)) || Object.hasOwn(sent?.[part] || {}, id)) && text(value) !== text(ownValue(own, id)))
+          .map(([id, value]) => [id, copy((text(value) === text(ownValue(shown, id)) ? ownValue(shown, id) : value) ?? value ?? null)] as const)
       }
       const attributes = moved('attributes')
       const relationships = moved('relationships')
@@ -304,7 +322,10 @@ export default defineComponent({
         relationships: { ...copyOf.relationships, ...Object.fromEntries(relationships) } as DruxtEntityModel['relationships'],
       }
     }
-    watch(() => draft.value?.pristine, followPristine, { flush: 'sync' })
+    watch(draft, (next, before) => {
+      // The draft has its write in flight until the answer makes what it sent pristine.
+      if (next?.pristine !== before?.pristine) followPristine(next && before?.key === next.key && !next.pending ? before.pending?.payload : undefined)
+    }, { flush: 'sync' })
 
     /**
      * Sets the draft's values on the model where they differ. Those are edits that survived a navigation, or another
@@ -528,7 +549,7 @@ export default defineComponent({
       const closedBefore = closures
       try {
         // The fields' own steps, such as creating a picker's new terms. An error stops the save.
-        const stepErrors = (await Promise.all([...steps].map((step) => step()))).flat()
+        const stepErrors = (await Promise.all([...steps].map((step) => step(() => closures !== closedBefore, apply)))).flat()
         // The form moved to another entity or translation while the steps ran. Its model and draft may still be the
         // submitted entity's, and the language the next one's, so nothing is saved.
         if (submission() !== savedFor || loading()) return false
