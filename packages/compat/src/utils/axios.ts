@@ -22,7 +22,10 @@ export const moveLegacyAxios = (druxt: Plain | undefined): string[] => {
   const warnings: string[] = []
   const { headers, ...rest } = axios
   if (isPlain(headers)) {
-    druxt.headers = { ...headers, ...(isPlain(druxt.headers) ? druxt.headers : {}) }
+    // A header's name is the same in any case, and the client sends the last one it is given.
+    const site = isPlain(druxt.headers) ? druxt.headers : {}
+    const named = new Set(Object.keys(site).map((name) => name.toLowerCase()))
+    druxt.headers = { ...Object.fromEntries(Object.entries(headers).filter(([name]) => !named.has(name.toLowerCase()))), ...site }
     warnings.push('druxt.axios.headers is 1.x, and deprecated: compat sends its headers as druxt.headers, where a header druxt.headers names already wins. On 2.x, move them to druxt.headers.')
   } else if (headers !== undefined) {
     // Headers that are not an object cannot be moved. They are warned about as an ignored key.

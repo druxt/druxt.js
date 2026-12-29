@@ -404,6 +404,7 @@ The query settings include related resources and choose the fields a request ret
 - Without JSON:API Extras, every include is sent, as 1.x sent it. A `field_*` is unconfirmed when none of these shows it: the display the entity renders, and the bundle's `default` view and form displays.
 - If Drupal answers 400 to a request with an unconfirmed include, the entity is read again without the unconfirmed ones.
 - That refusal is remembered for the resource type and its list of includes. Later reads leave the unconfirmed ones out at once. A wrapper's include then costs about one refused request for each type that lacks the field.
+- When Drupal refuses the read without the unconfirmed ones too, the refusal is remembered for that request's whole list, with the display's references. A request with other references asks for the unconfirmed ones again.
 - The server remembers it until it restarts, and a browser until the page is reloaded. A cache clear doesn't reset it. Restart the server after you add the field to the bundle.
 - If Drupal answers 400 to any other request with includes, the entity is read again without any include.
 - The server logs each refused list of includes once, with `DRUXT_E04004`.

@@ -8,7 +8,7 @@ import { useDruxtViewsStore } from '../../packages/views/src/runtime/store'
 import DruxtRouterView from '../../packages/views/src/runtime/components/DruxtRouterView'
 import { BASE_URL, drupal, index, json, requested, viewConfig, viewResults } from '../unit/fake-drupal'
 import type { Call } from '../unit/fake-drupal'
-import { settle } from './helpers'
+import { matchAnyPath, settle } from './helpers'
 
 enableAutoUnmount(afterEach)
 
@@ -150,6 +150,44 @@ describe('DruxtRouterView', () => {
       remove()
     }
     expect(router.currentRoute.value.query).toEqual({ title: 'soup' })
+  })
+
+  // As on a static build, where Drupal cannot be asked for the page. The answer to the read can arrive before or after
+  // the click's navigation ends, which Nuxt has wait for a frame.
+  it.each([
+    ['while the click\'s navigation is out', 20, 0],
+    ['after the click\'s navigation', 0, 20],
+  ])('adds one history entry for a pager click whose read fails %s, and goes back in its place', async (_when, navigation, read) => {
+    // Vue Router tells a navigation to the page on screen by the route it matches.
+    matchAnyPath()
+    const router = useRouter()
+    const wrapper = await mountSuspended(DruxtRouterView as Component, { props: { route: route(), path: '/recipes' }, route: '/?title=soup' })
+    await settle()
+    const before = wrapper.html()
+    const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
+    vi.stubGlobal('fetch', async () => {
+      if (read) await wait(read)
+      return json({ errors: [{ status: '404', title: 'Not Found' }] }, 404)
+    })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const history = router.options.history
+    const entries: string[] = []
+    const push = vi.spyOn(history, 'push').mockImplementation((to) => { entries.push(`push ${to}`) })
+    const replace = vi.spyOn(history, 'replace').mockImplementation((to) => { entries.push(`replace ${to}`) })
+    const remove = router.beforeEach(() => wait(navigation))
+    try {
+      await wrapper.find('nav.druxt-view-pager a[rel="next"]').trigger('click')
+      await wait(150)
+      await settle()
+      expect(entries).toEqual(['push /?title=soup&page=1', 'replace /?title=soup'])
+      expect(router.currentRoute.value.fullPath).toBe('/?title=soup')
+      expect(wrapper.html()).toBe(before)
+    } finally {
+      remove()
+      vi.mocked(console.warn).mockRestore()
+      push.mockRestore()
+      replace.mockRestore()
+    }
   })
 
   it('gives the pager links that keep the filters and carry the page', async () => {

@@ -261,7 +261,8 @@ const DRUXT_E_REJECTED_INCLUDE = 'DRUXT_E04004'
 const loggedRejections = new Set<string>()
 
 // The include lists Drupal answered 400 for, each with its resource type. Each has an include no display confirms, and
-// the read without that include was answered. Later reads of the type leave it out at once.
+// the read without that include was answered. Later reads of the type leave it out at once. When Drupal refused the
+// display's references too, the list has them as well, because the include may not be the one to blame.
 //
 // They are kept for the process: a server's renders share them, and a page keeps its own until it is reloaded. An entry
 // holds a type and field names alone, and which fields a bundle has is the same for every visitor. A cache clear keeps
@@ -509,6 +510,18 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
   // change then stops refetching. A bound parent whose own value is a separate deserialized copy does the same, such
   // as useState() restored from the payload.
   let fetched: unknown
+  // The model behind each guarded entity a wrapper was handed in development, by that guarded entity.
+  const guardedModels = new WeakMap<object, unknown>()
+  /**
+   * Whether a value is the module's own entity.
+   *
+   * A wrapper can write the entity it was handed to the model. In development that is the guarded one, which stands
+   * for the model it guards.
+   */
+  const isOwn = (value: object): boolean => {
+    const given = toRaw(value)
+    return toRaw(guardedModels.get(given) ?? given) === toRaw(fetched)
+  }
   // A counter that moves on when the parent sets an entity through v-model. The pipeline then runs again and renders
   // the entity.
   const given = ref(0)
@@ -523,7 +536,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
   let loadedFor: string | undefined
   const identity = () => JSON.stringify([props.type, props.uuid || null, lastContext?.lang.value || null])
   watch(() => props.modelValue, (value) => {
-    if (value && toRaw(value) !== toRaw(fetched)) {
+    if (value && !isOwn(value)) {
       owned.value = true
       given.value++
     } else if (!value && owned.value) {
@@ -724,6 +737,19 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
    * The mode and schema type come from the schema. So a mode that fell back to `default` names its wrappers from
    * `default`.
    *
+   * In a language, each name also has a form with the langcode at its end. That form is tried first.
+   *
+   * @example <caption>The order, with no langcode</caption> @lang js
+   * [
+   *   'DruxtEntity[ResourceType][DisplayMode][SchemaType]',
+   *   'DruxtEntity[EntityType][DisplayMode][SchemaType]',
+   *   'DruxtEntity[ResourceType][DisplayMode]',
+   *   'DruxtEntity[EntityType][DisplayMode]',
+   *   'DruxtEntity[ResourceType]',
+   *   'DruxtEntity[EntityType]',
+   *   'DruxtEntity[DisplayMode]',
+   * ]
+   *
    * @example <caption>Article node, default mode</caption> @lang js
    * [
    *   'DruxtEntityNodeArticleDefaultView',
@@ -831,6 +857,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     })
     const wrapped = { ...entity, attributes: guard(entity.attributes || {}), ...(entity.relationships ? { relationships: guard(entity.relationships) } : {}) } as DruxtEntityModel
     guarded.set(entity, wrapped)
+    guardedModels.set(wrapped, entity)
     return wrapped
   }
 
@@ -882,7 +909,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
       schemaStore.get({ resourceType: props.type, mode: 'default', schemaType: 'form', prefix }).catch(() => undefined),
     ])).filter((display): display is Schema => !!display)
     const shown = new Set(displays.flatMap((display) => display.fields.map((field) => field.id)))
-    const confirmed = asked.filter((path) => !nameOf(path).startsWith('field_') || !displays.length || shown.has(nameOf(path)))
+    const confirmed = asked.filter((path) => !nameOf(path).startsWith('field_') || shown.has(nameOf(path)))
     if (import.meta.client && staticBuild.enabled && !staticBuild.hybrid) {
       const held = store.peekResource({ type: props.type, id: props.uuid!, prefix: ctx.lang.value })?.relationships || {}
       return { asked: asked.filter((path) => confirmed.includes(path) || Object.hasOwn(held, nameOf(path))), confirmed }
@@ -910,7 +937,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     rereading = false
     if (!props.type) return
     const value = ctx.model.value as Partial<DruxtEntityModel> | undefined
-    if (value && toRaw(value) !== toRaw(fetched)) {
+    if (value && !isOwn(value)) {
       model.value = { ...blank(), ...value }
       loadedFor = identity()
       return
@@ -941,10 +968,6 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     const prefix = ctx.lang.value
     const entitySettings = settings as unknown as DruxtEntitySettings
     const { asked: askedIncludes, confirmed } = await sortIncludes(ctx, entitySettings.query?.include)
-    // Drupal refuses a request as a whole, so a refusal is remembered for the whole list of includes.
-    const includeKey = JSON.stringify([props.type, askedIncludes])
-    // Whether the request has an include no display confirms, which Drupal may refuse.
-    let unconfirmed = askedIncludes.length > confirmed.length && !refusedIncludes.has(includeKey)
     // A view's references arrive with the entity, as deep as `query.depth`, so each nested entity reads the store.
     const references = schemaTypeOf() === 'view'
       ? await displayInclude(schema.value, {
@@ -954,6 +977,15 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
           disabled: async (type) => (await servedFields(ctx, type)).disabled,
         })
       : undefined
+    // Drupal refuses a request as a whole, so a refusal is remembered for the whole list of includes:
+    //
+    // - For the settings' own list, when the read without the unconfirmed ones succeeds. They are to blame.
+    // - With the display's references too, when that read is refused as well. Another list may then have no include
+    //   that Drupal refuses.
+    const includeKey = JSON.stringify([props.type, askedIncludes])
+    const requestKey = JSON.stringify([props.type, askedIncludes, references?.include || []])
+    // Whether the request has an include no display confirms, which Drupal may refuse.
+    let unconfirmed = askedIncludes.length > confirmed.length && !refusedIncludes.has(includeKey) && !refusedIncludes.has(requestKey)
     const { settings: querySettings, required } = requestedFields(ctx, entitySettings)
     // The entity's own fieldset leaves out a field its resource type does not serve, such as one JSON:API Extras
     // disables, whether the display, a wrapper or the settings name it. Drupal drops such a field from the answer,
@@ -984,7 +1016,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
     }
     const ask = async (): Promise<Awaited<ReturnType<typeof read>>> => {
       let answer = await read()
-      let narrowed = false
+      let refusal: string | undefined
       // Drupal refused the request, such as for an include it cannot answer. The refusal is logged, on the server in
       // production too. The read is tried again without the includes no display confirms, then without any, so the
       // entity still renders.
@@ -998,16 +1030,17 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
         }
         if (unconfirmed) {
           unconfirmed = false
-          narrowed = true
+          refusal = includeKey
           lastQuery = plan(confirmed)
         } else {
+          if (refusal) refusal = requestKey
           lastQuery = served(getQuery({ ...querySettings, query: { ...querySettings.query, include: [] } }, schema.value, props.type, required))
           fetchedFields = undefined
         }
         answer = await read()
       }
       // Remembered only when the entity was then read: a 400 with some other cause says nothing about the includes.
-      if (narrowed && !answer.error && identity() === asked) refusedIncludes.add(includeKey)
+      if (refusal && !answer.error && identity() === asked) refusedIncludes.add(refusal)
       return answer
     }
     // Read before the request, to tell afterwards whether a cache clear overtook it.
@@ -1330,7 +1363,7 @@ export function entityContract({ props, schemaType: defaultSchemaType = 'view', 
       const missed = restoreHeld()
       // Decided before `fetched` moves. The model is this module's own when it is empty, or when it is the entity the
       // module last set.
-      const own = !ctx.model.value || toRaw(ctx.model.value) === toRaw(fetched)
+      const own = !ctx.model.value || isOwn(ctx.model.value)
       fetched = model.value
       loadedFor = identity()
       if (own && model.value.id) ctx.model.value = model.value

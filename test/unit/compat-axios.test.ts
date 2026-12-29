@@ -27,6 +27,12 @@ describe('a 1.x site\'s druxt.axios, in compat', () => {
     expect(moveLegacyAxios(druxt)).toEqual([])
   })
 
+  it('drops a 1.x header that the site names in another case', () => {
+    const druxt: Record<string, unknown> = { headers: { 'X-Mode': 'site' }, axios: { headers: { 'X-Mode': 'old', 'x-mode': 'legacy', 'X-One': 'axios' } } }
+    moveLegacyAxios(druxt)
+    expect(druxt.headers).toEqual({ 'X-One': 'axios', 'X-Mode': 'site' })
+  })
+
   it('warns that an axios that is no object is ignored, and leaves options without one alone', () => {
     const druxt: Record<string, unknown> = { axios: true }
     expect(moveLegacyAxios(druxt)).toEqual(['druxt.axios is 1.x, and ignored, as 2.x has no Axios instance. On 2.x, remove it, and set request headers in druxt.headers.'])

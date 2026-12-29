@@ -1,29 +1,18 @@
 import { computed, defineComponent, h, ref, shallowRef, watch } from 'vue'
 import { useNuxtApp, useRoute } from '#imports'
-import { druxtModuleEmits, druxtModuleProps, useDruxtDevtools, useDruxtLanguages, useDruxtModule, useDruxtPageLangcode } from '@druxt/core/runtime'
+import { druxtModuleEmits, druxtModuleProps, useDruxtDevtools, useDruxtModule, useDruxtPageLangcode } from '@druxt/core/runtime'
 import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
 import { getDruxtStores } from '@druxt/core/registry'
 import { isMapKey } from '@druxt/core/routes'
-import { useDruxtSettings } from '@druxt/core/settings'
 import { useDruxtStore } from '@druxt/core/store'
 import type { DruxtSlot, DruxtSlots } from '@druxt/core/types'
+import { useDruxtBlockVisibility } from '../composables'
 import { useDruxtBlocksDevtools } from '../devtools'
 import type { DruxtBlockDecision } from '../devtools'
 import { DRUXT_E08003 } from '../errors'
 import { useDruxtPlacements } from '../placements'
-import type { DruxtBlockPlacement, DruxtBlocksSettings, DruxtBlockUnknownVisibility, DruxtBlockVisibilityContext } from '../types'
-import { isVisible, pagePath } from '../visibility/visibility'
+import type { DruxtBlockPlacement } from '../types'
 import DruxtBlock from './DruxtBlock'
-
-/** The parts of the router store's route that the visibility check reads. */
-interface RouteForVisibility {
-  /** Whether the page is the front page. */
-  isHomePath?: boolean
-  /** The route's entity. */
-  entity?: { type?: string, bundle?: string, id?: string, uuid?: string, langcode?: string }
-  /** The route's view. */
-  view?: { langcode?: string }
-}
 
 /**
  * The DruxtBlockRegion component renders the blocks a Drupal theme places in a region.
@@ -100,9 +89,8 @@ export default defineComponent({
     const nuxtApp = useNuxtApp()
     const route = useRoute()
     const placements = useDruxtPlacements()
-    const druxtSettings = useDruxtSettings()
     const devtools = useDruxtDevtools()
-    const { defaultLangcode } = useDruxtLanguages()
+    const visibility = useDruxtBlockVisibility()
 
     // The language, as the module reads it: the `langcode` prop, or the route's langcode without one.
     const lang = useDruxtPageLangcode(() => props.langcode)
@@ -110,7 +98,7 @@ export default defineComponent({
     // The router's store, when @druxt/router is installed. It tells whether this is the front page, and it has the
     // route's entity. Blocks never depend on the router.
     const useRouterStore = getDruxtStores().druxtRouter
-    const routerStore = useRouterStore ? useRouterStore(nuxtApp.$pinia) as { route?: RouteForVisibility } : undefined
+    const routerStore = useRouterStore ? useRouterStore(nuxtApp.$pinia) as { route?: { isHomePath?: boolean, entity?: { uuid?: string } } } : undefined
 
     /**
      * The machine names of the region's visible placements, in weight order.
@@ -164,37 +152,13 @@ export default defineComponent({
       })
     }
 
-    /** What happens to a block with a condition the frontend cannot check: `hide`, unless the setting is `show`. */
-    const unknown = (): DruxtBlockUnknownVisibility => ((druxtSettings.blocks as Partial<DruxtBlocksSettings> | undefined)?.visibility?.unknown === 'show' ? 'show' : 'hide')
-
-    /** Gets the page, as the visibility conditions see it. */
-    const page = (language: string | undefined): DruxtBlockVisibilityContext => {
-      const stored = routerStore?.route || {}
-      // The prefix the site serves the route's language at, or else the region's, comes off a path that starts with it,
-      // as in 1.x. It is not always the langcode. A page of the site's own can name a language and have no prefix, such
-      // as `/contact`, whose first segment is then part of the path.
-      const served = (route.meta.langcode as string | undefined) || language
-      const prefix = served ? nuxtApp.$druxt.urlPrefix(served) : undefined
-      const path = pagePath(route.path, prefix)
-      const entity = stored.entity
-      return {
-        path,
-        front: stored.isHomePath ?? path === '/',
-        systemPath: entity?.type && entity.id ? `/${entity.type}/${entity.id}` : undefined,
-        // A page without a prefix is in the default language, whatever its entity's language is. The entity's
-        // langcode is used only when the site's languages are unknown.
-        lang: language || defaultLangcode.value || entity?.langcode || stored.view?.langcode,
-        entity: entity?.type ? { type: entity.type, bundle: entity.bundle } : undefined,
-      }
-    }
-
     /** Gets each enabled placement of the region, in weight order, with whether it shows on the page. */
     const decide = (all: DruxtBlockPlacement[], language: string | undefined): DruxtBlockDecision[] => {
-      const context = page(language)
+      const check = visibility(language)
       return all
         .filter((block) => block.attributes.region === props.name && block.attributes.status !== false)
         .sort((a, b) => a.attributes.weight - b.attributes.weight)
-        .map((block) => ({ block, visibility: isVisible(block, context, unknown()) }))
+        .map((block) => ({ block, visibility: check(block) }))
     }
 
     // The keys of the notes on the instance, in development. There is one note for each placement that has a

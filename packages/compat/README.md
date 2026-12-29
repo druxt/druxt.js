@@ -78,7 +78,7 @@ A custom module written as `extends: DruxtModule` with a `druxt` option keeps wo
 
 The component also keeps:
 
-- `value` and `input`, beside `modelValue` and `update:modelValue`. `input` is emitted once for each update of the wrapper, and for a value the module sets itself. It is never emitted for a value the parent set.
+- `value` and `input`, beside `modelValue` and `update:modelValue`. `input` is emitted once for each update of the wrapper, and for a value the module sets itself. It is never emitted for a value the parent set. A parent that sets the value to `undefined` clears `this.model`.
 - `this.model`, `this.lang`, `this.$fetch()`, `this.fetchState` and `this.$fetchState`.
 - `this.component`, once a fetch has ended. `is` is the wrapper's name, and `options` lists its candidates. `settings` and `slots` are the module's. `propsData` is split into the `props` the wrapper declares and the `$attrs` it does not.
 - `getModuleComponents()`, `getModulePropsData()`, `getScopedSlots()`, `getWrapperData()` and `error()`.
@@ -86,13 +86,13 @@ The component also keeps:
 
 `DruxtModule` is registered globally, and can be imported by name.
 
-What `fetchData` wrote to `data()` is sent in the payload, as Nuxt 2's `fetch()` sent it. A hydrating page restores it without a fetch.
+What `fetchData` wrote to `data()`, and a `model` it set, is sent in the payload, as Nuxt 2's `fetch()` sent it. A hydrating page restores it without a fetch.
 
 ### The 1.x `h`
 
 A module's `slots(h)` keeps its `h(tag, { props, attrs, on, nativeOn, key, ref, scopedSlots }, children)` calls.
 
-- A name resolves against the module's own components, then the app's, as 1.x resolved it.
+- A name resolves against the components of the module and of those it extends, then the app's, as 1.x resolved it.
 - On a Druxt tag, given by name or by component, `value` and `input` become the 2.x model.
 - `h('Nuxt')` renders `NuxtPage`.
 - `staticClass` and `staticStyle` join `class` and `style`.
@@ -121,16 +121,18 @@ The package has sixteen 1.x mixins. Each is built on the 2.x props object that r
 | `DruxtViewsPagerMixin`    | `druxt-views`      | `count`, `options`, `resource`, `type`, `value` and `model`.                                                 |
 | `DruxtViewsSortsMixin`    | `druxt-views`      | `options`, `sorts`, `type`, `value` and `model`.                                                             |
 
-- A wrapper keeps its `value`, `model` and `input`. The module's `modelValue` and `update:modelValue` pass through them.
+- A wrapper keeps its `value`, `model` and `input`. The module's `modelValue` and `update:modelValue` pass through them. A mixin's default for `value` is for a wrapper given neither, and a parent that sets the value to `undefined` clears the `model`.
 - A 1.x wrapper read its parent's `context` by default. A Vue 3 wrapper does not, so pass `context` on.
 - The schema mixin's `schema` and the router entity mixin's `entity` are `false` while they load, as in 1.x. `$fetchState.pending` follows the loading.
+- For a component on the schema mixin with no `fetch()` of its own, `$fetchState.error` is what the load failed with, and `$fetch()` loads the schema again.
+- The router entity mixin's `getResource()` and `getEntity()` pass on a `query` and `bypassCache`.
 - The schema mixin's `getSchema()` takes what 1.x's `druxtSchema/get` took. A schema is asked for by its `id`, by its `resourceType`, or by its `entityType` and `bundle`. A `mode` and a `schemaType` can go with each.
 - The router entity mixin's `entities` is the Druxt store's resources, by type and id, as 1.x mapped them.
 - The view mixin reads `results` and `display` from what 2.x passes. `display` is the display the view renders, merged over the default display.
 - The view mixin's `pager` is that display's pager option, with its `type` and `options`, or `false`. `mode` is the view mode of the display's entity row, or `default`, and `count` is a number, 0 when Drupal sent none.
 - The view mixin's `view` is the view's configuration, read as `view.label`. 1.x passed Drupal's document, read as `view.data.attributes.label`.
 - The filters mixin does not emit a change to its `model`, as on 1.x. Its wrapper emits `input` itself.
-- A change to the view mixin's `model.page`, `model.sort` or `model.filter` reaches the view's parent as the 2.x `update:page`, `update:sort` and `update:filters`. The parent binds them to paginate.
+- A change to the view mixin's `model.page`, `model.sort` or `model.filter` reaches the view's parent as the 2.x `update:page`, `update:sort` and `update:filters`. The parent binds them to paginate, and the page, the sort and the filters it sets are in the `model`. In a view whose parent binds none, a change to the `model` requests nothing.
 
 ### The Vuex-like `$store`
 
@@ -141,20 +143,20 @@ The package has sixteen 1.x mixins. Each is built on the 2.x props object that r
 - A site that has its own `$store` keeps it.
 - `$store.state.druxtSchema.schemas` is keyed by the language's URL prefix and then by schema id, as `schemas[prefix][id]`. The prefix of a language served with no prefix is empty, and that is the default language on most sites. 1.x had `schemas[id]`.
 - `state.druxtRouter.entities` is gone. 1.x filled it through `addEntity` and `getEntity`, which are the Druxt store's calls on 2.x. Read `state.druxt.resources`, which has each resource by its type and id.
-- Vuex's `mapState`, `mapActions`, `mapMutations` and `mapGetters` come from `@druxt/compat/vuex`. An import of `vuex` resolves to it.
+- Vuex's `mapState`, `mapActions`, `mapMutations` and `mapGetters` come from `@druxt/compat/vuex`. An import of `vuex` resolves to it. In `mapActions` and `mapMutations`, a function is given the store's `dispatch` or `commit`, then the method's arguments.
 
 The calls that moved map onto their 2.x home:
 
-| 1.x call                   | 2.x action                | What is translated                                                             |
-| -------------------------- | ------------------------- | ------------------------------------------------------------------------------ |
-| `druxtRouter/addEntity`    | `druxt/addResource`       | The entity is passed as the resource's `data`.                                 |
-| `druxtRouter/getEntity`    | `druxt/getResource`       | The entity is returned, not the document.                                      |
-| `druxtRouter/getResources` | `druxt/getCollection`     | `resource` is passed as `type`. The collection's data is returned, or `false`. |
-| `druxtMenu/flushEntities`  | `druxtMenu/flush`         | Nothing.                                                                       |
-| `druxt/views/getResults`   | `druxtViews/getResults`   | A query string is read as a query. Drupal's document is returned, or `false`.  |
-| `druxt/views/flushResults` | `druxtViews/flushResults` | Nothing. A `hash` is not read: the query's whole language is emptied.          |
+| 1.x call                   | 2.x action                | What is translated                                                                                                      |
+| -------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `druxtRouter/addEntity`    | `druxt/addResource`       | The entity is passed as the resource's `data`.                                                                          |
+| `druxtRouter/getEntity`    | `druxt/getResource`       | The entity is returned, not the document.                                                                               |
+| `druxtRouter/getResources` | `druxt/getCollection`     | `resource` is passed as `type`. The collection's data is returned, or `false`.                                          |
+| `druxtMenu/flushEntities`  | `druxtMenu/flush`         | Nothing.                                                                                                                |
+| `druxt/views/getResults`   | `druxtViews/getResults`   | A query string is read as a query, with every value of a repeated parameter. Drupal's document is returned, or `false`. |
+| `druxt/views/flushResults` | `druxtViews/flushResults` | Nothing. A `hash` is not read: the query's whole language is emptied.                                                   |
 
-`this.$store.state['druxt/views'].results` reads the views store as 1.x kept it. Each of Drupal's documents is under its view and display, then its language and its query: `results.frontpage.page_1.en`. A site with no language prefix has its results under `undefined`.
+`this.$store.state['druxt/views'].results` reads the views store as 1.x kept it. A state that a component keeps follows the store. Each of Drupal's documents is under its view and display, then its language and its query: `results.frontpage.page_1.en`. A site with no language prefix has its results under `undefined`.
 
 Two 1.x keys are ignored, and a call that passes one warns in development:
 
@@ -184,16 +186,19 @@ druxt-auth 0.x signed a site in through nuxt/auth. On 2.x the sign-in is in `@dr
 - `loginWith()` rejects for a strategy of the site's own, which 2.x does not have.
 - A site that has its own `$auth` keeps it.
 - A page's `middleware: 'auth'` runs core's `druxt-auth` guard. A site that has its own `auth` middleware keeps it.
+  - Nuxt 4 reads a page's middleware from `definePageMeta()` alone. The build reads the option of the page's `export default`, given as a string or in a list, and adds `auth` to the page's meta.
+  - The build warns about a page whose option has another value, such as a variable. A layout's option is not read, and neither is a mixin's.
+  - On 2.x, write `definePageMeta({ middleware: 'druxt-auth' })`, or set `druxt.auth.guard: true` for every page.
 - nuxt/auth's `router: { middleware: ['auth'] }` has a setting in place of a shim: `druxt.auth.guard: true` keeps every page behind sign-in. The build warns while `router.middleware` still has `auth`. A page's `auth: false` or `auth: 'guest'` moves into `definePageMeta()`.
 
-Without compat, Nuxt fails a route whose page names `auth` with `Unknown route middleware: 'auth'`. The page is not rendered, so it does not go unguarded.
+Without compat, the option does nothing, and the page renders for everyone. Move it into `definePageMeta()` before you remove compat. A page whose meta names a middleware that the site does not have fails with `Unknown route middleware`, and is not rendered.
 
 ### Nuxt 2's `fetch()` and `head()`
 
-- `fetch()` runs on the server before the render. Its data is sent in the payload, and the client restores it at hydration.
-- `this.$fetch()` runs it again, and `this.$fetchState` holds `pending`, `error` and `timestamp`.
-- `fetchOnServer: false` runs it on the client only.
-- `fetchKey` names the payload entry. Without it, the route and the component's place in creation order do.
+- `fetch()` runs on the server before the render. Its data is sent in the payload, and the client restores it at hydration. For a `fetch()` that failed, it restores the error in `$fetchState.error`.
+- `this.$fetch()` runs it again, once for calls that overlap, and `this.$fetchState` holds `pending`, `error` and `timestamp`.
+- `fetchOnServer: false` runs it on the client only. A function is called with the component as `this`.
+- `fetchKey` names the payload entry. Components that share a name are counted, and a function is given the counter, as in `fetchKey: (getCounter) => getCounter('card')`. Without it, the route and the component's place in creation order name the entry.
 - `head()` becomes `useHead()`, with each item's `hid` as its `key`.
 
 ### The 1.x imports
@@ -201,7 +206,7 @@ Without compat, Nuxt fails a route whose page names `auth` with `Unknown route m
 These imports resolve to compat's aliases, which export each 1.x name as 2.x provides it:
 
 - The 1.x package names: `druxt`, `druxt-blocks`, `druxt-breadcrumb`, `druxt-entity`, `druxt-menu`, `druxt-router`, `druxt-schema`, `druxt-site` and `druxt-views`.
-- Their deep component paths, such as `druxt-entity/dist/components/DruxtEntity.vue` and `druxt-menu/dist/components/DruxtMenuItem.vue`. A block's default is in the `blocks` folder below, as in `druxt-blocks/dist/components/blocks/DruxtBlockBlockContent.vue`.
+- Their deep component paths, such as `druxt-entity/dist/components/DruxtEntity.vue` and `druxt-menu/dist/components/DruxtMenuItem.vue`. A block's default is in the `blocks` folder below, as in `druxt-blocks/dist/components/blocks/DruxtBlockBlockContent.vue`. Each is the module's own component, so a site's component of the same name can render it or have it in `extends`. The 1.x `value` and `input` work on it under any name.
 - The router package's component index, `druxt-router/dist/components`, which exports `DruxtRouterComponent`.
 - `vuex`.
 
@@ -235,7 +240,8 @@ Take a theme file that only `extends` another, such as a `Card.vue` over a `Card
 - The mixins and the 1.x imports do not warn as they run. The build counts them, and the server's line at start reports the count.
 - Each warning's words come from `DRUXT_REMOVED`, the list the upgrade table is made from, so the two say the same thing.
 - The build warns once for each `druxt.axios` key. `axios.headers` is deprecated and belongs in `druxt.headers`. Any other key is ignored.
-- `compat: { warn: false }` in `nuxt.config` silences both. The headers still move.
+- The build warns about a page whose `middleware` option it cannot read.
+- `compat: { warn: false }` in `nuxt.config` turns off all of these. The headers still move.
 - In production, the server logs one line as it starts. It counts the 1.x imports and the template rewrites the build still used.
 
 ## Development

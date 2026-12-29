@@ -18,6 +18,9 @@ export const DruxtRouterMixin: ComponentOptionsMixin = {
 /** What `useDruxtRouterEntity()` returned for each instance. */
 const loaded = new WeakMap<ComponentInternalInstance, { entity: Ref<JsonApiResource | undefined>, pending: Ref<boolean> }>()
 
+/** What 1.x's `getResource()` and `getEntity()` took: the payload of the Druxt store's `getResource()`. */
+type ResourceQuery = Parameters<ReturnType<typeof useDruxtStore>['getResource']>[0]
+
 type Host = { $: ComponentInternalInstance, type: string, uuid: string, mode?: string, langcode?: string }
 
 /**
@@ -54,17 +57,17 @@ export const DruxtRouterEntityMixin: ComponentOptionsMixin = {
     },
     /** Nuxt 2's `$fetchState`. Its `pending` follows `loading`. */
     $fetchState(this: Host): LegacyFetchState {
-      return legacyFetchState(this.$, () => loaded.get(this.$)?.pending.value ?? true)
+      return legacyFetchState(this.$, () => ({ pending: loaded.get(this.$)?.pending.value ?? true }))
     },
   },
   methods: {
     /** The 1.x method that gets a resource's JSON:API document. The prefix is the wrapper's `langcode` unless given. */
-    getResource(this: Host, query: { id: string, type: string, prefix?: string }) {
-      return useDruxtStore().getResource({ type: query.type, id: query.id, prefix: query.prefix ?? this.langcode })
+    getResource(this: Host, query: ResourceQuery) {
+      return useDruxtStore().getResource({ ...query, prefix: query.prefix ?? this.langcode })
     },
     /** The 1.x method that gets an entity. 1.x returned the entity, not the document. */
-    async getEntity(this: Host, query: { id: string, type: string, prefix?: string }) {
-      return (await useDruxtStore().getResource({ type: query.type, id: query.id, prefix: query.prefix ?? this.langcode })).data
+    async getEntity(this: Host, query: ResourceQuery) {
+      return (await useDruxtStore().getResource({ ...query, prefix: query.prefix ?? this.langcode })).data
     },
   },
 }

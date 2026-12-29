@@ -9,6 +9,7 @@ import { useNuxtApp, useRouter, useRuntimeConfig, useState } from '#imports'
 import { missingWrappers } from '@druxt/core/devel'
 import { DRUXT_LANGUAGES_STATE, DRUXT_PAGE_TITLE_STATE, useDruxtPageTitle } from '@druxt/core/runtime'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '@druxt/core/settings'
+import { useDruxtStore } from '@druxt/core/store'
 import { useDruxtRouterStore } from '@druxt/router/runtime'
 import type { DruxtDevtoolsChannel } from '@druxt/devtools'
 import DruxtBlockComponent from '../../packages/blocks/src/runtime/components/DruxtBlock'
@@ -349,6 +350,47 @@ describe('the menu, breadcrumb and Views defaults', () => {
     expect(elements(deep.html())).toBe('')
   })
 
+  // A menu that is empty for an anonymous visitor may have links for the one who signs in. The clear a sign-in makes
+  // empties the menu store, and the region gives the block the placement it had.
+  it('shows the menu of a block it is given once a clearCache() brings links, and keeps the block hidden until then', async () => {
+    let links: unknown = { linkset: [{ anchor: '/system/menu/footer/linkset' }] }
+    let release = () => {}
+    let answered = Promise.resolve()
+    vi.stubGlobal('fetch', drupal({
+      'GET /jsonapi': index(),
+      'GET /system/menu/footer/linkset': async () => {
+        await answered
+        return json(links)
+      },
+    }).fetch)
+    const footer = placement('system_menu_block:footer', { label: 'Footer', label_display: 'visible' })
+    const wrapper = await mountSuspended(block(), { props: { block: footer }, route: '/' })
+    await settle()
+    expect(elements(wrapper.html())).toBe('')
+
+    links = linksetEn
+    answered = new Promise<void>((resolve) => { release = resolve })
+    useDruxtStore().clearCache()
+    await settle()
+    expect(elements(wrapper.html())).toBe('')
+    release()
+    await settle(() => expect(wrapper.find('nav a').exists()).toBe(true))
+    expect(wrapper.text()).toContain('Footer')
+  })
+
+  // A region that reads its placements again gives a block its placement as an editor changed it, with the same uuid.
+  it('follows a new version of the placement it is given', async () => {
+    const wrapper = await mountSuspended(block(), { props: { block: placement('system_menu_block:main', { level: 5 }) }, route: '/' })
+    await settle()
+    expect(elements(wrapper.html())).toBe('')
+    await wrapper.setProps({ block: placement('system_menu_block:main', { level: 1 }) })
+    await settle(() => expect(wrapper.findComponent({ name: 'DruxtMenu' }).exists()).toBe(true))
+    // Another plugin under the same uuid has another wrapper.
+    await wrapper.setProps({ block: { ...placement('system_powered_by_block'), id: placement('system_menu_block:main').id } })
+    await settle(() => expect(wrapper.text()).toContain('Drupal'))
+    expect(wrapper.findComponent({ name: 'DruxtMenu' }).exists()).toBe(false)
+  })
+
   it('renders the menu block\'s menu by name, from level 1 to its depth, labelled by the block', async () => {
     const menu = placement('system_menu_block:main', { label: 'Main navigation', level: 2, depth: 1 })
     const wrapper = await mountSuspended(block(), { props: { block: menu }, attrs: { class: 'hero' }, route: '/' })
@@ -628,6 +670,55 @@ describe('the language switcher default', () => {
       ['English', `/en/${type}/5`, 'true', false],
       ['Spanish', `/es/${type}/5`, undefined, true],
     ])
+  })
+
+  describe('on a site that serves a language with no prefix', () => {
+    /** Gives the client the site's prefixes and its default language. */
+    const languages = (prefixes?: Record<string, string>, defaultLangcode?: string) => {
+      Object.assign(useNuxtApp().$druxt.options, { prefixes, defaultLangcode })
+      useNuxtApp().$druxt.clearCache()
+    }
+    let before: Parameters<typeof languages>
+    beforeEach(() => {
+      const { prefixes, defaultLangcode } = useNuxtApp().$druxt.options
+      before = [prefixes, defaultLangcode]
+    })
+    afterEach(() => languages(...before))
+
+    // The client reads the default language for an empty prefix, so the langcode names the language.
+    it('reads the alias in each language, the unprefixed one too, when another language is the default', async () => {
+      const fake = drupal({
+        'GET /jsonapi': index('', ['node--recipe']),
+        'GET /spanish/jsonapi': index('/spanish', ['node--recipe']),
+        [`GET /jsonapi/node/recipe/${RECIPE}`]: recipe('en', '/recipes/borscht'),
+        [`GET /spanish/jsonapi/node/recipe/${RECIPE}`]: recipe('es', '/recetas/borscht'),
+      })
+      vi.stubGlobal('fetch', fake.fetch)
+      languages({ en: '', es: 'spanish' }, 'es')
+      useDruxtRouterStore().route = recipeRoute as never
+      const wrapper = await mountSuspended(block(), { props: { block: placement('language_block:language_interface'), langcode: 'en' }, route: '/recipes/borscht' })
+      await settle(() => expect(links(wrapper)).toHaveLength(2))
+      await settle()
+      expect(links(wrapper)).toEqual([
+        ['English', '/recipes/borscht', 'true', false],
+        ['Spanish', '/spanish/recetas/borscht', undefined, false],
+      ])
+    })
+
+    // A module on a page in the default language has no langcode.
+    it.each([
+      ['with no prefix', { en: '', es: 'es' }, '/about-us', '/about-us'],
+      ['under its prefix', { en: 'en', es: 'es' }, '/en/about-us', '/en/about-us'],
+    ])('marks the default language as the current one on its page %s', async (_name, prefixes, route, english) => {
+      site()
+      languages(prefixes, 'en')
+      const wrapper = await mountSuspended(block(), { props: { block: placement('language_block:language_interface') }, route })
+      await settle(() => expect(links(wrapper)).toHaveLength(2))
+      expect(links(wrapper)).toEqual([
+        ['English', english, 'true', false],
+        ['Spanish', '/es/about-us', undefined, false],
+      ])
+    })
   })
 
   it('renders from the payload after hydration, with no request', async () => {

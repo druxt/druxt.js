@@ -88,7 +88,7 @@ const readAll = async (client: DruxtClient, query: DrupalJsonApiParams, prefix: 
 }
 
 /**
- * Reads a theme's enabled block placements under a language prefix, sorted by weight.
+ * Reads a theme's enabled block placements in a language, sorted by weight.
  *
  * Each placement has the attributes the blocks module keeps, and no links.
  *
@@ -97,7 +97,7 @@ const readAll = async (client: DruxtClient, query: DrupalJsonApiParams, prefix: 
  *
  * @param client - The server's client.
  * @param theme - The theme, such as `umami`.
- * @param prefix - The language prefix. It is empty for no prefix.
+ * @param prefix - The language's prefix or its langcode. It is empty for the default language.
  * @param keep - More attributes to keep, from `druxt.blocks.query.fields`.
  * @returns The placements.
  * @throws A `TypeError` when `theme` is empty, and `DRUXT_E08001` when Drupal refuses the read.
@@ -108,7 +108,7 @@ const readAll = async (client: DruxtClient, query: DrupalJsonApiParams, prefix: 
 export const readPlacements = async (client: DruxtClient, theme: string, prefix: string, keep: readonly string[] = []): Promise<DruxtBlockPlacement[]> => {
   if (!theme) throw new TypeError('[druxt] readPlacements() needs a theme, such as \'umami\'.')
   const query = new DrupalJsonApiParams().addFilter('theme', theme).addSort('weight')
-  const data = await readAll(client, query, prefix, `the '${theme}' theme's block placements${prefix ? ` under /${prefix}` : ''}`)
+  const data = await readAll(client, query, prefix, `the '${theme}' theme's block placements${prefix ? ` in '${prefix}'` : ''}`)
 
   // A disabled placement never renders, so it is not served.
   return data.map((resource) => trimPlacement(resource, keep))

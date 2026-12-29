@@ -301,6 +301,143 @@ describe('DruxtSite', () => {
     })
   })
 
+  describe('the v-model of a parent that binds it', () => {
+    /** A parent that binds the model and passes its own theme and list on. */
+    const bound = (emitted: unknown[]) => {
+      const Site = site()
+      return defineComponent({
+        props: { theme: { type: String, default: undefined }, regions: { type: Array, default: undefined } },
+        setup: (props) => () => h('div', [h(Site, { 'theme': props.theme, 'modelValue': props.regions, 'onUpdate:modelValue': (value: unknown) => emitted.push(value) })]),
+      })
+    }
+
+    it('gets the site\'s own regions back when it takes its list away', async () => {
+      drupal({ site: { theme: 'umami' } })
+      const emitted: unknown[] = []
+      const wrapper = await mountSuspended(bound(emitted), { route: PAGE, props: { regions: ['footer'] } })
+      await settle(() => expect(rendered(wrapper)).toEqual(['footer']))
+      await wrapper.setProps({ regions: undefined })
+      await settle(() => expect(rendered(wrapper)).toEqual(REGIONS))
+      expect(emitted.at(-1)).toEqual(REGIONS)
+      // And a list it gives after that renders again.
+      await wrapper.setProps({ regions: ['header'] })
+      await settle(() => expect(rendered(wrapper)).toEqual(['header']))
+    })
+
+    it('gets an empty list when the theme changes to one with no regions, or to none', async () => {
+      vi.spyOn(useNuxtApp().$druxt.log, 'warn').mockImplementation(() => {})
+      const emitted: unknown[] = []
+      const wrapper = await mountSuspended(bound(emitted), { route: PAGE, props: { theme: 'umami' } })
+      await settle(() => expect(emitted).toEqual([REGIONS]))
+      await wrapper.setProps({ theme: 'olivero' })
+      await settle(() => expect(emitted).toEqual([REGIONS, []]))
+      await wrapper.setProps({ theme: 'umami' })
+      await settle(() => expect(emitted.at(-1)).toEqual(REGIONS))
+      await wrapper.setProps({ theme: undefined })
+      await settle(() => expect(emitted.at(-1)).toEqual([]))
+    })
+
+    it('hears nothing from a site that has had no regions', async () => {
+      vi.spyOn(useNuxtApp().$druxt.log, 'warn').mockImplementation(() => {})
+      const emitted: unknown[] = []
+      const wrapper = await mountSuspended(bound(emitted), { route: PAGE, props: { theme: 'stark' } })
+      await settle(() => expect(wrapper.find('.page').exists()).toBe(true))
+      expect(emitted).toEqual([])
+    })
+
+    it('hears no regions of a theme it has left, when their read ends late', async () => {
+      const answers: Record<string, () => void> = {}
+      for (const [theme, region] of [['first', 'left'], ['second', 'kept']] as const) {
+        registerEndpoint(`/api/_druxt/blocks/${theme}/-`, async () => {
+          await new Promise<void>((resolve) => { answers[theme] = resolve })
+          return [{ ...EN[0]!, attributes: { ...EN[0]!.attributes, theme, region } }]
+        })
+      }
+      vi.spyOn(useNuxtApp().$druxt.log, 'warn').mockImplementation(() => {})
+      const emitted: unknown[] = []
+      const wrapper = await mountSuspended(bound(emitted), { route: PAGE, props: { theme: 'first' } })
+      await settle(() => expect(answers.first).toBeTypeOf('function'))
+      await wrapper.setProps({ theme: 'second' })
+      await settle(() => expect(answers.second).toBeTypeOf('function'))
+      answers.first!()
+      await settle()
+      expect(emitted).toEqual([])
+      answers.second!()
+      await settle(() => expect(emitted).toEqual([['kept']]))
+    })
+  })
+
+  it('renders no region, and the page, for an empty druxt.site.regions', async () => {
+    drupal({ site: { theme: 'umami', regions: [] } })
+    const wrapper = await mountSuspended(site(), { route: PAGE })
+    await settle(() => expect(wrapper.find('.page').exists()).toBe(true))
+    expect(rendered(wrapper)).toEqual([])
+  })
+
+  // Drupal renders the page's content itself, in the content region, when no main block shows on the page.
+  describe('a main block with visibility conditions', () => {
+    const ONLY = '/site-only'
+    const MAIN = EN.find((block) => block.attributes.plugin === 'system_main_block')!
+    /** The theme's placements with these main blocks. */
+    const mains = (...blocks: Array<Partial<DruxtBlockPlacement['attributes']>>) => {
+      served = [...EN.filter((block) => block !== MAIN), ...blocks.map((attributes, index) => ({ ...MAIN, id: `main-${index}`, attributes: { ...MAIN.attributes, drupal_internal__id: `main_${index}`, ...attributes } }))]
+    }
+    const only = { request_path: { id: 'request_path', negate: false, pages: ONLY } }
+
+    beforeEach(() => {
+      const router = useRouter()
+      if (!router.hasRoute('druxt-site-only')) router.addRoute({ name: 'druxt-site-only', path: ONLY, component: Page })
+      drupal({ site: { theme: 'umami', regions: ['header', 'content'] } })
+      vi.spyOn(useNuxtApp().$druxt.log, 'warn').mockImplementation(() => {})
+    })
+
+    it('renders the page after the regions on each page the block does not show on, with no new read', async () => {
+      mains({ visibility: only })
+      const wrapper = await mountSuspended(site(), { route: PAGE })
+      await settle(() => expect(wrapper.findAll('.region')).toHaveLength(2))
+      expect(wrapper.find('.page').exists()).toBe(true)
+      await useRouter().push(ONLY)
+      await settle(() => expect(wrapper.find('.page').exists()).toBe(false))
+      expect(rendered(wrapper)).toEqual(['header', 'content'])
+      await useRouter().push(PAGE)
+      await settle(() => expect(wrapper.find('.page').exists()).toBe(true))
+      expect(reads).toBe(1)
+    })
+
+    it('leaves the page to a second main block that shows in a rendered region', async () => {
+      mains({ region: 'sidebar_first' }, { region: 'content' })
+      const wrapper = await mountSuspended(site(), { route: PAGE })
+      await settle(() => expect(wrapper.findAll('.region')).toHaveLength(2))
+      expect(wrapper.find('.page').exists()).toBe(false)
+    })
+
+    it('follows druxt.blocks.visibility.unknown for a condition the frontend cannot check, as the region does', async () => {
+      mains({ visibility: { user_role: { id: 'user_role', negate: false, roles: { editor: 'editor' } } } })
+      const hidden = await mountSuspended(site(), { route: PAGE })
+      await settle(() => expect(hidden.findAll('.region')).toHaveLength(2))
+      expect(hidden.find('.page').exists()).toBe(true)
+      hidden.unmount()
+      drupal({ site: { theme: 'umami', regions: ['header', 'content'] }, blocks: { visibility: { unknown: 'show' } } })
+      const shown = await mountSuspended(site(), { route: PAGE })
+      await settle(() => expect(shown.findAll('.region')).toHaveLength(2))
+      expect(shown.find('.page').exists()).toBe(false)
+    })
+  })
+
+  it('gives a wrapper each region\'s props with the language the site renders in', async () => {
+    drupal({ site: { theme: 'umami', regions: ['header'] } })
+    const DruxtSiteUmami = defineComponent({
+      props: druxtSiteProps,
+      setup(props) {
+        const { regionProps } = useDruxtSite(props)
+        return () => h('p', { class: 'given' }, JSON.stringify(regionProps('header')))
+      },
+    })
+    const wrapper = await mountSuspended(site({ DruxtSiteUmami }), { route: PAGE, props: { langcode: 'es' } })
+    await settle(() => expect(wrapper.find('.given').exists()).toBe(true))
+    expect(JSON.parse(wrapper.find('.given').text())).toEqual({ name: 'header', theme: 'umami', langcode: 'es' })
+  })
+
   // The template tool writes a starter wrapper from what a site with no wrapper registers of itself. 1.x's showed
   // the regions and the theme.
   it('gives the template tool a starter that shows the regions and the theme from useDruxtSite()', async () => {

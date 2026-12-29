@@ -8,12 +8,13 @@ import type { PropType } from 'vue'
  * @example @lang vue
  * <script setup lang="ts">
  * const props = defineProps(druxtSiteProps)
- * const { regions, regionProps } = useDruxtSite(props)
+ * const { regions, regionProps, pageUnplaced } = useDruxtSite(props)
  * </script>
  *
  * <template>
  *   <div>
  *     <DruxtBlockRegion v-for="region in regions" :key="region" v-bind="regionProps(region)" />
+ *     <NuxtPage v-if="pageUnplaced" />
  *   </div>
  * </template>
  */
@@ -22,6 +23,6 @@ export const druxtSiteProps = {
   regions: { type: Array as PropType<string[]>, default: undefined },
   /** The theme, such as `umami`. */
   theme: { type: String, default: undefined },
-  /** Whether the page renders after the regions. It does when no rendered region holds the theme's main block. */
+  /** Whether the page renders after the regions. It does when no rendered region shows a main block on this page. */
   pageUnplaced: { type: Boolean, default: undefined },
 } as const

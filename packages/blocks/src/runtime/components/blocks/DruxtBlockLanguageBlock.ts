@@ -59,7 +59,7 @@ export default defineComponent({
   druxtRootless: true,
   props: {
     ...druxtBlockProps,
-    /** The block's language, the current one. */
+    /** The block's language, the current one. It is the site's default language when not set. */
     langcode: { type: String, default: undefined },
   },
   setup(props) {
@@ -71,7 +71,10 @@ export default defineComponent({
     // `druxt-router__<langcode>` under a language's prefix. Blocks never depend on the router.
     const asksDrupal = (name: unknown): boolean => /^druxt-router(?:__|$)/.test(String(name ?? ''))
     const classes = useDruxtClasses()
-    const { languages } = useDruxtLanguages()
+    const { languages, defaultLangcode } = useDruxtLanguages()
+
+    // The page's language. A module on a page in the default language has no langcode.
+    const current = computed(() => props.langcode || defaultLangcode.value)
 
     // The router's store, when @druxt/router is installed. It has the route's entity. Blocks never depend on the
     // router.
@@ -93,7 +96,9 @@ export default defineComponent({
         const query = `fields[${type}]=path,langcode`
         const read = await Promise.all(languages.value.map(async (language): Promise<[string, Translation]> => {
           try {
-            const { data } = await nuxtApp.$druxt.getResource(type, target.uuid!, query, language.prefix)
+            // The client gives the langcode its prefix. An empty prefix would ask for the default language, which can
+            // be another one.
+            const { data } = await nuxtApp.$druxt.getResource(type, target.uuid!, query, language.langcode)
             const attributes = (data.attributes || {}) as { langcode?: string, path?: { alias?: string } }
             return [language.langcode, { alias: attributes.path?.alias, langcode: attributes.langcode }]
           } catch {
@@ -107,9 +112,9 @@ export default defineComponent({
 
     /** The page's path without its language's prefix. */
     const bare = computed(() => {
-      const current = languages.value.find((language) => language.langcode === props.langcode)?.prefix ?? props.langcode
+      const prefix = languages.value.find((language) => language.langcode === current.value)?.prefix ?? current.value
       const path = route.path
-      if (current && (path === `/${current}` || path.startsWith(`/${current}/`))) return path.slice(current.length + 1) || '/'
+      if (prefix && (path === `/${prefix}` || path.startsWith(`/${prefix}/`))) return path.slice(prefix.length + 1) || '/'
       return path
     })
 
@@ -142,7 +147,7 @@ export default defineComponent({
         const attrs = {
           ...(link.length ? { class: link } : {}),
           hreflang: language.langcode,
-          ...(language.langcode === props.langcode ? { 'aria-current': 'true' } : {}),
+          ...(language.langcode === current.value ? { 'aria-current': 'true' } : {}),
         }
         return h('li', { key: language.langcode, ...(item.length ? { class: item } : {}) }, [druxtLink(to, attrs, language.label || language.langcode)])
       }).filter((link) => !!link)
