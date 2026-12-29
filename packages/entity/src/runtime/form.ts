@@ -37,9 +37,15 @@ export interface DruxtEntityFormContext {
    *
    * A step resolves to the errors it met, each naming its field. Any error stops the save.
    *
+   * It is called with `stopped()`, which tells whether a sign-in or a sign-out closed the form's draft since the steps
+   * began. Nothing is saved then, so a step that writes to Drupal writes no more.
+   *
+   * Its second argument, `apply()`, runs a change the step makes to the entity, such as the id of a term it created.
+   * Made through it, the change doesn't open a draft that was closed meanwhile. What a person types then does.
+   *
    * It returns a function that removes the step.
    */
-  beforeSave?: (step: () => Promise<JsonApiError[]>) => () => void
+  beforeSave?: (step: (stopped: () => boolean, apply: (change: () => void) => void) => Promise<JsonApiError[]>) => () => void
   /** The entity as it was loaded or last saved. A widget's choices follow it, for example. */
   saved?: Ref<DruxtEntityModel | undefined>
 }

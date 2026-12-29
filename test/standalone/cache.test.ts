@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { $fetch, fetch, setup } from '@nuxt/test-utils/e2e'
-import { drush, hasDrush } from './drush'
+import { configGet, drush, hasDrush } from './drush'
 import { testEditor } from './editor'
 
 const BASE_URL = process.env.DRUXT_BASE_URL || 'http://127.0.0.1:8888'
@@ -26,18 +26,24 @@ describe.skipIf(!hasDrush)('@druxt/core, the server cache with cache.content', a
   let uuid = ''
   let token = ''
   let path = ''
-  let maxAge = '0'
+  // Drupal's own value, once it is read. Until then there is nothing to put back.
+  let maxAge: string | undefined
   beforeAll(async () => {
-    maxAge = drush(['config:get', 'system.performance', 'cache.page.max_age']).split(': ').pop()!.trim()
+    maxAge = configGet('system.performance', 'cache.page.max_age')
     drush(['config:set', '-y', 'system.performance', 'cache.page.max_age', '300'])
     drush(['cache:rebuild'])
     ;({ uuid, token } = await editor.prepare())
     path = await pagePath(uuid)
   }, 180_000)
   afterAll(() => {
-    editor.tearDown()
-    drush(['config:set', '-y', 'system.performance', 'cache.page.max_age', maxAge])
-    drush(['cache:rebuild'])
+    try {
+      editor.tearDown()
+    } finally {
+      if (maxAge !== undefined) {
+        drush(['config:set', '-y', 'system.performance', 'cache.page.max_age', maxAge])
+        drush(['cache:rebuild'])
+      }
+    }
   })
 
   await setup({ rootDir: fileURLToPath(new URL('./fixtures/cache', import.meta.url)), build: true, server: true, setupTimeout: 300_000 })
