@@ -169,7 +169,9 @@ describe('nuxt generate with @druxt/router', () => {
       const data = readPayload(`<script type="application/json" data-nuxt-data>${text}</script>`).data as Record<string, unknown>
       return Object.fromEntries(Object.entries(data).filter(([key]) => /^druxt:Druxt(?:Menu|Breadcrumb|BlockRegion|Block):/.test(key)))
     }
-    expect(shape(entries(fixture('front')))).toEqual(shape(entries(read('/_payload.json'))))
-    expect(shape(entries(fixture('recipe')))).toEqual(shape(entries(read('/en/recipes/borscht-with-pork-ribs/_payload.json'))))
+    // Compared as a sorted list. Two blocks' keys can differ by their uuid alone, and an object would keep one of them.
+    const listed = (text: string) => Object.entries(entries(text)).map((entry) => JSON.stringify(shape(entry))).sort()
+    expect(listed(fixture('front'))).toEqual(listed(read('/_payload.json')))
+    expect(listed(fixture('recipe'))).toEqual(listed(read('/en/recipes/borscht-with-pork-ribs/_payload.json')))
   })
 })

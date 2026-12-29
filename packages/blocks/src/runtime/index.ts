@@ -17,7 +17,7 @@ export type { DruxtPlacements, DruxtPlacementsReader } from './placements'
 
 // For a wrapper: its props and its composables.
 export { druxtBlockProps, druxtBlockRegionProps } from './props'
-export { DRUXT_BLOCK, useDruxtBlock, useDruxtBlockContext, useDruxtBlockRegion } from './composables'
+export { DRUXT_BLOCK, useDruxtBlock, useDruxtBlockContext, useDruxtBlockRegion, useDruxtBlockVisibility } from './composables'
 export type { DruxtBlockContext, DruxtBlockRegionWrapperProps, DruxtBlockWrapperProps, UseDruxtBlock, UseDruxtBlockRegion } from './composables'
 
 // The development tools' Blocks section.

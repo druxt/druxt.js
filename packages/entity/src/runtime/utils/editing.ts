@@ -52,6 +52,21 @@ export function withEditControls<T extends DruxtModuleContract>(contract: T, { e
   }
   return {
     ...contract,
+    /**
+     * The module's slots, with the edit controls while `editing` is on.
+     *
+     * `default` starts with the controls. `editControls` renders them alone, for a wrapper that places them itself.
+     *
+     * @param ctx - The module context: the language, the client and the model.
+     *
+     * @example <caption>A wrapper with the controls after the fields</caption> @lang vue
+     * <template>
+     *   <article>
+     *     <slot name="body" />
+     *     <slot name="editControls" />
+     *   </article>
+     * </template>
+     */
     slots: (ctx: DruxtModuleContext) => {
       const built = slots(ctx)
       const to = target()

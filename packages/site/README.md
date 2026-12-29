@@ -60,6 +60,7 @@ Notes on the options:
 
 - Without `theme`, the build reads the themes that have block placements. It takes the first theme of `druxt.blocks.themes` that has placements. Without one, it takes the first theme by name, and the admin themes are not counted.
 - Without `regions`, the site renders the distinct regions of the theme's placements, in the placements' weight order. That is not the theme's order. Set this list for a real layout, as Drupal's theme info lists the regions, or write a wrapper.
+- An empty `regions` list renders no region, and the page alone.
 - A name in `regionsHidden` that the theme does not have is harmless.
 
 ### The build's checks
@@ -94,17 +95,18 @@ The build asks Drupal for the theme and the branding. When either is missing, it
 | `wrapper`    | `boolean \| object` | None                 | An element around the module, or `false` for no wrapper component. |
 | `modelValue` | `string[]`          | None                 | The module's `v-model`, which is the regions.                      |
 
-| Slot       | Slot props                  | What it renders                                                     |
-| ---------- | --------------------------- | ------------------------------------------------------------------- |
-| `default`  | `{ regions, theme, props }` | Every region in order, or the template given in place of a wrapper. |
-| `[region]` | None                        | One region, by its machine name, such as `header`.                  |
+| Slot       | Slot props                                          | What it renders                                                     |
+| ---------- | --------------------------------------------------- | ------------------------------------------------------------------- |
+| `default`  | `{ regions, theme, langcode, pageUnplaced, props }` | Every region in order, or the template given in place of a wrapper. |
+| `[region]` | None                                                | One region, by its machine name, such as `header`.                  |
 
 - The regions are `druxt.site.regions`. Without that setting, they are the regions the theme's placements name. The regions in `druxt.site.regionsHidden` are left out.
-- A list given through `v-model` renders in place of those regions, in its order. A parent that binds `v-model` without a list gets the regions the site renders.
+- A list given through `v-model` renders in place of those regions, in its order, until the parent takes it away. A parent that binds `v-model` without a list gets the regions the site renders.
 - `props` is 1.x's map of each region's `DruxtBlockRegion` props, for a 1.x wrapper that binds `props[region]`.
 - Attributes a wrapper gives a region's slot, such as `<slot name="header" class="top" />`, go to its `DruxtBlockRegion`. Each region has a ref on `DruxtSite`, named for the region.
 - The page renders where the theme's main block is placed.
 - When no rendered region holds the main block, the page renders after the regions, and development logs `DRUXT_E11004`. This happens when the theme has no regions, or when the site hid the content region. This way, a site never loses its page.
+- When the main block's visibility conditions hide it on a page, that page renders after the regions too. Drupal adds the page's content itself in that case.
 - A theme the site doesn't serve placements for has no regions, whatever `druxt.site.regions` lists. That is a theme Drupal doesn't place blocks in, or an admin theme that `druxt.blocks.themes` doesn't list. For such a theme the page renders alone, and development logs `DRUXT_E11004` with the theme's name.
 - A failed read of the placements is a different case. `DruxtSite` renders its error in development, and nothing in production.
 - Without a theme, `DruxtSite` renders the page alone, and logs `DRUXT_E11001` once.
@@ -115,13 +117,13 @@ Drupal places blocks in regions, and says nothing about where a region is on the
 <!-- components/druxt/DruxtSiteUmami.vue -->
 <script setup lang="ts">
 const props = defineProps(druxtSiteProps)
-const { regions } = useDruxtSite(props)
+const { pageUnplaced } = useDruxtSite(props)
 </script>
 
 <template>
   <div class="site">
     <header><slot name="pre_header" /><slot name="header" /></header>
-    <main><slot name="content" /></main>
+    <main><slot name="content" /><NuxtPage v-if="pageUnplaced" /></main>
     <footer><slot name="footer" /></footer>
   </div>
 </template>
@@ -131,8 +133,9 @@ The default slot renders every region, and a template can take it over:
 
 ```vue
 <DruxtSite>
-  <template #default="{ regions, theme }">
-    <DruxtBlockRegion v-for="region in regions" :key="region" :name="region" :theme="theme" />
+  <template #default="{ regions, theme, langcode, pageUnplaced }">
+    <DruxtBlockRegion v-for="region in regions" :key="region" :name="region" :theme="theme" :langcode="langcode" />
+    <NuxtPage v-if="pageUnplaced" />
   </template>
 </DruxtSite>
 ```
@@ -149,14 +152,14 @@ A wrapper declares `druxtSiteProps`, and passes its props to `useDruxtSite(props
 | ---------------- | ---------- | -------------------------------------------------------------------------------------------- |
 | `regions`        | `string[]` | The theme's regions the site renders, in order.                                              |
 | `theme`          | `string`   | The theme, such as `umami`.                                                                  |
-| `pageUnplaced`   | `boolean`  | Whether the page renders after the regions, because no rendered region holds the main block. |
+| `pageUnplaced`   | `boolean`  | Whether the page renders after the regions, because no rendered region shows the main block. |
 
 | `useDruxtSite()` returns | Type                               | Description                                                              |
 | ------------------------ | ---------------------------------- | ------------------------------------------------------------------------ |
 | `regions`                | `ComputedRef<string[]>`            | The regions the site renders, in order.                                  |
 | `theme`                  | `ComputedRef<string \| undefined>` | The theme whose block layout the site renders.                           |
 | `pageUnplaced`           | `ComputedRef<boolean>`             | Whether the page renders after the regions.                              |
-| `regionProps(region)`    | `{ name, theme }`                  | The props for the `DruxtBlockRegion` of one region.                      |
+| `regionProps(region)`    | `{ name, theme, langcode }`        | The props for the `DruxtBlockRegion` of one region.                      |
 | `model`                  | `Ref`                              | The module's `v-model`. Writing to it updates the module and its parent. |
 
 - Without props, the values come from the `DruxtSite` that renders the wrapper.

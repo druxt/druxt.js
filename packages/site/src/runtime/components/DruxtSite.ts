@@ -2,13 +2,13 @@ import { computed, defineComponent, h, ref, resolveComponent, toRaw, watch } fro
 import type { Component } from 'vue'
 import { NuxtPage } from '#components'
 import { useHead, useNuxtApp } from '#imports'
-import { druxtModuleEmits, druxtModuleProps, useDruxtModule } from '@druxt/core/runtime'
+import { druxtModuleEmits, druxtModuleProps, useDruxtModule, useDruxtPageLangcode } from '@druxt/core/runtime'
 import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
 import { getDruxtStores } from '@druxt/core/registry'
 import { isMapKey } from '@druxt/core/routes'
 import { useDruxtSettings } from '@druxt/core/settings'
 import type { DruxtSlot, DruxtSlots } from '@druxt/core/types'
-import { useDruxtPlacements } from '@druxt/blocks/runtime'
+import { useDruxtBlockVisibility, useDruxtPlacements } from '@druxt/blocks/runtime'
 import type { DruxtBlockPlacement } from '@druxt/blocks/runtime'
 import { DRUXT_E11001, DRUXT_E11004 } from '../errors'
 import type { DruxtSiteSettings } from '../types'
@@ -49,8 +49,9 @@ const distinct = (values: string[]): string[] => values.filter((value, index) =>
  * Each region is a `DruxtBlockRegion`, in a slot of its name. The default slot renders them all.
  *
  * The page's content renders in the content region, through the theme's main block. The page renders after the
- * regions instead when no rendered region holds the main block. That happens when the theme has no regions, or when
- * the site hid the content region. So a site never loses its page.
+ * regions instead when no rendered region shows a main block. That happens when the theme has no regions, when the
+ * site hid the content region, or when the block's visibility conditions hide it on the page. So a site never loses
+ * its page.
  *
  * A theme the site serves no placements for has no regions, whatever `site.regions` lists. That is a theme Drupal
  * places no blocks in, or an admin theme that `druxt.blocks.themes` does not list.
@@ -62,7 +63,7 @@ const distinct = (values: string[]): string[] => values.filter((value, index) =>
  * Drupal places blocks in regions, and says nothing about where a region is on the page. A wrapper named for the
  * theme, such as `DruxtSiteUmami`, lays the regions out.
  *
- * @slot default { regions, theme } - Every region, or the template used in place of a wrapper component.
+ * @slot default { regions, theme, langcode, pageUnplaced } - Every region, or the template used in place of a wrapper component.
  * @slot [region] - One region, by its machine name, such as `header`.
  *
  * @see https://druxtjs.org/modules/site
@@ -73,21 +74,22 @@ const distinct = (values: string[]): string[] => values.filter((value, index) =>
  * @example <caption>DruxtSite wrapper component boilerplate, DruxtSiteUmami.vue</caption> @lang vue
  * <script setup lang="ts">
  * const props = defineProps(druxtSiteProps)
- * const { regions } = useDruxtSite(props)
+ * const { pageUnplaced } = useDruxtSite(props)
  * </script>
  *
  * <template>
  *   <div class="site">
  *     <header><slot name="header" /></header>
- *     <main><slot name="content" /></main>
+ *     <main><slot name="content" /><NuxtPage v-if="pageUnplaced" /></main>
  *     <footer><slot name="footer" /></footer>
  *   </div>
  * </template>
  *
  * @example <caption>DruxtSite default slot (template injection)</caption> @lang vue
  * <DruxtSite>
- *   <template #default="{ regions, theme }">
- *     <DruxtBlockRegion v-for="region in regions" :key="region" :name="region" :theme="theme" />
+ *   <template #default="{ regions, theme, langcode, pageUnplaced }">
+ *     <DruxtBlockRegion v-for="region in regions" :key="region" :name="region" :theme="theme" :langcode="langcode" />
+ *     <NuxtPage v-if="pageUnplaced" />
  *   </template>
  * </DruxtSite>
  */
@@ -117,6 +119,8 @@ export default defineComponent({
     const nuxtApp = useNuxtApp()
     const placements = useDruxtPlacements()
     const settings = useDruxtSettings()
+    const visibility = useDruxtBlockVisibility()
+    const lang = useDruxtPageLangcode(() => props.langcode)
 
     // The blocks module registers the region component globally. It is resolved here, so a component registered on
     // this one is found too.
@@ -139,15 +143,31 @@ export default defineComponent({
     /** The regions the site renders, in order. */
     const regions = ref<string[]>([])
 
-    /** Whether the page renders after the regions. It does when no rendered region holds the theme's main block. */
-    const pageUnplaced = ref(false)
+    /**
+     * The theme's enabled main blocks: the region each is in, and its visibility conditions.
+     *
+     * It is not set until the placements are read. It is the same on every page, as the payload's entry can be.
+     */
+    const mains = ref<Array<{ region: string, visibility: DruxtBlockPlacement['attributes']['visibility'] }> | undefined>()
 
-    // The regions the parent gave through `v-model` render in place of the site's own. A list this instance set on the
-    // model comes back through the prop, and is not the parent's.
+    /**
+     * Whether the page renders after the regions.
+     *
+     * It does when no rendered region shows a main block on this page, as Drupal then adds the page's content itself.
+     */
+    const pageUnplaced = computed(() => {
+      if (!mains.value) return false
+      const check = visibility(lang.value)
+      return !mains.value.some((main) => regions.value.includes(main.region) && check({ attributes: main }).visible)
+    })
+
+    // The regions the parent gave through `v-model` render in place of the site's own, until it takes its list away. A
+    // list this instance set on the model comes back through the prop, and is not the parent's.
     let fetched: unknown
     const owned = ref(Array.isArray(props.modelValue))
     watch(() => props.modelValue, (value) => {
-      if (Array.isArray(value) && toRaw(value) !== toRaw(fetched)) owned.value = true
+      if (!Array.isArray(value)) owned.value = false
+      else if (toRaw(value) !== toRaw(fetched)) owned.value = true
     })
 
     /** Sets the site's own regions on the model, unless the parent gave its own. */
@@ -156,6 +176,17 @@ export default defineComponent({
       if (ctx.model.value && toRaw(ctx.model.value) !== toRaw(fetched)) return
       fetched = regions.value
       ctx.model.value = regions.value
+    }
+
+    /**
+     * Leaves the site with no regions, so the page renders alone.
+     *
+     * The model is emptied too, when it has a list this instance set. A parent that was given none hears nothing.
+     */
+    const renderAlone = (ctx: DruxtModuleContext) => {
+      regions.value = []
+      mains.value = []
+      if (fetched !== undefined) publish(ctx)
     }
 
     // The head gets a title template with the site's name, and the favicon, when the settings have them. The front
@@ -202,18 +233,17 @@ export default defineComponent({
        * They are the list the parent gave through `v-model`. Without one, they are the settings' list, or else the
        * distinct regions of the theme's placements, less the hidden regions. The model then gets them.
        *
-       * The placements are read in both cases, to find the main block's region. It is the same read the regions make.
+       * The placements are read in both cases, to find the main blocks. It is the same read the regions make.
        *
        * Without a theme there are no regions, and the site warns once with `DRUXT_E11001`.
        *
        * A theme the site serves no placements for has no regions either. Development warns once with `DRUXT_E11004`.
        * Any other failed read of the placements is thrown, and the site renders its error.
        */
-      async fetchData(ctx) {
+      async fetchData(ctx, _settings, run) {
         const name = theme.value
         if (!name) {
-          regions.value = []
-          pageUnplaced.value = true
+          renderAlone(ctx)
           if (!warnedTheme) {
             warnedTheme = true
             nuxtApp.$druxt.log.warn(`${DRUXT_E11001}: DruxtSite has no theme, so it renders the page alone. Set druxt.site.theme, give the theme prop, or let the build read the block placements.`)
@@ -229,10 +259,11 @@ export default defineComponent({
           // serves no placements for. Any other failure is a read that failed, and it stays an error.
           if ((error as { statusCode?: number }).statusCode !== 404) throw error
 
+          if (!run.current()) return
+
           // No region is rendered, not even one the site lists. Each would ask for the same placements, and render
           // the same answer in the page's place.
-          regions.value = []
-          pageUnplaced.value = true
+          renderAlone(ctx)
           const lang = ctx.lang.value
           const key = `${name}:${lang || '-'}`
           if (import.meta.dev && !warnedUnserved.has(key)) {
@@ -242,20 +273,26 @@ export default defineComponent({
           return
         }
 
+        // Another theme or language has its own read by now, which sets the regions and the model.
+        if (!run.current()) return
+
         const declared = site.value.regions
         const hidden = site.value.regionsHidden || []
         regions.value = owned.value
           ? [...(props.modelValue as string[] | undefined) || []]
-          : (declared?.length ? declared : distinct(all.map((block) => block.attributes.region))).filter((region) => !hidden.includes(region))
+          : (declared ?? distinct(all.map((block) => block.attributes.region))).filter((region) => !hidden.includes(region))
         publish(ctx)
 
-        // The page renders in the region of the theme's main block, when that block is enabled. When no rendered
-        // region holds it, the page renders after the regions.
-        const main = all.find((block) => block.attributes.plugin === 'system_main_block' && block.attributes.status !== false)
-        pageUnplaced.value = !main || !regions.value.includes(main.attributes.region)
-        if (import.meta.dev && pageUnplaced.value && regions.value.length && !warnedUnplaced.has(name)) {
+        // The page renders in the region of a main block that is enabled. When no rendered region holds one, the page
+        // renders after the regions on every page.
+        mains.value = all
+          .filter((block) => block.attributes.plugin === 'system_main_block' && block.attributes.status !== false)
+          .map(({ attributes: { region, visibility } }) => ({ region, visibility }))
+        const placed = mains.value.some((main) => regions.value.includes(main.region))
+        const [main] = mains.value
+        if (import.meta.dev && !placed && regions.value.length && !warnedUnplaced.has(name)) {
           warnedUnplaced.add(name)
-          nuxtApp.$druxt.log.warn(`${DRUXT_E11004}: No region DruxtSite renders for ${name} holds the theme's main block${main ? `, which is in ${main.attributes.region}` : ''}, so the page renders after the regions. Place the main block in a rendered region, or render it with druxt.site.regions.`)
+          nuxtApp.$druxt.log.warn(`${DRUXT_E11004}: No region DruxtSite renders for ${name} holds the theme's main block${main ? `, which is in ${main.region}` : ''}, so the page renders after the regions. Place the main block in a rendered region, or render it with druxt.site.regions.`)
         }
       },
 
@@ -281,7 +318,7 @@ export default defineComponent({
        * Gets the slots.
        *
        * There is one slot for each region, named by the region's machine name. The default slot renders every region
-       * in order. It then renders the page, when no rendered region holds the main block. With no regions, the default
+       * in order. It then renders the page, when no rendered region shows a main block. With no regions, the default
        * slot renders the page alone.
        *
        * A region named `__proto__`, `hasOwnProperty` or a key Vue keeps for itself, such as `__v_raw`, has no slot of
@@ -325,17 +362,17 @@ export default defineComponent({
       },
 
       /**
-       * The regions, and whether the page renders after them.
+       * The regions, and the main blocks that tell whether the page renders after them.
        *
        * Both are sent in the payload, so a hydrated page reads nothing for them.
        */
-      state: { regions, pageUnplaced },
+      state: { regions, mains },
 
       /** Sets the restored regions on the model, unless the parent gave its own. */
       restore: (ctx) => { publish(ctx) },
 
       /** Every input the regions depend on. Core adds the language. */
-      watch: () => [props.theme, site.value.theme, (site.value.regions || []).join(','), (site.value.regionsHidden || []).join(','), owned.value ? ((props.modelValue as string[] | undefined) || []).join(',') : null],
+      watch: () => [props.theme, site.value.theme, site.value.regions?.join(','), (site.value.regionsHidden || []).join(','), owned.value ? ((props.modelValue as string[] | undefined) || []).join(',') : null],
     }
 
     return useDruxtModule(props, contract)

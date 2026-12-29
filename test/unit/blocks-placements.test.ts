@@ -307,3 +307,24 @@ describe.each(INHERITED_KEYS)('trimPlacement(), asked to keep an attribute named
   })
 })
 
+// This is last, as it loads the server plugin again for another site.
+describe('a site whose default language has a prefix', () => {
+  // The default language is Spanish, under a prefix, and English has none. A read with no language is Spanish, so the
+  // langcode reaches the client, which gives it its empty prefix.
+  it('reads a langcode served with no prefix without one', async () => {
+    const fake = drupal({
+      'GET /jsonapi': index('', ['block--block']),
+      'GET /es/jsonapi': index('/es', ['block--block']),
+      'GET /jsonapi/block/block': () => json(umamiEn),
+      'GET /es/jsonapi/block/block': () => json(umamiEs),
+    })
+    runtime.client = new DruxtClient(BASE_URL, { fetch: fake.fetch, prefixes: { en: '', es: 'es' }, defaultLangcode: 'es' })
+    vi.resetModules()
+    vi.doMock('#druxt/languages', () => ({ languages: [{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'es', default: true }] }))
+    const { heldPlacements: held } = await import('../../packages/blocks/src/runtime/server/plugins/blocks')
+    const label = async (name?: string) => (await held('umami', name)).find((p) => p.attributes.drupal_internal__id === 'umami_branding')!.attributes.settings.label
+    expect(await label('en')).toBe('Site branding')
+    expect(await label('es')).toBe('Marca del sitio')
+    expect(await label()).toBe('Marca del sitio')
+  })
+})

@@ -70,6 +70,23 @@ describe('isVisible()', () => {
     expect(isVisible(requestPath(pages, true), context, 'hide').visible).toBe(!matches)
   })
 
+  it.each([
+    ['takes no text twice for two parts', '/a*a', '/a', false],
+    ['matches an empty text between two parts', '/a*a', '/aa', true],
+    ['finds the end after the parts between, however often they repeat', '/*/tags/*/tags', '/x/tags/tags/y/tags', true],
+    ['matches several wildcards in a row', '/recipes/**', '/recipes/soup', true],
+    ['matches a wildcard alone', '*', '/recipes', true],
+  ])('the Pages setting %s', (_name, pages, path, matches) => {
+    expect(isVisible(requestPath(pages), page({ path }), 'hide').visible).toBe(matches)
+  })
+
+  // As 1.x did, the literal parts are looked for in order. The time a pattern takes then follows the path's length.
+  it('checks a pattern with several wildcards against a long path it does not match at once', () => {
+    const start = performance.now()
+    expect(isVisible(requestPath('/*a*a*a*a*b'), page({ path: `/${'a'.repeat(160)}` }), 'hide').visible).toBe(false)
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+
   // Drupal's own rule: a condition that lists no pages passes, and its negation fails. 1.x had it the other way.
   it('shows a block whose Pages setting lists no page, and hides it when the setting is negated, as Drupal does', () => {
     for (const pages of ['', ' \n ']) {
@@ -83,6 +100,15 @@ describe('isVisible()', () => {
     expect(isVisible(spanish, page({ lang: 'es' }), 'hide')).toEqual({ visible: true })
     expect(isVisible(spanish, page({ lang: 'en' }), 'hide')).toEqual({ visible: false, failed: ['language'] })
     expect(isVisible(spanish, page({}), 'hide').visible).toBe(false)
+  })
+
+  // A check with missing context fails, whatever `negate` says.
+  it('hides a block limited by language, negated too, on a page whose language is not known', () => {
+    const language = (langcodes: Record<string, string>, negate: boolean) => block({ language: { id: 'language', negate, langcodes } })
+    expect(isVisible(language({ es: 'es' }, true), page({ lang: 'en' }), 'hide')).toEqual({ visible: true })
+    expect(isVisible(language({ es: 'es' }, true), page({}), 'hide')).toEqual({ visible: false, failed: ['language'] })
+    // A condition that selects no language passes on every page.
+    expect(isVisible(language({}, false), page({}), 'hide')).toEqual({ visible: true })
   })
 
   it('matches entity_bundle and the legacy node_type against the route\'s entity', () => {

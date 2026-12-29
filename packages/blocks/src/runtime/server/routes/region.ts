@@ -7,7 +7,7 @@ import { answerHeld, placementKey, usePlacementHold } from '../plugins/blocks'
  * The placements come from the ones the process holds. The route is for a page the browser reaches by client
  * navigation.
  *
- * - `-` names no prefix, and a langcode names the prefix of its language.
+ * - `-` names the default language, and a langcode names its own language, whatever its prefix.
  * - A theme or a language the build did not see is not found, with no read.
  * - The browser reads placements here, and never from Drupal. So it sees what the server read with the build's
  *   credentials.

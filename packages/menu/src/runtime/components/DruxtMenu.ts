@@ -20,6 +20,9 @@ import { buildTree } from '../tree/tree'
 import { element } from '../utils/element'
 import DruxtMenuItem from './DruxtMenuItem'
 
+/** The language prefixes whose menus a prerender's copy put in each store, until the page is ready. */
+const copied = new WeakMap<object, Set<string>>()
+
 /** A class binding, as Vue takes one. */
 const classProp = { type: [String, Array, Object] as PropType<string | unknown[] | Record<string, unknown>>, default: undefined }
 
@@ -73,7 +76,7 @@ const byId = (tree: DruxtMenuLink[], into = new Map<string, DruxtMenuLink>()): M
  *
  * Without a wrapper of the site's, it renders this markup:
  *
- * - A `nav.druxt-menu.druxt-menu--<name>`, labelled by `label` or by the menu's name.
+ * - A `nav.druxt-menu.druxt-menu--<name>`, with `label` as its accessible name.
  * - In it, a `ul.druxt-menu__items` of DruxtMenuItem. Every level renders, and needs no JavaScript.
  * - With `collapsible`, a link with children gets a disclosure button. Its children are `hidden` until it is opened.
  * - An empty menu renders no element.
@@ -147,7 +150,12 @@ export default defineComponent({
      * <DruxtMenu name="main" parent-id="views_view:views.recipes.page_1" />
      */
     parentId: { type: String, default: undefined },
-    /** The navigation's accessible name, which is its `aria-label`. It is the menu's name when not set. */
+    /**
+     * The navigation's accessible name, which is its `aria-label`, such as `Main navigation`.
+     *
+     * It is left out when not set. No menu source gives the label Drupal has for the menu, and the machine name means
+     * nothing to a visitor. A page with more than one navigation needs a name for each.
+     */
     label: { type: String, default: undefined },
     /** Renders a disclosure button on each link with children. The children are hidden until it is opened. */
     collapsible: { type: Boolean, default: false },
@@ -354,15 +362,16 @@ export default defineComponent({
       watch(flushed, readAgain)
     }
 
-    // Whether this instance put a prerender's copy of the links in the store. They are the links an anonymous visitor
-    // may see. For a visitor who arrives signed in, the menus of the language are flushed once the page has hydrated,
-    // and each is read again with the visitor's access, as 1.x read it.
-    let prerendered = false
+    // The links a prerender's copy puts in the store are the ones an anonymous visitor may see. For a visitor who
+    // arrives signed in, the menus of each such language are flushed once the page has hydrated, and each is read again
+    // with the visitor's access, as 1.x read it. The first menu to be ready flushes them for every menu of the page, so
+    // no flush overtakes a read another one brought.
     if (import.meta.client) {
       onNuxtReady(() => {
-        if (!prerendered || !nuxtApp.$druxt.auth?.loggedIn) return
-        prerendered = false
-        store.flush({ prefix: lang.value || '' })
+        const prefixes = copied.get(store)
+        copied.delete(store)
+        if (!prefixes || !nuxtApp.$druxt.auth?.loggedIn) return
+        for (const prefix of prefixes) store.flush({ prefix })
         store.resetSource()
       })
     }
@@ -468,10 +477,10 @@ export default defineComponent({
        */
       empty: () => !items.value.length,
 
-      /** The root's classes and accessible name. Without a site wrapper, they go on a `nav`. */
+      /** The root's classes, and its accessible name when it has one. Without a site wrapper, they go on a `nav`. */
       wrapperAttrs: () => {
         const names = classes({ element: 'menu', menu: props.name })
-        return { ...(names.length ? { class: names } : {}), 'aria-label': props.label || props.name }
+        return { ...(names.length ? { class: names } : {}), ...(props.label ? { 'aria-label': props.label } : {}) }
       },
       wrapperTag: 'nav',
 
@@ -506,7 +515,7 @@ export default defineComponent({
           // The store can keep no menus under a prefix such as `__proto__`, so such a copy is not put in it.
           if (isMapKey(prefix)) {
             store.links = { ...store.links, [prefix]: { ...ownValue(store.links, prefix), [menu]: copy.value } }
-            prerendered = true
+            copied.set(store, (copied.get(store) || new Set<string>()).add(prefix))
           }
         }
         if (!owned.value && !key.value) keyless = ctx.lang.value || ''

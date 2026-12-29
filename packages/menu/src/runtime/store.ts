@@ -253,6 +253,9 @@ export const useDruxtMenuStore = defineStore('druxtMenu', {
           }
           if (current()) {
             if (setting === 'auto' && service) service.source.value = source ?? null
+            // A browser's client has no cache, and lets go of what an overtaken detection read. So what this one read
+            // is the menu as it is now, and the read takes it. On a server the client's cache can hold an older one.
+            if (!runtime.isServer()) overtaken = false
             break
           }
           overtaken = true
