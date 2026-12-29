@@ -57,6 +57,21 @@ standalone('entity', RECIPE, ['Borscht with pork ribs</h1>', 'druxt-field__item-
     expect(new URL(requests[0]!).searchParams.get('include')!.split(',').sort()).toEqual(['field_media_image', 'field_media_image.field_media_image', 'field_recipe_category', 'field_tags'])
   })
 
+  // Drupal's own answer to an include the bundle lacks is a 400, and the server remembers it for the type.
+  it('reads a recipe again without an include Drupal refuses, and leaves it out of the next render', async () => {
+    await resourceRequests()
+    await $fetch<string>(RECIPE)
+    const uuid = new URL((await resourceRequests())[0]!).pathname.split('/').pop()!
+    const render = async () => {
+      const html = await $fetch<string>(`/?recipe=${uuid}&include=field_of_another_bundle`)
+      expect(html).toContain('druxt-field__item--field-ingredients')
+      expect(html).toMatch(/<img [^>]*src="[^"]+"/)
+      return (await resourceRequests()).map((url) => new URL(url).searchParams.get('include')!.split(',').includes('field_of_another_bundle'))
+    }
+    expect(await render()).toEqual([true, false])
+    expect(await render()).toEqual([false])
+  })
+
   // A vocabulary with no stored display of either kind, as one made in the UI: its term page renders through the
   // synthesized display, with no site code.
   it.skipIf(!hasDrush)('renders a term of a vocabulary with no stored display, its name and description', async () => {

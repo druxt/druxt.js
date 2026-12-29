@@ -1,10 +1,10 @@
 // cspell:ignore fieldsets (JSON:API's sparse fieldsets)
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import type { Component } from 'vue'
-import { clearNuxtData, useNuxtApp } from '#imports'
+import { clearNuxtData, useNuxtApp, useRuntimeConfig } from '#imports'
 import { useDruxtSchemaStore } from '@druxt/schema/runtime'
 import { useDruxtStore } from '@druxt/core/store'
 import type { Schema, SchemaField } from '@druxt/schema/types'
@@ -350,6 +350,61 @@ describe('the payload', () => {
     expect(resourceCalls().filter((r) => r.includes('/node/recipe/'))).toHaveLength(1)
   })
 
+  it('loads the display again when the schema store lacks it and the payload holds no copy, with no read of the entity', async () => {
+    const { key, entry } = await serverRender()
+    useDruxtSchemaStore().flushSchemas()
+    // The browser parses the server's payload, so the entry is not one its own reads made.
+    const { wrapper } = await hydrate(key, JSON.parse(JSON.stringify(entry)))
+    await useNuxtApp().callHook('app:suspense:resolve')
+    await settle(() => expect(wrapper.find('.druxt-field__item--field-summary').exists()).toBe(true))
+    expect(useDruxtSchemaStore().schemas['']!['node--recipe--default--view']).toBeDefined()
+    expect(resourceCalls().filter((r) => r.includes('/node/recipe/'))).toEqual([])
+  })
+
+  it('renders another entity with the same inputs, mounted after the schemas of a hydrated page were flushed', async () => {
+    const { key, entry } = await serverRender()
+    clearNuxtData()
+    const nuxtApp = useNuxtApp()
+    nuxtApp.payload.data[key] = JSON.parse(JSON.stringify(entry))
+    calls.length = 0
+    const open = ref(false)
+    nuxtApp.isHydrating = true
+    let wrapper
+    try {
+      wrapper = await mountSuspended(defineComponent({ setup: () => () => h('main', [h(Recorded, { type: 'node--recipe', uuid: RECIPE }), open.value ? h('aside', h(Recorded, { type: 'node--recipe', uuid: RECIPE })) : undefined]) }))
+      await settle()
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+    useDruxtSchemaStore().flushSchemas()
+    open.value = true
+    await settle(() => expect(wrapper!.find('aside .druxt-field__item--field-summary').exists()).toBe(true))
+    expect(resourceCalls().filter((r) => r.includes('/node/recipe/'))).toEqual([])
+  })
+
+  it('loads no display again for a resource type that has none', async () => {
+    const mountFile = () => mountSuspended(defineComponent({ setup: () => () => h(DruxtEntityComponent as Component, { type: 'file--file', uuid: FILE }) }))
+    const first = await mountFile()
+    await settle(() => expect(resourceCalls()).toHaveLength(1))
+    await settle()
+    const [key, entry] = Object.entries(useNuxtApp().payload.data).find(([k]) => k.startsWith('druxt:DruxtEntity:') && k.includes(FILE))!
+    first.unmount()
+    await settle()
+    clearNuxtData()
+    useNuxtApp().payload.data[key] = entry
+    const imported = vi.mocked(useNuxtApp().$druxtSchema.import)
+    imported.mockClear()
+    useNuxtApp().isHydrating = true
+    try {
+      await mountFile()
+      await settle()
+    } finally {
+      useNuxtApp().isHydrating = false
+    }
+    expect(imported.mock.calls).toEqual([])
+    expect(resourceCalls()).toHaveLength(1)
+  })
+
   // Core reads a restore miss again once per instance and key, and never for data the instance fetched itself.
   it('reads nothing again for a miss on data the page itself just fetched, when the store never keeps the resource', async () => {
     const store = useDruxtStore()
@@ -692,17 +747,21 @@ describe('includes a bundle cannot answer', () => {
   }
   const Recipe = (settings?: Record<string, unknown>) => mountSuspended(defineComponent({ setup: () => () => h(DruxtEntityComponent as Component, { type: 'node--recipe', uuid: RECIPE, settings }) }))
 
-  it('drops a wrapper include of a field none of the bundle\'s displays shows, and renders from one request', async () => {
-    refusing(['field_category_of_another_bundle'])
-    const wrapper = await Recipe({ query: { include: ['field_category_of_another_bundle', 'uid'] } })
-    await settle(() => expect(wrapper.find('img').exists()).toBe(true))
-    await settle()
-    const include = param(resourceCalls()[0]!, 'include')!.split(',')
-    expect(include).not.toContain('field_category_of_another_bundle')
-    // A base field is kept: the displays do not show every one.
-    expect(include).toContain('uid')
-    expect(resourceCalls().filter((r) => r.includes('/node/recipe/'))).toHaveLength(1)
-  })
+  const recipeCalls = () => resourceCalls().filter((r) => r.includes('/node/recipe/'))
+  const includesOf = (call: string) => param(call, 'include')?.split(',') || []
+  /** Mocks the log the refusals go to, and gives its DRUXT_E04004 lines. */
+  const refusals = () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const druxt = useNuxtApp().$druxt as unknown as { log?: { warn: (...args: unknown[]) => void } }
+    const logged = druxt.log ? vi.spyOn(druxt.log, 'warn').mockImplementation(() => {}) : warn
+    return () => [...new Set([...logged.mock.calls, ...warn.mock.calls])].map((args) => args.join(' ')).filter((line) => line.includes('DRUXT_E04004'))
+  }
+  /** Empties the stores, as another visitor's server render starts with. What the process remembers stays. */
+  const forget = () => {
+    calls.length = 0
+    useDruxtStore().clearCache()
+    clearNuxtData()
+  }
 
   it('never includes a field JSON:API Extras disables, nor asks for it in a sparse fieldset', async () => {
     const config = { data: [{ type: 'jsonapi_resource_config--jsonapi_resource_config', id: 'recipe', attributes: { drupal_internal__id: 'node--recipe', resourceType: 'node--recipe', resourceFields: { field_tags: { fieldName: 'field_tags', publicName: 'field_tags', disabled: true }, title: { fieldName: 'title', publicName: 'title', disabled: false } } } }] }
@@ -777,6 +836,138 @@ describe('includes a bundle cannot answer', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain('include=')
     expect(lines[0]).toContain('uid')
+  })
+
+  // The refusals are remembered for the process, and each is logged once, so each test names fields of its
+  // own.
+  it('reads again without an include Drupal refuses that no display confirms, and renders', async () => {
+    const lines = refusals()
+    refusing(['field_of_another_bundle'])
+    const wrapper = await Recipe({ query: { include: ['field_of_another_bundle', 'uid'] } })
+    await settle(() => expect(wrapper.find('img').exists()).toBe(true))
+    await settle()
+    expect(recipeCalls()).toHaveLength(2)
+    expect(includesOf(recipeCalls()[0]!)).toContain('field_of_another_bundle')
+    // The other includes stay: a base field, which the displays do not show every one of, and the display's own.
+    expect(includesOf(recipeCalls()[1]!)).toEqual(['uid', 'field_media_image', 'field_recipe_category', 'field_tags', 'field_media_image.field_media_image'])
+    // Each nested entity still reads the store.
+    expect(resourceCalls()).toHaveLength(2)
+    expect(lines()).toEqual([expect.stringMatching(/Drupal answered 400 for node--recipe with include=field_of_another_bundle,uid,.*read again without field_of_another_bundle\./)])
+  })
+
+  it('leaves a refused include out of the next read of its type at once, after a cache clear too', async () => {
+    refusals()
+    refusing(['field_refused_once'])
+    const settings = { query: { include: ['field_refused_once'] } }
+    const first = await Recipe(settings)
+    await settle(() => expect(first.find('img').exists()).toBe(true))
+    expect(recipeCalls()).toHaveLength(2)
+    first.unmount()
+    forget()
+    const second = await Recipe(settings)
+    await settle(() => expect(second.find('img').exists()).toBe(true))
+    expect(recipeCalls()).toHaveLength(1)
+    expect(includesOf(recipeCalls()[0]!)).not.toContain('field_refused_once')
+    second.unmount()
+    // Drupal refuses a request as a whole, so another list of includes is asked for in full once.
+    forget()
+    const other = await Recipe({ query: { include: ['field_refused_once', 'uid'] } })
+    await settle(() => expect(other.find('img').exists()).toBe(true))
+    expect(recipeCalls()).toHaveLength(2)
+    expect(includesOf(recipeCalls()[0]!)).toContain('field_refused_once')
+  })
+
+  it('reads without any include when Drupal refuses the filtered list too, and starts there with the filtered list next time', async () => {
+    refusals()
+    refusing(['field_refused_with_uid', 'uid'])
+    const settings = { query: { include: ['field_refused_with_uid', 'uid'] } }
+    const first = await Recipe(settings)
+    await settle(() => expect(first.find('.druxt-field__item--field-summary').exists()).toBe(true))
+    expect(recipeCalls().map((call) => [includesOf(call).includes('field_refused_with_uid'), includesOf(call).includes('uid')])).toEqual([[true, true], [false, true], [false, false]])
+    first.unmount()
+    forget()
+    const second = await Recipe(settings)
+    await settle(() => expect(second.find('.druxt-field__item--field-summary').exists()).toBe(true))
+    expect(recipeCalls().map((call) => [includesOf(call).includes('field_refused_with_uid'), includesOf(call).includes('uid')])).toEqual([[false, true], [false, false]])
+  })
+
+  it('remembers no refusal when the reads without the include fail too', async () => {
+    refusals()
+    let refuseAll = true
+    const answer = individual(recipe, RESOURCES) as (call: Call) => Response
+    refusing([], { [`GET /jsonapi/node/recipe/${RECIPE}`]: (call: Call) => refuseAll ? json({ errors: [{ status: '400', title: 'Bad Request' }] }, 400) : answer(call) })
+    const settings = { query: { include: ['field_never_blamed'] } }
+    const first = await Recipe(settings)
+    await settle(() => expect(recipeCalls()).toHaveLength(3))
+    await settle()
+    first.unmount()
+    forget()
+    refuseAll = false
+    const second = await Recipe(settings)
+    await settle(() => expect(second.find('img').exists()).toBe(true))
+    expect(recipeCalls()).toHaveLength(1)
+    expect(includesOf(recipeCalls()[0]!)).toContain('field_never_blamed')
+  })
+
+  it('sends one request for a 400 with no include, and for a 403 or a 500 with an include no display confirms', async () => {
+    refusals()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    for (const [status, query] of [[400, { depth: 0 }], [403, { include: ['field_unconfirmed'] }], [500, { include: ['field_unconfirmed'] }]] as const) {
+      refusing([], { [`GET /jsonapi/node/recipe/${RECIPE}`]: () => json({ errors: [{ status: String(status) }] }, status) })
+      const wrapper = await Recipe({ query })
+      await settle(() => expect(recipeCalls()).toHaveLength(1))
+      await settle()
+      expect(recipeCalls(), String(status)).toHaveLength(1)
+      wrapper.unmount()
+      forget()
+    }
+  })
+
+  // Nothing at run time lists a bundle's displays, so only the entity's own and the two defaults are read.
+  it('sends an include of a field only another display shows, as 1.x did, and its target arrives in the one request', async () => {
+    SCHEMAS['node--recipe--card--view'] = display('node--recipe', 'card', [field('field_source', 'entity_reference_label', {}, { target_type: 'taxonomy_term' }, { handler_settings: { target_bundles: { tags: 'tags' } } })])
+    onTestFinished(() => {
+      delete SCHEMAS['node--recipe--card--view']
+    })
+    const SOURCE = 'c0c0c0c0-0000-4000-8000-0000000000af'
+    const source = term('tags', SOURCE, 'Grandmother', 9)
+    const routes = drupal({
+      'GET /jsonapi': index('', ['node--recipe', 'media--image', 'file--file', 'taxonomy_term--tags', 'taxonomy_term--recipe_category']),
+      [`GET /jsonapi/node/recipe/${RECIPE}`]: individual({ ...recipe, relationships: { ...recipe.relationships, field_source: { data: { type: source.type, id: SOURCE } } } }, [...RESOURCES, source]),
+    })
+    calls = routes.calls
+    vi.stubGlobal('fetch', routes.fetch)
+    const Wrapper = defineComponent({
+      props: druxtEntityProps,
+      setup(props) {
+        const { related } = useDruxtEntity(props)
+        return () => h('article', related('field_source').map((resource) => String(resource.attributes?.name)))
+      },
+    })
+    const Row = defineComponent({ ...DruxtEntityComponent, components: { DruxtEntityNodeRecipe: Wrapper } }) as Component
+    const wrapper = await mountSuspended(defineComponent({ setup: () => () => h(Row, { type: 'node--recipe', uuid: RECIPE, settings: { query: { include: ['field_source'] } } }) }))
+    await settle(() => expect(wrapper.find('article').text()).toBe('Grandmother'))
+    await settle()
+    expect(resourceCalls()).toHaveLength(1)
+    expect(includesOf(resourceCalls()[0]!)).toContain('field_source')
+  })
+
+  it('asks for no include the store\'s copy lacks in the browser of a static build, which has no Drupal to refuse it', async () => {
+    // The copy the build read has each field the page asks for, but not the include Drupal refused then.
+    site({ ...recipe, attributes: { ...recipe.attributes, path: { alias: '/quiche' }, drupal_internal__nid: 1, langcode: 'en' } })
+    const built = await Recipe()
+    await settle(() => expect(built.find('img').exists()).toBe(true))
+    built.unmount()
+    calls.length = 0
+    clearNuxtData()
+    const druxt = useRuntimeConfig().public.druxt as { staticBuild?: boolean }
+    druxt.staticBuild = true
+    onTestFinished(() => {
+      delete druxt.staticBuild
+    })
+    const wrapper = await Recipe({ query: { include: ['field_not_generated'] } })
+    await settle(() => expect(wrapper.find('img').exists()).toBe(true))
+    expect(resourceCalls()).toEqual([])
   })
 })
 
