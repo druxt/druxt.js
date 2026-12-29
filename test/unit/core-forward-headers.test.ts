@@ -1,7 +1,9 @@
-import { createServer } from 'node:http'
+import { createServer, request } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { fileURLToPath } from 'node:url'
 import { createApp, defineEventHandler, setResponseHeader, toNodeListener } from 'h3'
 import type { H3Event } from 'h3'
+import { build } from 'vite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DruxtClient, clearHttpCache } from '../../packages/client/src'
 import type { DruxtFetch } from '../../packages/client/src'
@@ -279,5 +281,83 @@ describe('forwardRequestHeaders(), on a server render', () => {
     const response = await fetch(`${served.origin}/about`, { headers: { 'accept-language': 'es', 'x-nitro-prerender': '/about' } })
     expect(await response.json()).toEqual({ label: 'About es' })
     expect(response.headers.get('vary')).toBe('accept-language')
+  })
+})
+
+// The core plugin asks the build whether it renders a page ahead of time, by a constant the bundler writes in. So the
+// plugin is bundled here as a server's code, with that constant on or off.
+describe('the core plugin, on a server render', () => {
+  const app = globalThis as unknown as { forwardHeadersApp?: Record<string, unknown> }
+  afterEach(() => {
+    delete app.forwardHeadersApp
+  })
+
+  /** Runs the plugin for a visitor's request, and gives the header its client sends Drupal and the page's `Vary`. */
+  const rendered = async (prerender: boolean): Promise<{ language: string | undefined, vary: string | null }> => {
+    const names = ['useCookie', 'useRequestEvent', 'useRouter', 'useRuntimeConfig', 'useState']
+    const stubs: Record<string, string> = {
+      '#app': ['export const defineNuxtPlugin = (plugin) => plugin', ...names.map((name) => `export const ${name} = (...args) => globalThis.forwardHeadersApp.${name}(...args)`)].join('\n'),
+      '#druxt/languages': 'export const languages = []',
+    }
+    const output = await build({
+      configFile: false,
+      logLevel: 'silent',
+      define: { 'import.meta.prerender': String(prerender), 'import.meta.server': 'true', 'import.meta.client': 'false', 'import.meta.dev': 'false' },
+      plugins: [{
+        name: 'app-stubs',
+        enforce: 'pre',
+        resolveId: (id) => (id in stubs ? `\0${id}` : undefined),
+        load: (id) => stubs[id.slice(1)],
+      }],
+      ssr: { noExternal: true },
+      build: { ssr: fileURLToPath(new URL('../../packages/core/src/runtime/plugins/druxt.ts', import.meta.url)), write: false, minify: false, rollupOptions: { output: { codeSplitting: false } } },
+    })
+    const { output: [chunk] } = output as unknown as { output: [{ code: string }] }
+    const { default: plugin } = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(chunk.code).toString('base64')}`) as { default: { setup: (nuxtApp: unknown) => Promise<{ provide: { druxt: DruxtClient } }> } }
+
+    const site = createApp()
+    site.use(defineEventHandler(async (event: H3Event) => {
+      setResponseHeader(event, 'vary', 'Origin')
+      app.forwardHeadersApp = {
+        useCookie: () => ({ value: undefined }),
+        useRequestEvent: () => event,
+        useRuntimeConfig: () => ({ app: { baseURL: '/' }, druxt: { forwardHeaders: ['accept-language'] }, public: { druxt: { baseUrl: BASE_URL, endpoint: '/jsonapi' } } }),
+        useState: () => ({ value: null }),
+      }
+      const { provide: { druxt } } = await plugin.setup({ hook: () => {} })
+      await druxt.get('/jsonapi/node/page/u1')
+      return {}
+    }))
+    const server = createServer(toNodeListener(site))
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    vi.stubGlobal('fetch', drupal)
+    try {
+      const vary = await new Promise<string | null>((done, fail) => {
+        request({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, headers: { 'accept-language': 'es' } }, (response) => {
+          response.resume()
+          if (response.statusCode !== 200) fail(new Error(`The render answered ${response.statusCode}`))
+          else done(response.headers.vary ?? null)
+        }).on('error', fail).end()
+      })
+      expect(sent).toHaveLength(1)
+      return { language: sent[0]!.headers['accept-language'], vary }
+    } finally {
+      vi.unstubAllGlobals()
+      await new Promise<void>((done) => server.close(() => done()))
+    }
+  }
+
+  beforeEach(() => {
+    clearHttpCache()
+    sent = []
+  })
+
+  it('forwards the visitor\'s header and adds it to Vary', async () => {
+    expect(await rendered(false)).toEqual({ language: 'es', vary: 'Origin, accept-language' })
+  })
+
+  // A prerendered page is served to every visitor.
+  it('forwards no header when it prerenders the page, and leaves Vary as the site set it', async () => {
+    expect(await rendered(true)).toEqual({ language: undefined, vary: 'Origin' })
   })
 })
