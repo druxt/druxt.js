@@ -387,7 +387,7 @@ describe('the payload', () => {
     const first = await mountFile()
     await settle(() => expect(resourceCalls()).toHaveLength(1))
     await settle()
-    const [key, entry] = Object.entries(useNuxtApp().payload.data).find(([k]) => k.startsWith('druxt:DruxtEntity:') && k.includes(FILE))!
+    const [key, entry] = Object.entries(useNuxtApp().payload.data).find(([k, held]) => held && k.startsWith('druxt:DruxtEntity:') && k.includes(FILE))!
     first.unmount()
     await settle()
     clearNuxtData()

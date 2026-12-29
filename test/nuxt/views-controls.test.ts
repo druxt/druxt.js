@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import type { Component } from 'vue'
 import { useNuxtApp, useRouter } from '#imports'
 import { useDruxtStore } from '@druxt/core/store'
@@ -99,6 +99,41 @@ describe('DruxtView\'s default controls', () => {
     site()
     await mount({ filters: { title: 'soup', utm_source: 'news' } })
     expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-filter[title]=soup')
+  })
+
+  // The parent owns the state while it binds a model, whether it did from the start or not.
+  it('leaves the URL to a parent that binds a model after the view has mounted, and takes it back after', async () => {
+    site()
+    const router = useRouter()
+    const binds = ref(false)
+    const filters = ref<unknown>({ title: 'soup' })
+    const View = view()
+    const wrapper = await mountSuspended(defineComponent(() => () => h(View, {
+      viewId: 'frontpage',
+      displayId: 'page_1',
+      ...(binds.value ? { 'filters': filters.value, 'onUpdate:filters': (value: unknown) => { filters.value = value } } : {}),
+    })), { route: '/listing' })
+    await settle()
+    const submit = async (text: string) => {
+      const form = wrapper.find('form.druxt-view-filters')
+      await form.find('input[name="title"]').setValue(text)
+      await form.trigger('submit')
+      await settle()
+    }
+    await submit('soup')
+    await settle(() => expect(router.currentRoute.value.query).toEqual({ 'filter[title]': 'soup' }))
+
+    binds.value = true
+    await settle()
+    await submit('stew')
+    expect(filters.value).toEqual({ title: 'stew' })
+    expect(resultRequests().at(-1)).toContain('views-filter[title]=stew')
+    expect(router.currentRoute.value.query).toEqual({ 'filter[title]': 'soup' })
+
+    binds.value = false
+    await settle()
+    await submit('broth')
+    await settle(() => expect(router.currentRoute.value.query).toEqual({ 'filter[title]': 'broth' }))
   })
 
   // As 1.x did for a sort: a `sort` a parent passes, or binds, is sent only when the display exposes it.
