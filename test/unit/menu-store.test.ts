@@ -288,6 +288,25 @@ describe('useDruxtMenuStore()', () => {
     expect(ids(store.links['']![KEY])).toEqual(['test'])
   })
 
+  it.each([403, 404])('asks again for a menu Drupal refused with a %s, and keeps an empty one', async (status) => {
+    readMenu.mockImplementation(realReadMenu)
+    let refusing = true
+    const { fetch: serve, calls } = drupal({
+      'GET /system/menu/main/linkset': () => (refusing ? json({}, status) : json({ linkset: [{ item: [{ href: '/x', title: 'Home', hierarchy: ['0'] }] }] })),
+      'GET /system/menu/empty/linkset': () => json({ linkset: [] }),
+    })
+    client = new DruxtClient(BASE_URL, { fetch: serve })
+    const store = useDruxtMenuStore()
+    expect(await store.get({ name: 'main' })).toEqual([])
+    refusing = false
+    expect((await store.get({ name: 'main' }))?.map((item) => item.title)).toEqual(['Home'])
+    expect(await store.get({ name: 'main' })).toHaveLength(1)
+    expect(calls).toHaveLength(2)
+    await store.get({ name: 'empty' })
+    expect(await store.get({ name: 'empty' })).toEqual([])
+    expect(calls).toHaveLength(3)
+  })
+
   it('merges the fields each menu asked for into the links they share', async () => {
     const entity = (attributes: Record<string, unknown>) => ({ type: 'menu_link_content--menu_link_content', id: 'home', attributes })
     const read: DruxtMenuLink[][] = []
@@ -489,6 +508,70 @@ describe('a detection that a flush, a reset or a clear overtakes', () => {
     expect(await store.get({ name: 'main' })).toBeUndefined()
     expect(asked).toBe(3)
     expect(source.value).toBeUndefined()
+  })
+
+  // The detection's document is handed to the read that follows it. A flush in between makes it an old one.
+  it('gives no later read the document a detection read before a flush', async () => {
+    const { store, release } = held('Before', () => linkset('After'))
+    const reading = store.get({ name: 'main' })
+    await settle()
+    store.flush()
+    release()
+    expect(titles(await reading)).toEqual(['After'])
+    store.flush()
+    expect(titles(await store.get({ name: 'main' }))).toEqual(['After'])
+  })
+
+  it('gives no later read of main the document that a detection for another menu read before a flush', async () => {
+    readMenu.mockImplementation(realReadMenu)
+    source.value = undefined
+    let title = 'Before'
+    client = new DruxtClient(BASE_URL, { fetch: drupal({ 'GET /system/menu/main/linkset': () => linkset(title) }).fetch })
+    const store = useDruxtMenuStore()
+    expect(await store.get({ name: 'footer' })).toEqual([])
+    title = 'After'
+    store.flush()
+    expect(titles(await store.get({ name: 'main' }))).toEqual(['After'])
+  })
+
+  it('finds the source again when a sign-out overtakes the read of the links', async () => {
+    let on = true
+    let release = () => {}
+    readMenu.mockImplementation(realReadMenu)
+    const requests: string[] = []
+    client = new DruxtClient(BASE_URL, { fetch: drupal({
+      'GET /system/menu/main/linkset': () => {
+        requests.push('linkset')
+        return on ? new Promise<Response>((resolve) => { release = () => resolve(linkset('Signed in')) }) : json({}, 403)
+      },
+      'GET /jsonapi/menu_items/main': () => { requests.push('items'); return items('Anonymous') },
+    }).fetch })
+    const store = useDruxtMenuStore()
+    const loggedIn = ref(true)
+    watchDruxtMenuLogin(store, () => loggedIn.value)
+    const reading = [store.get({ name: 'main' }), store.get({ name: 'main' })]
+    await settle()
+    expect(requests).toEqual(['linkset'])
+    on = false
+    loggedIn.value = false
+    release()
+    expect((await Promise.all(reading)).map(titles)).toEqual([['Anonymous'], ['Anonymous']])
+    expect(source.value).toBe('jsonapi_menu_items')
+    const key = store.keyFor({ name: 'main' })
+    expect(titles(store.links['']![key!])).toEqual(['Anonymous'])
+  })
+
+  it('stops when a sign-out overtakes the read of the links every time', async () => {
+    const store = useDruxtMenuStore()
+    readMenu.mockImplementation(async () => {
+      store.flush()
+      store.resetSource()
+      return [link('stale')]
+    })
+    client = new DruxtClient(BASE_URL, { fetch: drupal({ 'GET /system/menu/main/linkset': () => linkset('Linkset') }).fetch })
+    expect(await store.get({ name: 'main' })).toBeUndefined()
+    expect(readMenu).toHaveBeenCalledTimes(3)
+    expect(store.links).toEqual({})
   })
 
   it('detects again after core\'s clearCache(), and not after a flush of the menus', async () => {
