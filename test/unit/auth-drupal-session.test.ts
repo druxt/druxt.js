@@ -185,8 +185,10 @@ describe('POST /api/_druxt/auth/token, with auth.passwordSession', () => {
   it('refuses a session a wrong logout token cannot end, whatever token it holds', async () => {
     const { calls, open } = backend()
     open.set('session-theirs', { name: 'author', logoutToken: 'logout-theirs', csrfToken: 'csrf-theirs' })
-    const { signIn } = await browser({ [SESSION_COOKIE]: 'session-theirs', [LOGOUT_TOKEN]: 'logout-stale' })
+    const { jar, signIn } = await browser({ [SESSION_COOKIE]: 'session-theirs', [LOGOUT_TOKEN]: 'logout-stale' })
     expect((await signIn()).status).toBe(409)
+    // The session is another person's, so its cookie stays.
+    expect(jar.get(SESSION_COOKIE)).toBe('session-theirs')
     // Drupal's 403 to the logout ended nothing, so the second sign-in met the session again.
     expect(requested(calls)).toEqual(['POST /user/login?_format=json', 'POST /user/logout?_format=json&token=logout-stale', 'POST /user/login?_format=json'])
     expect(open.has('session-theirs')).toBe(true)
@@ -486,16 +488,98 @@ describe('POST /api/_druxt/auth/logout, with a Drupal session', () => {
   it.each([
     ['could not be reached', () => { throw new TypeError('fetch failed') }],
     ['answered 500', () => json({ message: 'The website encountered an unexpected error.' }, 500)],
-  ])('signs out and keeps the logout token when Drupal %s, as the session may live on', async (_name, answer) => {
+  ])('signs out and clears both of the Drupal session\'s cookies when Drupal %s', async (_name, answer) => {
     const { open, jar, post } = await signedIn()
     vi.stubGlobal('fetch', drupal({ 'POST /user/logout': answer }).fetch)
     const response = await post('/api/_druxt/auth/logout')
     expect(response.status).toBe(204)
     expect(state.logged).toEqual([expect.stringContaining('A Drupal session was left open at a sign-out')])
     expect(state.logged.join()).not.toContain('logout-1')
-    // The site's own session is over. The token is the only way back to Drupal's.
-    expect([...jar.keys()].sort()).toEqual([SESSION_COOKIE, LOGOUT_TOKEN].sort())
+    // Drupal still has the session. The browser has nothing left to send it with.
+    expect([...jar.keys()]).toEqual([])
     expect(open.size).toBe(1)
+  })
+
+  // Drupal answers 403 for a token of another session too, so its cookie may still sign the browser in.
+  it('clears Drupal\'s session cookie when Drupal answers the sign-out with a 403', async () => {
+    const { jar, post } = await signedIn()
+    vi.stubGlobal('fetch', drupal({ 'POST /user/logout': () => json({ message: '\'csrf_token\' URL query argument is invalid.' }, 403) }).fetch)
+    expect((await post('/api/_druxt/auth/logout')).status).toBe(204)
+    expect([...jar.keys()]).toEqual([])
+  })
+
+  // A browser tells cookies apart by name, domain and path. One cleared with another domain or path stays.
+  it.each([
+    ['for its own host', 'SSESSabc', 'path=/; domain=.drupal.test; secure', {}],
+    ['with no domain', 'SESSabc', 'path=/', {}],
+    ['for a parent domain of the site', 'SSESSabc', 'path=/; domain=.site.test; secure', { host: 'www.site.test' }],
+    ['on a site below a path', 'SSESSabc', 'path=/; domain=.drupal.test; secure', { mount: '/portal/' }],
+    ['below a path, on a site at the root', 'SESSabc', 'path=/cms/', { baseUrl: 'https://drupal.test/cms' }],
+    ['for a path above its own', 'SESSabc', 'path=/', { baseUrl: 'https://drupal.test/cms', mount: '/portal/' }],
+    ['under a name the site gives', 'site_session', 'path=/; domain=.drupal.test', { sessionCookie: 'site_session' }],
+  ])('clears the cookie Drupal set %s by the domain and path the browser keeps it under', async (_name, name, attributes, given: { host?: string, mount?: string, baseUrl?: string, sessionCookie?: string }) => {
+    const { host = 'site.test', mount = '/', baseUrl = 'https://drupal.test', sessionCookie = '' } = given
+    const site = config({}, { sessionCookie })
+    site.app.baseURL = mount
+    site.public.druxt.baseUrl = baseUrl
+    state.config = site
+    const base = new URL(baseUrl).pathname.replace(/\/$/, '')
+    backend({
+      [`POST ${base}/user/login`]: () => new Response(JSON.stringify({ current_user: { uid: '2', name: 'editor' }, logout_token: 'logout-1' }), {
+        headers: { 'content-type': 'application/json', 'set-cookie': `${name}=session-1; ${attributes}; HttpOnly; SameSite=Lax` },
+      }),
+      [`POST ${base}/oauth/token`]: () => json({ token_type: 'Bearer', access_token: 'access-one', expires_in: 300 }),
+      [`POST ${base}/user/logout`]: () => json({}, 500),
+    })
+    const handle = await serve()
+    const post = (path: string, cookie = '') => handle(new Request(`http://${host}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', host, 'origin': `http://${host}`, ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify({ grant_type: 'password', username: 'editor', password: accounts.editor.pass }),
+    }))
+    /** What a browser keeps a cookie under. A domain's leading dot says nothing, and a missing one is the host alone. */
+    const kept = (line: string) => {
+      const attribute = (key: string) => new RegExp(`;\\s*${key}=([^;]*)`, 'i').exec(line)?.[1]?.replace(/^\./, '')
+      return [line.slice(0, line.indexOf('=')), attribute('domain') ?? null, attribute('path')]
+    }
+    const signIn = await post('/api/_druxt/auth/token')
+    expect(signIn.status).toBe(200)
+    const set = setCookieOf(signIn, name)!
+    const out = await post('/api/_druxt/auth/logout', `theme=dark; nuxt-session=other; ${name}=session-1; ${LOGOUT_TOKEN}=logout-1`)
+    expect(out.status).toBe(204)
+    const cleared = out.headers.getSetCookie().filter((line) => /; max-age=0/i.test(line))
+    expect(cleared.map(kept)).toContainEqual(kept(set))
+    // A browser takes no change of a Secure cookie from an answer that is not Secure too, on an http page.
+    if (/; secure/i.test(set)) expect(cleared.filter((line) => line.startsWith(`${name}=`)).every((line) => /; secure/i.test(line))).toBe(true)
+    // The browser's other cookies are not Drupal's.
+    expect(cleared.filter((line) => /^(?:theme|nuxt-session)=/.test(line))).toEqual([])
+  })
+
+  it('clears Drupal\'s own cookie alone when the site\'s pattern matches others too', async () => {
+    const { post } = await signedIn()
+    state.config = config({}, { sessionCookie: '.*' })
+    vi.stubGlobal('fetch', drupal({ 'POST /user/logout': () => json({}, 500) }).fetch)
+    const response = await post('/api/_druxt/auth/logout', {}, { cookie: `nuxt-session=other; ${SESSION_COOKIE}=session-1; ${LOGOUT_TOKEN}=logout-1` })
+    expect(setCookieOf(response, SESSION_COOKIE)).toMatch(/max-age=0/i)
+    expect(setCookieOf(response, 'nuxt-session')).toBeUndefined()
+  })
+
+  it('leaves the cookies of a newer sign-in alone when Drupal answers the sign-out late with an error', async () => {
+    let answer!: (response: Response) => void
+    backend({ 'POST /user/logout': () => new Promise<Response>((resolve) => { answer = resolve }) })
+    const { jar, post, signIn } = await browser()
+    expect((await signIn()).status).toBe(200)
+    const late = post('/api/_druxt/auth/logout')
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    // The browser signs in again in another tab, once Drupal has dropped the first session by itself.
+    jar.delete(SESSION_COOKIE)
+    expect((await signIn()).status).toBe(200)
+    const cookies = [...jar]
+    answer(json({}, 500))
+    const response = await late
+    expect(response.status).toBe(204)
+    expect(response.headers.getSetCookie()).toEqual([])
+    expect([...jar]).toEqual(cookies)
   })
 
   it('drops the logout token once Drupal says the session is gone', async () => {
@@ -604,6 +688,17 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
     expect(response.status).toBe(401)
     expect(requested(calls)).toEqual(['POST /oauth/token', 'POST /user/logout?_format=json&token=logout-1'])
     expect(open.size).toBe(0)
+    expect([...jar.keys()]).toEqual([])
+  })
+
+  // The visitor is signed out by the refusal, as by a sign-out.
+  it.each([true, false])('clears the Drupal session\'s cookies when Drupal does not close it, with the session held by the server: %s', async (session) => {
+    state.config = config({ session })
+    backend({ 'POST /user/logout': () => json({}, 500) })
+    const { jar, post, signIn } = await browser()
+    expect((await signIn()).status).toBe(200)
+    const response = await post('/api/_druxt/auth/token', { grant_type: 'refresh_token', refresh_token: 'refresh-one' })
+    expect(response.status).toBe(401)
     expect([...jar.keys()]).toEqual([])
   })
 
@@ -910,6 +1005,117 @@ describe('POST /api/_druxt/auth/session, with auth.credentials', () => {
     expect(requested(calls)).toEqual(['POST /user/logout?_format=json&token=logout-1'])
     expect(open.size).toBe(0)
     expect([...jar.keys()]).toEqual([])
+  })
+})
+
+// A sign-in ends the Drupal session the site opened before it. Drupal's own pages go by the cookie, so the browser
+// keeps none of that session, whatever Drupal answers.
+describe('a sign-in that ends a Drupal session Drupal does not close', () => {
+  const SESSION_ROUTE = '/api/_druxt/auth/session'
+  const TOKEN_ROUTE = '/api/_druxt/auth/token'
+  const editor = { username: 'editor', password: accounts.editor.pass }
+  const exchange = { grant_type: 'authorization_code', code: 'c', code_verifier: 'v', redirect_uri: `${SITE}/callback` }
+  const issued = () => json({ token_type: 'Bearer', access_token: 'access-one', refresh_token: 'refresh-one', expires_in: 300 })
+  const refused = () => json({ error: 'invalid_grant', error_description: 'The authorization code is invalid.' }, 400)
+  const beside = { passwordSession: true }
+  const credentials = { passwordSession: false, credentials: true }
+
+  type Visitor = Awaited<ReturnType<typeof browser>>
+  const drupalCookies = ({ jar }: Visitor) => [jar.has(SESSION_COOKIE), jar.has(LOGOUT_TOKEN)]
+  const drupalLines = (response: Response) => response.headers.getSetCookie().filter((line) => line.startsWith(`${SESSION_COOKIE}=`) || line.startsWith(`${LOGOUT_TOKEN}=`))
+
+  // The options the first sign-in is made with and those of the next, the next sign-in, and its answer. The first is
+  // made with the password grant or the session route, as its options say.
+  const places: Array<[string, Record<string, unknown>, Record<string, unknown>, (visitor: Visitor) => Promise<Response>, number]> = [
+    ['a code signs in', beside, beside, ({ post }) => post(TOKEN_ROUTE, exchange), 200],
+    ['a password signs in without auth.passwordSession', beside, credentials, ({ signIn }) => signIn(), 200],
+    ['a sign-in has no password', beside, beside, ({ signIn }) => signIn('editor', ''), 400],
+    ['a sign-in has no password, with the tokens in the browser', { ...beside, session: false }, { ...beside, session: false }, ({ signIn }) => signIn('editor', ''), 400],
+    ['a sign-in has no password, without auth.passwordSession', beside, credentials, ({ signIn }) => signIn('editor', ''), 400],
+    ['a sign-in with auth.credentials has no password', credentials, credentials, ({ post }) => post(SESSION_ROUTE, { username: 'editor', password: '' }), 400],
+    ['a password signs in with auth.passwordSession', beside, beside, ({ signIn }) => signIn(), 409],
+    ['a password signs in with auth.credentials', credentials, credentials, ({ post }) => post(SESSION_ROUTE, editor), 409],
+  ]
+
+  const first = async (visitor: Visitor, auth: Record<string, unknown>) => {
+    state.config = config(auth)
+    expect((await (auth.credentials ? visitor.post(SESSION_ROUTE, editor) : visitor.signIn())).status).toBeLessThan(300)
+    expect(drupalCookies(visitor)).toEqual([true, true])
+  }
+
+  describe.each([
+    ['answers 500', () => json({}, 500)],
+    ['can\'t be reached', () => { throw new TypeError('fetch failed') }],
+  ])('and Drupal %s', (_answer, answer) => {
+    it.each(places)('clears the session\'s cookies when %s', async (_name, before, after, next, status) => {
+      const { calls } = backend({ 'POST /oauth/token': issued, 'POST /user/logout': answer })
+      const visitor = await browser()
+      await first(visitor, before)
+      state.config = config(after)
+      expect((await next(visitor)).status).toBe(status)
+      expect(requested(calls)).toContain('POST /user/logout?_format=json&token=logout-1')
+      expect(drupalCookies(visitor)).toEqual([false, false])
+    })
+
+    it('clears the cookies of the session auth.credentials opened when Drupal refuses the code', async () => {
+      backend({ 'POST /oauth/token': refused, 'POST /user/logout': answer })
+      const visitor = await browser()
+      await first(visitor, credentials)
+      expect((await visitor.post(TOKEN_ROUTE, exchange)).status).toBe(400)
+      expect([...visitor.jar.keys()]).toEqual([])
+    })
+  })
+
+  it('signs in on the next try once the cookies of a session Drupal did not close are cleared', async () => {
+    backend({ 'POST /oauth/token': issued, 'POST /user/logout': () => json({}, 500) })
+    const visitor = await browser()
+    await first(visitor, beside)
+    expect((await visitor.signIn()).status).toBe(409)
+    expect((await visitor.signIn()).status).toBe(200)
+    expect([visitor.jar.get(SESSION_COOKIE), visitor.jar.get(LOGOUT_TOKEN)]).toEqual(['session-2', 'logout-2'])
+  })
+
+  it.each(places)('leaves the cookies of a newer sign-in alone when Drupal fails late and %s', async (_name, before, after, next, status) => {
+    let answer!: (response: Response) => void
+    backend({ 'POST /oauth/token': issued, 'POST /user/logout': () => new Promise<Response>((resolve) => { answer = resolve }) })
+    const visitor = await browser()
+    await first(visitor, before)
+    state.config = config(after)
+    const late = next(visitor)
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    // The browser signs in again in another tab, once Drupal has dropped the first session by itself.
+    visitor.jar.delete(SESSION_COOKIE)
+    await first(visitor, before)
+    const kept = [visitor.jar.get(SESSION_COOKIE), visitor.jar.get(LOGOUT_TOKEN)]
+    expect(kept).toEqual(['session-2', 'logout-2'])
+    answer(json({}, 500))
+    const response = await late
+    expect(response.status).toBe(status)
+    expect(drupalLines(response)).toEqual([])
+    expect([visitor.jar.get(SESSION_COOKIE), visitor.jar.get(LOGOUT_TOKEN)]).toEqual(kept)
+  })
+
+  it.each([
+    ['refuses the code', refused, 400],
+    ['fails', () => { throw new TypeError('fetch failed') }, 500],
+  ])('leaves the session of a newer sign-in alone when Drupal %s late', async (_name, answer, status) => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const { calls, open } = backend({ 'POST /oauth/token': async () => { await held; return answer() }, 'POST /user/logout': () => json({}, 500) })
+    const visitor = await browser()
+    await first(visitor, credentials)
+    const late = visitor.post(TOKEN_ROUTE, exchange)
+    await vi.waitFor(() => expect(requested(calls)).toContain('POST /oauth/token'))
+    visitor.jar.delete(SESSION_COOKIE)
+    await first(visitor, credentials)
+    const kept = [visitor.jar.get(SESSION_COOKIE), visitor.jar.get(LOGOUT_TOKEN)]
+    expect(kept).toEqual(['session-2', 'logout-2'])
+    release()
+    const response = await late
+    expect(response.status).toBe(status)
+    expect(drupalLines(response)).toEqual([])
+    expect([visitor.jar.get(SESSION_COOKIE), visitor.jar.get(LOGOUT_TOKEN)]).toEqual(kept)
+    expect(open.has('session-2')).toBe(true)
   })
 })
 

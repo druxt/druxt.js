@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { defineAsyncComponent, defineComponent, h, ref, resolveComponent, Suspense, toRaw, useModel } from 'vue'
+import { defineAsyncComponent, defineComponent, h, ref, resolveComponent, Suspense, toRaw, useId, useModel, watch } from 'vue'
 import type { Component, VNode } from 'vue'
 import { createError, isNuxtError, refreshNuxtData, useNuxtApp, useState } from '#imports'
 import { DRUXT_LANGUAGES_STATE, druxtModuleEmits, druxtModuleProps, useDruxtLanguages, useDruxtModule, useDruxtModuleContext } from '@druxt/core/runtime'
@@ -67,6 +67,25 @@ describe('useDruxtModule()', () => {
     }))
     await settle()
     expect(wrapper.html()).toBe('<p>x</p>')
+  })
+
+  // Nuxt calls the pipeline inside `useAsyncData()`, so a hook runs up to its first `await` before that returns.
+  it('gives a hook no wrapper before its first await, and the wrapper once it has resolved', async () => {
+    const seen: unknown[] = []
+    let ctx: DruxtModuleContext | undefined
+    const Default = defineComponent({ setup: () => () => h('p', 'default') })
+    const wrapper = await mountSuspended(testModule({
+      ...article,
+      fetchConfig: async (given) => {
+        ctx = given
+        seen.push(given.wrapper.value, given.wrapperComponent.value)
+        await Promise.resolve()
+      },
+    }, { DruxtTestDefault: Default }))
+    await settle(() => expect(wrapper.html()).toBe('<p>default</p>'))
+    expect(seen).toEqual([undefined, undefined])
+    expect(ctx?.wrapper.value).toBe('DruxtTestDefault')
+    expect(ctx?.wrapperComponent.value).toBe(Default)
   })
 
   it('runs again when a watched input changes', async () => {
@@ -468,6 +487,52 @@ describe('useDruxtModule()', () => {
     expect(keyedKeys()).toHaveLength(2)
     expect(wrapper.find('h1').text()).toBe('template')
     expect(wrapper.find('p').text()).toBe('wrapper')
+  })
+
+  // The module core's README shows for a model from the parent: only an instance that loads shares its entry.
+  it('renders each parent\'s own model, in instances with the same inputs', async () => {
+    const load = vi.fn(async (id: string) => ({ title: `loaded ${id}` }))
+    const Item = defineComponent({
+      name: 'DruxtItemProbe',
+      props: { ...druxtModuleProps, id: { type: String, required: true } },
+      emits: [...druxtModuleEmits],
+      setup(props) {
+        const item = ref<unknown>()
+        const id = useId()
+        let fetched: unknown
+        const given = ref(0)
+        const owned = ref(!!props.modelValue)
+        watch(() => props.modelValue, (value) => {
+          if (!value || toRaw(value) === toRaw(fetched)) return
+          owned.value = true
+          given.value++
+        })
+        return useDruxtModule(props, {
+          async fetchData(ctx) {
+            const value = ctx.model.value
+            if (value && toRaw(value) !== toRaw(fetched)) {
+              item.value = value
+              return
+            }
+            item.value = fetched = await load(props.id)
+            ctx.model.value = item.value
+          },
+          restore(ctx) {
+            const own = !ctx.model.value || toRaw(ctx.model.value) === toRaw(fetched)
+            fetched = item.value
+            if (own) ctx.model.value = item.value
+          },
+          slots: () => ({ default: () => h('p', (item.value as { title: string } | undefined)?.title) }),
+          state: { item },
+          watch: () => [props.id, given.value, ...(owned.value ? [id] : [])],
+        })
+      },
+    })
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('div', [{ title: 'first' }, { title: 'second' }, undefined, undefined].map((modelValue) => h(Suspense, () => h(Item as Component, { id: 'one', modelValue })))),
+    }))
+    await settle(() => expect(wrapper.findAll('p').map((found) => found.text())).toEqual(['first', 'second', 'loaded one', 'loaded one']))
+    expect(load).toHaveBeenCalledTimes(1)
   })
 
   it('shares one fetch between instances with the same inputs in one render', async () => {
