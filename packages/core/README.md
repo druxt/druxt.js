@@ -206,7 +206,7 @@ One server handler serves them all. It reads the base URL for each request, so `
 - `Host`, `Accept` and `Accept-Encoding` are not forwarded, so Drupal sees its own host. Nor is `Connection`, a header it names, or another header for one hop only, such as `TE` and `Proxy-Authorization`.
 - `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` are set from the site's own view of the request. Every other forwarding header the browser sent is dropped: `Forwarded`, `X-Real-IP`, and any `X-Forwarded-*` such as `X-Forwarded-Port` and `X-Forwarded-Prefix`.
 - When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add that token to `/oauth/token`, `/oauth/authorize` and Drupal's session paths, which keep Drupal's session cookie. A token cookie that does not decode, such as a bare `%`, counts as none, and the request then keeps that cookie too.
-- A request that sends `X-Druxt-Auth: none` gets neither the token nor Drupal's session cookie, so Drupal answers it as an anonymous visitor's. An `Authorization` header the request sends itself is passed on, and Drupal then answers as that header's user. The client sends that header with `auth: false`, and on every request while the site's server has the sign-in and the visitor is signed out. `/oauth/token`, `/oauth/authorize` and Drupal's session paths keep the cookie with it. To read as a Drupal session with no sign-in of the site's beside it, send the request without that header, such as with Nuxt's `$fetch`.
+- A request that sends `X-Druxt-Auth: none` gets neither the token nor Drupal's session cookie, so Drupal answers it as an anonymous visitor's. An `Authorization` header the request sends itself is passed on, and Drupal then answers as that header's user. The client sends that header with `auth: false`, and on every request of a signed-out visitor while the site's server has the sign-in. With the tokens in the browser, a signed-out visitor's requests send it when `auth.passwordSession` or `auth.credentials` is on. `/oauth/token`, `/oauth/authorize` and Drupal's session paths keep the cookie with it. To read as a Drupal session with no sign-in of the site's beside it, send the request without that header, such as with Nuxt's `$fetch`.
 
 - A redirect passes through to the browser. A `Location` on Drupal's base URL becomes the same path on the site, always a path that starts with one `/`. A `Location` on another host is left as it is, as any reverse proxy leaves it. The browser then follows Drupal's redirect off the site.
 - A cookie Drupal sets for its own host is set for the site's host.
@@ -499,12 +499,16 @@ The page renders one `h1`. A component that renders the page's title calls `useD
 Core runs `fetchData` whether or not the parent gives a model through `v-model`. Skipping the fetch when the parent gives one is the module's choice. Keep what the module set itself, so its own model is not read back as the parent's:
 
 ```ts
+const id = useId()
 let fetched: unknown
 const given = ref(0)
+const owned = ref(!!props.modelValue)
 watch(
   () => props.modelValue,
   (value) => {
-    if (value && toRaw(value) !== toRaw(fetched)) given.value++
+    if (!value || toRaw(value) === toRaw(fetched)) return
+    owned.value = true
+    given.value++
   },
 )
 
@@ -524,9 +528,11 @@ return useDruxtModule(props, {
     if (own) ctx.model.value = item.value
   },
   state: { item },
-  watch: () => [props.id, given.value],
+  watch: () => [props.id, given.value, ...(owned.value ? [id] : [])],
 })
 ```
+
+Instances with the same inputs share one payload entry. An instance with a model from its parent adds its id to `watch`, so it shares none. Otherwise, one instance could render the model that the parent of another gave.
 
 During a server render, a parent bound to an empty ref sees the model only after its next render, which never comes on the server. Render the module's data through its wrapper or `ctx`, not the parent's own markup.
 

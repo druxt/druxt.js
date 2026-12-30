@@ -141,6 +141,8 @@ describe('resolveFileUrlsInHtml()', () => {
     expect(resolveFileUrlsInHtml('<a href=/sites/default/files/a.pdf class=x>a</a>', resolve({ baseUrl }))).toBe(`<a href=${baseUrl}/sites/default/files/a.pdf class=x>a</a>`)
     expect(resolveFileUrlsInHtml('<img src=/sites/default/files/a.png>', () => 'https://cdn.example/a.png?x="1"')).toBe('<img src="https://cdn.example/a.png?x=&quot;1&quot;">')
     expect(resolveFileUrlsInHtml('<img data-src=/sites/default/files/a.png>', resolve({ baseUrl }))).toBe('<img data-src=/sites/default/files/a.png>')
+    // With nothing after the `=`, HTML reads the next attribute as the value.
+    expect(resolveFileUrlsInHtml('<img src=/sites/default/files/a.png alt=Logo>', () => '')).toBe('<img src="" alt=Logo>')
   })
 })
 
