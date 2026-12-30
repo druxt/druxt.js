@@ -586,3 +586,36 @@ export const writtenResource = (path: string, endpoint: string): ((url: string) 
     return trimEndSlashes(stored).endsWith(collection)
   }
 }
+
+/**
+ * The `Content-Security-Policy` of a file that is another host's and is served from the site's own origin.
+ *
+ * An image in a page runs no script. A visitor who opens the file's URL gets it in a sandbox, so a script in an SVG
+ * never runs with the site's cookies.
+ */
+export const FILE_POLICY = 'sandbox; default-src \'none\'; style-src \'unsafe-inline\''
+
+/** The path of a file of Drupal's, in the public files of a site directory or in the private files. */
+const FILE_PATH = /^\/(?:sites\/[^/]+\/files|system\/files)\//
+
+/** The types a browser opens as a document of its own, where a script in it runs: HTML, and XML such as an SVG. */
+const DOCUMENT_TYPE = /(?:^|,)\s*(?:text\/(?:html|xml|xsl)|application\/xml|[^\s;,]+\+xml)\s*(?:[;,]|$)/i
+
+/**
+ * The headers the proxy adds to a file of Drupal's.
+ *
+ * The browser takes the file's type as Drupal gives it, and never guesses another from its content. A file of a type
+ * that opens as a document gets `FILE_POLICY` too. An image, a font, a PDF, a video or a download gets no policy, which
+ * a browser's own viewer could refuse.
+ *
+ * @param sent - The path and query Drupal is sent, from `sentPath()`.
+ * @param type - The `Content-Type` Drupal answered with, if any.
+ * @returns The headers. Empty for a path that is no file's.
+ *
+ * @example @lang ts
+ * fileHeaders('/sites/default/files/logo.png', 'image/png') // { 'x-content-type-options': 'nosniff' }
+ */
+export const fileHeaders = (sent: string, type?: string | null): Record<string, string> => {
+  if (!FILE_PATH.test(sent.split('?')[0]!)) return {}
+  return { 'x-content-type-options': 'nosniff', ...(DOCUMENT_TYPE.test(type || '') ? { 'content-security-policy': FILE_POLICY } : {}) }
+}
