@@ -40,7 +40,7 @@ export const DRUPAL_LOGOUT_COOKIE = 'druxt.auth.logout_token'
 // sign-in that reaches another one is not seen.
 const closing = new Map<string, Set<{ replaced: boolean }>>()
 
-// The token refreshes that wait on Drupal, by the logout token of the Drupal session beside each, with whether that
+// The token requests that wait on Drupal, by the logout token of the Drupal session beside each, with whether that
 // session has ended, been replaced or been refreshed since. Kept in this process only, as `closing` is.
 const watching = new Map<string, Set<{ passed: boolean }>>()
 
@@ -128,14 +128,54 @@ const relayCookies = (event: H3Event, cookies: string[]): void => {
   for (const cookie of cookies) appendResponseHeader(event, 'set-cookie', proxyCookie(cookie, backend, site, basePath, mount))
 }
 
+/** A name Drupal gives its session cookie. */
+const DRUPAL_NAME = /^S?SESS/
+/** A name a browser takes from a `Secure` cookie only: Drupal's own over https, or one with a prefix that says so. */
+const SECURE_NAME = /^(?:SSESS|__(?:Secure|Host)-)/i
+
 /**
- * Follows the browser's Drupal session while Drupal is asked to refresh the tokens beside it.
+ * Clears Drupal's session cookie from the browser, when Drupal did not.
  *
- * A refused refresh ends that Drupal session. By then a sign-in or a sign-out can have ended it already, or another
- * tab's refresh can have succeeded. The browser's cookies are then not the refused refresh's to change.
+ * A browser tells cookies apart by name, domain and path, and it sends back the name alone. So the cookie is cleared
+ * under each domain and path that `relayCookies()` or the proxy can have set it with:
  *
- * @param event - The refresh's request.
- * @returns A function to call once, when Drupal has answered. It says whether the Drupal session is still the refresh's.
+ * - The site's host alone, for a Drupal that names no domain, as on an address or a host with no dot.
+ * - The site's host as the domain, which Drupal's own is written as.
+ * - Each parent domain, for a Drupal whose `cookie_domain` is shared with the site. That one is passed on as it is. A
+ *   browser ignores a domain that is a public suffix.
+ * - The root path, and the path the site is served below.
+ *
+ * The cookie's name comes from the request. When the site's `cache.sessionCookie` pattern matches other cookies beside
+ * one with Drupal's own name, only that one is cleared.
+ *
+ * @param event - The request.
+ */
+const clearDrupalCookie = (event: H3Event): void => {
+  const { sessionCookie: pattern, trustForwarded, mount } = sessionConfig(event)
+  const sent = sessionHeaders({ cookie: getRequestHeader(event, 'cookie') || '' }, false, pattern).cookie || ''
+  const matched = [...new Set(sent.split('; ').filter(Boolean).map((part) => part.slice(0, part.indexOf('=')).trim()))]
+  const own = matched.filter((name) => DRUPAL_NAME.test(name))
+  const site = hostname(getRequestHost(event, { xForwardedHost: trustForwarded }))
+  // An address has no parent domain, and a browser keeps a cookie for one under the host alone.
+  const labels = /^[\d.]+$|:/.test(site) ? [] : site.split('.')
+  const parents = labels.map((_label, index) => labels.slice(index).join('.')).filter((domain, index) => !index || domain.includes('.'))
+  const options = sessionCookieOptions(event, true)
+  for (const name of own.length ? own : matched) {
+    const secure = options.secure || SECURE_NAME.test(name)
+    for (const path of new Set(['/', trimEndSlashes(mount) || '/'])) {
+      for (const domain of [undefined, ...parents]) deleteCookie(event, name, { ...options, path, secure, ...(domain ? { domain } : {}) })
+    }
+  }
+}
+
+/**
+ * Follows the browser's Drupal session while Drupal is asked for the tokens beside it: a refresh, or a code's.
+ *
+ * A refused request ends that Drupal session. By then a sign-in or a sign-out can have ended it already, or another
+ * tab's refresh can have succeeded. The browser's cookies are then not the refused request's to change.
+ *
+ * @param event - The token request.
+ * @returns A function to call once, when Drupal has answered. It says whether the Drupal session is still the request's.
  */
 export const watchDrupalSession = (event: H3Event): (() => boolean) => {
   const token = sessionCookie(event, DRUPAL_LOGOUT_COOKIE) || ''
@@ -150,7 +190,7 @@ export const watchDrupalSession = (event: H3Event): (() => boolean) => {
 }
 
 /**
- * Tells the refreshes that wait on Drupal that the browser's Drupal session is no longer theirs to end.
+ * Tells the token requests that wait on Drupal that the browser's Drupal session is no longer theirs to end.
  *
  * @param event - The request that ended, replaced or refreshed the session.
  */
@@ -247,8 +287,12 @@ const endForeignSession = async (event: H3Event): Promise<boolean> => {
  *
  * Holding the token is what makes a session the site's to end. With no token, Drupal is asked nothing.
  *
- * The token is kept until the session is known to be gone. Drupal's 403 says it has ended already. A request that
- * failed any other way may have left it open, and the token is the only way back to it.
+ * The browser's cookies for the session are cleared whatever Drupal answers, so Drupal's own pages on the site do not
+ * go on as the visitor who left it. When Drupal cannot be reached, or answers with an error, it keeps the session
+ * until it expires. An `auth.drupalLogout` that is no path asks Drupal nothing, and clears nothing.
+ *
+ * Drupal answers 403 for a session that has ended, and for a token of another session. That other one can be a
+ * session the site did not open, so its cookie stays unless `signedOut` is set.
  *
  * Another sign-in in the browser can finish before Drupal answers. The browser's cookies are then that session's, so
  * the late answer changes none of them.
@@ -256,15 +300,16 @@ const endForeignSession = async (event: H3Event): Promise<boolean> => {
  * @param event - The request.
  * @param opened - A session opened for this request, which the browser was never given. Without it, the session
  *   is the browser's: the one its cookies hold. Its cookies are then cleared too.
+ * @param signedOut - Whether Drupal's cookie is cleared on a 403 too, for a visitor who is signed out all the same.
  * @returns Whether the session is now ended.
  * @throws A 500 that names `auth.drupalLogout`, when it is no path on Drupal and there is a session to end.
  */
-export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession): Promise<boolean> => {
+export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession, signedOut = false): Promise<boolean> => {
   const token = opened ? opened.logoutToken : sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
   if (!token) return false
   // Resolved before the request: an option that names no path is the site's mistake, and says so.
   const url = drupalUrl(event, 'drupalLogout')
-  let answer: Response
+  let answer: Response | undefined
   const close = { replaced: false }
   if (!opened) passDrupalSession(event)
   if (!opened) closing.set(token, (closing.get(token) || new Set()).add(close))
@@ -275,7 +320,7 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession)
       redirect: 'manual',
     })
   } catch {
-    return false
+    // Drupal could not be reached, so there is no answer.
   } finally {
     const closes = closing.get(token)
     closes?.delete(close)
@@ -283,20 +328,39 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession)
     // The cookies the route cleared as it began were the replaced session's too.
     if (close.replaced) removeResponseHeader(event, 'set-cookie')
   }
-  if (!answer.ok && answer.status !== 403) return false
+  const ended = !!answer && (answer.ok || answer.status === 403)
   if (!opened && !close.replaced) {
-    relayCookies(event, answer.headers.getSetCookie())
+    // Drupal clears its cookie itself when it ends the session, and with no other answer.
+    if (signedOut ? !answer?.ok : !ended) clearDrupalCookie(event)
+    if (answer && ended) relayCookies(event, answer.headers.getSetCookie())
     deleteCookie(event, DRUPAL_LOGOUT_COOKIE, sessionCookieOptions(event, true))
   }
-  return true
+  return ended
 }
+
+/**
+ * Ends the browser's Drupal session for a visitor who is signed out, whatever Drupal answers. A sign-in that ends the
+ * session before it signs that visitor out too.
+ *
+ * Drupal is asked to end the session the site opened, as `closeDrupalSession()` asks it. When Drupal cannot be
+ * reached, or answers with an error, the session's cookie and the logout token are cleared from the browser all the
+ * same. Drupal's own pages on the site then do not go on as that visitor. Drupal keeps the session until it expires.
+ *
+ * With no logout token, the session is not one the site opened. Drupal is asked nothing, and its cookie stays.
+ *
+ * @param event - The request.
+ * @returns Whether Drupal ended the session.
+ * @throws A 500 that names `auth.drupalLogout`, when it is no path on Drupal and there is a session to end.
+ */
+export const endDrupalSession = (event: H3Event): Promise<boolean> => closeDrupalSession(event, undefined, true)
 
 /**
  * Opens a Drupal session with a user name and password, and refuses one that is not the site's own.
  *
  * Drupal refuses a second sign-in while a session is open, and that session may be another person's. One the site
- * opened is a sign-in the visitor left, so it is ended and the sign-in made again. Any other is ended only through
- * the site's own `auth.sessionLogout` route. Without one it stands, and the sign-in is refused. Carrying on would
+ * opened is a sign-in the visitor left, so it is ended and the sign-in made again. When Drupal does not end it, its
+ * cookies are cleared from the browser, and the next sign-in can open its own. Any other is ended only through the
+ * site's own `auth.sessionLogout` route. Without one it stands, and the sign-in is refused. Carrying on would
  * sign the visitor in as whoever left it: on a shared browser, one person as another.
  *
  * The browser is given nothing yet. `keepDrupalSession()` gives it the session, once the sign-in it is for has
