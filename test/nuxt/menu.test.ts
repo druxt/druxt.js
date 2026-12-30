@@ -13,6 +13,7 @@ import { useDruxtStore } from '@druxt/core/store'
 import { missingWrappers } from '@druxt/core/devel'
 import { renderTemplate, validateTemplateRequest } from '../../packages/core/src/runtime/utils/template'
 import type { DruxtDevtoolsChannel } from '@druxt/devtools'
+import { useDruxtRouterStore } from '@druxt/router/runtime'
 import { menuKey } from '../../packages/menu/src/runtime/fetch'
 import { useDruxtMenuStore } from '../../packages/menu/src/runtime/store'
 import { DRUXT_MENU_SOURCE_STATE } from '../../packages/menu/src/runtime/plugins/menu'
@@ -111,6 +112,19 @@ describe('DruxtMenu', () => {
     expect(nav.find('.druxt-menu__item--active').find('a').text()).toBe('Sign in')
     expect(nav.find('a[href="https://www.drupal.org"]').exists()).toBe(true)
     expect([...missingWrappers.values()].find((entry) => entry.component === 'DruxtMenu')?.options).toEqual(['DruxtMenuMainEn', 'DruxtMenuDefaultEn', 'DruxtMenuMain', 'DruxtMenuDefault'])
+  })
+
+  // Drupal's own path for a term is `/taxonomy/term/<id>`, where a node's is `/node/<id>`.
+  it.each([['taxonomy_term', '/taxonomy/term/5'], ['node', '/node/5']])('marks a link to the page\'s %s by its own path, on its aliased page', async (type, path) => {
+    const items = buildTree(fromLinkset(linksetEn, 'en').map((link) => (link.title === 'Recipes' ? { ...link, url: `/en${path}` } : link)))
+    useDruxtRouterStore().route = { entity: { type, bundle: 'tags', id: '5', uuid: 'c0c0c0c0-0000-4000-8000-000000000005' } } as never
+    try {
+      const wrapper = await mountSuspended(menu(), { props: { modelValue: items }, route: '/en/tags/vegan' })
+      await settle(() => expect(wrapper.find('nav').exists()).toBe(true))
+      expect(wrapper.findAll('[aria-current="page"]').map((node) => node.text())).toEqual(['Recipes'])
+    } finally {
+      useDruxtRouterStore().route = {}
+    }
   })
 
   it('marks only the active link with aria-current, and no trail parent, whatever the router matches', async () => {

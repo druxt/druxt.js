@@ -16,6 +16,8 @@ const logger = consola.withTag('druxt')
  *
  * - The request is made under Drupal's own host, with the visitor's address in `X-Forwarded-For`. Drupal's flood
  *   control then counts the visitor, where Drupal trusts the site's server as a proxy.
+ * - Drupal is told the site's address by `druxt.siteUrl`, and writes the link for it. With none set it is told no
+ *   address, whatever host the request names, and the link has Drupal's own.
  * - None of the browser's cookies goes to Drupal.
  * - A request from another site answers 403, and Drupal is asked nothing. So no other site's page mails a visitor.
  * - A body that names no account answers 400.
