@@ -18,6 +18,7 @@ import { flatten, trailLinks } from '../tree/search'
 import { markTrail, trailIds } from '../tree/trail'
 import { buildTree } from '../tree/tree'
 import { element } from '../utils/element'
+import { systemPathOf } from '../utils/system-path'
 import DruxtMenuItem from './DruxtMenuItem'
 
 /** The language prefixes whose menus in each store are a prerender's, until the page is ready. */
@@ -227,8 +228,8 @@ export default defineComponent({
 
     // The route entity's path under the prefix, such as `/es/node/7`. It matches a link to the entity itself.
     const systemPath = computed(() => {
-      const entity = routerStore?.route?.entity
-      return entity?.type && entity.id ? `${prefix.value ? `/${prefix.value}` : ''}/${entity.type}/${entity.id}` : undefined
+      const path = systemPathOf(routerStore?.route?.entity)
+      return path && `${prefix.value ? `/${prefix.value}` : ''}${path}`
     })
 
     // The module context, once a hook has it. With it, a trail change after a navigation reaches the model.

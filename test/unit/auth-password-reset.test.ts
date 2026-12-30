@@ -16,10 +16,10 @@ vi.mock('consola', () => {
 const SITE = 'http://site.test'
 const accounts = { editor: { pass: 'sesame', mail: 'editor@example.com' } }
 
-const config = (auth: Record<string, unknown> = {}) => ({
+const config = (auth: Record<string, unknown> = {}, { siteUrl, trustForwarded = false }: { siteUrl?: string, trustForwarded?: boolean } = {}) => ({
   app: { baseURL: '/' },
-  public: { druxt: { baseUrl: 'https://drupal.test', auth: { clientId: 'site', passwordReset: true, ...auth } } },
-  druxt: { proxy: { trustForwarded: false, sessionCookie: '' } },
+  public: { druxt: { baseUrl: 'https://drupal.test', ...(siteUrl === undefined ? {} : { siteUrl }), auth: { clientId: 'site', passwordReset: true, ...auth } } },
+  druxt: { proxy: { trustForwarded, sessionCookie: '' } },
 })
 
 /** A Drupal with the editor's account. */
@@ -81,9 +81,45 @@ describe('POST /api/_druxt/auth/password', () => {
     const { calls } = backend()
     await ask({ name: 'editor' }, { cookie: `${SESSION_COOKIE}=session-theirs; druxt.auth.session=on; theme=dark` })
     const { headers } = calls[0]!
-    expect(headers).toMatchObject({ 'x-forwarded-for': '203.0.113.9', 'x-forwarded-host': 'site.test', 'x-forwarded-proto': 'http' })
+    expect(headers).toMatchObject({ 'x-forwarded-for': '203.0.113.9' })
     const names = Object.keys(headers).map((name) => name.toLowerCase())
     expect(names.filter((name) => ['host', 'cookie', 'authorization'].includes(name))).toEqual([])
+  })
+
+  // Drupal writes the mailed link for the address it is told it was asked at. So that address is the deployment's to
+  // name, and never the request's.
+  describe('names the site to Drupal, which writes the link for it', () => {
+    /** The forwarding headers Drupal is sent. */
+    const forwarded = async (headers: Record<string, string> = {}) => {
+      const { calls } = backend()
+      expect((await ask({ name: 'editor' }, headers)).status).toBe(204)
+      return Object.fromEntries(Object.entries(calls[0]!.headers).filter(([name]) => /^(?:x-|forwarded$)/i.test(name)))
+    }
+    // What a front proxy sends, or a request that says it came through one.
+    const front = { 'x-forwarded-for': '198.51.100.4', 'x-real-ip': '198.51.100.4', 'x-forwarded-host': 'elsewhere.test', 'x-forwarded-proto': 'https', 'x-forwarded-port': '8443', 'x-forwarded-prefix': '/elsewhere', 'forwarded': 'host=elsewhere.test' }
+
+    it('by the host and scheme of druxt.siteUrl, whatever host the request names', async () => {
+      state.config = config({}, { siteUrl: 'https://www.site.test:8443' })
+      const named = { 'x-forwarded-for': '203.0.113.9', 'x-forwarded-host': 'www.site.test:8443', 'x-forwarded-proto': 'https' }
+      expect(await forwarded()).toEqual(named)
+      expect(await forwarded({ host: 'elsewhere.test', origin: 'http://elsewhere.test' })).toEqual(named)
+      expect(await forwarded(front)).toEqual(named)
+    })
+
+    it.each([['no druxt.siteUrl', undefined], ['an empty one', ''], ['one that is no URL', 'www.site.test']])('by nothing with %s, so the link has Drupal\'s own address', async (_name, siteUrl) => {
+      state.config = config({}, { siteUrl })
+      expect(await forwarded()).toEqual({ 'x-forwarded-for': '203.0.113.9' })
+      expect(await forwarded({ host: 'elsewhere.test', origin: 'http://elsewhere.test' })).toEqual({ 'x-forwarded-for': '203.0.113.9' })
+    })
+
+    it('by druxt.siteUrl alone behind a front proxy the site trusts too, with the visitor\'s address as that proxy gives it', async () => {
+      const visitor = { 'x-forwarded-for': '198.51.100.4, 203.0.113.9', 'x-real-ip': '198.51.100.4' }
+      const page = { ...front, origin: 'https://elsewhere.test' }
+      state.config = config({}, { trustForwarded: true })
+      expect(await forwarded(page)).toEqual(visitor)
+      state.config = config({}, { trustForwarded: true, siteUrl: 'https://www.site.test' })
+      expect(await forwarded(page)).toEqual({ ...visitor, 'x-forwarded-host': 'www.site.test', 'x-forwarded-proto': 'https' })
+    })
   })
 
   it('takes a request from the site\'s own pages only, and asks Drupal nothing for another site\'s', async () => {
