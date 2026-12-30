@@ -172,6 +172,22 @@ describe('the proxy route', () => {
     expect(['cookie', 'authorization', 'x-druxt-auth'].filter((name) => sent[0]!.has(name))).toEqual([])
   })
 
+  // The browser forgot its own tokens after a refresh Drupal refused it. The Drupal session's cookie is still there,
+  // beside the logout token.
+  it('leaves a Drupal session still open once the tokens are gone off a request that asks for no credentials, with the tokens in the browser', async () => {
+    runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test', auth: { session: false, exposeToken: true, passwordSession: true } } }, druxt: {} }
+    const sent: Headers[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(new Headers(init.headers))
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/vnd.api+json' } })
+    }))
+    const handle = await serve('/jsonapi/**', '../../packages/core/src/runtime/server/routes/proxy')
+    const cookie = 'druxt.auth.logout_token=logout-one; SESSabc=session-one'
+    await handle(new Request('http://site.test/jsonapi/view/view', { headers: { cookie, 'x-druxt-auth': 'none' } }))
+    await handle(new Request('http://site.test/jsonapi/view/view', { headers: { cookie } }))
+    expect(sent.map((headers) => headers.get('cookie'))).toEqual([null, 'SESSabc=session-one'])
+  })
+
   // A server render forwards the visitor's `Accept-Language`. The browser's request through the proxy keeps it too, so
   // Drupal answers both in the same language.
   it('sends Drupal the browser\'s Accept-Language as the browser sent it', async () => {
