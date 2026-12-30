@@ -1,11 +1,11 @@
-import { createError, defineEventHandler, getProxyRequestHeaders, getRequestHeader, getRequestHost, getRequestIP, getRequestProtocol, getRequestWebStream, getResponseHeader, getResponseHeaders, removeResponseHeader, sendProxy, sendRedirect, setResponseHeader } from 'h3'
+import { appendResponseHeader, createError, defineEventHandler, getProxyRequestHeaders, getRequestHeader, getRequestHost, getRequestIP, getRequestProtocol, getRequestWebStream, getResponseHeader, getResponseHeaders, removeResponseHeader, sendProxy, sendRedirect, setResponseHeader } from 'h3'
 import type { H3Event } from 'h3'
 import routes from '#druxt/proxy-routes'
 import { useRuntimeConfig } from '#imports'
 import type { DruxtPrivateConfig } from '../../types'
 import { forgetHttpCache, normalEndpoint } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
-import { forwardedHeaders, hostname, isDruxtRoute, isSessionFormPost, proxyCookie, proxyLocation, proxyTarget, requestPath, responseHopHeaders, sendProxyBody, sentPath, sessionHeaders, takesNoToken, withoutToken, writtenResource } from '../utils/proxy'
+import { fileHeaders, forwardedHeaders, hostname, isDruxtRoute, isSessionFormPost, proxyCookie, proxyLocation, proxyTarget, requestPath, responseHopHeaders, sendProxyBody, sentPath, sessionHeaders, takesNoToken, withoutToken, writtenResource } from '../utils/proxy'
 import { holdsSession } from '../utils/session'
 
 /** The methods that send a body. Their body is streamed to Drupal. */
@@ -60,6 +60,8 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  * - Below an `app.baseURL` such as `/app/`, a moved `Location` and a cookie's path are below it too.
  * - The response's encoding and length headers are recomputed.
  * - A header with the access token the proxy added in its value stays out, and so does such a cookie.
+ * - A file of Drupal's gets `X-Content-Type-Options: nosniff`. One a browser opens as a document, such as HTML or an
+ *   SVG, gets a `Content-Security-Policy` of `sandbox` as well, beside any policy the answer has.
  * - The rest come back as Drupal sent them.
  * - The body is written no faster than the browser takes it. So a large file is not queued in memory for a slow
  *   browser. When Drupal's body stops part way, the browser's connection is closed.
@@ -150,6 +152,10 @@ export const proxyRequest = (event: H3Event, passOn = false) => {
       if (location) setResponseHeader(event, 'location', proxyLocation(String(location), baseUrl, mount))
       const cookies = getResponseHeader(event, 'set-cookie')
       if (cookies) setResponseHeader(event, 'set-cookie', (Array.isArray(cookies) ? cookies : [String(cookies)]).map((cookie) => proxyCookie(cookie, backend, site, basePath, mount)))
+      // A file of Drupal's is on the site's own origin here. A policy it has already stays, as a browser keeps to both.
+      const { 'content-security-policy': policy, ...fixed } = fileHeaders(sent, response.headers.get('content-type'))
+      for (const [name, value] of Object.entries(fixed)) setResponseHeader(event, name, value)
+      if (policy) appendResponseHeader(event, 'content-security-policy', policy)
       // The headers are final by now. h3 would write the body without waiting for the browser. So the body is written
       // and the response ended here, and h3 then sends nothing more.
       await sendProxyBody(event.node.res, response.body as AsyncIterable<Uint8Array> | null)
