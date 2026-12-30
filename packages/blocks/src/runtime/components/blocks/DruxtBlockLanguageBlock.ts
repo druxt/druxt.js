@@ -1,31 +1,10 @@
 import { computed, defineComponent, h } from 'vue'
-import { useAsyncData, useNuxtApp, useRoute, useRouter } from '#imports'
-import { getDruxtStores } from '@druxt/core/registry'
-import { ownValue } from '@druxt/core/routes'
-import { druxtLink, useDruxtClasses, useDruxtLanguages } from '@druxt/core/runtime'
+import { useAsyncData, useNuxtApp } from '#imports'
+import { druxtLink, useDruxtClasses } from '@druxt/core/runtime'
 import { druxtBlockProps } from '../../props'
 import { useDruxtBlockLabel } from '../../utils/label'
-
-/** The parts of the route's entity that the switcher reads: its type, bundle, internal id and uuid. */
-interface RouteEntity {
-  type?: string
-  bundle?: string
-  id?: string
-  uuid?: string
-}
-
-/** The start of the canonical path, for each of core's entity types whose path is not `/<type>/<id>`. */
-const CANONICAL: Readonly<Record<string, string>> = { taxonomy_term: '/taxonomy/term/' }
-
-/**
- * Gets an entity's canonical path, as Drupal routes it.
- *
- * The paths are `/node/<id>`, `/taxonomy/term/<id>`, `/media/<id>` and `/user/<id>`.
- *
- * @param entity - The route's entity.
- * @returns The path.
- */
-const canonicalPath = (entity: RouteEntity): string => `${ownValue(CANONICAL, entity.type!) || `/${entity.type}/`}${entity.id}`
+import { useLanguageSwitcher } from '../../utils/switcher'
+import { systemPathOf } from '../../utils/system-path'
 
 /** A translation of the route's entity: its alias, and the langcode Drupal answered in. */
 interface Translation {
@@ -64,26 +43,11 @@ export default defineComponent({
   },
   setup(props) {
     const nuxtApp = useNuxtApp()
-    const route = useRoute()
-    const router = useRouter()
-
-    // Whether a route is druxt-router's wildcard, which asks Drupal for the path. Its name is `druxt-router`, or
-    // `druxt-router__<langcode>` under a language's prefix. Blocks never depend on the router.
-    const asksDrupal = (name: unknown): boolean => /^druxt-router(?:__|$)/.test(String(name ?? ''))
     const classes = useDruxtClasses()
-    const { languages, defaultLangcode } = useDruxtLanguages()
+    const { entity, languages, current: currentOf, linked } = useLanguageSwitcher()
 
     // The page's language. A module on a page in the default language has no langcode.
-    const current = computed(() => props.langcode || defaultLangcode.value)
-
-    // The router's store, when @druxt/router is installed. It has the route's entity. Blocks never depend on the
-    // router.
-    const useRouterStore = getDruxtStores().druxtRouter
-    const routerStore = useRouterStore ? useRouterStore(nuxtApp.$pinia) as { route?: { entity?: RouteEntity } } : undefined
-    const entity = computed<RouteEntity | undefined>(() => {
-      const found = routerStore?.route?.entity
-      return found?.type && found.bundle && found.uuid ? found : undefined
-    })
+    const current = computed(() => currentOf(props.langcode))
 
     // The translation of the route's entity in each language. They are read once for each entity, and sent in the
     // payload. A language whose read fails gets no translation.
@@ -110,14 +74,6 @@ export default defineComponent({
       { watch: [() => entity.value?.uuid], default: () => ({}) },
     )
 
-    /** The page's path without its language's prefix. */
-    const bare = computed(() => {
-      const prefix = languages.value.find((language) => language.langcode === current.value)?.prefix ?? current.value
-      const path = route.path
-      if (prefix && (path === `/${prefix}` || path.startsWith(`/${prefix}/`))) return path.slice(prefix.length + 1) || '/'
-      return path
-    })
-
     const labelled = useDruxtBlockLabel()
 
     return () => {
@@ -125,14 +81,9 @@ export default defineComponent({
       const list = classes({ element: 'language-switcher' })
       const item = classes({ element: 'language-switcher', part: 'language-item' })
 
-      const items = languages.value.map((language) => {
-        const prefix = language.prefix ? `/${language.prefix}` : ''
-        let to = `${prefix}${bare.value === '/' ? '' : bare.value}` || '/'
+      const items = linked(props.langcode).map(({ language, prefix, path }) => {
+        let to = path
         let untranslated = false
-
-        // A site's own page is no Drupal route. The same path under another language's prefix is a page only when
-        // the site made one. Where it did not, the wildcard would ask Drupal and get a 404, so there is no link.
-        if (!target && !asksDrupal(route.name) && to !== route.path && asksDrupal(router.resolve(to).name)) return undefined
 
         if (target) {
           const translation = translations.value?.[language.langcode]
@@ -140,7 +91,7 @@ export default defineComponent({
           // A translation links to its alias, or to its own canonical path without one. A language with no
           // translation links to the canonical path, and the link is marked as untranslated.
           untranslated = translation?.langcode !== language.langcode
-          to = `${prefix}${!untranslated && translation?.alias ? translation.alias : canonicalPath(target)}`
+          to = `${prefix}${!untranslated && translation?.alias ? translation.alias : systemPathOf(target)}`
         }
 
         const link = classes({ element: 'language-switcher', part: 'language-link', ...(untranslated ? { variant: 'untranslated' } : {}) })
@@ -150,7 +101,7 @@ export default defineComponent({
           ...(language.langcode === current.value ? { 'aria-current': 'true' } : {}),
         }
         return h('li', { key: language.langcode, ...(item.length ? { class: item } : {}) }, [druxtLink(to, attrs, language.label || language.langcode)])
-      }).filter((link) => !!link)
+      })
       // A page of the site's own that no language has under its prefix is given no switcher. A site with no languages
       // to list keeps what it rendered before.
       if (!items.length && languages.value.length) return undefined

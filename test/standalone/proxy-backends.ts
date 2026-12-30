@@ -23,7 +23,7 @@ export interface Answer {
  * A fake Drupal on a free port, which records each request and answers with `respond`, or 404. On `host`, a name
  * other than the site's, so a cookie domain or a location on it can be told apart from the site's.
  */
-export const backend = async (respond: (request: Received, origin: string) => Answer | undefined, host = '127.0.0.1') => {
+export const backend = async (respond: (request: Received, origin: string) => Answer | undefined | Promise<Answer | undefined>, host = '127.0.0.1') => {
   const received: Received[] = []
   const read = (request: IncomingMessage) => new Promise<string>((done) => {
     const chunks: Buffer[] = []
@@ -33,7 +33,7 @@ export const backend = async (respond: (request: Received, origin: string) => An
   const server: Server = createServer(async (request, response) => {
     const entry = { method: request.method!, url: request.url!, headers: request.headers, body: await read(request) }
     received.push(entry)
-    const answer = respond(entry, origin) || { status: 404, body: { errors: [{ status: '404' }] } }
+    const answer = await respond(entry, origin) || { status: 404, body: { errors: [{ status: '404' }] } }
     response.writeHead(answer.status || 200, { 'content-type': 'application/vnd.api+json', ...answer.headers })
     response.end(typeof answer.body === 'string' || Buffer.isBuffer(answer.body) ? answer.body : JSON.stringify(answer.body ?? {}))
   })

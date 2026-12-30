@@ -7,6 +7,7 @@ import { DRUXT_E08001 } from './runtime/errors'
 import { readBlockIndex, servedIndex } from './runtime/server/placements'
 import type { DruxtBlockIndex } from './runtime/server/placements'
 import type { DruxtBlocksSettings } from './runtime/types'
+import { blocksFile } from './utils/file'
 
 /** `druxt.blocks` in `nuxt.config`: the settings, and the module's own options. */
 export type DruxtBlocksModuleOptions = Partial<DruxtBlocksSettings> & {
@@ -125,11 +126,7 @@ export default defineNuxtModule({
           if (!read.themes.length) logger.warn('Drupal lists no block placements, so every region renders nothing. The site may place no blocks, or Drupal may be withholding them from the build: grant the build\'s role the "access druxt resources" permission. To see what Drupal withheld, set `jsonapi.debug: true` under `parameters` in the services file of a development site, then rebuild its cache.')
         }
 
-        return [
-          `export const themes = ${JSON.stringify(read.themes)}`,
-          `export const blocks = ${JSON.stringify(read.blocks)}`,
-          '',
-        ].join('\n')
+        return blocksFile(read)
       },
     })
     nuxt.hook('nitro:config', (nitroConfig) => {

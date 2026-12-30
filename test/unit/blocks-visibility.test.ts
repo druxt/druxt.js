@@ -168,6 +168,9 @@ describe('pagePath()', () => {
     expect(pagePath('/fran%C3%A7ais/article', 'français')).toBe('/article')
     expect(pagePath('/fran%C3%A7ais', 'fran%C3%A7ais')).toBe('/')
     expect(pagePath('/spanish/recetas', 'spanish')).toBe('/recetas')
+    // The prefix comes off when the rest of the path has a malformed escape too, and the rest is left as it is.
+    expect(pagePath('/fran%C3%A7ais/%E0%A4%A', 'français')).toBe('/%E0%A4%A')
+    expect(pagePath('/fran%C3%A7ais/%E0%A4%A', 'fran%C3%A7ais')).toBe('/%E0%A4%A')
     // A prefix with a malformed escape is compared as it is.
     expect(pagePath('/%E0%A4%A/recipes', '%E0%A4%A')).toBe('/recipes')
   })
