@@ -5,6 +5,7 @@ import { getDruxtStores } from '@druxt/core/registry'
 import { useDruxtLanguages, useDruxtModuleContext } from '@druxt/core/runtime'
 import { useDruxtSettings } from '@druxt/core/settings'
 import type { DruxtBlockPlacement, DruxtBlockPluginSettings, DruxtBlocksSettings, DruxtBlockVisibility } from './types'
+import { systemPathOf } from './utils/system-path'
 import { pluginParts } from './visibility/plugin'
 import { isVisible, pagePath } from './visibility/visibility'
 
@@ -202,7 +203,7 @@ export const useDruxtBlockVisibility = (): (langcode?: string) => (block: Parame
     const context = {
       path,
       front: stored.isHomePath ?? path === '/',
-      systemPath: entity?.type && entity.id ? `/${entity.type}/${entity.id}` : undefined,
+      systemPath: systemPathOf(entity),
       // A page without a prefix is in the default language, whatever its entity's language is. The entity's langcode
       // is used only when the site's languages are unknown.
       lang: langcode || defaultLangcode.value || entity?.langcode || stored.view?.langcode,

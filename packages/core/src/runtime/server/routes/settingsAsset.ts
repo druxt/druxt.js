@@ -2,6 +2,7 @@ import { createError, defineEventHandler, getRequestHeader, getResponseHeaders, 
 import { useStorage } from 'nitropack/runtime'
 import { settingsAssetName } from '../../utils/decoupled-settings'
 import { DRUXT_SETTINGS_ASSETS_KEY } from '../utils/decoupledSettings'
+import { FILE_POLICY } from '../utils/proxy'
 
 /** The headers of the file's host that describe the file, or its redirect. No other of its headers is passed on. */
 const FILE_HEADERS = ['content-type', 'etag', 'last-modified', 'location', 'vary', 'x-content-type-options']
@@ -56,7 +57,7 @@ export default defineEventHandler(async (event) => {
       setResponseHeader(event, 'cache-control', response.ok ? 'public, max-age=3600' : 'no-store')
       // The file is another host's, served from the site's own origin. An image in a page runs no script. A visitor
       // who opens the file's URL gets it in a sandbox, so a script in an SVG never runs with the site's cookies.
-      setResponseHeader(event, 'content-security-policy', 'sandbox; default-src \'none\'; style-src \'unsafe-inline\'')
+      setResponseHeader(event, 'content-security-policy', FILE_POLICY)
       const location = response.headers.get('location')
       if (location === null) return
       // A relative address is on the file's host. On the site's own origin it would name a page of the site.

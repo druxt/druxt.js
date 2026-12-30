@@ -3,6 +3,7 @@ import type { H3Event } from 'h3'
 import { parse, serialize } from 'cookie-es'
 import { AUTH_STORAGE_KEYS, byteSize } from '@druxt/client'
 import { useRuntimeConfig } from '#imports'
+import { endRefreshes } from '../../utils/refresh'
 import { decodeCookie, secureSite } from '../../utils/session'
 import type { DruxtPublicAuthOptions } from '@druxt/client'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
@@ -27,6 +28,8 @@ export const holdsSession = (event: H3Event): boolean =>
 export interface DruxtSessionConfig {
   /** Drupal's base URL, as the runtime config has it. */
   baseUrl: string
+  /** The site's public origin, `druxt.siteUrl`. Empty when the deployment names none. */
+  siteUrl: string
   /** The public `druxt.auth` options. Empty when the site sets none. */
   auth: Partial<DruxtPublicAuthOptions> & DruxtAuthSessionOptions
   /** Whether the forwarding headers of a front proxy are trusted, with `proxy.trustForwarded`. */
@@ -48,6 +51,7 @@ export const sessionConfig = (event: H3Event): DruxtSessionConfig => {
   const proxy = (config.druxt as Partial<DruxtPrivateConfig> | undefined)?.proxy
   return {
     baseUrl: String(druxt.baseUrl || ''),
+    siteUrl: String(druxt.siteUrl || ''),
     auth: (druxt.auth || {}) as DruxtSessionConfig['auth'],
     trustForwarded: proxy?.trustForwarded === true,
     sessionCookie: proxy?.sessionCookie || '',
@@ -221,41 +225,30 @@ export const setSession = (event: H3Event, tokens: DruxtSessionTokens, clientId:
   return undefined
 }
 
-// The refreshes that wait on Drupal, by the refresh token each redeems, with whether its session has ended since. Kept
-// in this process only: with several processes, a sign-in or a sign-out that reaches another one is not seen.
-const refreshes = new Map<string, Set<{ ended: boolean }>>()
-
-/**
- * Follows the session of a refresh while Drupal is asked.
- *
- * A sign-in or a sign-out in the browser can finish before Drupal answers the refresh. The browser's cookies are then
- * not this session's, and the late answer must change none of them.
- *
- * @param token - The refresh token being redeemed.
- * @returns A function to call once, when Drupal has answered. It says whether the session has ended since.
- */
-export const watchRefresh = (token: string): (() => boolean) => {
-  const refresh = { ended: false }
-  const watched = refreshes.get(token) || new Set()
-  refreshes.set(token, watched.add(refresh))
-  return () => {
-    watched.delete(refresh)
-    if (!watched.size && refreshes.get(token) === watched) refreshes.delete(token)
-    return refresh.ended
-  }
-}
-
 /**
  * Clears every cookie of the session.
  *
- * A refresh of the session that still waits on Drupal then sets and clears no cookie.
+ * It is for a refresh that failed. The session's other refreshes go on: a server render that Drupal gave the new tokens
+ * still brings them to the browser.
+ *
+ * @param event - The request.
+ */
+export const clearSessionCookies = (event: H3Event): void => {
+  for (const name of TOKEN_COOKIES) deleteCookie(event, name, sessionCookieOptions(event, true))
+  deleteCookie(event, AUTH_STORAGE_KEYS.session, sessionCookieOptions(event, false))
+}
+
+/**
+ * Ends the session, for a sign-out or a sign-in: every cookie of it is cleared.
+ *
+ * A refresh of it that still waits on Drupal then changes no cookie. The same goes for a server render of its page that
+ * has not finished.
  *
  * @param event - The request.
  */
 export const clearSession = (event: H3Event): void => {
-  for (const refresh of refreshes.get(sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken) || '') || []) refresh.ended = true
-  for (const name of TOKEN_COOKIES) deleteCookie(event, name, sessionCookieOptions(event, true))
-  deleteCookie(event, AUTH_STORAGE_KEYS.session, sessionCookieOptions(event, false))
+  endRefreshes(sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken))
+  clearSessionCookies(event)
 }
 
 /**

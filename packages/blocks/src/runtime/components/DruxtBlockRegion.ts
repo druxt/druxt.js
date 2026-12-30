@@ -196,13 +196,21 @@ export default defineComponent({
       /** Gets the wrapper candidates: the region and theme, then `Default`. */
       componentOptions: () => [[props.name, props.theme], ['default']],
 
-      /** Reads the theme's placements, which are held for the page, and keeps the region's visible ones. */
-      async fetchData(ctx) {
+      /**
+       * Reads the theme's placements, which are held for the page, and keeps the region's visible ones.
+       *
+       * @param ctx - The module context, whose language the read takes.
+       * @param _settings - The module's settings, which the read does not use.
+       * @param run - The run, which sets nothing once a newer one has started.
+       */
+      async fetchData(ctx, _settings, run) {
         module = ctx
         if (!props.theme) return
 
         const language = ctx.lang.value
         const all = await placements.get(props.theme, language)
+        // Another name, theme, page or language has its own read by now, which sets these.
+        if (!run.current()) return
         const decisions = decide(all, language)
         read.value = placements.keyFor(props.theme, language)
 
@@ -225,7 +233,8 @@ export default defineComponent({
        *
        * There is one slot for each visible block, named by the block's machine name. The default slot renders every
        * visible block in place. A block named `__proto__`, `hasOwnProperty` or a key Vue keeps for itself, such as
-       * `__v_raw`, has no slot of its own, because a map of slots can hold none under such a name.
+       * `__v_raw`, has no slot of its own, because a map of slots can hold none under such a name. Nor has a block
+       * named `default`, whose name is the region's own slot.
        *
        * A block takes the attributes its slot is rendered with, such as `<slot name="umami_branding" class="top" />`.
        * It has a ref on the region, named for the placement, as in 1.x.
@@ -253,7 +262,7 @@ export default defineComponent({
           // block renders in the default slot alone.
           if (isMapKey(block.attributes.drupal_internal__id)) slots[block.attributes.drupal_internal__id] = render(block)
         }
-        slots.default = (attrs) => visible.value.map((block) => (isMapKey(block.attributes.drupal_internal__id) ? slots[block.attributes.drupal_internal__id]! : render(block))(attrs))
+        slots.default = (attrs) => visible.value.map((block) => render(block)(attrs))
         return slots
       },
 

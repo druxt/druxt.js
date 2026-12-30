@@ -256,6 +256,8 @@ A region checks each placement's conditions against the page:
 | `entity_bundle` | The bundle of the route's entity             |
 | `node_type`     | The type of the route's node                 |
 
+A `request_path` pattern also matches the path Drupal gives the page's entity, such as `/node/1` or `/taxonomy/term/5`.
+
 The language prefix is the one the site serves the page's language at, which isn't always the langcode, such as `/spanish` for `es`. A block limited to some pages shows on those pages under it.
 
 Any other condition cannot be checked in the frontend, such as `user_role`, `current_theme` or a contributed module's. Such a block is hidden from every visitor, and development notes `DRUXT_E08003` on it. A `DruxtBlock` named by `id` or `uuid` leaves such a placement out too.
