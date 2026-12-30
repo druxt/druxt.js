@@ -171,6 +171,7 @@ nodetype
 nohup
 nolink
 nonword
+nosniff
 normalise
 normalised
 normalising
