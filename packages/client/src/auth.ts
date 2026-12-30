@@ -256,8 +256,10 @@ export class DruxtAuth {
   /**
    * Takes a snapshot of what the storage holds for the session.
    *
-   * Two snapshots that differ are two sessions, so a later snapshot shows whether another session was stored since.
-   * The snapshot holds the tokens. Never log it.
+   * A later snapshot that differs shows that the storage was written since, by another session or by a refresh of
+   * this one. {@link DruxtAuth.heldSince} tells this client's own refreshes from the rest. In session mode the site's
+   * answer to a refresh writes the marker, before the client reads that answer. The snapshot holds the tokens. Never
+   * log it.
    *
    * @returns The snapshot.
    */
@@ -496,6 +498,9 @@ export class DruxtAuth {
    * The refresh in flight and the grace belong to the session they were made for. A session signed in since then
    * starts its own refresh.
    *
+   * In session mode, the site's server answers for the session. Its 2xx is taken as this session's, unless this client
+   * signed in or out meanwhile, or the marker is gone.
+   *
    * @returns The token response, or undefined when a recent refresh is reused.
    */
   refresh(): Promise<TokenResponse | undefined> {
@@ -519,6 +524,11 @@ export class DruxtAuth {
       const before = this.held()
       const started = this.generation
       const current = () => this.held() === before && this.generation === started
+      // Whether an answer with new tokens is for the session now held. In session mode that answer has moved the
+      // marker itself, before it is read here, so another marker is expected. The site's server decides whether the
+      // session lasted: its route answers with an error when a sign-in or a sign-out ended it. A marker that is gone
+      // is a sign-out in another tab.
+      const renewed = () => (this.session ? this.loggedIn && this.generation === started : current())
 
       // Undefined in session mode, where the site's server adds the refresh token it holds.
       const refreshToken = this.refreshToken
@@ -539,7 +549,7 @@ export class DruxtAuth {
           // The answer belongs to the session the refresh was for. A sign-in or a sign-out made while it ran is
           // newer, and is kept. A request waiting on this refresh must not be sent as the newer session, so the
           // refresh rejects.
-          if (!current()) throw supersededError()
+          if (!renewed()) throw supersededError()
           this.setTokens(data, issuer, true)
           this.refreshedAt = Date.now()
           // A request sent before it then knows the session it was sent with. Only the last few are kept.

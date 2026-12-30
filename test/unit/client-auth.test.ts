@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AUTH_STORAGE_KEYS, DruxtAuth, DruxtClient, createPkce, isSuperseded } from '../../packages/client/src'
 import type { AuthStorage, DruxtAuthOptions, DruxtFetch } from '../../packages/client/src'
+import { sessionMarkerStorage } from '../../packages/core/src/runtime/utils/session'
 import { BASE_URL, drupal, json, requested } from './fake-drupal'
 import type { Call } from './fake-drupal'
 
@@ -1870,6 +1871,131 @@ describe('a session the site\'s server holds', () => {
     answers.token()
     await expect(signIn).rejects.toMatchObject({ superseded: true })
     expect(client.auth.loggedIn).toBe(false)
+  })
+})
+
+// In a browser the client never writes the marker. The site's answer does, and its `Set-Cookie` headers are in
+// `document.cookie` before the client reads the answer. So a route here changes the page's cookies, then answers.
+describe('a session whose marker the site\'s answers write, as in a browser', () => {
+  const TOKEN = 'POST /api/_druxt/auth/token'
+  const WRITE = `PATCH ${ARTICLE}`
+  const until = (ms: number) => `druxt.auth.session=${Date.now() + ms}`
+  const change = { method: 'PATCH', body: article }
+
+  /** A page whose access token has expired, and its client. Each route gets the page, to set its cookies, a turn after the request. */
+  const open = (routes: Record<string, (page: { cookie: string }, call: Call) => Response | Promise<Response>>, cookie = until(-1000)) => {
+    const page = { cookie }
+    const { fetch, calls } = drupal(Object.fromEntries(Object.entries(routes).map(([route, answer]) => [route, async (call: Call) => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      return answer(page, call)
+    }])))
+    const client = new DruxtClient(BASE_URL, {
+      fetch,
+      auth: { clientId: 'druxt', session: true, tokenUrl: `${BASE_URL}/api/_druxt/auth/token`, storage: sessionMarkerStorage(() => page.cookie, { value: undefined }) },
+    }) as DruxtClient & { auth: DruxtAuth }
+    return { page, calls, client }
+  }
+
+  /** The token route's answer to a refresh, which moves the marker to the new token's expiry. */
+  const refreshed = (page: { cookie: string }) => {
+    page.cookie = until(300_000)
+    return json({ token_type: 'Bearer', expires_in: 300 })
+  }
+
+  it('resolves a refresh, and reuses it within its grace', async () => {
+    const { calls, client } = open({ [TOKEN]: refreshed })
+    expect(client.auth.expired).toBe(true)
+    expect(await client.auth.refresh()).toEqual({ token_type: 'Bearer', expires_in: 300 })
+    expect([client.auth.loggedIn, client.auth.expired]).toEqual([true, false])
+    expect(await client.auth.refresh()).toBeUndefined()
+    expect(requested(calls)).toEqual([TOKEN])
+  })
+
+  it('sends a write the first time, once its expired session is refreshed', async () => {
+    const { calls, client } = open({ [TOKEN]: refreshed, [WRITE]: () => json(article) })
+    expect((await client.request(ARTICLE, change)).status).toBe(200)
+    expect(requested(calls)).toEqual([TOKEN, WRITE])
+  })
+
+  it('makes a write again after a 401, once its session is refreshed', async () => {
+    let writes = 0
+    const { calls, client } = open({
+      [TOKEN]: refreshed,
+      [WRITE]: () => (++writes === 1 ? json({ errors: [{ title: 'Unauthorized' }] }, 401) : json(article)),
+    }, until(60_000))
+    expect((await client.request(ARTICLE, change)).status).toBe(200)
+    expect(requested(calls)).toEqual([WRITE, TOKEN, WRITE])
+  })
+
+  it('rejects a refresh once another tab\'s sign-out has cleared the marker', async () => {
+    const { page, client } = open({ [TOKEN]: (page) => {
+      page.cookie = ''
+      return json({ token_type: 'Bearer', expires_in: 300 })
+    } })
+    expect(isSuperseded(await client.auth.refresh().catch((error: unknown) => error))).toBe(true)
+    expect([client.auth.loggedIn, page.cookie]).toEqual([false, ''])
+  })
+
+  it('sends no write as the account another tab signed in while the session was refreshed', async () => {
+    const other = until(600_000)
+    // The token route answers 409, and sets no cookie, for a refresh whose session ended while Drupal was asked.
+    const { page, calls, client } = open({ [WRITE]: () => json(article), [TOKEN]: (page) => {
+      page.cookie = other
+      return json({ error: 'session_ended' }, 409)
+    } })
+    const error = await client.request(ARTICLE, change).catch((reason: unknown) => reason)
+    expect(isSuperseded(error)).toBe(true)
+    expect(requested(calls)).toEqual([TOKEN])
+    expect([client.auth.loggedIn, page.cookie]).toEqual([true, other])
+  })
+
+  it('sends no write that waits as its refresh resolves, when another tab has signed in by then', async () => {
+    const { page, calls, client } = open({ [TOKEN]: refreshed, [WRITE]: () => json(article) })
+    const other = client.auth.refresh().then(() => { page.cookie = until(600_000) })
+    const error = await client.request(ARTICLE, change).catch((reason: unknown) => reason)
+    await other
+    expect(isSuperseded(error)).toBe(true)
+    expect(requested(calls)).toEqual([TOKEN])
+  })
+
+  it.each([
+    ['signed in as someone else', (client: DruxtClient) => client.auth!.loginWithPassword({ username: 'b', password: 'b' }), true],
+    ['signed out', (client: DruxtClient) => client.auth!.logout(), false],
+  ] as const)('rejects a refresh when this tab has %s before its answer', async (_name, meanwhile, signedInAfter) => {
+    let answer = () => {}
+    const { page, calls, client } = open({
+      [TOKEN]: (page, call) => {
+        if (form(call).grant_type === 'refresh_token') return new Promise<Response>((resolve) => { answer = () => resolve(json({ error: 'session_ended' }, 409)) })
+        page.cookie = until(600_000)
+        return json({ token_type: 'Bearer', expires_in: 600 })
+      },
+      'POST /api/_druxt/auth/logout': (page) => {
+        page.cookie = ''
+        return new Response(null, { status: 204 })
+      },
+    })
+    client.auth.options.logoutUrl = `${BASE_URL}/api/_druxt/auth/logout`
+    const refresh = client.auth.refresh()
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    await meanwhile(client)
+    const cookie = page.cookie
+    answer()
+    await expect(refresh).rejects.toBeTruthy()
+    expect([client.auth.loggedIn, page.cookie]).toEqual([signedInAfter, cookie])
+  })
+
+  it('rejects a refresh that answers 200 after this tab signed in as someone else', async () => {
+    let answer = () => {}
+    const { calls, client } = open({ [TOKEN]: (page, call) => {
+      if (form(call).grant_type === 'refresh_token') return new Promise<Response>((resolve) => { answer = () => resolve(refreshed(page)) })
+      page.cookie = until(600_000)
+      return json({ token_type: 'Bearer', expires_in: 600 })
+    } })
+    const refresh = client.auth.refresh().catch((error: unknown) => error)
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    await client.auth.loginWithPassword({ username: 'b', password: 'b' })
+    answer()
+    expect(isSuperseded(await refresh)).toBe(true)
   })
 })
 
