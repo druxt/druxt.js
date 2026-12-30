@@ -472,6 +472,13 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     return held.results
   }
 
+  // The module's async data. Nuxt calls the pipeline inside `useAsyncData()`, before it returns, so a hook can read the
+  // wrapper before there is any data to read it from. There is no wrapper yet then.
+  const entry = shallowRef<{ data: Ref<DruxtModulePayload | null | undefined> }>()
+  // The render reads straight from the async data. During SSR, an immediate watcher runs once at setup and never
+  // again. A separate ref set by such a watcher would stay null through the render that follows.
+  const resolved = computed<DruxtModulePayload | null>(() => entry.value?.data.value ?? null)
+
   const ctx: DruxtModuleContext = {
     name,
     lang,
@@ -658,6 +665,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     return readFor([...instances].find(waits) ?? mounted)
   }
   const asyncData = useAsyncData(dataKey, handler, { dedupe: 'defer', watch: [lang, wantsWrapper, ...(contract.watch ? [() => JSON.stringify(contract.watch!())] : [])] })
+  entry.value = { data: asyncData.data }
   // The initial run defers, so instances that share a key share a fetch. An explicit refresh cancels, so a cache
   // clear always starts a new run. The refresh is this instance's read, whichever instance made the entry.
   refresh = () => {
@@ -671,10 +679,6 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
       held.asked = undefined
     }
   }
-
-  // The render reads straight from the async data. During SSR, an immediate watcher runs once at setup and never
-  // again. A separate ref set by such a watcher would stay null through the render that follows.
-  const resolved = computed<DruxtModulePayload | null>(() => asyncData.data.value ?? null)
 
   // Declared state is restored from a payload this instance's own pipeline did not produce. That payload is the
   // server's, through hydration, or another instance's with the same key.
@@ -903,10 +907,8 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
       // wrapper has no root to take them. DruxtWrapper adds the site's class, id and style itself. With an element of
       // the module's own, Vue has put every one of them on that element, and none is repeated.
       const site = element ? {} : Object.fromEntries(Object.entries(ctx.attrs).filter(([key]) => !['class', 'id', 'style'].includes(key) && !/^on[A-Z]/.test(key)))
-      // The wrapper has no root to take the site's listeners either. With an element of the module's own, Vue puts
-      // them on that. With none, they go on DruxtWrapper's element here, so each is heard once.
-      const heard = element ? {} : Object.fromEntries(Object.entries(ctx.attrs).filter(([key]) => /^on[A-Z]/.test(key) && key !== 'onUpdate:modelValue'))
-      const rootless = Object.keys({ ...site, ...heard }).length ? { ...moduleRoot, moduleAttrs: { ...rootAttrs, ...site, ...heard } } : moduleRoot
+      // The site's listeners reach DruxtWrapper as Vue passes them to the module's root, and it puts them on its element.
+      const rootless = Object.keys(site).length ? { ...moduleRoot, moduleAttrs: { ...rootAttrs, ...site } } : moduleRoot
       return wrap(h(resolveDynamicComponent('DruxtWrapper') as Component, rootless, { default: () => [inner] }))
     }
     const root = rootAttrs ? (is === 'DruxtWrapper' ? moduleRoot : rootAttrs) : {}
