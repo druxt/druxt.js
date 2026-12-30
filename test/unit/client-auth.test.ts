@@ -60,6 +60,36 @@ describe('a request meant to be anonymous, from a client that holds its tokens',
     expect(calls[2]?.headers.Authorization).toBeUndefined()
   })
 
+  // The site's server opened a Drupal session beside the tokens. Its cookie can stay after they are gone, as when
+  // Drupal refuses a refresh the browser sent it.
+  it('asks the proxy for no credentials while signed out, when the site has a sign-out route for a Drupal session', async () => {
+    vi.stubGlobal('location', { origin: BASE_URL })
+    const { fetch, calls } = simpleOauth(() => true)
+    const logoutUrl = `${BASE_URL}/api/_druxt/auth/logout`
+    await new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt', logoutUrl } }).request(ARTICLE)
+    expect(asks(calls)).toEqual(['none'])
+  })
+
+  it('asks the same after a sign-out whose route failed', async () => {
+    vi.stubGlobal('location', { origin: BASE_URL })
+    const { fetch, calls } = simpleOauth(() => true)
+    const client = signedIn(fetch, { logoutUrl: `${BASE_URL}/api/_druxt/auth/logout` })
+    await client.request(ARTICLE)
+    await expect(client.auth.logout()).rejects.toThrow()
+    await client.request(ARTICLE)
+    expect(requested(calls)).toEqual([`GET ${ARTICLE}`, 'POST /api/_druxt/auth/logout', `GET ${ARTICLE}`])
+    expect(asks(calls)).toEqual([undefined, 'none', 'none'])
+  })
+
+  it('leaves the header off a signed-in request, and off a signed-out one with no sign-out route', async () => {
+    vi.stubGlobal('location', { origin: BASE_URL })
+    const { fetch, calls } = simpleOauth(() => true)
+    await signedIn(fetch, { logoutUrl: `${BASE_URL}/api/_druxt/auth/logout` }).request(ARTICLE)
+    await new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } }).request(ARTICLE)
+    expect(calls[0]?.headers.Authorization).toBe('Bearer access-1')
+    expect(asks(calls)).toEqual([undefined, undefined])
+  })
+
   // A browser sends another origin none of its cookies. A header of Druxt's own would need Drupal's CORS to allow it.
   it('adds no header to a request for another origin, or on a server', async () => {
     const { fetch, calls } = simpleOauth(() => true)
@@ -134,13 +164,32 @@ describe('the access token', () => {
     expect(calls[0]?.headers.Authorization).toBeUndefined()
   })
 
-  it('is forgotten at once by logout(), with no request, outside session mode', async () => {
+  it('is forgotten at once by logout(), with no request, when no logout route is set', async () => {
     const { fetch, calls } = simpleOauth(() => true)
-    const client = signedIn(fetch, { logoutUrl: `${BASE_URL}/api/_druxt/auth/logout` })
+    const client = signedIn(fetch)
     const logout = client.auth.logout()
     expect([client.auth.loggedIn, client.auth.accessToken, client.auth.refreshToken]).toEqual([false, undefined, undefined])
     await expect(logout).resolves.toBeUndefined()
     expect(calls).toHaveLength(0)
+  })
+
+  // The site's server can hold a Drupal session beside tokens the browser keeps. 1.x's sign-out ended both.
+  it('is forgotten by logout() once the logout route has ended the Drupal session beside it', async () => {
+    const held: Array<string | undefined> = []
+    const { fetch, calls } = drupal({ 'POST /api/_druxt/auth/logout': () => { held.push(client.auth.accessToken); return new Response(null, { status: 204 }) } })
+    const client = signedIn(fetch, { logoutUrl: `${BASE_URL}/api/_druxt/auth/logout` })
+    await client.auth.logout()
+    expect(requested(calls)).toEqual(['POST /api/_druxt/auth/logout'])
+    expect(calls[0]?.headers.Authorization).toBeUndefined()
+    expect(held).toEqual(['access-1'])
+    expect([client.auth.loggedIn, client.auth.accessToken, client.auth.refreshToken]).toEqual([false, undefined, undefined])
+  })
+
+  it('is forgotten by logout() though the logout route fails, and the promise rejects', async () => {
+    const { fetch } = drupal({ 'POST /api/_druxt/auth/logout': () => json({ error: 'server_error' }, 500) })
+    const client = signedIn(fetch, { logoutUrl: `${BASE_URL}/api/_druxt/auth/logout` })
+    await expect(client.auth.logout()).rejects.toMatchObject({ response: { status: 500 } })
+    expect([client.auth.loggedIn, client.auth.accessToken, client.auth.refreshToken]).toEqual([false, undefined, undefined])
   })
 
   it('is no longer sent after logout()', async () => {
