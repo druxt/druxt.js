@@ -1,5 +1,6 @@
 // cspell:ignore adminimal (a contributed admin theme)
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
+import { langcodeOf } from '@druxt/client'
 import type { DruxtClient, JsonApiResource } from '@druxt/client'
 import { DRUXT_E08001 } from '../errors'
 import type { DruxtBlockPlacement } from '../types'
@@ -97,7 +98,7 @@ const readAll = async (client: DruxtClient, query: DrupalJsonApiParams, prefix: 
  *
  * @param client - The server's client.
  * @param theme - The theme, such as `umami`.
- * @param prefix - The language's prefix or its langcode. It is empty for the default language.
+ * @param prefix - The language's langcode or its prefix. It is empty for the default language.
  * @param keep - More attributes to keep, from `druxt.blocks.query.fields`.
  * @returns The placements.
  * @throws A `TypeError` when `theme` is empty, and `DRUXT_E08001` when Drupal refuses the read.
@@ -138,14 +139,16 @@ export const readBlockIndex = async (client: DruxtClient): Promise<DruxtBlockInd
   const query = new DrupalJsonApiParams().addFields(DRUXT_BLOCK_TYPE, ['drupal_internal__id', 'theme'])
   const data = await readAll(client, query, '', 'the block placements')
 
-  const blocks: Record<string, string> = {}
+  const found: Array<[string, string]> = []
   for (const resource of data) {
     const { drupal_internal__id: name, theme } = (resource.attributes || {}) as { drupal_internal__id?: string, theme?: string }
     if (!theme) continue
-    if (name) blocks[name] = theme
-    if (resource.id) blocks[resource.id] = theme
+    if (name) found.push([name, theme])
+    if (resource.id) found.push([resource.id, theme])
   }
 
+  // `Object.fromEntries()` makes each name the index's own key, `__proto__` too.
+  const blocks = Object.fromEntries(found)
   return { themes: [...new Set(Object.values(blocks))].sort(), blocks }
 }
 
@@ -169,24 +172,26 @@ export const servedIndex = (index: DruxtBlockIndex, themes?: readonly string[]):
 }
 
 /**
- * Gets the language prefix the placements route reads under, from the name in the route's path.
+ * Gets the language the placements route reads, from the name in the route's path.
  *
- * The name is one of three things:
+ * The name is one of three things, in this order:
  *
- * - `-`, for no prefix.
- * - One of the site's prefixes.
- * - A langcode, for the prefix of its language. That prefix is empty for a language served without one.
+ * - `-`, for no language, which is the default one.
+ * - One of the site's langcodes.
+ * - The URL prefix of one of its languages. A prefix that is also another language's langcode names that language.
  *
  * @param name - The name in the route's path.
- * @param prefixes - The site's prefixes, read at build.
- * @param langcodes - The prefix of each langcode, read at build.
- * @returns The prefix, or undefined for a name the site has no language for.
+ * @param languages - The site's languages, read at build.
+ * @returns The langcode, empty for `-`, or undefined for a name the site has no language for.
  *
  * @example @lang ts
- * placementPrefix('en', ['es'], { en: '', es: 'es' }) // ''
+ * placementLangcode('spanish', [{ langcode: 'en', prefix: '' }, { langcode: 'es', prefix: 'spanish' }]) // 'es'
  */
-export const placementPrefix = (name: string, prefixes: readonly string[], langcodes: Readonly<Record<string, string>>): string | undefined => {
+export const placementLangcode = (name: string, languages: ReadonlyArray<{ langcode: string, prefix: string, default?: boolean }>): string | undefined => {
   if (name === '-') return ''
-  if (prefixes.includes(name)) return name
-  return Object.hasOwn(langcodes, name) ? langcodes[name] : undefined
+  if (languages.some((language) => language.langcode === name)) return name
+  return langcodeOf(name, {
+    prefixes: Object.fromEntries(languages.filter((language) => language.prefix).map((language) => [language.langcode, language.prefix])),
+    defaultLangcode: languages.find((language) => language.default)?.langcode,
+  })
 }

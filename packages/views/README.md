@@ -19,8 +19,10 @@ DruxtViews renders a Drupal View in Nuxt. It reads the view's results through Dr
 > Included with [`@druxt/site`](https://druxtjs.org/modules/site). Install it separately only when composing modules yourself.
 
 ```sh
-npm i @druxt/views
+npm i @druxt/views @druxt/entity
 ```
+
+`@druxt/entity` renders the rows. A site whose wrappers render the rows of every view can leave it out. See [the default row output](#the-default-row-output).
 
 It needs Nuxt `^4.4.4`, and Node `^22.19.0`, `^24.11.0` or `>=26.0.0`. Drupal needs the [JSON:API Views](https://www.drupal.org/project/jsonapi_views) module.
 
@@ -40,7 +42,7 @@ Add the module to `nuxt.config.ts`:
 
 ```ts
 export default defineNuxtConfig({
-  modules: ['@druxt/views'],
+  modules: ['@druxt/entity', '@druxt/views'],
   druxt: {
     baseUrl: 'https://api.umami.demo.druxtjs.org',
   },
@@ -229,7 +231,7 @@ A row rendered through `DruxtEntity` or `DruxtField` reads the fields it lacks f
 
 `query.bypassCache` can be a function, in a wrapper's settings or in the `settings` prop. It is called with the Nuxt app for each read, and reads past the store when it answers `true`. 1.x called it with the component.
 
-A page that `nuxt generate` made has the results the build read. With [`druxt.static.hybrid`](https://druxtjs.org/modules/core#static-builds), for a static site beside a live Drupal, a view that sets `query.bypassCache` reads its results again once the page has hydrated. The page's rows stay when that read fails. On any other static site the view shows what the build read, because the site is served with no Drupal at run time.
+A page that `nuxt generate` made has the results the build read. With [`druxt.static.hybrid`](https://druxtjs.org/modules/core#static-builds), for a static site beside a live Drupal, a view that sets `query.bypassCache` reads its results again once the page has hydrated. The page's rows stay when that read fails, unless Drupal refuses it with a 401 or a 403. On any other static site the view shows what the build read, because the site is served with no Drupal at run time.
 
 A wrapper sets its own with `defineOptions`:
 
