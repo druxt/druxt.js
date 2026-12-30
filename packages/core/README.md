@@ -145,6 +145,7 @@ One server handler serves them all. It reads the base URL for each request, so `
 - On an app with a `baseURL` such as `/app/`, the moved `Location` starts with it, as in `/app/node/1`. So does the path of a cookie Drupal sets.
 - The response's encoding and length headers are recomputed.
 - A header whose value contains the access token the proxy added is left out, and so is a cookie that contains it.
+- A file, below `/sites/<site>/files/` or `/system/files/`, comes with `X-Content-Type-Options: nosniff`. A type that a browser opens as a document, such as HTML, XML or SVG, also gets a `Content-Security-Policy` of `sandbox`. Scripts in an uploaded page or SVG then don't run on the site's origin when a visitor opens its URL. An SVG that a page shows as an image displays as before. The policy is for those types alone.
 - The headers for one connection are dropped. The other headers, and the body, come back as Drupal sent them.
 
 #### Behind a front proxy
@@ -155,6 +156,8 @@ Behind a front proxy, such as a hosting platform's nginx, Drupal sees that proxy
 - Its other `X-Forwarded-*` headers pass through, such as `X-Forwarded-Host` and `X-Forwarded-Proto`, and its `X-Real-IP` too. A `Forwarded` header never does.
 
 It is safe only when a front proxy the site trusts sets those headers on every request. Otherwise a browser can forge them. It is server only, in the private runtime config.
+
+With the site's server in Drupal's `reverse_proxy_addresses`, and `reverse_proxy` on, Drupal reads the host of a request from `X-Forwarded-Host`. List the site's hosts in Drupal's `trusted_host_patterns` too, beside Drupal's own. Drupal then answers no other host.
 
 #### Druxt's own routes
 
