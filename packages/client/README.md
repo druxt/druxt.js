@@ -188,7 +188,9 @@ Tabs on the same cookies are clients that share one storage. Each request keeps 
 - A write keeps its 401, even when the other tab only refreshed the same session. The stored tokens look the same as another account's sign-in.
 - A write that waited on a refresh rejects as superseded.
 
-With `auth.session`, the site's server stores the tokens in httpOnly cookies and the client has only a marker. Set `auth.logoutUrl` to the site's route that clears those cookies. `logout()` calls it first, and when it fails, `logout()` rejects and the session is kept. Without a `logoutUrl`, `logout()` forgets the marker alone, and the server's cookies stay. A sign-in forgets only the marker as it starts too, and the cookies keep the last session until the `tokenUrl` route answers.
+With `auth.session`, the site's server stores the tokens in httpOnly cookies and the client has only a marker. Set `auth.logoutUrl` to the site's route that clears those cookies. `logout()` posts to it first, and when it fails, `logout()` rejects and the session is kept. Without a `logoutUrl`, `logout()` forgets the marker alone, and the server's cookies stay. A sign-in forgets only the marker as it starts too, and the cookies keep the last session until the `tokenUrl` route answers.
+
+With the tokens in the client's storage, `logout()` posts to `auth.logoutUrl` too, when it is set. Set it when the site's server opens a Drupal session beside the tokens, for the route to end. When the route fails, `logout()` rejects, and the tokens are forgotten all the same. While signed out, a client with a `logoutUrl` sends `X-Druxt-Auth: none` on every request to the page's own origin. The proxy then leaves Drupal's session cookie off, so a Drupal session still open after the tokens are gone signs no request in.
 
 Without a marker, the client sends `X-Druxt-Auth: none` on every request, and the proxy then leaves the session's credentials off, Drupal's session cookie included. That covers the time after `logout()`, after a refused refresh, and while a sign-in runs, so a signed-out client is anonymous at the proxy.
 

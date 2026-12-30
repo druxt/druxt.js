@@ -432,15 +432,19 @@ export class DruxtClient {
     // so a request without auth is anonymous. So is every request of a client with no marker: signed out, its cookies
     // may still hold a session that a site's own token route did not clear.
     // With the tokens in the browser, a request to the page's own origin still carries the browser's cookies, and
-    // Drupal's session cookie can be one of them. So it tells the proxy too. A request for another
-    // origin is not given the header. Fetch keeps it on a redirect to one, where it says nothing about the visitor.
-    // Taking it off would take it off a redirect within the origin too, as a browser hides where a redirect goes.
+    // Drupal's session cookie can be one of them. So a request without auth tells the proxy too. So does every request
+    // of a signed-out client with a `logoutUrl`: the site's server opened a Drupal session beside the tokens, and its
+    // cookie can stay after they are gone. It does when Drupal refuses a refresh that the browser sent to Drupal itself.
+    // A request for another origin is not given the header. Fetch keeps it on a redirect to one, where it says nothing
+    // about the visitor. Taking it off would take it off a redirect within the origin too, as a browser hides where a
+    // redirect goes.
     const page = globalThis.location?.origin
     const tells = this.auth?.session || (!!page && sameOrigin(this.url(url), page))
     const anonymous = (given: DruxtRequestOptions): DruxtRequestOptions => (
       tells ? { ...given, headers: { ...given.headers, 'X-Druxt-Auth': 'none' } } : given
     )
-    if (options.auth === false || (this.auth?.session && !this.auth.loggedIn)) options = anonymous(options)
+    const signedOut = !!this.auth && !this.auth.loggedIn && (this.auth.session || !!this.auth.options.logoutUrl)
+    if (options.auth === false || signedOut) options = anonymous(options)
 
     // A read repeated as the anonymous visitor has no `Authorization` header at all, whatever set one: the client's
     // own headers, or this request's. A header a site set can sign a request in by itself, as Drupal's basic_auth

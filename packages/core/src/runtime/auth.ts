@@ -316,8 +316,9 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
       const { auth, settings } = requireSignedOut()
       const redirectUri = `${window.location.origin}${router.resolve(settings.callback).href}`
       const { url, state, verifier } = await auth.authorize({ redirectUri })
-      // The site may still hold a Drupal session it opened for the last visitor, as after a sign-out Drupal did not
-      // answer. It ends here, as the next visitor may be someone else. Its failure keeps no one from signing in.
+      // The site may still hold a Drupal session it opened for the last visitor, as after Drupal
+      // refused a refresh the browser sent it. It ends here, as the next visitor may be someone else. Its failure keeps
+      // no one from signing in.
       if (auth.options.logoutUrl && opensDrupalSession(settings)) {
         await nuxtApp.$druxt.request(auth.options.logoutUrl, { method: 'POST', auth: false }).catch(() => undefined)
       }
@@ -367,14 +368,11 @@ export const useDruxtAuth = (): DruxtAuthComposable => {
 
     async logout(redirect = signedOutPath) {
       const { auth } = requireAuth()
-      // A client that keeps its own tokens asks the site's server for nothing at its sign-out. A Drupal session the
-      // server opened is ended by the sign-out route, so it is asked here. Its failure keeps no one signed in.
-      await changeVisitor(async () => {
-        if (!auth.session && auth.options.logoutUrl) {
-          await nuxtApp.$druxt.request(auth.options.logoutUrl, { method: 'POST', auth: false }).catch(() => undefined)
-        }
-        await auth.logout()
-      })
+      // The client asks the site's sign-out route, which ends a Drupal session the server opened. A client that keeps
+      // its own tokens has forgotten them even when the route failed, so that keeps no one signed in.
+      await changeVisitor(() => auth.logout().catch((error: unknown) => {
+        if (auth.session) throw error
+      }))
       user.value = null
       await reload(redirect)
     },
