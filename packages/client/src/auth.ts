@@ -580,18 +580,22 @@ export class DruxtAuth {
    *
    * Simple OAuth has no revocation endpoint to call, so the tokens are forgotten at once.
    *
-   * In session mode with a `logoutUrl`, the site's server first clears the cookies it set, through that route. The
-   * browser cannot clear them itself.
+   * With a `logoutUrl`, the site's server first ends what it has, through that route: the cookies of session mode,
+   * which the browser cannot clear itself, and a Drupal session it opened beside the tokens.
    *
    * - When the route answers with a 2xx, the session is forgotten and the promise resolves. No session is left, not
    *   even one that a sign-in stored while the route ran. A sign-in or a refresh still waiting rejects as superseded,
    *   and stores nothing. A sign-in after that starts a new session.
-   * - When the route fails, the session is kept and the promise rejects with the request's error. So a sign-out that
-   *   the server did not make is never reported as made. Calling `logout()` again retries it.
+   * - When the route fails, the promise rejects with the request's error. So a sign-out that the server did not make
+   *   is never reported as made. In session mode the session is kept, and calling `logout()` again retries it.
+   *   Otherwise the tokens are this client's, and they are forgotten all the same.
    */
   async logout(): Promise<void> {
-    if (this.session && this.options.logoutUrl) {
-      await this.client.request(this.options.logoutUrl, { method: 'POST', auth: false })
+    try {
+      if (this.options.logoutUrl) await this.client.request(this.options.logoutUrl, { method: 'POST', auth: false })
+    } catch (error) {
+      if (!this.session) this.clearTokens()
+      throw error
     }
     this.clearTokens()
   }

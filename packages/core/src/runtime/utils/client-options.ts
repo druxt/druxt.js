@@ -55,7 +55,7 @@ export const druxtClientOptions = (config: DruxtPublicConfig, side: DruxtClientS
               logoutUrl: `${routes}/auth/logout`,
             }
           // The confidential Consumer's requests go through the server route that holds the secret. A Drupal session
-          // the server opened is ended by its sign-out route, which `useDruxtAuth().logout()` calls.
+          // the server opened is ended by its sign-out route, which the client's `logout()` calls.
           : {
               ...(auth.password ? { passwordTokenUrl: `${routes}/auth/token` } : {}),
               ...(opensDrupalSession(auth as DruxtAuthSessionOptions) ? { logoutUrl: `${routes}/auth/logout` } : {}),
