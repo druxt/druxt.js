@@ -10,7 +10,7 @@ import { druxtClientOptions, siteLanguages } from '../utils/client-options'
 import { browserBaseUrl } from '../utils/origin'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '../utils/drupal-settings'
 import { forwardRequestHeaders, markVisitorRender, runtimeForwardHeaderNames } from '../utils/forward-headers'
-import { shareRefresh } from '../utils/refresh'
+import { shareRefresh, watchRefresh } from '../utils/refresh'
 import { decodeStoredCookie, secureSite, sessionMarkerStorage } from '../utils/session'
 import { isSiteCallback, readSignedInUser } from '../utils/sign-in'
 import type { DruxtPrivateConfig, DruxtPublicConfig } from '../types'
@@ -48,6 +48,8 @@ const HIDDEN = new Set<string>([AUTH_STORAGE_KEYS.accessToken, AUTH_STORAGE_KEYS
  *   such as `loggedIn` in a computed, follows a session the server ended.
  * - In the browser nothing is written. The server owns every cookie.
  *
+ * `restore()` puts back what the request's cookies held. Nuxt writes only a cookie that changed, so none is then written.
+ *
  * With `exposeToken`, the tokens are readable by script, as @nuxtjs/auth-next stored them for druxt-auth 0.x.
  *
  * @param options - Whether the server holds the session, whether this is the server, and the cookies' flags.
@@ -56,7 +58,7 @@ const HIDDEN = new Set<string>([AUTH_STORAGE_KEYS.accessToken, AUTH_STORAGE_KEYS
  * @param options.path - The app's base URL.
  * @param options.secure - Whether the cookies are `Secure`.
  */
-const cookieStorage = ({ session, server, path, secure }: { session: boolean, server: boolean, path: string, secure: boolean }): AuthStorage & { sync?: () => void } => {
+const cookieStorage = ({ session, server, path, secure }: { session: boolean, server: boolean, path: string, secure: boolean }): AuthStorage & { sync?: () => void, restore?: () => void } => {
   // The marker is read through a ref, so `loggedIn` in a computed follows it. `sync()` reads it again.
   if (session && !server) return sessionMarkerStorage(() => document.cookie, ref<string | undefined>())
   // The cookie refs are created now, in the plugin. A token is read later, in a request interceptor after an await,
@@ -68,6 +70,7 @@ const cookieStorage = ({ session, server, path, secure }: { session: boolean, se
       decode: (value) => decodeStoredCookie(value) as string | number | null | undefined,
     })]))
   const cookie = (key: string) => cookies[key]!
+  const sent = Object.entries(cookies).map(([key, { value }]) => [key, value] as const)
   // The browser's marker follows the access token and its expiry. It is `on` for a token with no expiry.
   const mark = () => {
     const token = cookie(AUTH_STORAGE_KEYS.accessToken).value
@@ -82,6 +85,9 @@ const cookieStorage = ({ session, server, path, secure }: { session: boolean, se
     remove: (key) => {
       cookie(key).value = null
       if (session && (key === AUTH_STORAGE_KEYS.accessToken || key === AUTH_STORAGE_KEYS.expiresAt)) mark()
+    },
+    restore: () => {
+      for (const [key, value] of sent) cookie(key).value = value
     },
   }
 }
@@ -114,12 +120,29 @@ export default defineNuxtPlugin({
       const trust = import.meta.server && (config.druxt as Partial<DruxtPrivateConfig> | undefined)?.proxy?.trustForwarded === true
       const event = import.meta.server ? useRequestEvent() : undefined
       const protocol = event ? getRequestProtocol(event, { xForwardedProto: trust }) : window.location.protocol
-      options.auth.storage = cookieStorage({
+      // Nuxt writes the cookies in these two hooks, which run in the order they were added. So these are added before
+      // the cookies are made.
+      let finish = () => {}
+      if (event) {
+        nuxtApp.hook('app:rendered', () => finish())
+        nuxtApp.hook('app:error', () => finish())
+      }
+      const storage = cookieStorage({
         session: !!(publicConfig.auth as { session?: boolean } | undefined)?.session,
         server: !!import.meta.server,
         path: config.app.baseURL || '/',
         secure: secureSite(publicConfig.siteUrl, protocol),
       })
+      options.auth.storage = storage
+      // The render may refresh the session, and its page brings the browser the new cookies. A sign-in or a sign-out in
+      // another tab can finish first. The browser's cookies are then not this session's, so the page changes none.
+      const held = event && storage.get(AUTH_STORAGE_KEYS.refreshToken)
+      if (held) {
+        const ended = watchRefresh(String(held))
+        finish = () => {
+          if (ended()) storage.restore?.()
+        }
+      }
       // Each server render has a client of its own. Renders for one browser share one refresh of its session.
       if (import.meta.server) options.auth.refresh = { ...options.auth.refresh, share: shareRefresh }
     }

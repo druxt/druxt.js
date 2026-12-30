@@ -10,12 +10,7 @@ import { createDruxtConfigHold, druxtSettingsFrom, useDruxtAnonymousClient, useD
 import type { DruxtConfigHold } from '@druxt/core/server'
 import { DRUXT_E08001 } from '../../errors'
 import type { DruxtBlockPlacement, DruxtBlocksSettings, DruxtHeldPlacement } from '../../types'
-import { placementPrefix, readPlacements } from '../placements'
-
-// The site's prefixes, and the prefix of each langcode. They come from core's read of the languages at build, which
-// every module shares.
-const prefixes = languages.map((language) => language.prefix).filter(Boolean)
-const langcodes = Object.fromEntries(languages.map((language) => [language.langcode, language.prefix]))
+import { placementLangcode, readPlacements } from '../placements'
 
 /** The block placements the process holds, by `<theme>:<language>`. `-` stands for no language. */
 type PlacementHold = DruxtConfigHold<DruxtBlockPlacement[]>
@@ -33,17 +28,17 @@ export const SIGN_IN_RETRY = 60
 /**
  * Gets the key the placements are held under, for a theme and the name of a language in a path.
  *
- * A language is named by its prefix. One served with no prefix is named by its langcode, because no prefix would ask
- * for the default language, which can be another one.
+ * The key names a language by its langcode, which the client converts to its prefix once. A prefix can be the langcode
+ * of another language, so a key with the prefix would be read in that language.
  *
  * @param theme - The theme, such as `umami`.
- * @param name - `-` for the default language, a prefix, or a langcode.
+ * @param name - `-` for the default language, a langcode, or a prefix.
  * @returns The key. Undefined for a theme or a language the build did not see, which is never read.
  */
 export const placementKey = (theme: string, name = '-'): string | undefined => {
-  const prefix = placementPrefix(name || '-', prefixes, langcodes)
-  if (prefix === undefined || !themes.includes(theme)) return undefined
-  return `${theme}:${prefix || name || '-'}`
+  const langcode = placementLangcode(name || '-', languages)
+  if (langcode === undefined || !themes.includes(theme)) return undefined
+  return `${theme}:${langcode || '-'}`
 }
 
 /**
@@ -93,7 +88,7 @@ const notFound = (message: string) => createError({ statusCode: 404, statusMessa
  * Gets a theme's placements for a language, from the hold.
  *
  * @param theme - The theme.
- * @param name - `-` for the default language, a prefix, or a langcode.
+ * @param name - `-` for the default language, a langcode, or a prefix.
  * @returns The placements.
  * @throws A 404, with no read, for a theme or a language the build did not see.
  */
@@ -110,7 +105,7 @@ export const heldPlacements = async (theme: string, name?: string): Promise<Drux
  * It comes from the placements held for its theme.
  *
  * @param block - The placement's machine name, such as `umami_branding`, or its uuid.
- * @param name - `-` for the default language, a prefix, or a langcode.
+ * @param name - `-` for the default language, a langcode, or a prefix.
  * @returns The theme and the placement.
  * @throws A 404, with no read, for a placement or a language the build did not see. Also a 404 when the theme's held
  * placements do not have the placement.

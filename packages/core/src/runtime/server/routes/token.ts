@@ -5,10 +5,11 @@ import { digest } from 'ohash'
 import { AUTH_STORAGE_KEYS } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
 import { useRuntimeConfig } from '#imports'
+import { watchRefresh } from '../../utils/refresh'
 import { opensDrupalSession } from '../../utils/session'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
 import { closeDrupalSession, endDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
-import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, holdsSession, requireSameOrigin, sessionCookie, setSession, watchRefresh } from '../utils/session'
+import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, clearSessionCookies, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
 
 const logger = consola.withTag('druxt')
@@ -100,14 +101,14 @@ const redeemOnce = (key: string, redeem: () => Promise<Redeemed>): Promise<Redee
 }
 
 /**
- * Ends a session that cannot go on: its cookies are cleared, and the Drupal session the site opened with it is
+ * Ends a session whose refresh failed: its cookies are cleared, and the Drupal session the site opened with it is
  * closed. Left open, that session would sign the next person at the browser in to Drupal's own pages as this one. So
  * its cookies are cleared too when Drupal does not close it.
  *
  * @param event - The request.
  */
 const endSession = async (event: H3Event): Promise<void> => {
-  clearSession(event)
+  clearSessionCookies(event)
   // The build refuses an `auth.drupalLogout` that is no path. The session ends here with one set at runtime too.
   await endDrupalSession(event).catch(() => false)
 }

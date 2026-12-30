@@ -106,6 +106,10 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
   let shownPage = 0
   // The filters, the sort and the page of the last read that started.
   let lastAsked: { filters: string, page: number } | undefined
+  // What the rows on screen are the answer to: the filters and the sort, the page asked for, and the page the model had
+  // then, which differs when the read went back to the first page. It is sent in the payload, so a view whose rows
+  // another view read knows them as its own.
+  const shownFor = ref<{ filters: string, page: number, from: number } | undefined>()
   // The page the model holds while a read that goes back to the first page is out.
   let resetFrom: number | undefined
 
@@ -536,6 +540,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         shownKey.value = undefined
         shownPage = current
         lastAsked = { filters: asking, page: current }
+        shownFor.value = { filters: asking, page: current, from: current }
         resetFrom = undefined
         seed(ctx, props.modelValue)
         return
@@ -595,6 +600,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         if (import.meta.dev) console.warn(`[druxt] DruxtView could not read ${props.viewId}/${displayId()}${why}, so it renders no rows.`)
         const none: DruxtViewResults = { resources: [] }
         shownPage = asked
+        shownFor.value = { filters: asking, page: asked, from: current }
         shownKey.value = undefined
         cleared = false
         results.value = none
@@ -650,6 +656,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         return
       }
       shownPage = asked
+      shownFor.value = { filters: asking, page: asked, from: current }
       resetFrom = undefined
       if (firstPage) page.value = 0
       shownKey.value = resultsKey(props.viewId, displayId(), ctx.lang.value || '', query)
@@ -795,7 +802,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
     },
 
     /** The state sent in the payload, so the browser renders what the server did. */
-    state: { view, uuid, results, shownKey, routeSetting, bypasses },
+    state: { view, uuid, results, shownKey, shownFor, routeSetting, bypasses },
 
     /** Sets the restored results on the model, unless the parent gave their own. */
     restore(ctx: DruxtModuleContext) {
@@ -804,12 +811,17 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       restored = true
       // A hydrating view opens at what the URL holds too, as the server's render did.
       open()
-      // The restored rows are those of the state the view has now, which the server asked for. A view that has read
-      // nothing in the browser then knows the filters and the page of its rows, as one that has read does. So its
-      // first filter change goes back to the first page too.
-      if (results.value && !lastAsked) {
-        shownPage = (page.value as number | undefined) || 0
-        lastAsked = { filters: JSON.stringify([filters.value ?? {}, sort.value ?? '']), page: shownPage }
+      // The payload says what its rows were asked for. The view then knows the filters and the page of its rows, as
+      // after a read of its own, and its next filter change goes back to the first page. The models are not read for
+      // this: one can have changed since, and its own read is still to come.
+      if (shownFor.value) {
+        const { filters: asked, page: shown, from } = shownFor.value
+        shownPage = shown
+        lastAsked = { filters: asked, page: shown }
+        resetFrom = undefined
+        // The read went back to the first page for a filter change. The view that made it told its page model so, and
+        // this one does too, unless its models have moved on.
+        if (shown !== from && ((page.value as number | undefined) || 0) === from && asked === JSON.stringify([filters.value ?? {}, sort.value ?? ''])) page.value = shown
       }
       if (owned.value) givenFor ??= inputsNow(ctx)
       // The payload has a copy of the rows, and the store has the rows themselves, or newer ones another view has read

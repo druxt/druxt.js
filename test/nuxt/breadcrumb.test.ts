@@ -261,6 +261,17 @@ describe('DruxtBreadcrumb', () => {
     expect(requested(calls)).toEqual(['GET /en/system/menu/main/linkset'])
   })
 
+  // Drupal's own path for a term is `/taxonomy/term/<id>`, where a node's is `/node/<id>`.
+  it.each([['taxonomy_term', '/en/taxonomy/term/5'], ['node', '/en/node/5']])('ends a menu trail at the link to the page\'s %s by its own path, on its aliased page', async (type, href) => {
+    const linkset = JSON.parse(JSON.stringify(linksetEn).replace('"/en/user/login"', JSON.stringify(href))) as typeof linksetEn
+    site({}, { 'GET /en/system/menu/main/linkset': () => json(linkset) })
+    useDruxtRouterStore().route = { entity: { type, bundle: 'tags', id: '5', uuid: 'c0c0c0c0-0000-4000-8000-000000000005' } } as never
+    const wrapper = await mountSuspended(breadcrumb(), { props: { menu: 'main' }, route: '/en/tags/vegan' })
+    await settle(() => expect(wrapper.find('nav').exists()).toBe(true))
+    await settle()
+    expect(rendered(wrapper)).toEqual([['Home', '/en', undefined], ['Explore', '/en/node', undefined], ['Sign in', undefined, 'page']])
+  })
+
   it('leaves the router\'s own active classes off every crumb link, from the menu and from the router', async () => {
     const fromMenu = await mountSuspended(breadcrumb(), { props: { menu: 'main' }, route: '/en/user/login' })
     await settle(() => expect(fromMenu.find('nav').exists()).toBe(true))

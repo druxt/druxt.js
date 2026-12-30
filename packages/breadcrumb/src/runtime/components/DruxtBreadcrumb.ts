@@ -11,6 +11,7 @@ import { useDruxtRouterStore } from '@druxt/router/runtime'
 import type { DruxtStoredRoute } from '@druxt/router/runtime'
 import { DRUXT_BREADCRUMB } from '../composables'
 import { buildCrumbs, DRUXT_E10001, DRUXT_E10002, frontPageTitle, isFrontPath, normalPath, parentPaths, trailLevels } from '../crumbs'
+import { systemPathOf } from '../utils/system-path'
 import type { DruxtBreadcrumbLevel, DruxtBreadcrumbSettings, DruxtCrumb } from '../types'
 
 /**
@@ -329,8 +330,8 @@ export default defineComponent({
      * It is given only when the trail is the current route's.
      */
     const systemPath = (lang?: string): string | undefined => {
-      const entity = routerStore.route.entity
-      return !props.path && entity?.type && entity.id ? `${lang ? `/${lang}` : ''}/${entity.type}/${entity.id}` : undefined
+      const path = props.path ? undefined : systemPathOf(routerStore.route.entity)
+      return path && `${lang ? `/${lang}` : ''}${path}`
     }
 
     /**
