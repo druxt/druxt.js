@@ -349,7 +349,7 @@ The request to Drupal:
 - `X-Forwarded-For`, `X-Forwarded-Host` and `X-Forwarded-Proto` are set from the site's own view of the request. Every other forwarding header the browser sent is dropped: `Forwarded`, `X-Real-IP`, and any `X-Forwarded-*` such as `X-Forwarded-Port` and `X-Forwarded-Prefix`.
 - Of the browser's cookies, Drupal gets only its own session cookie: `SESS` or `SSESS` and a hash. A `cache.sessionCookie` pattern replaces that name, and Drupal then gets every cookie whose name the pattern matches. Keep it to Drupal's cookie. A pattern as wide as `.*` also sends another module's cookie, such as nuxt-auth-utils' `nuxt-session`. Drupal never gets Druxt's `druxt.auth.*` cookies, whatever the pattern. A request with none of Drupal's goes to Drupal without a `Cookie` header.
 - When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add that token to `/oauth/token`, `/oauth/authorize` and Drupal's session paths, which keep Drupal's session cookie. A token cookie that does not decode, such as a bare `%`, counts as none, and the request then keeps that cookie too.
-- A request that sends `X-Druxt-Auth: none` gets neither the token nor Drupal's session cookie, so Drupal answers it as an anonymous visitor's. An `Authorization` header the request sends itself is passed on, and Drupal then answers as that header's user. The client sends that header with `auth: false`, and on every request while the site's server has the sign-in and the visitor is signed out. `/oauth/token`, `/oauth/authorize` and Drupal's session paths keep the cookie with it. To read as a Drupal session with no sign-in of the site's beside it, send the request without that header, such as with Nuxt's `$fetch`.
+- A request that sends `X-Druxt-Auth: none` gets neither the token nor Drupal's session cookie, so Drupal answers it as an anonymous visitor's. An `Authorization` header the request sends itself is passed on, and Drupal then answers as that header's user. The client sends that header with `auth: false`, and on every request of a signed-out visitor while the site's server has the sign-in. With the tokens in the browser, a signed-out visitor's requests send it when `auth.passwordSession` or `auth.credentials` is on. `/oauth/token`, `/oauth/authorize` and Drupal's session paths keep the cookie with it. To read as a Drupal session with no sign-in of the site's beside it, send the request without that header, such as with Nuxt's `$fetch`.
 - A request the proxy adds the access token to goes without Drupal's session cookie, since the token says who asks. Drupal asks a write that brings its session cookie for a CSRF token, so with both a signed-in visitor's every save would be refused. A request that keeps its own `Authorization` header keeps the session cookie.
 
 The response to the browser:
@@ -895,11 +895,11 @@ The site's server then opens a Drupal session with the password sign-in, and ask
 
 - The token route signs in to Drupal's JSON login first, with the same username and password. Drupal refuses wrong credentials there, before any token request.
 - The browser gets Drupal's session cookie, on the site's own host. The logout token stays in an `httpOnly` cookie, `druxt.auth.logout_token`. Scripts cannot read that cookie, and the proxy does not send it to Drupal.
-- A sign-in that Drupal's token endpoint then refuses closes the session again. When Drupal can't be reached for that, the session is left open there, and the next sign-in asks again.
-- `useDruxtAuth().logout()` asks Drupal to close the session, through `POST /api/_druxt/auth/logout`. The visitor is signed out of the site whatever Drupal answers. The server logs a Drupal session it could not close.
-- When the site's server has the sign-in, a sign-in by code closes the Drupal session the site opened for the sign-in before it. So does a password sign-in without `auth.passwordSession`. A session that `auth.credentials` opened for the code closes only when that sign-in fails.
-- `useDruxtAuth().loginWithDrupal()` closes a Drupal session the site still has open, such as after a sign-out that Drupal didn't answer. It asks before the visitor goes to Drupal's own sign-in page.
-- A refresh that Drupal refuses signs the visitor out, and closes the Drupal session with it. With the tokens in the browser, that goes for a refresh through the token route, as `auth.passwordSession` makes it. One that the browser sends to Drupal itself leaves the Drupal session open until the sign-out or the next sign-in.
+- A sign-in that Drupal's token endpoint then refuses closes the session again. When Drupal can't be reached for that, Drupal keeps the session until it expires. The browser was given neither its cookie nor its logout token.
+- `useDruxtAuth().logout()` asks Drupal to close the session, through `POST /api/_druxt/auth/logout`. So does the client's own `logout()`, as `useDruxtClient().auth.logout()`, wherever the tokens are. The visitor is signed out of the site whatever Drupal answers. When Drupal can't be reached, or answers with an error, the server logs it and clears Drupal's session cookie and the logout token from the browser. Drupal's own pages on the site then show no one signed in. Drupal keeps that session until it expires.
+- When the site's server has the sign-in, a sign-in by code closes the Drupal session the site opened for the sign-in before it. So does a password sign-in without `auth.passwordSession`. A session that `auth.credentials` opened for the code closes only when that sign-in fails. A sign-in with an empty username or password closes one too. Whatever Drupal answers, the session's cookies are cleared from the browser as at a sign-out. A newer sign-in's cookies stay when that answer comes late.
+- `useDruxtAuth().loginWithDrupal()` closes a Drupal session the site still has open, such as after Drupal refused a refresh the browser sent to it. It asks before the visitor goes to Drupal's own sign-in page.
+- A refresh that Drupal refuses signs the visitor out, and closes the Drupal session with it. Its cookies are cleared from the browser as at a sign-out, whatever Drupal answers. With the tokens in the browser, that goes for a refresh through the token route, as `auth.passwordSession` makes it. One that the browser sends to Drupal itself leaves the Drupal session open until the sign-out or the next sign-in. The signed-out client's requests go to Drupal without its cookie. A Drupal page the site proxies still gets it.
 - The token route then sets cookies, so it only takes a sign-in or a refresh from the site's own pages, as in [Token cookies](#token-cookies).
 
 The server opens the session as the proxy asks Drupal. `Host` is Drupal's own. The visitor's address, and the site's host and scheme, go in the forwarding headers. Drupal names its session cookie from the host and the scheme it sees, so each later request through the proxy finds the session. With the site's server listed in Drupal's `reverse_proxy_addresses`, those are the forwarded ones, and the cookie is `SSESS…` for https and `SESS…` for http.
@@ -928,7 +928,7 @@ The rule passes the `Location` on as Drupal wrote it. When it names Drupal's own
 
 A Drupal session that is already open in the browser is never reused. On a shared browser it may be another person's:
 
-- A session the site opened is closed with its logout token, and the sign-in goes on.
+- A session the site opened is closed with its logout token, and the sign-in goes on. When Drupal does not close it, the sign-in is refused and the session's cookies are cleared from the browser. The next sign-in can then open its own.
 - Any other session refuses the sign-in. The token route answers 409 with the error `session_in_use`. `loginWithPassword()` rejects with an error that has `sessionInUse` set, and `DruxtAuthLogin` tells the visitor to sign out of that session first.
 - Drupal core cannot end a session it gave no logout token for. Add a route to Drupal that can, and set `auth.sessionLogout` to its path. The server then ends that session and signs in.
 - The logout_token module gives an open session the token Drupal's own JSON logout reads, at `/session/logout/token`. With it, set `sessionLogout: '/user/logout?_format=json'` and `csrfToken: '/session/logout/token'`. The server sends the token in that route's `token` query, where Drupal reads it, as well as in `X-CSRF-Token`, which a route protected as core's writes reads. A `token` query already in the path is kept.
@@ -1496,7 +1496,8 @@ A wrapper is the component a module resolves and hands its data. It is an ordina
 - Druxt's bundled block wrappers have no root element of their own. Such a wrapper declares `druxtRootless: true`. The module then renders its element around the wrapper. It puts its classes and anchors, and a class the site sets, on that one element.
 - A contract hook reads the wrapper the module resolved from `ctx.wrapper`.
 - With the `wrapper` prop, the module has an element of its own, and the attributes set on the module are on that element alone. `ctx.ownElement` is then true.
-- With no wrapper of the site's, an attribute the site sets on a module is on `DruxtWrapper`'s element once, as in 1.x. A listener is the exception. An `aria-label` or a `data-*` attribute alone gives the module that element. The default slot still receives them.
+- With no wrapper of the site's, an attribute the site sets on a module is on `DruxtWrapper`'s element once. 1.x did the same. An `aria-label` or a `data-*` attribute alone gives the module that element. The default slot still receives them.
+- A listener the site sets on a module, such as `@click`, is on that element too. 1.x took `@click.native` for it. A listener alone gives the module the element, around content. The default slot does not receive it.
 - A module renders its default output in place, as `DruxtWrapper` rendered it, when the site gives it neither a wrapper nor attributes and it has no root attributes of its own. The markup is the same either way.
 
 Druxt's components register in two ways. Both resolve by name:
@@ -1525,12 +1526,16 @@ The page renders one `h1`. A component that renders the page's title calls `useD
 Core runs `fetchData` whether or not the parent gives a model through `v-model`. Skipping the fetch when the parent gives one is the module's choice. Keep what the module set itself, so its own model is not read back as the parent's:
 
 ```ts
+const id = useId()
 let fetched: unknown
 const given = ref(0)
+const owned = ref(!!props.modelValue)
 watch(
   () => props.modelValue,
   (value) => {
-    if (value && toRaw(value) !== toRaw(fetched)) given.value++
+    if (!value || toRaw(value) === toRaw(fetched)) return
+    owned.value = true
+    given.value++
   },
 )
 
@@ -1550,9 +1555,11 @@ return useDruxtModule(props, {
     if (own) ctx.model.value = item.value
   },
   state: { item },
-  watch: () => [props.id, given.value],
+  watch: () => [props.id, given.value, ...(owned.value ? [id] : [])],
 })
 ```
+
+Instances with the same inputs share one payload entry. An instance with a model from its parent adds its id to `watch`, so it shares none. Otherwise, one instance could render the model that the parent of another gave.
 
 During a server render, a parent bound to an empty ref sees the model only after its next render, which never comes on the server. Render the module's data through its wrapper or `ctx`, not the parent's own markup.
 

@@ -229,8 +229,9 @@ export function resolveFileUrlsInHtml(html: string, resolve: (url: string) => st
     const value = double ?? single ?? bare
     if (value === undefined || !/^(?:src|href)$/i.test(name) || !FILE_VALUE.test(value)) return attribute
     const resolved = resolve(value)
-    // A value written with no quotes stays so, unless what it became needs them.
-    if (bare !== undefined) return /[\s"'=<>`]/.test(resolved) ? `${lead}"${resolved.replace(/"/g, '&quot;')}"` : `${lead}${resolved}`
+    // A value written with no quotes stays so, unless what it became needs them. An empty one does: without quotes,
+    // the next attribute would be read as the value.
+    if (bare !== undefined) return !resolved || /[\s"'=<>`]/.test(resolved) ? `${lead}"${resolved.replace(/"/g, '&quot;')}"` : `${lead}${resolved}`
     const quote = double === undefined ? '\'' : '"'
     return `${lead}${quote}${resolved}${quote}`
   })
