@@ -359,6 +359,7 @@ The response to the browser:
 - On an app with a `baseURL` such as `/app/`, the moved `Location` starts with it, as in `/app/node/1`. So does the path of a cookie Drupal sets.
 - The response's encoding and length headers are recomputed.
 - A header whose value contains the access token the proxy added is left out, and so is a cookie that contains it.
+- A file, below `/sites/<site>/files/` or `/system/files/`, comes with `X-Content-Type-Options: nosniff`. A type that a browser opens as a document, such as HTML, XML or SVG, also gets a `Content-Security-Policy` of `sandbox`. Scripts in an uploaded page or SVG then don't run on the site's origin when a visitor opens its URL. An SVG that a page shows as an image displays as before. The policy is for those types alone.
 - The headers for one connection are dropped. The other headers, and the body, come back as Drupal sent them.
 
 #### Behind a front proxy
@@ -369,6 +370,8 @@ Behind a front proxy, such as a hosting platform's nginx, Drupal sees that proxy
 - Its other `X-Forwarded-*` headers pass through, such as `X-Forwarded-Host` and `X-Forwarded-Proto`, and its `X-Real-IP` too. A `Forwarded` header never does.
 
 It is safe only when a front proxy the site trusts sets those headers on every request. Otherwise a browser can forge them. It is server only, in the private runtime config.
+
+With the site's server in Drupal's `reverse_proxy_addresses`, and `reverse_proxy` on, Drupal reads the host of a request from `X-Forwarded-Host`. List the site's hosts in Drupal's `trusted_host_patterns` too, beside Drupal's own. Drupal then answers no other host.
 
 #### Druxt's own routes
 
@@ -989,7 +992,9 @@ A string in place of `true` is the path of Drupal's JSON password route on Drupa
 Drupal writes the link in its mail, for the address it sees the request at. The link is under the URL prefix of the account's language, such as `/en/user/reset/…`:
 
 - By default that is Drupal's own address, the one in `druxt.baseUrl`. Visitors need to be able to reach it.
-- With `reverse_proxy` on in Drupal's `settings.php`, and the site's server in `reverse_proxy_addresses`, it is the site's address. Druxt sends that in `X-Forwarded-Host` and `X-Forwarded-Proto`. When TLS ends at a front proxy, set `proxy.trustForwarded`, or the link starts with `http`.
+- With `druxt.siteUrl` set, Druxt sends Drupal the host and scheme of `siteUrl` in `X-Forwarded-Host` and `X-Forwarded-Proto`. Drupal uses them with `reverse_proxy` on in its `settings.php`, and the site's server in `reverse_proxy_addresses`. The link then has the site's address.
+- With no `druxt.siteUrl`, Druxt leaves both headers off, and the link has Drupal's own address. A request's own `Host`, or a front proxy's `X-Forwarded-Host`, never sets the link's address.
+- With `reverse_proxy` on, list the site's hosts in Drupal's `trusted_host_patterns`, beside Drupal's own. Drupal then answers a request only for a host on that list, whichever header names it. An example for a site at `www.example.com` is `$settings['trusted_host_patterns'] = ['^www\.example\.com$', '^drupal\.example$'];`.
 
 Druxt doesn't proxy the pages behind the link. When the link has the site's address, the site proxies them to Drupal itself: `/user/reset/**`, and the account form at `/user/*/edit`, where the visitor sets the new password. Add both again under each language's prefix:
 
@@ -1119,7 +1124,8 @@ Signing in, refreshing and signing out:
 - The password grant, the authorization code grant and the refresh all go through `POST /api/_druxt/auth/token`.
 - A refresh uses the refresh token from its cookie, which only the server reads, and a refused refresh ends the session.
 - A refresh rotates the refresh token, so a test script that keeps a copy of the browser's cookies from before a refresh finds that copy refused.
-- Refreshes are joined inside one Nuxt process. A site that runs several sends one browser to one process, or two requests that refresh at once can sign the visitor out.
+- Inside one Nuxt process, the token route joins the refreshes of one session that overlap into one request to Drupal. Server renders join theirs into another. A site that runs several processes sends one browser to one of them, or two requests that refresh at once can sign the visitor out.
+- A sign-out, or a newer sign-in, can finish while a refresh still waits on Drupal. Inside one Nuxt process the late answer then leaves the browser's cookies alone. That goes for the token route and for a server render.
 - Signing out goes through `POST /api/_druxt/auth/logout`, which clears the cookies. It also ends a [Drupal session](#a-drupal-session) the site opened.
 - `useDruxtAuth()` does not start a sign-in while the browser has a session.
 - A sign-in through the client itself, `$druxt.auth.loginWithPassword()`, ends the session the browser had as it asks Drupal, as druxt-auth 0.x did. A sign-in that Drupal refuses leaves the browser signed out, never signed in as the user before.

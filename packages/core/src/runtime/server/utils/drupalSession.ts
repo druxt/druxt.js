@@ -415,9 +415,34 @@ export const keepDrupalSession = (event: H3Event, session: DrupalSession): void 
 }
 
 /**
+ * The headers of a password reset request to Drupal.
+ *
+ * Drupal writes the mailed link for the address it is told it was asked at. So the request names the site by
+ * `druxt.siteUrl`, its host and its scheme. A deployment that sets none gets no such header, and the link has Drupal's
+ * own address. Nothing the request says of its own address goes on, such as its `Host` or a front proxy's
+ * `X-Forwarded-Host` and `X-Forwarded-Port`.
+ *
+ * The visitor's address goes as `drupalHeaders()` sends it, for Drupal's flood control. No cookie does.
+ *
+ * @param event - The request.
+ */
+const passwordResetHeaders = (event: H3Event): Record<string, string> => {
+  const headers = Object.fromEntries(Object.entries(drupalHeaders(event, ''))
+    .filter(([name]) => name === 'x-forwarded-for' || !name.startsWith('x-forwarded-')))
+  try {
+    const { host, protocol } = new URL(sessionConfig(event).siteUrl)
+    if (host && /^https?:$/.test(protocol)) return { ...headers, 'x-forwarded-host': host, 'x-forwarded-proto': protocol.slice(0, -1) }
+  } catch {
+    // Unset, or no URL: the deployment names no address.
+  }
+  return headers
+}
+
+/**
  * Asks Drupal to mail an account its password reset link, through Drupal's JSON password route.
  *
- * The request is the visitor's, as `drupalHeaders()` makes one, with none of the browser's cookies.
+ * The request is the visitor's, with none of the browser's cookies. The site's address in it is `druxt.siteUrl`, as
+ * `passwordResetHeaders()` says.
  *
  * @param event - The request.
  * @param field - The field Drupal looks the account up by.
@@ -431,7 +456,7 @@ export const requestPasswordReset = async (event: H3Event, field: 'mail' | 'name
   try {
     const answer = await fetch(url, {
       method: 'POST',
-      headers: { ...drupalHeaders(event, ''), 'content-type': 'application/json' },
+      headers: { ...passwordResetHeaders(event), 'content-type': 'application/json' },
       body: JSON.stringify({ [field]: value }),
       // A redirect that keeps the method would send the account's name on to its target. None is followed.
       redirect: 'manual',

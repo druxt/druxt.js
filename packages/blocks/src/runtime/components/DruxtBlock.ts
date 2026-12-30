@@ -17,6 +17,7 @@ import type { DruxtBlockHandoff } from '../visibility/plugin'
 import { blockContentTarget, DRUXT_BLOCK_HANDOFFS, DRUXT_SILENT_BLOCK_PLUGINS, pluginParts } from '../visibility/plugin'
 import { brandingParts } from '../utils/branding'
 import type { DruxtSiteSettings } from '../utils/branding'
+import { useLanguageSwitcher } from '../utils/switcher'
 
 /**
  * The part of @druxt/menu's store that a menu block reads.
@@ -108,6 +109,9 @@ export default defineComponent({
     // The page title block's claim. It is made from this setup scope, so it is released when the block unmounts.
     const pageTitle = useDruxtPageTitle()
     const devtools = useDruxtDevtools()
+
+    // The languages the switcher links, which tell whether its block has anything to show.
+    const switcher = useLanguageSwitcher()
 
     // The settings have the site's name, slogan and logo. They decide whether the bundled branding has anything to
     // show.
@@ -379,6 +383,7 @@ export default defineComponent({
        * - It is a page title block with no label to render, or another component holds the page's title.
        * - Its bundled wrapper hands off to a module the site does not install.
        * - It is a menu block whose menu has no link at the block's levels.
+       * - It is the bundled language switcher on a page with no link in any language.
        * - No wrapper renders its plugin. The development tools list it.
        */
       empty: (ctx) => {
@@ -397,6 +402,8 @@ export default defineComponent({
           // Without the route's label, the bundled page title has nothing to render. So it does not claim the title,
           // and a site's own full entity keeps its `h1`.
           if (isBundled(ctx, 'DruxtBlockPageTitleBlock') && !routeLabel()) return true
+          // With no wrapper, as with `wrapper: false`, the block renders nothing, so it does not claim the title either.
+          if (ctx.wrapper.value === 'DruxtWrapper') return true
           if (!pageTitle.claim('page_title_block')) return true
         }
 
@@ -408,6 +415,7 @@ export default defineComponent({
         if (missing) return true
 
         if (plugin === 'system_menu_block' && isBundled(ctx, 'DruxtBlockSystemMenuBlock') && menuEmpty.value) return true
+        if (plugin === 'language_block' && isBundled(ctx, 'DruxtBlockLanguageBlock') && switcher.empty(ctx.lang.value)) return true
 
         const size = Number(block.attributes.settings.items_per_page)
         notePageSize(ctx, plugin === 'views_block' && isBundled(ctx, 'DruxtBlockViewsBlock') && size > 0 ? size : undefined)

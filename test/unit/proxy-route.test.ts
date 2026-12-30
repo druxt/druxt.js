@@ -1,4 +1,4 @@
-// cspell:ignore jsonapix (a path that only starts like a proxied one)
+// cspell:ignore jsonapix mathml openxmlformats officedocument wordprocessingml (a path that only starts like a proxied one, and MIME types)
 import { PassThrough } from 'node:stream'
 import { ServerResponse, createServer } from 'node:http'
 import type { Server } from 'node:http'
@@ -584,5 +584,68 @@ describe('the proxy route', () => {
       await read(VIEW)
       expect(reads).toEqual([VIEW])
     })
+  })
+})
+
+// Drupal's files are on the site's own origin through the proxy. A file can be a page, or an image with a script in it.
+describe('the proxy route, for Drupal\'s files', () => {
+  afterEach(() => {
+    proxied.splice(0, proxied.length, '/jsonapi/**')
+  })
+
+  const POLICY = 'sandbox; default-src \'none\'; style-src \'unsafe-inline\''
+
+  /** The site's answer for a path Drupal answers with these headers, after the headers the site sets on each answer. */
+  const ask = async (path: string, headers: Record<string, string>, { status = 200, site = {}, baseUrl = 'http://drupal.test' }: { status?: number, site?: Record<string, string>, baseUrl?: string } = {}) => {
+    proxied.splice(0, proxied.length, '/jsonapi/**', '/sites/default/files/**')
+    runtime.config = { public: { druxt: { baseUrl } }, druxt: {} }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(status === 304 ? null : 'the file', { status, headers })))
+    const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+    const own = eventHandler((event) => { for (const [name, value] of Object.entries(site)) event.node.res.setHeader(name, value) })
+    const handle = toWebHandler(createApp().use(own).use(createRouter().get('/jsonapi/**', handler).get('/sites/default/files/**', handler)))
+    return handle(new Request(`http://site.test${path}`))
+  }
+
+  it.each([
+    'text/html', 'text/html; charset=UTF-8', 'TEXT/HTML;charset=utf-8', 'application/xhtml+xml', 'image/svg+xml', 'image/svg+xml; charset=utf-8',
+    'text/xml', 'application/xml', 'text/xsl', 'application/rss+xml', 'application/mathml+xml', 'image/png, text/html',
+  ])('answers a file of type %s in a sandbox, with its type as Drupal gave it', async (type) => {
+    const response = await ask('/sites/default/files/upload', { 'content-type': type, 'etag': '"1"' })
+    expect(response.status).toBe(200)
+    // The body and its headers are the file's own, so an image in a page is drawn from it as before.
+    expect(await response.text()).toBe('the file')
+    expect(response.headers.get('content-type')).toBe(type)
+    expect(response.headers.get('etag')).toBe('"1"')
+    expect(response.headers.get('content-security-policy')).toBe(POLICY)
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+  })
+
+  it.each([
+    'image/png', 'image/jpeg', 'image/webp', 'image/x-icon', 'font/woff2', 'application/pdf', 'video/mp4', 'audio/mpeg', 'text/css', 'text/javascript', 'text/plain',
+    'application/zip', 'application/octet-stream', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ])('answers a file of type %s with its type fixed, and no policy', async (type) => {
+    const headers = { 'content-type': type, 'content-disposition': 'attachment', 'accept-ranges': 'bytes', 'cache-control': 'max-age=1209600' }
+    const response = await ask('/sites/default/files/2026-12/upload', headers)
+    expect(await response.text()).toBe('the file')
+    expect(Object.fromEntries(response.headers)).toEqual({ ...headers, 'x-content-type-options': 'nosniff' })
+  })
+
+  it('keeps a policy the answer has already, from Drupal or the site, beside the sandbox', async () => {
+    const svg = { 'content-type': 'image/svg+xml' }
+    expect((await ask('/sites/default/files/a.svg', { ...svg, 'content-security-policy': 'img-src *' })).headers.get('content-security-policy')).toBe(`img-src *, ${POLICY}`)
+    expect((await ask('/sites/default/files/a.svg', svg, { site: { 'content-security-policy': 'frame-ancestors \'self\'' } })).headers.get('content-security-policy')).toBe(`frame-ancestors 'self', ${POLICY}`)
+  })
+
+  it('does the same for an error page, for a Drupal under a path, and however the path is spelled', async () => {
+    const html = { 'content-type': 'text/html' }
+    expect((await ask('/sites/default/files/gone.html', html, { status: 404 })).headers.get('content-security-policy')).toBe(POLICY)
+    expect((await ask('/sites/default/files/a.html', html, { baseUrl: 'http://drupal.test/cms' })).headers.get('content-security-policy')).toBe(POLICY)
+    expect((await ask('/sites/default/f%69les/a.html', html)).headers.get('content-security-policy')).toBe(POLICY)
+  })
+
+  it('leaves the answer to any other proxied path as Drupal sent it', async () => {
+    const response = await ask('/jsonapi/node/page', { 'content-type': 'text/html' })
+    expect(response.headers.get('content-security-policy')).toBeNull()
+    expect(response.headers.get('x-content-type-options')).toBeNull()
   })
 })

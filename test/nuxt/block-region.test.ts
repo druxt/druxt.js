@@ -22,6 +22,19 @@ import umamiEs from '../unit/fixtures/blocks/placements.umami.es.json'
 import { matchAnyPath, nest, payloadKeys, settle } from './helpers'
 import { INHERITED_KEYS, UNKEPT_KEYS } from '../inherited'
 
+// When set, a region's read of a theme waits on it, so a test decides the order two reads end in.
+const gate = vi.hoisted(() => ({ wait: undefined as ((lang?: string) => Promise<void>) | undefined }))
+vi.mock('../../packages/blocks/src/runtime/placements', async (original) => {
+  const module = await original<typeof import('../../packages/blocks/src/runtime/placements')>()
+  return {
+    ...module,
+    useDruxtPlacements: () => {
+      const placements = module.useDruxtPlacements()
+      return { ...placements, get: (theme: string, lang?: string) => (gate.wait ? gate.wait(lang).then(() => placements.get(theme, lang)) : placements.get(theme, lang)) }
+    },
+  }
+})
+
 enableAutoUnmount(afterEach)
 
 // DruxtBlockRegion one level deeper, so it keeps its own name, with wrapper candidates of its own.
@@ -85,6 +98,7 @@ beforeEach(() => {
     }
   }
   hold = undefined
+  gate.wait = undefined
   served.clear()
   served.set('en', EN)
   served.set('es', ES)
@@ -146,6 +160,18 @@ describe('DruxtBlockRegion', () => {
     } finally {
       options.prefixes = before
     }
+  })
+
+  // Drupal's own path for a term is `/taxonomy/term/<id>`, where a node's is `/node/<id>`.
+  it.each([['taxonomy_term', '/taxonomy/term/5'], ['node', '/node/5']])('checks a path condition against the own path of the page\'s %s, on its aliased page', async (type, pages) => {
+    useDruxtRouterStore().route = { isHomePath: false, entity: { type, bundle: 'tags', id: '5', uuid: 'c0c0c0c0-0000-4000-8000-000000000005' } } as never
+    served.set('en', [
+      footer('umami_shown', { request_path: { id: 'request_path', negate: false, pages } }),
+      footer('umami_hidden', { request_path: { id: 'request_path', negate: true, pages } }, 1),
+    ])
+    const wrapper = await mountSuspended(region(), { props: { theme: 'umami', name: 'footer' }, route: '/en/tags/vegan' })
+    await settle(() => expect(rendered(wrapper)).toHaveLength(1))
+    expect(rendered(wrapper)).toEqual(['umami_shown'])
   })
 
   // 1.x took the first segment off only when it was the language's own prefix.
@@ -242,6 +268,13 @@ describe('DruxtBlockRegion', () => {
     expect(rendered({ findAll: (selector) => wrapper.findAll(`.own ${selector}`) })).toEqual(UNKEPT_KEYS.includes(name) ? [] : [name])
   })
 
+  // The region's slots have a `default` of their own, which renders every block.
+  it('renders a block named default once, with the region\'s other blocks', async () => {
+    served.set('en', [footer('before', []), footer('default', [], 1)])
+    const wrapper = await mountSuspended(region(), { props: { theme: 'umami', name: 'footer' }, route: '/en' })
+    await settle(() => expect(rendered(wrapper)).toEqual(['before', 'default']))
+  })
+
   it('reads again and renders the new region when its name or theme changes', async () => {
     const wrapper = await mountSuspended(region(), { props: { theme: 'umami', name: 'header' }, route: '/en' })
     await settle(() => expect(rendered(wrapper)).toEqual(['umami_branding', 'umami_main_menu']))
@@ -312,6 +345,23 @@ describe('DruxtBlockRegion', () => {
     expect(requests).toEqual(['en', 'es'])
     expect(wrapper.text()).not.toContain('Site branding')
     expect(wrapper.text()).not.toContain('Main navigation')
+  })
+
+  // 1.x set a read's blocks only when it was still the current read.
+  it('keeps the Spanish blocks when the English answer lands right after the Spanish one', async () => {
+    useState<Record<string, DruxtBlockPlacement[]>>(DRUXT_BLOCKS_STATE).value = { 'umami:en': [footer('english', [])], 'umami:es': [footer('spanish', [])] }
+    const release = new Map<string | undefined, () => void>()
+    gate.wait = (lang) => new Promise((resolve) => { release.set(lang, resolve) })
+    const wrapper = await mountSuspended(region(), { props: { theme: 'umami', name: 'footer', langcode: 'en' }, route: '/en' })
+    await settle(() => expect([...release.keys()]).toEqual(['en']))
+    await wrapper.setProps({ langcode: 'es' })
+    await settle(() => expect([...release.keys()]).toEqual(['en', 'es']))
+    // Both answers arrive in one turn, the newer read's first.
+    release.get('es')!()
+    release.get('en')!()
+    await settle(() => expect(rendered(wrapper)).toHaveLength(1))
+    await settle()
+    expect(rendered(wrapper)).toEqual(['spanish'])
   })
 
   it('hides a block whose condition it cannot check, notes it, and shows it under visibility.unknown show', async () => {

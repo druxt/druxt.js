@@ -276,6 +276,32 @@ describe('the page title default', () => {
   })
 })
 
+describe('a page title block with no wrapper', () => {
+  afterEach(() => {
+    useDruxtRouterStore().route = {}
+    useState(DRUXT_PAGE_TITLE_STATE).value = {}
+  })
+
+  it('claims nothing, so a full entity on the page keeps its h1', async () => {
+    useDruxtRouterStore().route = { label: 'Test' } as never
+    const Entity = defineComponent({
+      setup() {
+        const title = useDruxtPageTitle()
+        return () => (title.claim('druxt-entity:node--recipe:r1') ? h('h1', 'Entity') : null)
+      },
+    })
+    const Block = block()
+    const second = ref(false)
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('main', [h(Block, { block: placement('page_title_block'), wrapper: false }), second.value ? h(Entity) : null]),
+    }), { route: '/' })
+    await settle()
+    second.value = true
+    await settle()
+    expect(wrapper.findAll('h1').map((node) => node.text())).toEqual(['Entity'])
+  })
+})
+
 describe('the page title default with no label to render', () => {
   afterEach(() => {
     useDruxtRouterStore().route = {}
@@ -752,6 +778,18 @@ describe('the language switcher default', () => {
     expect(calls.filter((call) => call.url.includes('/node/'))).toEqual([])
   })
 
+  // The route's path is percent-encoded, and the prefix is as Drupal has it.
+  it('swaps a prefix that is not ASCII, in the encoded path of the route', async () => {
+    site()
+    useState(DRUXT_LANGUAGES_STATE).value = [{ langcode: 'en', prefix: 'en', label: 'English' }, { langcode: 'fr', prefix: 'français', label: 'French' }]
+    const wrapper = await mountSuspended(block(), { props: { block: placement('language_block:language_interface'), langcode: 'fr' }, route: '/fran%C3%A7ais/articles' })
+    await settle(() => expect(links(wrapper)).toHaveLength(2))
+    expect(links(wrapper)).toEqual([
+      ['English', '/en/articles', undefined, false],
+      ['French', '/fran%C3%A7ais/articles', 'true', false],
+    ])
+  })
+
   // A site's own page, such as /examples/views, is no Drupal route. The same path under a language's prefix is a page
   // only if the site made one. A link to a path Drupal would be asked for, and answer 404, is a dead link, and it
   // fails a static build.
@@ -761,11 +799,14 @@ describe('the language switcher default', () => {
     // druxt-router's wildcard under each language's prefix, as its module adds them.
     for (const langcode of ['en', 'es']) router.addRoute({ name: `druxt-router__${langcode}`, path: `/${langcode}/:pathMatch(.*)*`, component: { render: () => null } })
     router.addRoute({ name: 'own-page', path: '/own-page', component: { render: () => null } })
-    const wrapper = await mountSuspended(block(), { props: { block: placement('language_block:language_interface'), langcode: 'en' }, route: '/own-page' })
+    const wrapper = await mountSuspended(block(), { props: { block: placement('language_block:language_interface'), langcode: 'en' }, attrs: { class: 'hero' }, route: '/own-page' })
     await settle()
     await settle()
     expect(links(wrapper)).toEqual([])
     expect(wrapper.find('ul.druxt-language-switcher').exists()).toBe(false)
+    // The block renders nothing, so it leaves no element, whatever the site set on it.
+    expect(wrapper.find('.druxt-block--language-block').exists()).toBe(false)
+    expect(wrapper.find('.hero').exists()).toBe(false)
 
     // A site that has the page under a prefix gets a link to it.
     router.addRoute({ name: 'own-page-es', path: '/es/own-page', component: { render: () => null } })
