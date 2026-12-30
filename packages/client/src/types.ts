@@ -190,7 +190,13 @@ export interface DruxtAuthOptions {
    * that keeps them leaves the session in the cookies, and the proxy adds it again once the client stores a marker.
    */
   session?: boolean
-  /** In session mode, the site's route that clears the session's cookies. */
+  /**
+   * The site's route that `logout()` posts to first. It clears the cookies of session mode, and ends a Drupal session
+   * the site's server opened beside the tokens.
+   *
+   * With it set, every request a signed-out client makes to the page's own origin sends `X-Druxt-Auth: none`. Druxt's
+   * proxy then leaves off the cookie of a Drupal session that is still open.
+   */
   logoutUrl?: string
 }
 
