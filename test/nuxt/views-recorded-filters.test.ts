@@ -279,6 +279,70 @@ describe('DruxtView against the mock, with the recorded Difficulty filter', () =
       expect(page.value || 0).toBe(0)
     })
 
+    // Two views that ask the same thing share one entry of the page's data, so a view can have its rows from a read
+    // the other one made.
+    describe('beside another view of the same results', () => {
+      const two = async () => {
+        const first = listing()
+        const second = listing()
+        const wrapper = await mountSuspended(defineComponent({ setup: () => () => h('div', [h('div', { class: 'first' }, h(first.component)), h('div', { class: 'second' }, h(second.component))]) }))
+        const rows = (name: string) => wrapper.findAll(`.${name} li[data-nid]`).map((row) => Number(row.attributes('data-nid')))
+        await settle(() => expect([rows('first'), rows('second')]).toStrictEqual([allFirstPage, allFirstPage]))
+        return { first, second, rows }
+      }
+
+      it('returns to the first page for a filter change on a page the other view read', async () => {
+        const { first, second, rows } = await two()
+        second.page.value = 1
+        await settle(() => expect(rows('second')).toStrictEqual(allSecondPage))
+        first.page.value = 1
+        await settle(() => expect(rows('first')).toStrictEqual(allSecondPage))
+        const before = requests().length
+
+        first.filters.value = { difficulty: 'easy' }
+        await settle(() => expect(requests().length).toBeGreaterThan(before))
+        await settle()
+        expect(requests().slice(before)).toStrictEqual([{ search: easy, status: 200 }])
+        expect(rows('first')).toStrictEqual(easyRecipes)
+        expect(first.page.value).toBe(0)
+      })
+
+      it('goes back to the page the other view read when the next page cannot be read', async () => {
+        const { first, second, rows } = await two()
+        second.page.value = 1
+        await settle(() => expect(rows('second')).toStrictEqual(allSecondPage))
+        first.page.value = 1
+        await settle(() => expect(rows('first')).toStrictEqual(allSecondPage))
+        vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed')))
+
+        first.page.value = 2
+        await settle()
+        await settle()
+        expect(first.page.value).toBe(1)
+        expect(rows('first')).toStrictEqual(allSecondPage)
+      })
+
+      it('returns both views to the first page when their filters change together, and the next time too', async () => {
+        const { first, second, rows } = await two()
+        first.page.value = 1
+        second.page.value = 1
+        await settle(() => expect([rows('first'), rows('second')]).toStrictEqual([allSecondPage, allSecondPage]))
+        const before = requests().length
+
+        first.filters.value = { difficulty: 'easy' }
+        second.filters.value = { difficulty: 'easy' }
+        await settle(() => expect([rows('first'), rows('second')]).toStrictEqual([easyRecipes, easyRecipes]))
+        await settle()
+        expect(requests().slice(before)).toStrictEqual([{ search: easy, status: 200 }])
+        expect([first.page.value, second.page.value]).toStrictEqual([0, 0])
+
+        second.filters.value = { difficulty: 'medium' }
+        await settle(() => expect(rows('second')).not.toStrictEqual(easyRecipes))
+        await settle()
+        expect(requests().slice(before + 1)).toStrictEqual([{ search: medium, status: 200 }])
+      })
+    })
+
     it('keeps a page its parent sets with the filter, in one change', async () => {
       const { component, filters, page } = listing()
       const wrapper = await mountSuspended(component)

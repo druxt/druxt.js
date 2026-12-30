@@ -1,4 +1,5 @@
 import type { DruxtBlockCondition, DruxtBlockPlacement, DruxtBlockUnknownVisibility, DruxtBlockVisibility, DruxtBlockVisibilityContext } from '../types'
+import { withoutPrefix } from '@druxt/client'
 import { ownValue, trimEndSlashes } from '@druxt/core/routes'
 
 /**
@@ -161,22 +162,15 @@ export const isVisible = (block: { attributes: Pick<DruxtBlockPlacement['attribu
  * pagePath('/es', 'es') // '/'
  */
 export const pagePath = (path: string, prefix?: string): string => {
-  // Every escape is decoded, as 1.x decoded it. Drupal writes a plus, an ampersand and a comma encoded in the URLs it
-  // generates, and a pattern has them as they are. A path or a prefix with a malformed escape is left as it is.
-  const decode = (value: string): string => {
-    try {
-      return decodeURIComponent(value)
-    } catch {
-      return value
-    }
+  // The prefix comes off first, compared decoded, so a malformed escape further on does not keep it.
+  const rest = withoutPrefix(path, prefix)
+  // Every escape is then decoded, as 1.x decoded it. Drupal writes a plus, an ampersand and a comma encoded in the
+  // URLs it generates, and a pattern has them as they are. A path with a malformed escape is left as it is.
+  let decoded = rest
+  try {
+    decoded = decodeURIComponent(rest)
+  } catch {
+    // It stays as the URL has it.
   }
-  const decoded = decode(path)
-  // The prefix is compared decoded too. A caller takes it from the route's path, where a prefix that is not ASCII is
-  // encoded, and it would otherwise never match the decoded path.
-  const start = prefix ? decode(prefix) : undefined
-
-  let stripped = decoded
-  if (start && (decoded === `/${start}` || decoded.startsWith(`/${start}/`))) stripped = decoded.slice(start.length + 1)
-  stripped = trimEndSlashes(stripped)
-  return stripped || '/'
+  return trimEndSlashes(decoded) || '/'
 }

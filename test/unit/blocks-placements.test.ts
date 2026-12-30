@@ -2,6 +2,7 @@ import { createApp, createRouter, toWebHandler } from 'h3'
 import type { EventHandler } from 'h3'
 import { createStorage } from 'unstorage'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { blocksFile } from '../../packages/blocks/src/utils/file'
 import { DruxtClient } from '../../packages/client/src'
 import { BASE_URL, drupal, index, json, requested } from './fake-drupal'
 import type { Call } from './fake-drupal'
@@ -28,7 +29,7 @@ vi.mock('#druxt/blocks', async () => {
 // The site's languages, as core's build read them: the one read every module shares.
 vi.mock('#druxt/languages', () => ({ languages: [{ langcode: 'en', prefix: 'en' }, { langcode: 'es', prefix: 'es' }] }))
 
-const { DRUXT_E08001, placementPrefix, readBlockIndex, readPlacements, servedIndex, trimPlacement } = await import('../../packages/blocks/src/runtime/server/placements')
+const { DRUXT_E08001, placementLangcode, readBlockIndex, readPlacements, servedIndex, trimPlacement } = await import('../../packages/blocks/src/runtime/server/placements')
 const { heldPlacements, usePlacementHold } = await import('../../packages/blocks/src/runtime/server/plugins/blocks')
 
 type Reply = Parameters<typeof drupal>[0][string]
@@ -152,6 +153,23 @@ describe('readBlockIndex()', () => {
   })
 })
 
+// A placement's machine name is Drupal's own. It can be one every object inherits a member for.
+describe.each(INHERITED_KEYS)('a placement named %s', (name) => {
+  it('is in the index the build reads and serves, with its theme', async () => {
+    const placement = { type: 'block--block', id: 'p1', attributes: { drupal_internal__id: name, theme: 'umami' } }
+    site({ 'GET /jsonapi/block/block': () => json({ data: [placement] }) })
+    const index = servedIndex(await readBlockIndex(runtime.client as DruxtClient))
+    expect(Object.entries(index.blocks)).toEqual([[name, 'umami'], ['p1', 'umami']])
+  })
+
+  it('is in the file the build writes for the server', async () => {
+    const source = blocksFile({ themes: ['umami'], blocks: Object.fromEntries([[name, 'umami'], ['p1', 'umami']]) })
+    const { themes, blocks } = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`) as { themes: string[], blocks: Record<string, string> }
+    expect(themes).toEqual(['umami'])
+    expect(Object.entries(blocks)).toEqual([[name, 'umami'], ['p1', 'umami']])
+  })
+})
+
 describe('servedIndex()', () => {
   const index = { themes: ['claro', 'olivero', 'umami'], blocks: { claro_content: 'claro', olivero_content: 'olivero', umami_content: 'umami' } }
 
@@ -170,12 +188,19 @@ describe('servedIndex()', () => {
   })
 })
 
-describe('placementPrefix()', () => {
-  it('reads `-` as no prefix, a prefix as itself and a langcode as its prefix, and nothing else', () => {
-    expect(placementPrefix('-', ['es'], { en: '', es: 'es' })).toBe('')
-    expect(placementPrefix('es', ['es'], { en: '', es: 'es' })).toBe('es')
-    expect(placementPrefix('en', ['es'], { en: '', es: 'es' })).toBe('')
-    expect(placementPrefix('fr', ['es'], { en: '', es: 'es' })).toBeUndefined()
+describe('placementLangcode()', () => {
+  const languages = [{ langcode: 'en', prefix: 'fr' }, { langcode: 'fr', prefix: 'french' }]
+
+  it('reads `-` as no language, a langcode as itself and a prefix as its language, and nothing else', () => {
+    expect(placementLangcode('-', languages)).toBe('')
+    expect(placementLangcode('en', languages)).toBe('en')
+    expect(placementLangcode('fr', languages)).toBe('fr')
+    expect(placementLangcode('french', languages)).toBe('fr')
+    expect(placementLangcode('de', languages)).toBeUndefined()
+  })
+
+  it('reads a prefix two languages share as the default language', () => {
+    expect(placementLangcode('eu', [{ langcode: 'nl', prefix: 'eu' }, { langcode: 'de', prefix: 'eu', default: true }])).toBe('de')
   })
 })
 
@@ -326,5 +351,26 @@ describe('a site whose default language has a prefix', () => {
     expect(await label('en')).toBe('Site branding')
     expect(await label('es')).toBe('Marca del sitio')
     expect(await label()).toBe('Marca del sitio')
+  })
+
+  // A langcode can be the prefix of another language, as `pt` is of a Brazilian Portuguese served there.
+  it('reads each language under its own prefix when a prefix is another language\'s langcode', async () => {
+    const fake = drupal({
+      'GET /fr/jsonapi': index('/fr', ['block--block']),
+      'GET /french/jsonapi': index('/french', ['block--block']),
+      'GET /fr/jsonapi/block/block': () => json(umamiEn),
+      'GET /french/jsonapi/block/block': () => json(umamiEs),
+    })
+    runtime.client = new DruxtClient(BASE_URL, { fetch: fake.fetch, prefixes: { en: 'fr', fr: 'french' }, defaultLangcode: 'en' })
+    vi.resetModules()
+    vi.doMock('#druxt/languages', () => ({ languages: [{ langcode: 'en', prefix: 'fr', default: true }, { langcode: 'fr', prefix: 'french' }] }))
+    const { heldPlacements: held } = await import('../../packages/blocks/src/runtime/server/plugins/blocks')
+    const label = async (name?: string) => (await held('umami', name)).find((p) => p.attributes.drupal_internal__id === 'umami_branding')!.attributes.settings.label
+    expect(await label('en')).toBe('Site branding')
+    // The name is a langcode first, then the prefix of a language.
+    expect(await label('fr')).toBe('Marca del sitio')
+    expect(await label('french')).toBe('Marca del sitio')
+    expect(await label()).toBe('Site branding')
+    await expect(held('umami', 'de')).rejects.toMatchObject({ statusCode: 404 })
   })
 })
