@@ -79,6 +79,64 @@ describe('Druxt core components', () => {
     expect(onInner).toHaveBeenCalledTimes(1)
   })
 
+  // 1.x's `.native` listener was on the div it always rendered. Vue 3 has only the plain listener.
+  it('gives the default output\'s element the site\'s listeners, once, and its slot none of them', async () => {
+    const onClick = vi.fn()
+    // A slot that binds what it is given to its own content, as a 1.x slot could.
+    const slots = { default: (d: Record<string, unknown>) => h('button', Object.fromEntries(Object.entries(d).filter(([key]) => /^on[A-Z]/.test(key) || key === 'aria-label')), 'Hi') }
+    const classed = await mountSuspended(nest(Module), { attrs: { 'class': 'region', 'aria-label': 'Region', onClick }, slots })
+    await settle(() => expect(classed.find('.region button').attributes('aria-label')).toBe('Region'))
+    await classed.find('button').trigger('click')
+    expect(onClick).toHaveBeenCalledTimes(1)
+    // A listener alone gives the module its element, around content.
+    const onAlone = vi.fn()
+    const alone = await mountSuspended(nest(Module), { attrs: { onClick: onAlone }, slots: { default: () => h('span', 'Hi') } })
+    await settle(() => expect(alone.html()).toBe('<div><span>Hi</span></div>'))
+    await alone.find('span').trigger('click')
+    expect(onAlone).toHaveBeenCalledTimes(1)
+    // With an element of the module's own, from the `wrapper` prop, the listener is that element's.
+    const onFramed = vi.fn()
+    const framed = await mountSuspended(nest(Module), { props: { wrapper: { component: 'section' } }, attrs: { class: 'region', onClick: onFramed }, slots })
+    await settle(() => expect(framed.find('section.region button').exists()).toBe(true))
+    await framed.find('button').trigger('click')
+    expect(onFramed).toHaveBeenCalledTimes(1)
+  })
+
+  // The site's wrapper has the module's listeners on its own root. A DruxtWrapper inside it takes none.
+  it('leaves the listeners to a site wrapper\'s root, with a DruxtWrapper inside it', async () => {
+    for (const Card of [
+      defineComponent({ setup: () => () => h('section', [h(resolveComponent('DruxtWrapper'), { class: 'card' }, () => h('span', 'Hi'))]) }),
+      defineComponent({ setup: () => () => h(resolveComponent('DruxtWrapper'), { class: 'card' }, () => h('span', 'Hi')) }),
+    ]) {
+      const onClick = vi.fn()
+      const wrapper = await mountSuspended(nest(Module), { attrs: { onClick }, global: { components: { DruxtTestDefault: Card } } })
+      await settle(() => expect(wrapper.find('.card span').exists()).toBe(true))
+      await wrapper.find('span').trigger('click')
+      expect(onClick).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    }
+  })
+
+  // A form's `submit` is a listener of the module's own.
+  it('keeps the module\'s own listener beside the site\'s for the same event', async () => {
+    const own = vi.fn()
+    const site = vi.fn()
+    const Listening = defineComponent({
+      name: 'DruxtListeningProbe',
+      props: druxtModuleProps,
+      emits: [...druxtModuleEmits],
+      setup: (p) => useDruxtModule(p, {
+        componentOptions: () => [['default']],
+        slots: () => ({ default: () => h('span', 'Hi') }),
+        wrapperAttrs: () => ({ class: 'own', onClick: own }),
+      }),
+    })
+    const wrapper = await mountSuspended(nest(Listening), { attrs: { onClick: site } })
+    await settle(() => expect(wrapper.find('.own span').exists()).toBe(true))
+    await wrapper.find('span').trigger('click')
+    expect([own.mock.calls.length, site.mock.calls.length]).toEqual([1, 1])
+  })
+
   // `false` and an empty string are values: `aria-expanded="false"` says the thing is closed, and a bare attribute
   // such as `data-nosnippet` is written with no value.
   it('keeps an attribute the site set to false or to an empty string, on the element around a rootless wrapper', async () => {
