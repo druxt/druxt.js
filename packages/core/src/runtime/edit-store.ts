@@ -153,26 +153,31 @@ export interface DruxtEditOpenOptions {
 /** The code that development logs when a save names a destination no module added. */
 const DRUXT_E_EDIT_DESTINATION = 'DRUXT_E01003'
 
+// The fields a draft's save in flight has sent. After a discard, they are only those edited since.
+const sentFields = (draft: DruxtDraft): string[] => {
+  const { payload, discarded, touched = [] } = draft.pending || {}
+  return Object.keys({ ...payload?.attributes, ...payload?.relationships }).filter((field) => !discarded || touched.includes(field))
+}
+
 /**
  * Adds a draft's edits to another draft of the same entity.
  *
  * A field that the staying draft's own save has sent, and that has no edit now, was set back while the save runs. That
  * is its editor's latest value, so it wins too. The save's answer makes it an edit. After a discard, this holds only for
- * a field edited since.
+ * a field edited since. A field the staying draft has saved already is its editor's as well.
  *
  * @param draft - The draft that stays. Its own edits and pristine values win.
  * @param added - The draft whose edits, and pristine values the other lacks, are added.
+ * @param saved - The fields the draft that stays has saved.
  * @returns The new draft.
  */
-const joinDrafts = (draft: DruxtDraft, added: DruxtDraft): DruxtDraft => {
+const joinDrafts = (draft: DruxtDraft, added: DruxtDraft, saved: Iterable<string> = []): DruxtDraft => {
   const pristine = {
     ...draft.pristine,
     attributes: { ...added.pristine.attributes, ...draft.pristine.attributes },
     relationships: { ...added.pristine.relationships, ...draft.pristine.relationships },
   }
-  const { payload, discarded, touched = [] } = draft.pending || {}
-  const sent = Object.keys({ ...payload?.attributes, ...payload?.relationships }).filter((field) => !discarded || touched.includes(field))
-  const own = new Set([...draft.dirty, ...sent])
+  const own = new Set([...draft.dirty, ...sentFields(draft), ...saved])
   return added.dirty.filter((field) => !own.has(field)).reduce((joined, field) => {
     const relationship = Object.hasOwn(added.edits.relationships, field)
     return editDraft(joined, field, added.edits[relationship ? 'relationships' : 'attributes'][field], { relationship, origin: added.origin })
@@ -226,6 +231,8 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
   // began on the first never touches the second.
   const openings = new Map<string, number>()
   let opened = 0
+  // The fields each open draft has saved, by key. A new entity's draft that joins it takes no edit of one.
+  const savedFields = new Map<string, Set<string>>()
   // The number of the last save sent, and for each saved resource, the newest save whose answer was published. Two saves
   // of one entity can overlap, as when its draft is closed and opened again while the first runs.
   let sent = 0
@@ -293,6 +300,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
       }
       drafts[key] = fresh
       openings.set(key, ++opened)
+      savedFields.delete(key)
       return key
     }
     const rebased = rebaseDraft(existing, pristine)
@@ -386,6 +394,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     delete drafts[key]
     holders.delete(key)
     openings.delete(key)
+    savedFields.delete(key)
   }
 
   /** Forgets every draft. */
@@ -393,6 +402,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     for (const key of Object.keys(drafts)) delete drafts[key]
     holders.clear()
     openings.clear()
+    savedFields.clear()
   }
 
   /**
@@ -524,7 +534,8 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
           holders.delete(key)
           for (const holder of held || []) hold(next.key, holder)
         }
-        drafts[next.key] = other ? joinDrafts(other, next) : next
+        else if (data) savedFields.set(key, new Set([...(savedFields.get(key) || []), ...sentFields(current)]))
+        drafts[next.key] = other ? joinDrafts(other, next, savedFields.get(next.key)) : next
       }
       await call('druxt:edit:save', { ...event(next, Object.keys({ ...payload.attributes, ...payload.relationships })), destination: name, payload, ok: true, ...(data ? { data: copy(data) } : { status: 'staged' as const }), errors: [] })
       return { ok: true, key: next.key, ...(data ? { data } : { status: 'staged' as const }), response: result.response, errors: [] }
