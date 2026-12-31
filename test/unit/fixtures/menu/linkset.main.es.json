@@ -1,0 +1,51 @@
+{
+  "linkset": [
+    {
+      "anchor": "/es/system/menu/main/linkset",
+      "item": [
+        {
+          "href": "/es",
+          "title": "Inicio",
+          "hierarchy": ["0"],
+          "machine-name": ["main"]
+        },
+        {
+          "href": "/es/articles",
+          "title": "Artículos",
+          "hierarchy": ["1"],
+          "machine-name": ["main"]
+        },
+        {
+          "href": "/es/recipes",
+          "title": "Recetas",
+          "hierarchy": ["2"],
+          "machine-name": ["main"]
+        },
+        {
+          "href": "/es/node",
+          "title": "Explore",
+          "hierarchy": ["3"],
+          "machine-name": ["main"]
+        },
+        {
+          "href": "/es/user/login",
+          "title": "Sign in",
+          "hierarchy": ["3", "0"],
+          "machine-name": ["main"]
+        },
+        {
+          "href": "/es/user/password",
+          "title": "Reset password",
+          "hierarchy": ["3", "0", "0"],
+          "machine-name": ["main"]
+        },
+        {
+          "href": "https://www.drupal.org",
+          "title": "Drupal",
+          "hierarchy": ["4"],
+          "machine-name": ["main"]
+        }
+      ]
+    }
+  ]
+}

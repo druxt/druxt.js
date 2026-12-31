@@ -14,7 +14,6 @@ export default createConfigForNuxt({
       'packages/blocks/**',
       'packages/breadcrumb/**',
       'packages/docgen/**',
-      'packages/menu/**',
       'packages/site/**',
       'test/mixins.test.js',
       // Compat's copy of the 1.x sources, kept as 1.x laid them out.

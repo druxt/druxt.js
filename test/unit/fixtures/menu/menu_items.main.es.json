@@ -1,0 +1,195 @@
+{
+  "jsonapi": {
+    "version": "1.1",
+    "meta": {
+      "links": {
+        "self": {
+          "href": "https://jsonapi.org/format/1.1/"
+        }
+      }
+    }
+  },
+  "data": [
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "standard.front_page",
+      "attributes": {
+        "description": "",
+        "enabled": true,
+        "expanded": false,
+        "menu_name": "main",
+        "meta": [],
+        "options": [],
+        "parent": "",
+        "provider": "demo_umami",
+        "route": {
+          "name": "<front>",
+          "parameters": []
+        },
+        "title": "Inicio",
+        "url": "/es",
+        "weight": 0
+      }
+    },
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "views_view:views.featured_articles.page_1",
+      "attributes": {
+        "description": "",
+        "enabled": true,
+        "expanded": false,
+        "menu_name": "main",
+        "meta": {
+          "view_id": "featured_articles",
+          "display_id": "page_1"
+        },
+        "options": [],
+        "parent": "",
+        "provider": "views",
+        "route": {
+          "name": "view.featured_articles.page_1",
+          "parameters": []
+        },
+        "title": "Artículos",
+        "url": "/es/articles",
+        "weight": 20
+      }
+    },
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "views_view:views.recipes.page_1",
+      "attributes": {
+        "description": "",
+        "enabled": true,
+        "expanded": false,
+        "menu_name": "main",
+        "meta": {
+          "view_id": "recipes",
+          "display_id": "page_1"
+        },
+        "options": [],
+        "parent": "",
+        "provider": "views",
+        "route": {
+          "name": "view.recipes.page_1",
+          "parameters": []
+        },
+        "title": "Recetas",
+        "url": "/es/recipes",
+        "weight": 30
+      }
+    },
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "menu_link_content:b64bcebf-7d46-4337-8d2c-dcee8a49d1ef",
+      "attributes": {
+        "description": null,
+        "enabled": true,
+        "expanded": true,
+        "menu_name": "main",
+        "meta": {
+          "entity_id": "1"
+        },
+        "options": {
+          "query": []
+        },
+        "parent": "",
+        "provider": "menu_link_content",
+        "route": {
+          "name": "view.frontpage.page_1",
+          "parameters": {
+            "view_id": "frontpage",
+            "display_id": "page_1"
+          }
+        },
+        "title": "Explore",
+        "url": "/es/node",
+        "weight": 40,
+        "langcode": "en"
+      }
+    },
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "menu_link_content:59ad97c9-5078-4ace-8450-b137a8dfe7c5",
+      "attributes": {
+        "description": null,
+        "enabled": true,
+        "expanded": true,
+        "menu_name": "main",
+        "meta": {
+          "entity_id": "2"
+        },
+        "options": {
+          "query": []
+        },
+        "parent": "menu_link_content:b64bcebf-7d46-4337-8d2c-dcee8a49d1ef",
+        "provider": "menu_link_content",
+        "route": {
+          "name": "user.login",
+          "parameters": []
+        },
+        "title": "Sign in",
+        "url": "/es/user/login",
+        "weight": 0,
+        "langcode": "en"
+      }
+    },
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "menu_link_content:54a47347-76fc-4b38-9dd1-554b46e73db8",
+      "attributes": {
+        "description": null,
+        "enabled": true,
+        "expanded": false,
+        "menu_name": "main",
+        "meta": {
+          "entity_id": "3"
+        },
+        "options": {
+          "query": []
+        },
+        "parent": "menu_link_content:59ad97c9-5078-4ace-8450-b137a8dfe7c5",
+        "provider": "menu_link_content",
+        "route": {
+          "name": "user.pass",
+          "parameters": []
+        },
+        "title": "Reset password",
+        "url": "/es/user/password",
+        "weight": 0,
+        "langcode": "en"
+      }
+    },
+    {
+      "type": "menu_link_content--menu_link_content",
+      "id": "menu_link_content:99b50c36-50c1-447a-839f-4465a91bb4e1",
+      "attributes": {
+        "description": null,
+        "enabled": true,
+        "expanded": false,
+        "menu_name": "main",
+        "meta": {
+          "entity_id": "4"
+        },
+        "options": {
+          "external": true
+        },
+        "parent": "",
+        "provider": "menu_link_content",
+        "route": {
+          "name": "",
+          "parameters": []
+        },
+        "title": "Drupal",
+        "url": "https://www.drupal.org",
+        "weight": 50,
+        "langcode": "en"
+      }
+    }
+  ],
+  "links": {
+    "self": {
+      "href": "/es/jsonapi/menu_items/main"
+    }
+  }
+}
