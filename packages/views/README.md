@@ -337,11 +337,11 @@ const results = await store.getResults({ viewId: 'promoted_items', displayId: 'b
 
 A `DruxtView` on the page reads again when its results are flushed, as a sign-out does through the Druxt store's `clearCache()`. It keeps its rows until the answer arrives. A view also shows the newer results that another view of the same query stores when it reads past the store with `query.bypassCache`.
 
-A view given its results by `v-model` renders them, and doesn't read anything. The results are for the view, display, arguments, language and exposed state they were given with. When one of those changes, such as the page, the view reads its own results and hands them to the `v-model`, unless the parent gives new ones with the change.
+A view given its results by `v-model` renders them, and doesn't read any results. It still reads the view's configuration, and renders an error when Drupal can't be reached for it. The results are for the view, display, arguments, language and exposed state they were given with. When one of those changes, such as the page, the view reads its own results and hands them to the `v-model`, unless the parent gives new ones with the change.
 
 As on 1.x, a view whose results cannot be read renders as a view with no rows. Drupal may refuse the visitor, JSON:API Views may not serve the display, or Drupal may be away. In development the console shows the view and the status. The view reads again at the next flush, such as the one a sign-in makes.
 
-Rows on the page go when Drupal refuses the next read. After a clear of every view's results, such as `clearCache()`, they go when that read fails for any reason, as on 1.x. Any other failure keeps them.
+Rows on the page go when Drupal refuses the next read. After a clear of every view's results, such as `clearCache()`, they go when that read fails for any reason, as on 1.x. They go in the same way when the view changes to another `view-id`, `display-id`, language or set of arguments, and its results cannot be read. Any other failure keeps them, such as one after a change of filter, sort or page.
 
 `viewQuery(viewId, displayId, model)` builds the `query` from contextual filter values, exposed filters, a page, a page size and a sort. It is exported from `@druxt/views/runtime`, with the helpers that read a display's options: `displayOption()`, `viewRow()` and `viewFieldRows()`.
 
@@ -358,12 +358,12 @@ A view placed on a page keeps its exposed filters, its sort and its page in the 
 - A value back at its default is removed, and the rest of the query stays as it is.
 - A filter change replaces the history entry. The pager's and the sorts' controls add one, and the back button then returns to the results before. The pager's controls are links to their pages.
 - The view follows the URL when something else changes it, such as the back button. It leaves a URL it read as the link wrote it, and shows the page the URL names with a filter.
-- A view whose `display-id` changes takes what the new display owns of the URL, such as its own pager's page.
+- A view whose `display-id` changes takes what the new display owns of the URL, such as its own pager's page. One whose `view-id` changes opens again, at the new view's filters, sort and page in the URL.
 - The view opens with the values in the URL, on the server too.
 
 On a page with more than one view, each view keeps to its own keys. Its page goes in its pager's place in `page`, as Drupal reads it: `?page=0,2` is page 2 of the pager with ID 1. Give each view's pager its own ID in the view's pager settings. Views share a filter only when their filters have the same identifier.
 
-The `route` setting turns this off: `:settings="{ route: false }"` for one view, or `druxt.views.route: false` for every view. A view with it off still opens with the values of its own keys in the URL. After that it neither writes the URL nor follows it. When its `display-id` changes, it opens the new display at that display's page in the URL.
+The `route` setting turns this off: `:settings="{ route: false }"` for one view, or `druxt.views.route: false` for every view. A view with it off still opens with the values of its own keys in the URL. After that it neither writes the URL nor follows it. When its `display-id` changes, it opens the new display at that display's page in the URL. When its `view-id` changes, it opens the new view with the values of that view's keys.
 
 A parent that binds `v-model:filters`, `v-model:sort` or `v-model:page`, or passes one of them, keeps that state itself. The view then leaves the URL alone, for as long as the parent does so. A [view page](#view-pages) keeps its state in the URL under Drupal's own names, by its `query` option.
 
@@ -374,7 +374,6 @@ A parent that binds `v-model:filters`, `v-model:sort` or `v-model:page`, or pass
 ```ts
 // nuxt.config.ts
 export default defineNuxtConfig({
-  modules: ['@druxt/views'],
   druxt: {
     views: {
       pages: {

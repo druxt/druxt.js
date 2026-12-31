@@ -589,6 +589,31 @@ describe('a detection that a flush, a reset or a clear overtakes', () => {
     expect(titles(store.links['']![key!])).toEqual(['Anonymous'])
   })
 
+  it('finds the source again when a reset of the source alone overtakes the read of the links', async () => {
+    let on = true
+    let release = () => {}
+    readMenu.mockImplementation(realReadMenu)
+    const requests: string[] = []
+    client = new DruxtClient(BASE_URL, { fetch: drupal({
+      'GET /system/menu/main/linkset': () => {
+        requests.push('linkset')
+        return on ? new Promise<Response>((resolve) => { release = () => resolve(linkset('Before')) }) : json({}, 403)
+      },
+      'GET /jsonapi/menu_items/main': () => { requests.push('items'); return items('After') },
+    }).fetch })
+    const store = useDruxtMenuStore()
+    const reading = [store.get({ name: 'main' }), store.get({ name: 'main' })]
+    await settle()
+    expect(requests).toEqual(['linkset'])
+    on = false
+    store.resetSource()
+    release()
+    expect((await Promise.all(reading)).map(titles)).toEqual([['After'], ['After']])
+    expect(source.value).toBe('jsonapi_menu_items')
+    const key = store.keyFor({ name: 'main' })
+    expect(titles(store.links['']![key!])).toEqual(['After'])
+  })
+
   it('stops when a sign-out overtakes the read of the links every time', async () => {
     const store = useDruxtMenuStore()
     readMenu.mockImplementation(async () => {

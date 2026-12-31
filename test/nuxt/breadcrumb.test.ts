@@ -109,6 +109,23 @@ describe('DruxtBreadcrumb', () => {
       expect(rendered(wrapper)[0]![0]).toBe('Home')
     })
 
+    // A site can put the sign-in page under a page of Drupal's, or have read a route for a path above it.
+    it.each([['the home crumb', true, [['Home', '/', undefined]]], ['nothing without the home crumb', false, []]])('renders %s on a sign-in page under a page the store has', async (_, home, expected) => {
+      const routerStore = useDruxtRouterStore()
+      routerStore.addRoute({ path: '/user', route: { label: 'User', isHomePath: false, resolvedPath: '/user' } })
+      routerStore.addRoute({ path: '/user/login', route: { label: 'Log in', isHomePath: false, resolvedPath: '/user/login' } })
+      const wrapper = await mountSuspended(breadcrumb(), { props: { home }, route: '/user/login' })
+      await settle()
+      expect(useRoute().name).toMatch(/^druxt-auth-/)
+      expect(rendered(wrapper)).toEqual(expected)
+      expect(lookups()).toEqual([])
+      // Its trail is built from no route, so a flush of the routes reads nothing.
+      routerStore.flushRoutes()
+      await settle()
+      expect(rendered(wrapper)).toEqual(expected)
+      expect(lookups()).toEqual([])
+    })
+
     it('level 1: renders the home crumb and the current page', async () => {
       site({ '/level-1': page('/level-1', 'Level 1') })
       const wrapper = await mountSuspended(breadcrumb(), { route: '/level-1' })
@@ -265,11 +282,49 @@ describe('DruxtBreadcrumb', () => {
   it.each([['taxonomy_term', '/en/taxonomy/term/5'], ['node', '/en/node/5']])('ends a menu trail at the link to the page\'s %s by its own path, on its aliased page', async (type, href) => {
     const linkset = JSON.parse(JSON.stringify(linksetEn).replace('"/en/user/login"', JSON.stringify(href))) as typeof linksetEn
     site({}, { 'GET /en/system/menu/main/linkset': () => json(linkset) })
-    useDruxtRouterStore().route = { entity: { type, bundle: 'tags', id: '5', uuid: 'c0c0c0c0-0000-4000-8000-000000000005' } } as never
+    const router = useDruxtRouterStore()
+    router.addRoute({ path: '/en/tags/vegan', route: { entity: { type, bundle: 'tags', id: '5', uuid: 'c0c0c0c0-0000-4000-8000-000000000005' } } as never })
+    router.setRoute('/en/tags/vegan')
     const wrapper = await mountSuspended(breadcrumb(), { props: { menu: 'main' }, route: '/en/tags/vegan' })
     await settle(() => expect(wrapper.find('nav').exists()).toBe(true))
     await settle()
     expect(rendered(wrapper)).toEqual([['Home', '/en', undefined], ['Explore', '/en/node', undefined], ['Sign in', undefined, 'page']])
+    expect(lookups()).toEqual([])
+  })
+
+  // The menu's link to a node by its own path, and a page of that node at its alias.
+  describe('with a menu link to node 9 by its own path', () => {
+    const linkset = () => json(JSON.parse(JSON.stringify(linksetEn).replace('"/en/user/login"', '"/en/node/9"')))
+    const menuRoute = { 'GET /en/system/menu/main/linkset': linkset }
+    const trail = [['Home', '/en', undefined], ['Explore', '/en/node', undefined], ['Sign in', undefined, 'page']]
+
+    // Only the router's middleware sets the active route. A page of the site's own without it leaves the one before.
+    it('ends the trail with the page itself after a page of that node, where the router\'s middleware does not run', async () => {
+      const other = page('/en/contact-us', 'Contact us', { entity: { type: 'node', bundle: 'page', id: '7', uuid: 'c0c0c0c0-0000-4000-8000-000000000007' } })
+      site({ '/en/tags/vegan': page('/en/tags/vegan', 'Vegan'), '/en/contact-us': other }, menuRoute)
+      await useDruxtRouterStore().get('/en/tags/vegan')
+      const wrapper = await mountSuspended(breadcrumb(), { props: { menu: 'main' }, route: '/en/tags/vegan' })
+      await settle(() => expect(rendered(wrapper)).toEqual(trail))
+      await useRouter().push('/en/contact-us')
+      await settle(() => expect(rendered(wrapper).at(-1)).toEqual(['Contact us', undefined, 'page']))
+      expect(useDruxtRouterStore().route.entity?.id).toBe('9')
+    })
+
+    // The routes are empty as the trail is read, so the page's entity is known after its lookup alone.
+    it('ends the trail at that link again after a cache clear', async () => {
+      site({ '/en/tags/vegan': page('/en/tags/vegan', 'Vegan') }, menuRoute)
+      await useDruxtRouterStore().get('/en/tags/vegan')
+      const wrapper = await mountSuspended(breadcrumb(), { props: { menu: 'main' }, route: '/en/tags/vegan' })
+      await settle(() => expect(rendered(wrapper)).toEqual(trail))
+      const menus = () => requested(calls).filter((call) => call.includes('/linkset'))
+      expect([lookups().length, menus().length]).toEqual([1, 1])
+      useDruxtRouterStore().flushRoutes()
+      useDruxtMenuStore().flush()
+      await settle(() => expect(menus()).toHaveLength(2))
+      await settle()
+      expect(rendered(wrapper)).toEqual(trail)
+      expect(lookups()).toHaveLength(2)
+    })
   })
 
   it('leaves the router\'s own active classes off every crumb link, from the menu and from the router', async () => {
@@ -795,6 +850,32 @@ describe('DruxtBreadcrumb', () => {
       await settle(() => expect(texts()).toEqual(['Home', 'Level 1']))
     }
     expect((api!.model.value as DruxtCrumb[]).map((crumb) => crumb.text)).toEqual(texts())
+  })
+
+  // A write and a change in one tick: the change comes last, so its trail replaces what was written.
+  it('replaces the crumbs a wrapper writes in the tick its path changes', async () => {
+    site({ '/level-1': page('/level-1', 'Level 1'), '/other': page('/other', 'Other') })
+    let api: ReturnType<typeof useDruxtBreadcrumb> | undefined
+    const Wrapper = defineComponent({
+      props: druxtBreadcrumbProps,
+      setup: (props, { slots }) => {
+        api = useDruxtBreadcrumb(props)
+        return () => h('nav', slots.default?.())
+      },
+    })
+    const wrapper = await mountSuspended(breadcrumb({ DruxtBreadcrumbDefault: Wrapper }), { props: { path: '/level-1' }, route: '/' })
+    const texts = () => rendered(wrapper).map(([text]) => text)
+    await settle(() => expect(texts()).toEqual(['Home', 'Level 1']))
+    api!.model.value = [{ text: 'Written', current: true }]
+    await wrapper.setProps({ path: '/other' })
+    await settle()
+    expect(texts()).toEqual(['Home', 'Other'])
+    expect((api!.model.value as DruxtCrumb[]).map((crumb) => crumb.text)).toEqual(['Home', 'Other'])
+
+    // A write after the change stays.
+    api!.model.value = [{ text: 'Written after', current: true }]
+    await settle()
+    expect(texts()).toEqual(['Written after'])
   })
 
   it('outputs no breadcrumb classes under druxt.classes breadcrumb false', async () => {
