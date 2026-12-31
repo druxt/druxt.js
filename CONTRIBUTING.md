@@ -158,7 +158,13 @@ A **husky** git hook is used to ensure the standard is enforced, and will explai
 
 ### API docs
 
-The API reference is generated from the package source code: **TypeDoc** renders the exported API from the **TSDoc** comments and **vue-component-meta** documents the components. The generator arrives with the port of the docs package, and so does the command that runs it. Until then, this line doesn't have anything to run. The documentation website that renders the output is at [druxt/druxtjs.org](https://github.com/druxt/druxtjs.org); this repo provides the generators, not the site.
+The API reference is generated from the package source code by the scripts in
+`scripts/docs`: **TypeDoc** renders the exported API from the **TSDoc**
+comments and **vue-component-meta** documents the components. Run
+`yarn build:docs` to write it into `docs/nuxt/content`. The documentation
+website that renders the output is at
+[druxt/druxtjs.org](https://github.com/druxt/druxtjs.org); this repo provides
+the generators, not the site.
 
 ### Linting
 
@@ -203,8 +209,20 @@ In the comment, a lower number is an improvement. The counts are the same on eve
 Each module also has a standalone test. It builds a real Nuxt 4 app with that module alone and renders Drupal content through it. A module that only works when another installs it fails that test. The standalone tests need a Drupal backend, such as `examples/drupal`:
 
 ```sh
+DRUXT_BASE_URL=$(cd examples/drupal && .devtools/info site-url) yarn test:standalone
+```
+
+`examples/drupal/.devtools/serve` provisions the backend from a clean checkout and serves it on `WEBSERVER_HOST` and `WEBSERVER_PORT`, 127.0.0.1:8888 by default. Both CIs run it before the standalone tests, and so can you:
+
+```sh
 examples/drupal/.devtools/serve
 DRUXT_BASE_URL=http://127.0.0.1:8888 yarn test:standalone
 ```
+
+Where the standalone tests run:
+
+- GitHub runs them on every pull request, in `.github/workflows/standalone.yml`. Start that workflow by hand from the Actions tab to run it on a branch.
+- GitLab runs them in the `test:standalone` job of each pipeline.
+- GitLab's manual `test:standalone:versions` job runs them against other versions of Drupal core, Simple OAuth and Decoupled Router. Start a cell from the pipeline's page. Each cell sets one of `DRUPAL_CORE_VERSION`, `SIMPLE_OAUTH_VERSION` and `DECOUPLED_ROUTER_VERSION`, Composer constraints that `.devtools/serve` requires before the install. A cell that fails does not fail the pipeline.
 
 - For more details, refer to the [Vitest documentation](https://vitest.dev/guide/) and [Nuxt's testing guide](https://nuxt.com/docs/getting-started/testing).

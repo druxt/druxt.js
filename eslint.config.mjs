@@ -10,8 +10,6 @@ export default createConfigForNuxt({
 }).append(
   {
     ignores: [
-      // 1.x packages not yet ported: each leaves this list in its port's merge request.
-      'packages/docgen/**',
       // 1.x examples and tooling, run on the 1.x line. The druxt-entity example is 2.x code, and is linted.
       'examples/*',
       '!examples/druxt-entity',

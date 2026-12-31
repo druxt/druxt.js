@@ -9,13 +9,12 @@
 #
 # It mirrors the GitLab jobs of the same names in .gitlab-ci.yml that apply on
 # GitHub: lint:js, lint:skills, lint:markdown, lint:cspell, lint:knip,
-# lint:dependency-audit, lint:commits, test:unit, test:nuxt-floor,
-# test:typecheck and test:release. Secret detection and the preview jobs stay
-# on GitLab. Only the release script tests of test:release run here; its
-# rehearsal half (snapshot version, build, release:check) returns with the
-# packages. test:standalone waits for a backend this workflow can start, the
-# mock-backed standalone suite. Later changes on this line add the jobs for
-# tools this tree does not have yet.
+# lint:changesets, lint:dependency-audit, lint:docs-parity, lint:commits,
+# test:unit, test:nuxt-floor, test:docs, test:typecheck and test:release.
+# Secret detection and the preview jobs stay on GitLab. Only the release
+# script tests of test:release run here; its rehearsal half (snapshot version,
+# build, release:check) runs on GitLab. test:standalone runs in standalone.yml,
+# against the example backend that workflow provisions.
 #
 # lint-commits runs the GitLab job's commands: the identity check, and
 # commitlint from a worktree of the base tip, with the base's package.json,
@@ -182,6 +181,25 @@ jobs:
       - name: Changesets
         run: yarn lint:changesets --preview
 
+  # The 2.x API documentation against 1.x's, from the pinned llms-full.txt.
+  # It fails on a 1.x entry lost or less documented without a decision in
+  # scripts/docs-parity/decisions.json.
+  lint-docs-parity:
+    name: Lint (docs parity)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: yarn.lock
+      - run: yarn install --immutable
+      - run: yarn docs:parity --strict
+
   lint-commits:
     name: Lint (commit messages)
     runs-on: ubuntu-latest
@@ -299,6 +317,27 @@ jobs:
       - run: node scripts/nuxt-floor.mjs --check
       - run: yarn build
       - run: yarn vitest run --project unit --project nuxt
+
+  # Generates the API reference and checks it: every package page, the module
+  # pages and no dead link.
+  docs:
+    name: Test (docs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: yarn.lock
+      - run: yarn install --immutable
+      - run: yarn build
+      - run: yarn prepare:types
+      - run: yarn build:docs
+      - run: yarn test:docs
 
   typecheck:
     name: Test (typecheck)

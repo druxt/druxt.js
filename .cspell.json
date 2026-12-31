@@ -8,7 +8,6 @@
   ],
   "dictionaries": ["bash", "misc", "node", "project-words", "softwareTerms"],
   "ignorePaths": [
-    "packages/docgen/",
     "**/CHANGELOG.md",
     "**/__fixtures__/**",
     "**/node_modules/",
