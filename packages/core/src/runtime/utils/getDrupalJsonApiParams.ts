@@ -90,9 +90,10 @@ const nestFlatKeys = (query: Record<string, unknown>): Record<string, unknown> =
  * The query can be a query string, a query object or another params object. An `include` or `sort` given as a list
  * reads as its comma list.
  *
- * It reads what the client reads. A query string may start with a `?`. A query object may have flat keys, such as
- * `fields[node--page]`, which are nested as a query string's are. An object that has `getQueryString()` and no
- * `getQueryObject()` is read through its string: the library would take it for a query object, and read it as empty.
+ * It reads what the client reads. A query string may start with a `?`. A query object or a params object may have flat
+ * keys, such as `fields[node--page]`, which are nested as a query string's are. An object that has `getQueryString()`
+ * and no `getQueryObject()` is read through its string: the library would take it for a query object, and read it as
+ * empty.
  *
  * @param query - The query, or nothing for an empty one.
  *
@@ -101,11 +102,11 @@ const nestFlatKeys = (query: Record<string, unknown>): Record<string, unknown> =
  */
 export const getDrupalJsonApiParams = (query?: DruxtClientQuery | Record<string, unknown>): DrupalJsonApiParams => {
   const source = query as { getQueryString?: unknown, getQueryObject?: unknown } | undefined
-  const given = source && typeof source === 'object' && typeof source.getQueryString === 'function' && typeof source.getQueryObject !== 'function'
-    ? String((source.getQueryString as () => string)())
-    : query
-  const read = typeof given === 'string'
-    ? given.replace(/^\?/, '')
-    : isPlain(given) && typeof (given as { getQueryObject?: unknown }).getQueryObject !== 'function' ? nestFlatKeys(given) : given
+  let given: unknown = query
+  if (source && typeof source === 'object') {
+    if (typeof source.getQueryObject === 'function') given = (source.getQueryObject as () => unknown)()
+    else if (typeof source.getQueryString === 'function') given = String((source.getQueryString as () => string)())
+  }
+  const read = typeof given === 'string' ? given.replace(/^\?/, '') : isPlain(given) ? nestFlatKeys(given) : given
   return new ListParams().initialize(read as Parameters<DrupalJsonApiParams['initialize']>[0])
 }

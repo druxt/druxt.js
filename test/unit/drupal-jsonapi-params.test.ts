@@ -124,6 +124,39 @@ describe('getDrupalJsonApiParams()', () => {
     expect(methods).toMatchObject({ fields: { 'node--page': 'title' }, constructor: { a: '1' }, filter: { toString: { value: '2' } } })
   })
 
+  // The library keeps a flat key an instance was given as it is too, whether the constructor or `addCustomParam()` took it.
+  it('nests the flat keys an instance holds, as it nests a query object\'s', () => {
+    const flat = { 'fields[node--page]': 'title' }
+    const nested = new DrupalJsonApiParams().addFields('node--page', ['title'])
+    for (const query of [new DrupalJsonApiParams(flat), new DrupalJsonApiParams().addCustomParam(flat)]) {
+      const result = getDrupalJsonApiParams(query)
+      expect(result.getQueryObject()).toEqual(nested.getQueryObject())
+      expect(result.getQueryString()).toBe(nested.getQueryString())
+    }
+    const indexed = new DrupalJsonApiParams().addCustomParam({ 'include[0]': 'uid.roles', 'include[1]': 'field_tags', 'page[limit]': 3 })
+    expect(getDrupalJsonApiParams(indexed).getQueryObject()).toMatchObject({ include: 'uid.roles,field_tags', page: { limit: 3 } })
+  })
+
+  it('joins an instance\'s flat fieldset to those of addFields(), beside an include of dotted paths', () => {
+    const query = new DrupalJsonApiParams()
+      .addFields('user--user', ['name'])
+      .addInclude(['uid', 'uid.roles'])
+      .addSort('created', 'DESC')
+      .addCustomParam({ 'fields[node--page]': 'title,uid' })
+    const before = query.getQueryString()
+    const result = getDrupalJsonApiParams(query).getQueryObject()
+    expect(result).toMatchObject({ fields: { 'user--user': 'name', 'node--page': 'title,uid' }, include: 'uid,uid.roles', sort: '-created' })
+    expect(Object.keys(result).filter((key) => key.includes('['))).toEqual([])
+    // The instance is its caller's, and keeps its flat key.
+    expect(query.getQueryString()).toBe(before)
+  })
+
+  it('reads an instance with no flat key as it is', () => {
+    for (const query of [params(), new DrupalJsonApiParams({ fields: { 'node--page': 'title' } }), new DrupalJsonApiParams('fields[node--page]=title&include=uid.roles')]) {
+      expect(getDrupalJsonApiParams(query).getQueryObject()).toEqual(query.getQueryObject())
+    }
+  })
+
   it('leaves the query it was given as it was', () => {
     const query = { include: ['uid'], sort: ['-created'] }
     getDrupalJsonApiParams(query)
