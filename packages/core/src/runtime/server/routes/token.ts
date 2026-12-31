@@ -8,7 +8,7 @@ import { useRuntimeConfig } from '#imports'
 import { watchRefresh } from '../../utils/refresh'
 import { opensDrupalSession } from '../../utils/session'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
-import { besideRefreshes, closeDrupalSession, endDrupalSession, endLastDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
+import { DRUPAL_LOGOUT_COOKIE, besideRefreshes, closeDrupalSession, endDrupalSession, endLastDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
 import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, clearSessionCookies, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
 
@@ -77,7 +77,8 @@ const redeeming = new Map<string, { settled?: number, answer: Promise<Redeemed> 
  * nothing, such as a 503, and so does a request that never reached Drupal. Neither is kept, and the next request asks
  * again.
  *
- * @param key - A digest that names the Drupal, the Consumer and the refresh token.
+ * @param key - A digest that names the Drupal, the Consumer and the refresh token. For tokens the browser holds, it names
+ *   the browser's Drupal session too.
  * @param redeem - Asks Drupal.
  */
 const redeemOnce = (key: string, redeem: () => Promise<Redeemed>): Promise<Redeemed> => {
@@ -155,9 +156,10 @@ const endSession = async (event: H3Event): Promise<void> => {
  * - The browser gets Drupal's session cookie, and the logout token is kept in an httpOnly cookie for the sign-out.
  * - The route sets cookies then, so it takes requests from the site's own pages only, whoever holds the tokens.
  * - A session that ends on a refresh Drupal refused takes the Drupal session with it, whoever holds the tokens. A
- *   Drupal session that a sign-in replaced meanwhile stays, and so does one whose tokens another tab refreshed. When
- *   the browser holds the tokens, a refused refresh waits for the other tabs' refreshes, so the order of Drupal's
- *   answers makes no difference.
+ *   Drupal session that a sign-in replaced meanwhile stays, and so does one whose tokens another tab refreshed.
+ * - When the browser holds the tokens, tabs that refresh one sign-in with the same refresh token each get Drupal's one
+ *   answer, so all of them stay signed in. The kept logout token tells the browser from any other. A refused refresh
+ *   still waits for the browser's other refreshes, as a tab can send an older refresh token.
  */
 export default defineEventHandler(async (event) => {
   const session = holdsSession(event)
@@ -263,17 +265,22 @@ export default defineEventHandler(async (event) => {
     const data = await answer.json().catch(() => ({})) as unknown
     return { status: answer.status, ok: answer.ok, data: (data && typeof data === 'object' ? data : {}) as Record<string, unknown>, at }
   }
-  // A session's refresh token is redeemed once. Refreshes that overlap, as two tabs send, share Drupal's one answer.
+  // The session's refresh is followed, as a sign-in or a sign-out can end the session while Drupal is asked.
   const refreshed = session && body.grant_type === 'refresh_token' ? watchRefresh(String(given.refresh_token)) : undefined
   const watched = besideDrupal || besideCode ? watchDrupalSession(event) : undefined
   let ended: boolean | undefined
+  // A refresh token is redeemed once. Refreshes that overlap, as two tabs send, share Drupal's one answer. Asked apart, one
+  // would be refused, and that tab would clear the tokens the browser holds, the other's new ones among them. Tokens the
+  // browser holds are shared only with a request that has the httpOnly logout token of the same browser.
+  const logoutToken = besideDrupal ? sessionCookie(event, DRUPAL_LOGOUT_COOKIE) : undefined
+  const answered = refreshed || logoutToken
+    ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token, logoutToken])), redeem)
+    : redeem()
   // A refresh that succeeds passes the Drupal session on as Drupal answers, before a refused one looks at it.
-  const asked = refreshed
-    ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token])), redeem)
-    : redeem().then((answer) => {
-        if (besideDrupal && answer.ok && typeof answer.data.access_token === 'string') passDrupalSession(event)
-        return answer
-      })
+  const asked = answered.then((answer) => {
+    if (besideDrupal && answer.ok && typeof answer.data.access_token === 'string') passDrupalSession(event)
+    return answer
+  })
   const others = besideDrupal ? besideRefreshes(event, asked) : undefined
   const response = await asked.then(async (answer) => {
     // Another tab's refresh can still keep the sign-in, so a refused one waits for it. One of several refused together
@@ -300,6 +307,8 @@ export default defineEventHandler(async (event) => {
   }
   setResponseStatus(event, response.status)
   const { data } = response
+  // A kept answer has the seconds that are left.
+  const left = data.expires_in == null ? undefined : Math.max(0, Number(data.expires_in) - Math.floor((Date.now() - response.at) / 1000))
   if (!response.ok || typeof data.access_token !== 'string') await abandon()
   if (response.ok && session && typeof data.access_token === 'string') {
     // The expiry counts from Drupal's answer. A kept answer, given again, is that much nearer its expiry.
@@ -317,8 +326,7 @@ export default defineEventHandler(async (event) => {
     if (opened) keepDrupalSession(event, opened)
     else if (signsIn) replaceDrupalSession(event)
     else if (typeof data.refresh_token === 'string') renewDrupalSession(event, data.refresh_token)
-    // The browser learns when the session expires. It never gets a token. A kept answer has the seconds that are left.
-    const left = data.expires_in == null ? undefined : Math.max(0, Number(data.expires_in) - Math.floor((Date.now() - response.at) / 1000))
+    // The browser learns when the session expires. It never gets a token.
     return Object.fromEntries(Object.entries({ token_type: data.token_type, expires_in: left }).filter(([, value]) => value !== undefined))
   }
   // A 200 with no token, such as an HTML page, signed nobody in.
@@ -328,7 +336,8 @@ export default defineEventHandler(async (event) => {
   }
   if (response.ok) {
     if (opened && typeof data.access_token === 'string') keepDrupalSession(event, opened)
-    return Object.fromEntries(TOKEN_FIELDS.filter((name) => data[name] !== undefined).map((name) => [name, data[name]]))
+    const fields: Record<string, unknown> = logoutToken ? { ...data, expires_in: left } : data
+    return Object.fromEntries(TOKEN_FIELDS.filter((name) => fields[name] !== undefined).map((name) => [name, fields[name]]))
   }
   // A refresh token that Drupal refused is spent, so the session ends. The client forgets tokens the browser holds.
   if (response.status === 400 || response.status === 401) {

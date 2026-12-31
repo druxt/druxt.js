@@ -527,6 +527,28 @@ describe('refresh and retry', () => {
     expect([client.auth.accessToken, client.auth.refreshToken]).toEqual(['access-tab', 'refresh-tab'])
   })
 
+  // A route that redeems a refresh token once gives two tabs the same answer, and the other tab can store it first.
+  it.each([
+    ['resolves a refresh whose own answer another tab stored first', 'access-2', 'access-2'],
+    ['rejects a refresh when another tab stored other tokens', 'access-tab', undefined],
+  ])('%s', async (_name, stored, sentAs) => {
+    let answer = () => {}
+    const { fetch, calls } = drupal({
+      'POST /oauth/token': () => new Promise<Response>((resolve) => { answer = () => resolve(json({ access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 300 })) }),
+      'POST /jsonapi/node/article': () => json(article, 201),
+    })
+    const client = signedIn(fetch)
+    expire(client)
+    const write = client.request('/jsonapi/node/article', { method: 'POST', body: article }).catch((error: unknown) => error)
+    await vi.waitFor(() => expect(requested(calls)).toEqual(['POST /oauth/token']))
+    client.auth.storage.set(AUTH_STORAGE_KEYS.accessToken, stored)
+    client.auth.storage.set(AUTH_STORAGE_KEYS.refreshToken, stored.replace('access', 'refresh'))
+    answer()
+    expect(isSuperseded(await write)).toBe(!sentAs)
+    expect(calls.slice(1).map((call) => call.headers.Authorization)).toEqual(sentAs ? [`Bearer ${sentAs}`] : [])
+    expect([client.auth.accessToken, client.auth.refreshToken]).toEqual([stored, stored.replace('access', 'refresh')])
+  })
+
   it('drops a token Drupal refuses when there is no refresh token to try, and repeats the read anonymously', async () => {
     const { fetch, calls } = simpleOauth((authorization) => !authorization)
     const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt' } }) as DruxtClient & { auth: DruxtAuth }

@@ -534,7 +534,12 @@ export class DruxtAuth {
       // session lasted: its route answers with an error when a sign-in or a sign-out ended it. A marker that is gone
       // is a sign-out in another tab. A refresh never changes the Consumer, so another Consumer is another tab's
       // sign-in.
-      const renewed = () => (this.session ? this.loggedIn && this.generation === started && consumer() === issuer : current())
+      //
+      // Two tabs that refresh one session can get the same answer, from a route that redeems the refresh token once.
+      // The other tab may have stored it already, so storage that holds the answer's own token is this session's too.
+      const renewed = (data: TokenResponse) => (this.session
+        ? this.loggedIn && this.generation === started && consumer() === issuer
+        : current() || (this.generation === started && this.accessToken === data.access_token))
 
       // Undefined in session mode, where the site's server adds the refresh token it holds.
       const refreshToken = this.refreshToken
@@ -555,7 +560,7 @@ export class DruxtAuth {
           // The answer belongs to the session the refresh was for. A sign-in or a sign-out made while it ran is
           // newer, and is kept. A request waiting on this refresh must not be sent as the newer session, so the
           // refresh rejects.
-          if (!renewed()) throw supersededError()
+          if (!renewed(data)) throw supersededError()
           this.setTokens(data, issuer, true)
           this.refreshedAt = Date.now()
           // A request sent before it then knows the session it was sent with. Only the last few are kept.

@@ -1,6 +1,8 @@
 import { createApp, createRouter, toWebHandler } from 'h3'
 import type { EventHandler } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AUTH_STORAGE_KEYS, DruxtClient } from '../../packages/client/src'
+import type { DruxtFetch } from '../../packages/client/src'
 import { SESSION_COOKIE, drupal, json, requested, userSessions } from './fake-drupal'
 import type { Call } from './fake-drupal'
 
@@ -763,6 +765,7 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
 
   describe('with the tokens in the browser', () => {
     const refresh = { grant_type: 'refresh_token', refresh_token: 'refresh-one' }
+    const older = { grant_type: 'refresh_token', refresh_token: 'refresh-zero' }
     beforeEach(() => { state.config = config({ session: false }) })
 
     /** A Drupal that holds each refresh until it is told the answer to give. */
@@ -824,13 +827,13 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
       expect([...open.keys()]).toEqual(['session-2'])
     })
 
-    // Drupal takes a refresh token once, so of two tabs that refresh together one is refused.
+    // A tab that has not seen the newest tokens sends an older refresh token, and Drupal refuses it.
     it('keeps the Drupal session when another tab\'s refresh of the same sign-in succeeded', async () => {
       const { answers, open } = holding()
       const { jar, post, signIn } = await browser()
       await signIn()
       const first = post('/api/_druxt/auth/token', refresh)
-      const second = post('/api/_druxt/auth/token', refresh)
+      const second = post('/api/_druxt/auth/token', older)
       await vi.waitFor(() => expect(answers).toHaveLength(2))
       answers[0]!(json({ token_type: 'Bearer', access_token: 'access-two', refresh_token: 'refresh-two', expires_in: 300 }))
       expect((await first).status).toBe(200)
@@ -841,12 +844,12 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
     })
 
     describe('answered with a refusal before another tab\'s refresh', () => {
-      /** Two tabs refresh one sign-in, and Drupal refuses the first. */
+      /** Two tabs refresh one sign-in, the first with an older refresh token, and Drupal refuses that one. */
       const refused = async () => {
         const drupal = holding()
         const visitor = await browser()
         await visitor.signIn()
-        const [first, second] = [visitor.post('/api/_druxt/auth/token', refresh), visitor.post('/api/_druxt/auth/token', refresh)]
+        const [first, second] = [visitor.post('/api/_druxt/auth/token', older), visitor.post('/api/_druxt/auth/token', refresh)]
         await vi.waitFor(() => expect(drupal.answers).toHaveLength(2))
         drupal.answers[0]!(refusal())
         // The refusal has time to do what it does.
@@ -883,7 +886,7 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
         ['ends it once when a later one is refused too', refusal, false],
       ])('%s, though it began after the refusal', async (_name, last, kept) => {
         const { answers, calls, first, jar, open, post, second } = await refused()
-        const third = post('/api/_druxt/auth/token', refresh)
+        const third = post('/api/_druxt/auth/token', { ...refresh, refresh_token: 'refresh-newer' })
         await vi.waitFor(() => expect(answers).toHaveLength(3))
         answers[1]!(refusal())
         await new Promise((resolve) => setTimeout(resolve, 20))
@@ -904,6 +907,117 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
         expect([...jar]).toEqual(cookies)
         expect(jar.get(LOGOUT_TOKEN)).toBe('logout-2')
         expect(open.has(jar.get(SESSION_COOKIE)!)).toBe(true)
+      })
+    })
+
+    // Drupal takes a refresh token once: it refuses the second at once, and holds the first's answer until it is told.
+    describe('sent by two tabs at once, with Drupal\'s refusal first', () => {
+      const redeemingOnce = (next: () => Response) => {
+        let answer: (() => void) | undefined
+        const fake = backend({
+          'POST /oauth/token': (call) => {
+            if ((call.body as URLSearchParams).get('grant_type') !== 'refresh_token') {
+              return json({ token_type: 'Bearer', access_token: 'access-one', refresh_token: 'refresh-one', expires_in: 300 })
+            }
+            if (answer) return refusal()
+            return new Promise<Response>((resolve) => { answer = () => resolve(next()) })
+          },
+        })
+        return { ...fake, asked: () => !!answer, answer: () => answer!() }
+      }
+      const renewed = () => json({ token_type: 'Bearer', access_token: 'access-two', refresh_token: 'refresh-two', expires_in: 300 })
+
+      /**
+       * Two tabs of one browser, each with a client that holds its tokens in cookies.
+       *
+       * A tab writes the browser's cookies at once. It sees what the other one wrote only once `deliver()` tells it.
+       */
+      const tabs = async () => {
+        const visitor = await browser()
+        const { access_token: access, refresh_token: token } = await (await visitor.signIn()).json() as Record<string, string>
+        const cookies = new Map<string, string | number | undefined>([[AUTH_STORAGE_KEYS.accessToken, access], [AUTH_STORAGE_KEYS.refreshToken, token]])
+        const open = () => {
+          let seen = new Map(cookies)
+          const client = new DruxtClient(SITE, {
+            fetch: (async (url: string, init: { body: URLSearchParams }) => visitor.post(new URL(url).pathname, Object.fromEntries(init.body))) as unknown as DruxtFetch,
+            auth: {
+              clientId: 'site',
+              tokenUrl: '/api/_druxt/auth/token',
+              storage: {
+                get: (key) => seen.get(key),
+                set: (key, value) => { for (const map of [seen, cookies]) map.set(key, value) },
+                remove: (key) => { for (const map of [seen, cookies]) map.delete(key) },
+              },
+            },
+          })
+          return { auth: client.auth!, deliver: () => { seen = new Map(cookies) } }
+        }
+        return { ...visitor, cookies, first: open(), second: open() }
+      }
+
+      it.each([
+        ['neither tab has seen the other\'s tokens', false],
+        ['the second tab has seen the first\'s tokens', true],
+      ])('keeps both tabs signed in with the new tokens, when %s', async (_name, delivered) => {
+        const { answer, asked, open } = redeemingOnce(renewed)
+        const { cookies, first, jar, second } = await tabs()
+        // The first tab stores its tokens before the second one reads its own answer.
+        const refreshes = [first.auth.refresh().then(() => { if (delivered) second.deliver() }), second.auth.refresh()]
+        await vi.waitFor(() => expect(asked()).toBe(true))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        answer()
+        const outcomes = await Promise.allSettled(refreshes)
+        first.deliver()
+        second.deliver()
+        expect([first.auth.accessToken, second.auth.accessToken]).toEqual(['access-two', 'access-two'])
+        expect(cookies.get(AUTH_STORAGE_KEYS.refreshToken)).toBe('refresh-two')
+        expect([open.size, jar.has(LOGOUT_TOKEN), jar.has(SESSION_COOKIE)]).toEqual([1, true, true])
+        expect(outcomes.map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled'])
+      })
+
+      it('signs both tabs out, and ends the Drupal session once, when Drupal refuses both', async () => {
+        const { answer, asked, calls, open } = redeemingOnce(refusal)
+        const { cookies, first, jar, second } = await tabs()
+        const refreshes = [first.auth.refresh(), second.auth.refresh()]
+        await vi.waitFor(() => expect(asked()).toBe(true))
+        answer()
+        expect((await Promise.allSettled(refreshes)).map(({ status }) => status)).toEqual(['rejected', 'rejected'])
+        expect([...cookies.keys(), ...jar.keys()]).toEqual([])
+        expect([open.size, requested(calls).filter((call) => call.startsWith('POST /user/logout')).length]).toEqual([0, 1])
+      })
+
+      it('gives a tab that asks a moment later the same tokens, with the seconds they have left', async () => {
+        const { answer, asked, calls } = redeemingOnce(renewed)
+        const { post, signIn } = await browser()
+        await signIn()
+        const early = post('/api/_druxt/auth/token', refresh)
+        await vi.waitFor(() => expect(asked()).toBe(true))
+        answer()
+        expect(await (await early).json()).toMatchObject({ access_token: 'access-two', expires_in: 300 })
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5_000)
+        try {
+          const late = await post('/api/_druxt/auth/token', refresh)
+          expect(late.status).toBe(200)
+          expect(await late.json()).toMatchObject({ access_token: 'access-two', refresh_token: 'refresh-two', expires_in: 295 })
+        } finally {
+          clock.mockRestore()
+        }
+        expect(requested(calls).filter((call) => call === 'POST /oauth/token')).toHaveLength(2)
+      })
+
+      it.each([
+        ['another browser', true],
+        ['a browser with no Drupal session of the site\'s', false],
+      ])('gives %s none of the new tokens for the token just spent', async (_name, signsIn) => {
+        const { answer, asked } = redeemingOnce(renewed)
+        const [visitor, other] = [await browser(), await browser()]
+        await visitor.signIn()
+        if (signsIn) await other.signIn()
+        const mine = visitor.post('/api/_druxt/auth/token', refresh)
+        await vi.waitFor(() => expect(asked()).toBe(true))
+        answer()
+        expect((await mine).status).toBe(200)
+        expect((await other.post('/api/_druxt/auth/token', refresh)).status).toBe(401)
       })
     })
 

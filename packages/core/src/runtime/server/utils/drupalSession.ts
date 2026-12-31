@@ -216,8 +216,8 @@ export const renewDrupalSession = (event: H3Event, refreshToken: string): void =
 /**
  * Has the browser's refreshes beside a Drupal session wait for each other, before a refused one ends that session.
  *
- * Drupal takes a refresh token once, so of two tabs that refresh together one is refused. Its refusal can come first,
- * while the other refresh goes on to keep the sign-in.
+ * Tabs that send the same refresh token share one answer. A tab that has not seen the browser's newest tokens sends an
+ * older one, and is refused. Its refusal can come first, while the other refresh goes on to keep the sign-in.
  *
  * @param event - The refresh's request.
  * @param asked - Settles once Drupal has answered this refresh, and its success has passed the session on.

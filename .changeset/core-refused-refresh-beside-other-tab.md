@@ -1,7 +1,12 @@
 ---
+'@druxt/client': patch
 '@druxt/core': patch
 ---
 
-fix(#980): tabs that refresh one sign-in together keep its Drupal session when one of them succeeds, whichever of Drupal's answers comes first.
+fix(#980): tabs that refresh one sign-in together stay signed in, and keep the Drupal session beside it.
 
-Drupal answers one of them and refuses the others. With `auth.exposeToken`, or without `proxy.api`, a refusal that came first ended the Drupal session of `auth.passwordSession` or `auth.credentials`. The visitor stayed signed in on the site, and Drupal's own pages showed them signed out.
+Drupal takes a refresh token once, and refuses the other tabs. With the tokens in the browser, a refusal that came first ended the Drupal session of `auth.passwordSession` or `auth.credentials`, and could sign every tab out of the site.
+
+The token route now asks Drupal once, and gives each tab with that refresh token the new tokens. An older refresh token is still refused, and the Drupal session stays when another tab's refresh succeeds.
+
+A refresh in `@druxt/client` now resolves when another tab stored the same new tokens first.
