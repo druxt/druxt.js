@@ -1292,6 +1292,9 @@ describe('a sign-in that opens a Drupal session, when Drupal fails to answer the
       ])
       expect(setCookieOf(response, LOGOUT_TOKEN)).toBe(`${LOGOUT_TOKEN}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax`)
       expect([...visitor.jar.keys()]).toEqual([])
+      // Drupal keeps the session, so the server says so, once and without its token. The sign-in with none says nothing.
+      expect(state.logged).toEqual([expect.stringContaining('A Drupal session was left open at a sign-in')])
+      expect(state.logged.join()).not.toContain('logout-1')
     })
 
     it.each(places)('leaves the cookies of a newer sign-in alone when the failure comes late, with %s', async (_name, auth, next) => {
@@ -1327,6 +1330,31 @@ describe('a sign-in that opens a Drupal session, when Drupal fails to answer the
       expect(asked).toHaveBeenCalledTimes(1)
       expect(visitor.jar.get(SESSION_COOKIE)).toBe('session-theirs')
     })
+  })
+
+  it.each<[string, Record<string, unknown>, (visitor: Awaited<ReturnType<typeof browser>>) => Promise<Response>]>([
+    ['a sign-in with no password', {}, ({ signIn }) => signIn('editor', '')],
+    ['a sign-in with no password, with auth.credentials', { passwordSession: false, credentials: true }, ({ post }) => post(SESSION_ROUTE, { username: 'editor' })],
+    ['a code\'s sign-in', {}, ({ post }) => post('/api/_druxt/auth/token', { grant_type: 'authorization_code', code: 'c', code_verifier: 'v', redirect_uri: `${SITE}/callback` })],
+    ['a sign-in over a session Drupal still has', {}, ({ signIn }) => signIn()],
+  ])('logs the session before when Drupal does not close it at %s', async (_name, auth, next) => {
+    state.config = config(auth)
+    backend({ 'POST /user/logout': () => json({}, 500) })
+    const visitor = await browser()
+    await (auth.credentials ? visitor.post(SESSION_ROUTE, editor) : visitor.signIn())
+    expect(state.logged).toEqual([])
+    await next(visitor)
+    expect(state.logged).toEqual([expect.stringContaining('A Drupal session was left open at a sign-in')])
+  })
+
+  it('names auth.drupalLogout when it is no path on Drupal and the login fails', async () => {
+    backend()
+    const visitor = await browser()
+    await visitor.signIn()
+    state.config = config({ drupalLogout: 'user/logout' })
+    failing(unreachable)
+    expect((await visitor.signIn()).status).toBe(500)
+    expect(state.logged).toEqual([expect.stringMatching(/left open at a sign-in: druxt\.auth\.drupalLogout is not a path/)])
   })
 
   it('asks Drupal to close the session before when the login alone failed', async () => {

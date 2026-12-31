@@ -1,9 +1,6 @@
 import { defineEventHandler, setResponseStatus } from 'h3'
-import { consola } from 'consola'
-import { DRUPAL_LOGOUT_COOKIE, endDrupalSession } from '../utils/drupalSession'
-import { clearSession, requireSameOrigin, sessionCookie } from '../utils/session'
-
-const logger = consola.withTag('druxt')
+import { endLastDrupalSession } from '../utils/drupalSession'
+import { clearSession, requireSameOrigin } from '../utils/session'
 
 /**
  * POST /api/_druxt/auth/logout: clears the session's cookies.
@@ -29,9 +26,5 @@ export default defineEventHandler((event) => {
   requireSameOrigin(event)
   clearSession(event)
   setResponseStatus(event, 204)
-  const opened = !!sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
-  const left = (reason: string) => logger.error(`A Drupal session was left open at a sign-out: ${reason}`)
-  return endDrupalSession(event).then((closed) => {
-    if (opened && !closed) left('Drupal could not be reached, or did not close it. Its cookies are cleared from the browser.')
-  }, (error: Error) => left(`${error.message} The next sign-in in that browser asks Drupal to close it.`)).then(() => null)
+  return endLastDrupalSession(event, 'sign-out').then(() => null)
 })

@@ -1,5 +1,5 @@
 import { createError, defineEventHandler, readBody, setResponseStatus } from 'h3'
-import { endDrupalSession, keepDrupalSession, openDrupalSession } from '../utils/drupalSession'
+import { endLastDrupalSession, keepDrupalSession, openDrupalSession } from '../utils/drupalSession'
 import { clearSession, holdsSession, requireSameOrigin, sessionConfig } from '../utils/session'
 
 /**
@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
   if (holdsSession(event)) clearSession(event)
   if (typeof body.username !== 'string' || !body.username || typeof body.password !== 'string' || !body.password) {
     // Refused here, and a sign-in all the same: the Drupal session the site opened before it ends.
-    await endDrupalSession(event).catch(() => false)
+    await endLastDrupalSession(event, 'sign-in')
     throw createError({ statusCode: 400, statusMessage: 'Invalid username or password' })
   }
 

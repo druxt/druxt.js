@@ -413,6 +413,33 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession,
 export const endDrupalSession = (event: H3Event): Promise<boolean> => closeDrupalSession(event, undefined, true)
 
 /**
+ * Logs that Drupal kept a session the site opened, at the request that should have ended it. Drupal's cookie and the
+ * logout token are cleared from the browser by then.
+ *
+ * @param when - What the visitor did.
+ */
+const logLeftOpen = (when: 'sign-in' | 'sign-out'): void => {
+  logger.error(`A Drupal session was left open at a ${when}: Drupal could not be reached, or did not close it. Its cookies are cleared from the browser.`)
+}
+
+/**
+ * Ends the browser's Drupal session as `endDrupalSession()` does, for a visitor who signs out, or in over it. It never
+ * fails the request, and logs when Drupal keeps the session.
+ *
+ * @param event - The request.
+ * @param when - What the visitor did.
+ */
+export const endLastDrupalSession = async (event: H3Event, when: 'sign-in' | 'sign-out'): Promise<void> => {
+  const opened = !!sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
+  try {
+    if (!await endDrupalSession(event) && opened) logLeftOpen(when)
+  } catch (error) {
+    // An option that names no path asks Drupal nothing, and keeps the cookies.
+    logger.error(`A Drupal session was left open at a ${when}: ${(error as Error).message} The next sign-in in that browser asks Drupal to close it.`)
+  }
+}
+
+/**
  * Asks Drupal for the session of a sign-in, and ends the one before when Drupal fails to answer.
  *
  * A request that never reaches Drupal, or an answer with a server error, says nothing of the session the site opened
@@ -439,7 +466,7 @@ const firstLogin = async (event: H3Event, credentials: { name: string, pass: str
     const own = watched()
     // With no logout token, the answer leaves nothing of the session the browser had, whatever Drupal said.
     if (own && !sessionCookie(event, DRUPAL_LOGOUT_COOKIE)) passDrupalSession(event)
-    if (failed && own) await endDrupalSession(event).catch(() => false)
+    if (failed && own) await endLastDrupalSession(event, 'sign-in')
     // The cookies the route cleared as it began were the replaced session's too.
     else if (failed) removeResponseHeader(event, 'set-cookie')
   }
@@ -455,7 +482,7 @@ const firstLogin = async (event: H3Event, credentials: { name: string, pass: str
  * sign the visitor in as whoever left it: on a shared browser, one person as another.
  *
  * When Drupal can't be reached for the login, or fails to answer it, a session the site opened before is ended too, as
- * `endDrupalSession()` ends one.
+ * `endLastDrupalSession()` ends one.
  *
  * The browser is given nothing yet. `keepDrupalSession()` gives it the session, once the sign-in it is for has
  * succeeded, and `closeDrupalSession()` ends it when that sign-in fails.
@@ -476,6 +503,8 @@ export const openDrupalSession = async (event: H3Event, credentials: { name: str
   if (await closeDrupalSession(event)) {
     answer = await drupalLogin(event, credentials)
     if (answer !== 'existing') return answer
+  } else if (sessionCookie(event, DRUPAL_LOGOUT_COOKIE)) {
+    logLeftOpen('sign-in')
   }
   if (!(await endForeignSession(event))) return inUse()
   answer = await drupalLogin(event, credentials)

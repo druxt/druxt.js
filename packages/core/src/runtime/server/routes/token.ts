@@ -8,7 +8,7 @@ import { useRuntimeConfig } from '#imports'
 import { watchRefresh } from '../../utils/refresh'
 import { opensDrupalSession } from '../../utils/session'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
-import { besideRefreshes, closeDrupalSession, endDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
+import { besideRefreshes, closeDrupalSession, endDrupalSession, endLastDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
 import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, clearSessionCookies, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
 
@@ -194,13 +194,13 @@ export default defineEventHandler(async (event) => {
   const signedIn = !!(sessionCookie(event, AUTH_STORAGE_KEYS.accessToken) || sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken))
   const closesLast = signsIn && !drupalSession && (body.grant_type === 'password' || signedIn)
   if (signsIn) clearSession(event)
-  if (closesLast) await endDrupalSession(event).catch(() => false)
+  if (closesLast) await endLastDrupalSession(event, 'sign-in')
 
   // A sign-in with no user name or no password is a sign-in too, and one Drupal is not asked about. It comes after
   // the line above, so it ends the session before it as any other refused sign-in does. That takes the Drupal session
   // the site opened with it, which the browser would go on sending.
   if (body.grant_type === 'password' && (!body.username || !body.password)) {
-    if (drupalSession) await endDrupalSession(event).catch(() => false)
+    if (drupalSession) await endLastDrupalSession(event, 'sign-in')
     throw createError({ statusCode: 400, statusMessage: 'Invalid username or password' })
   }
 
