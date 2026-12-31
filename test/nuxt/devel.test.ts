@@ -126,6 +126,27 @@ describe('the development tools', () => {
     expect(find()).toBeUndefined()
   })
 
+  it('shows the connection, and who is signed in as that changes, with no token', async () => {
+    const find = () => druxtDevtools().snapshot().sections.find((item) => item.id === 'connection')!
+    const [connection, visitor] = [0, 1].map((index) => () => (find().blocks[index] as { items: Record<string, unknown> }).items)
+    const auth = useNuxtApp().$druxt.auth!
+    const user = useState<unknown>('druxt-auth-user')
+    try {
+      expect(find().label).toBe('Connection')
+      expect(connection!()).toEqual({ 'baseUrl': 'https://drupal.test', 'siteUrl': 'not set', 'JSON:API endpoint': '/jsonapi', 'proxy.api': 'off', 'tokens kept in': 'the browser' })
+      expect(visitor!()).toMatchObject({ 'signed in': false })
+      auth.setTokens({ access_token: 'the-access-token', refresh_token: 'the-refresh-token' })
+      user.value = { sub: '7', name: 'Ada Editor' }
+      await settle(() => expect(visitor!()).toEqual({ 'signed in': true, 'name': 'Ada Editor', 'id': '7', 'mode': 'tokens in the browser' }))
+      expect(JSON.stringify(druxtDevtools().snapshot())).not.toMatch(/the-(access|refresh)-token/)
+      auth.clearTokens()
+      await settle(() => expect(visitor!()).toEqual({ 'signed in': false, 'mode': 'tokens in the browser' }))
+    } finally {
+      auth.clearTokens()
+      user.value = null
+    }
+  })
+
   // Read from source, so this is a second copy of the API whose channel is not set yet, as before core's plugin runs.
   it('never shows a section that was removed while the tools were not ready, even when its removal was not kept', async () => {
     const { useDruxtDevtools: early } = await import('../../packages/core/src/runtime/devel/api')

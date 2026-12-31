@@ -1,10 +1,13 @@
 import { toRaw, watch } from 'vue'
 import { createDruxtDevtools, defineDruxtDevtoolsElement, watchDruxtDevtoolsSummary } from '@druxt/devtools'
 import type { DruxtDevtoolsAction as ToolsAction, DruxtDevtoolsBlock as ToolsBlock, DruxtDevtoolsChannel, DruxtDevtoolsNote as ToolsNote, DruxtDevtoolsRequest } from '@druxt/devtools'
+import type { UserInfo } from '@druxt/client'
 import { defineNuxtPlugin, useRuntimeConfig, useState } from '#app'
 import { DRUXT_API_BASE, trimEndSlashes } from '@druxt/core/routes'
 import anchors, { site as siteAnchors } from '#build/druxt/anchors.mjs'
 import { nuxtDevtools, vueDevtools } from '#build/druxt/devtools.mjs'
+import { useDruxtDevtools } from '../devel/api'
+import { connectionBlocks } from '../devel/utils/connection'
 import { refreshDevtoolsSections, setDevtoolsOrigin } from '../devel/utils/sections'
 import { anchorsSettings, moduleInstances, settingsWithTiers } from '../devel/utils/devtools'
 import { installDruxtDevtools } from '../devel/utils/channel'
@@ -46,6 +49,7 @@ export interface DruxtDevtoolsHost {
  * - The Vue DevTools inspector and timeline.
  * - The requests.
  * - The resolved settings.
+ * - The connection, and who is signed in.
  * - A console summary.
  *
  * Nothing is added to the page.
@@ -156,6 +160,12 @@ export default defineNuxtPlugin({
     watch(drupal, () => {
       channel.emit({ type: 'settings', settings: [...settingsWithTiers({ ...settings }, { drupal: settingsOnly(toRaw(drupal.value)), site }), ...anchorsSettings(anchors, siteAnchors)] })
     }, { immediate: true, deep: true })
+
+    // The connection the browser uses, and who is signed in. It is shown again as a sign-in or a sign-out changes it.
+    const { siteUrl } = config.public.druxt as { siteUrl?: string }
+    const user = useState<UserInfo | null>('druxt-auth-user', () => null)
+    const connection = useDruxtDevtools().section({ id: 'connection', label: 'Connection' }, () => connectionBlocks(client, { siteUrl, user: user.value }))
+    watch(() => [client.auth?.loggedIn, user.value], () => connection.refresh())
 
     // Vue DevTools, when its API is installed. It is loaded on demand, without holding the app up. It reads what was
     // reported before it loaded from the snapshot.

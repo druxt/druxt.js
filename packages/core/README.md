@@ -1601,7 +1601,8 @@ npm install --save-dev @druxt/devtools
 
 With it installed:
 
-- Druxt adds a Druxt tab to Nuxt DevTools. Its sections are Missing wrappers, Quiet errors, Modules, Requests and Settings.
+- Druxt adds a Druxt tab to Nuxt DevTools. Its sections are Missing wrappers, Quiet errors, Modules, Requests and Settings, then Connection and any other section a module adds.
+- The Connection section lists `baseUrl`, `siteUrl`, the JSON:API endpoint, whether `proxy.api` is on, and whether the tokens are on the site's server or in the browser. It also shows whether the visitor is signed in, their name and user ID, and how the sign-in is kept: session cookies, or tokens in the browser. It never shows a token or a secret.
 - A module that rendered Druxt's default output is listed with the wrapper names it looked for. The tab offers to create one, on localhost only.
 - Vue DevTools gets a Druxt inspector of the page's modules, and a Druxt requests timeline layer.
 - The console prints a summary when the page settles.
