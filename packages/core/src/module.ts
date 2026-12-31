@@ -150,9 +150,18 @@ export interface DruxtOptions {
   /** The base URL of the Drupal JSON:API backend. Required. */
   baseUrl: string
   /**
-   * The site's own origin, for links a page emits about itself, such as the canonical.
+   * The site's own public origin.
    *
-   * Unset, the request's origin is used. An empty string counts as unset.
+   * It is used for:
+   *
+   * - The links a page emits about itself, such as the canonical.
+   * - Links in content: an absolute URL on its host is a page of the site.
+   * - The `Secure` flag of the sign-in's cookies.
+   * - The check that a sign-in request came from the site's own pages.
+   * - The address Drupal writes a password reset link for.
+   *
+   * Unset, the request's origin is used, and a password reset link has Drupal's own address. An empty string counts as
+   * unset.
    *
    * Set it in production, in nuxt.config or as NUXT_PUBLIC_DRUXT_SITE_URL. The request's origin, with forwarded
    * headers, is the fallback for development and for a proxy the site trusts.
