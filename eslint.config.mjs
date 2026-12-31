@@ -12,7 +12,6 @@ export default createConfigForNuxt({
     ignores: [
       // 1.x packages not yet ported: each leaves this list in its port's merge request.
       'packages/docgen/**',
-      'packages/site/**',
       'test/mixins.test.js',
       // Compat's copy of the 1.x sources, kept as 1.x laid them out.
       'packages/compat/src/legacy/**',

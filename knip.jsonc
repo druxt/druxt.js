@@ -3,7 +3,6 @@
   "ignore": [
     // 1.x packages not yet ported: each leaves this list in its port's merge request.
     "packages/docgen/**",
-    "packages/site/**",
     "test/mixins.test.js",
     // Compat's copy of the 1.x sources, kept as 1.x laid them out.
     "packages/compat/src/legacy/**",
@@ -42,6 +41,18 @@
     "packages/client": {
       // The types of http-cache-semantics, which the cache imports as a type only and loads on first use.
       "ignoreDependencies": ["@types/http-cache-semantics"],
+    },
+    "packages/site": {
+      "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
+      // The modules the site module installs by name, through installModule(), which no import names.
+      "ignoreDependencies": [
+        "@druxt/breadcrumb",
+        "@druxt/entity",
+        "@druxt/menu",
+        "@druxt/router",
+        "@druxt/schema",
+        "@druxt/views",
+      ],
     },
     "packages/blocks": {
       "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
