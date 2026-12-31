@@ -4,7 +4,7 @@ import { onNuxtReady, useNuxtApp, useRoute } from '#imports'
 import { druxtModuleEmits, druxtModuleProps, useDruxtClasses, useDruxtDevtools, useDruxtModule, useDruxtPageLangcode } from '@druxt/core/runtime'
 import type { DruxtModuleContext, DruxtModuleContract } from '@druxt/core/runtime'
 import { getDruxtStores } from '@druxt/core/registry'
-import { isMapKey, ownValue } from '@druxt/core/routes'
+import { isMapKey, ownValue, trimEndSlashes } from '@druxt/core/routes'
 import { useDruxtSettings, useDruxtStaticBuild } from '@druxt/core/settings'
 import type { DruxtModuleSettings } from '@druxt/core/types'
 import { DRUXT_MENU } from '../composables'
@@ -54,6 +54,9 @@ const withCurrent = (tree: DruxtMenuLink[], whole: DruxtMenuLink[]): DruxtMenuLi
   })
   return mark(tree)
 }
+
+/** What the menu reads of a route's entity. */
+interface RouteEntity { type?: string, id?: string }
 
 /** Maps every link of a tree by its id. */
 const byId = (tree: DruxtMenuLink[], into = new Map<string, DruxtMenuLink>()): Map<string, DruxtMenuLink> => {
@@ -196,7 +199,7 @@ export default defineComponent({
     // The router's store, when @druxt/router is installed. It gives the route entity's system path. The menu never
     // depends on the router.
     const useRouterStore = getDruxtStores().druxtRouter
-    const routerStore = useRouterStore ? useRouterStore(nuxtApp.$pinia) as { route?: { entity?: { type?: string, id?: string } } } : undefined
+    const routerStore = useRouterStore ? useRouterStore(nuxtApp.$pinia) as { routes?: Record<string, { entity?: RouteEntity }> } : undefined
     const id = useId()
 
     const lang = useDruxtPageLangcode(() => props.langcode)
@@ -227,8 +230,16 @@ export default defineComponent({
     })
 
     // The route entity's path under the prefix, such as `/es/node/7`. It matches a link to the entity itself.
+    //
+    // It is read from the route stored for the page's own path. The store's active route can be the page's before, as
+    // on a page that runs without the router's middleware. A cache clear empties the routes under a page that stays,
+    // so the entity last seen for the path is kept.
+    let seen: { path: string, entity?: RouteEntity } | undefined
     const systemPath = computed(() => {
-      const path = systemPathOf(routerStore?.route?.entity)
+      const page = trimEndSlashes(route.path) || '/'
+      const held = ownValue(routerStore?.routes, page)
+      if (held || seen?.path !== page) seen = { path: page, entity: held?.entity }
+      const path = systemPathOf(seen.entity)
       return path && `${prefix.value ? `/${prefix.value}` : ''}${path}`
     })
 
@@ -261,10 +272,14 @@ export default defineComponent({
     }
 
     // Lets go of the items a wrapper wrote, so the next read replaces them. The items a parent gives stay.
+    //
+    // A write is noted after the tick it is made in. One made just before the change is still in the model alone, and
+    // goes too.
     const release = () => {
-      if (!owned.value || props.modelValue) return
+      const value = module.value?.model.value
+      if (props.modelValue || (!owned.value && (!value || toRaw(value) === toRaw(fetched)))) return
       owned.value = false
-      fetched = module.value?.model.value
+      fetched = value
     }
 
     const mark = (links: DruxtMenuLink[]) => markTrail(links, { path: route.path, systemPath: systemPath.value, prefix: prefix.value })

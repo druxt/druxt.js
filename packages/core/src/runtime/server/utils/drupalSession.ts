@@ -355,6 +355,37 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession,
 export const endDrupalSession = (event: H3Event): Promise<boolean> => closeDrupalSession(event, undefined, true)
 
 /**
+ * Asks Drupal for the session of a sign-in, and ends the one before when Drupal fails to answer.
+ *
+ * A request that never reaches Drupal, or an answer with a server error, says nothing of the session the site opened
+ * for the sign-in before. That sign-in is over all the same, so its Drupal session ends with it.
+ *
+ * Another sign-in in the browser can finish before the request fails. The browser's cookies are then that one's, so
+ * this one changes none of them.
+ *
+ * @param event - The request.
+ * @param credentials - The user name and the password.
+ * @param credentials.name - The user name.
+ * @param credentials.pass - The password.
+ * @returns What `drupalLogin()` returns.
+ * @throws What the request failed with, when Drupal can't be reached.
+ */
+const firstLogin = async (event: H3Event, credentials: { name: string, pass: string }): ReturnType<typeof drupalLogin> => {
+  const watched = watchDrupalSession(event)
+  let failed = true
+  try {
+    const answer = await drupalLogin(event, credentials)
+    failed = typeof answer === 'object' && 'status' in answer && answer.status >= 500
+    return answer
+  } finally {
+    const own = watched()
+    if (failed && own) await endDrupalSession(event).catch(() => false)
+    // The cookies the route cleared as it began were the replaced session's too.
+    else if (failed) removeResponseHeader(event, 'set-cookie')
+  }
+}
+
+/**
  * Opens a Drupal session with a user name and password, and refuses one that is not the site's own.
  *
  * Drupal refuses a second sign-in while a session is open, and that session may be another person's. One the site
@@ -362,6 +393,9 @@ export const endDrupalSession = (event: H3Event): Promise<boolean> => closeDrupa
  * cookies are cleared from the browser, and the next sign-in can open its own. Any other is ended only through the
  * site's own `auth.sessionLogout` route. Without one it stands, and the sign-in is refused. Carrying on would
  * sign the visitor in as whoever left it: on a shared browser, one person as another.
+ *
+ * When Drupal can't be reached for the login, or fails to answer it, a session the site opened before is ended too, as
+ * `endDrupalSession()` ends one.
  *
  * The browser is given nothing yet. `keepDrupalSession()` gives it the session, once the sign-in it is for has
  * succeeded, and `closeDrupalSession()` ends it when that sign-in fails.
@@ -371,10 +405,11 @@ export const endDrupalSession = (event: H3Event): Promise<boolean> => closeDrupa
  * @param credentials.name - The user name.
  * @param credentials.pass - The password.
  * @returns The session, or why none was opened.
+ * @throws What the login request failed with, when Drupal can't be reached.
  */
 export const openDrupalSession = async (event: H3Event, credentials: { name: string, pass: string }): Promise<DrupalSession | DrupalSessionRefusal> => {
   warnUntrustedScheme(event)
-  let answer = await drupalLogin(event, credentials)
+  let answer = await firstLogin(event, credentials)
   if (answer !== 'existing') return answer
   // With a logout token, the session is taken for the site's own first. Drupal answers a token of another session as
   // it answers a session that has gone, so a session still open after that is not the site's.

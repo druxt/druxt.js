@@ -31,6 +31,8 @@ interface DruxtBreadcrumbRead {
   key?: string
   /** The route entity's path under the prefix, such as `/es/node/7`. It marks a menu link to the entity itself. */
   systemPath?: string
+  /** Whether the page is one of Druxt's own sign-in pages. Its trail is built from no route. */
+  own?: boolean
   /**
    * The trail itself, on a prerender only.
    *
@@ -192,10 +194,14 @@ export default defineComponent({
     })
 
     // Lets go of the crumbs a wrapper wrote, so the next read replaces them. The crumbs a parent gives stay.
+    //
+    // A write is noted after the tick it is made in. One made just before the change is still in the model alone, and
+    // goes too.
     const release = () => {
-      if (!owned.value || props.modelValue) return
+      const value = module.value?.model.value
+      if (props.modelValue || (!owned.value && (!value || toRaw(value) === toRaw(fetched)))) return
       owned.value = false
-      fetched = module.value?.model.value
+      fetched = value
     }
     if (import.meta.client) {
       // The crumbs the breadcrumb's wrapper wrote to the model render in place of its own too, as on 1.x. A bound
@@ -245,7 +251,7 @@ export default defineComponent({
           siblings: (link) => (menuTree ? menuTree.siblingsOf(tree.value, link) : []),
         })
       }
-      return buildCrumbs({ ...options, routes: routerStore.routes }).map((crumb) => ({ crumb, siblings: [] }))
+      return buildCrumbs({ ...options, routes: source.own ? {} : routerStore.routes }).map((crumb) => ({ crumb, siblings: [] }))
     })
     const crumbs = computed<DruxtCrumb[]>(() => levels.value.map((level) => level.crumb))
 
@@ -284,9 +290,14 @@ export default defineComponent({
       watch(() => read.value?.source === 'menu' && !!read.value.key && !stored.value, (missing) => { if (missing) readAgain() })
     }
 
-    /** The paths whose routes a trail is built from: the page's own, and for a path trail those above it. */
-    const routePaths = (source: DruxtBreadcrumbRead): string[] =>
-      source.source === 'path' && !isFrontPath(source.path, source.lang) ? [source.path, ...parentPaths(source.path, source.lang)] : [source.path]
+    /**
+     * The paths whose routes a trail is built from: the page's own, and for a path trail those above it. A sign-in
+     * page of Druxt's own has none.
+     */
+    const routePaths = (source: DruxtBreadcrumbRead): string[] => {
+      if (source.own) return []
+      return source.source === 'path' && !isFrontPath(source.path, source.lang) ? [source.path, ...parentPaths(source.path, source.lang)] : [source.path]
+    }
 
     /**
      * Reads routes into the router's store, at once, so a parent's lookup never waits for another's. A lookup that
@@ -327,10 +338,12 @@ export default defineComponent({
     /**
      * The route entity's path under the prefix. It matches a menu link to the entity itself.
      *
-     * It is given only when the trail is the current route's.
+     * It is given only when the trail is the current route's. The entity is the one of the route stored for the page's
+     * own path. The store's active route can be the page's before, as on a page that runs without the router's
+     * middleware.
      */
-    const systemPath = (lang?: string): string | undefined => {
-      const path = props.path ? undefined : systemPathOf(routerStore.route.entity)
+    const systemPath = (page: string, lang?: string): string | undefined => {
+      const path = props.path ? undefined : systemPathOf(ownValue(routerStore.routes, page)?.entity)
       return path && `${lang ? `/${lang}` : ''}${path}`
     }
 
@@ -385,11 +398,15 @@ export default defineComponent({
           if (!run.current()) return
 
           const key = menuStore.keyFor(menu)
-          const source: DruxtBreadcrumbRead = { source: 'menu', path, lang, langcode, systemPath: systemPath(lang), ...(key ? { key: JSON.stringify([menu.prefix, key]) } : {}) }
+          const source: DruxtBreadcrumbRead = { source: 'menu', path, lang, langcode, systemPath: systemPath(path, lang), ...(key ? { key: JSON.stringify([menu.prefix, key]) } : {}) }
 
           // A page that is no menu link, such as a recipe under Recipes, ends the trail with its route's label. So the
           // route is read. That costs no request when the route middleware has already read it.
-          if (outsideMenu(source)) await readRoutes([path], run)
+          if (outsideMenu(source)) {
+            await readRoutes([path], run)
+            // The store lacked the route until now, as after a cache clear. The menu can have a link to its entity.
+            source.systemPath = systemPath(path, lang)
+          }
           if (!run.current()) return
 
           fromCopy.value = false
@@ -400,7 +417,7 @@ export default defineComponent({
         }
 
         // Druxt's own sign-in pages, its callback and its login page, are no Drupal path. Drupal answers their lookup
-        // with a 404, so they are not looked up, and their trail is the front page's crumb.
+        // with a 404, so they are not looked up. Their trail is the front page's crumb, whatever routes the store has.
         const ownPage = !props.path && typeof route.name === 'string' && route.name.startsWith('druxt-auth-')
         if (!ownPage && !isFrontPath(path, lang)) {
           const page = await readRoutes([path, ...parentPaths(path, lang)], run)
@@ -411,7 +428,7 @@ export default defineComponent({
         }
 
         fromCopy.value = false
-        read.value = { source: 'path', path, lang, langcode }
+        read.value = { source: 'path', path, lang, langcode, ...(ownPage ? { own: true } : {}) }
         keepCopy()
         publish(ctx)
       },
