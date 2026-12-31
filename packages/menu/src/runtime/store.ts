@@ -69,7 +69,8 @@ export interface DruxtMenuTreeHelpers {
 // What a read in flight gives when the source was reset during it. Each caller then finds the source again.
 const SOURCE_RESET = Symbol('druxt.menuSourceReset')
 
-// A read in flight. A flush of its prefix marks it stale, so it reads again before it stores anything.
+// A read in flight. A flush of its prefix, or a reset of the source, marks it stale, so it reads again before it stores
+// anything.
 interface Request { prefix: string, stale: boolean, promise: Promise<DruxtMenuLink[] | undefined | typeof SOURCE_RESET> }
 
 // The reads in flight are kept per store, and so per request. They are kept out of the state, so they never reach
@@ -328,14 +329,16 @@ export const useDruxtMenuStore = defineStore('druxtMenu', {
     /**
      * Forgets the source `auto` resolved to, so the next read detects again.
      *
-     * It is forgotten in the state and in the process hold. A detection in flight asks again. The browser calls this at a login or a logout, because a
-     * signed-in visitor may read another source than an anonymous visitor.
+     * It is forgotten in the state and in the process hold. A detection in flight asks again, and a read of a menu's
+     * links in flight is made again from the source found next. The browser calls this at a login or a logout, because
+     * a signed-in visitor may read another source than an anonymous visitor.
      */
     resetSource(): void {
       const service = this.$druxtMenu as DruxtMenuService | undefined
       if (service) service.source.value = undefined
       const resolved = sourceOf(this)
       for (const detection of resolved.detections) detection.stale = true
+      for (const request of requests(this).values()) request.stale = true
       resolved.generation = this.$druxt?.cacheGeneration || 0
       if (this.$druxt) forgetSource(this.$druxt)
     },

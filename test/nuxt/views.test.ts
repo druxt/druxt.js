@@ -977,6 +977,68 @@ describe('DruxtView', () => {
   })
 
   // 1.x rendered a view whose results request failed as a view with no results: its wrapper, with no rows.
+  // 1.x rendered no rows for a view it could not read. Rows on screen are the listing's they were read for.
+  describe('a change to another listing that cannot be read', () => {
+    const next = 'GET /jsonapi/views/frontpage/page_1'
+    /** Drupal with one listing of rows. Every other listing answers as the test says. */
+    const other = (answer: () => Response, config: () => Response = () => json({ data: [viewConfig().data] })) => {
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+        'GET /es/jsonapi': index('/es', ['view--view', 'node--article', 'user--user']),
+        'GET /jsonapi/view/view': (call) => call.url.includes('other') ? config() : json({ data: [viewConfig().data] }),
+        'GET /es/jsonapi/view/view': () => json({ data: [viewConfig().data] }),
+        [next]: (call) => call.url.includes('views-argument') ? answer() : json(viewResults()),
+        'GET /jsonapi/views/frontpage/page_2': answer,
+        'GET /jsonapi/views/other/page_1': answer,
+        'GET /es/jsonapi/views/frontpage/page_1': answer,
+      })
+      calls = fake.calls
+      vi.stubGlobal('fetch', fake.fetch)
+    }
+    const failures = {
+      'a 500': () => json({ errors: [{ status: '500' }] }, 500),
+      'no answer': (): Response => { throw new TypeError('fetch failed') },
+    }
+    const cases = Object.entries({
+      'view-id': { viewId: 'other' },
+      'display-id': { displayId: 'page_2' },
+      'arguments': { arguments: ['12'] },
+      'language': { langcode: 'es' },
+    }).flatMap(([name, props]) => Object.entries(failures).map(([failure, answer]) => [name, failure, props, answer] as const))
+
+    it.each(cases)('drops the rows of the listing before it, for its %s and %s', async (_name, _failure, props, answer) => {
+      other(answer)
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const wrapper = await mountSuspended(view({ DruxtViewDefault: Rows, DruxtViewFrontpage: Rows, DruxtViewOther: Rows }), { props: { viewId: 'frontpage', displayId: 'page_1', page: 2 } })
+      await settle(() => expect(titles(wrapper).length).toBeGreaterThan(0))
+      const before = resultRequests().length
+
+      await wrapper.setProps(props)
+      await settle(() => expect(resultRequests().length).toBeGreaterThan(before))
+      await settle()
+      expect(titles(wrapper)).toEqual([])
+      // The wrapper still renders, with no rows, and the page the parent set stays.
+      expect(wrapper.find('.rows').exists()).toBe(true)
+      expect(wrapper.findComponent({ name: 'DruxtView' }).emitted('update:page')).toBeUndefined()
+
+      // The listing before it is itself again on the way back.
+      await wrapper.setProps({ viewId: 'frontpage', displayId: 'page_1', arguments: undefined, langcode: undefined })
+      await settle(() => expect(titles(wrapper).length).toBeGreaterThan(0))
+    })
+
+    it('shows none of them when the other view\'s configuration cannot be read either', async () => {
+      other(failures['a 500'], failures['a 500'])
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const wrapper = await mountSuspended(view({ DruxtViewFrontpage: Rows, DruxtViewOther: Rows }), { props: { viewId: 'frontpage', displayId: 'page_1' } })
+      await settle(() => expect(titles(wrapper).length).toBeGreaterThan(0))
+      const before = calls.length
+      await wrapper.setProps({ viewId: 'other' })
+      await settle(() => expect(calls.length).toBeGreaterThan(before))
+      await settle()
+      expect(titles(wrapper)).toEqual([])
+    })
+  })
+
   describe('a view whose first read fails', () => {
     /** A Drupal that answers the view's results with a status, until `allowed` is set. */
     const failing = (status: number) => {

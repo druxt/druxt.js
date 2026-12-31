@@ -1119,6 +1119,136 @@ describe('a sign-in that ends a Drupal session Drupal does not close', () => {
   })
 })
 
+// The login is the first request of a sign-in that opens a Drupal session. When it fails, Drupal has said nothing of
+// the session before, which the site opened and the browser would go on sending.
+describe('a sign-in that opens a Drupal session, when Drupal fails to answer the login', () => {
+  const SESSION_ROUTE = '/api/_druxt/auth/session'
+  const editor = { username: 'editor', password: accounts.editor.pass }
+  const unreachable = () => { throw new TypeError('fetch failed') }
+
+  type Visitor = Awaited<ReturnType<typeof browser>>
+  // The options of the sign-in, and the sign-in.
+  const places: Array<[string, Record<string, unknown>, (visitor: Visitor) => Promise<Response>]> = [
+    ['auth.passwordSession', {}, ({ signIn }) => signIn()],
+    ['auth.passwordSession and the tokens in the browser', { session: false }, ({ signIn }) => signIn()],
+    ['auth.credentials', { passwordSession: false, credentials: true }, ({ post }) => post(SESSION_ROUTE, editor)],
+  ]
+
+  /** Has the login answer as given from here on, and no other request reach Drupal. */
+  const failing = (answer: () => Response | Promise<Response>) => {
+    const fetch = vi.fn(async (url: string) => (url.includes('/user/login') ? answer() : unreachable()))
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+  /** The cookies a response clears, by name. It sets no other. */
+  const cleared = (response: Response) => {
+    const lines = response.headers.getSetCookie()
+    expect(lines.filter((line) => !/; max-age=0/i.test(line))).toEqual([])
+    return [...new Set(lines.map((line) => line.slice(0, line.indexOf('='))))].sort()
+  }
+
+  describe.each([
+    ['can\'t be reached', unreachable, 500],
+    ['answers 503', () => json({}, 503), 503],
+    ['answers with a page', () => new Response('<!doctype html><html></html>', { status: 200 }), 502],
+  ])('and Drupal %s', (_answer, answer, status) => {
+    it.each(places)('answers as with no session before, and clears the cookies of the one before, with %s', async (_name, auth, next) => {
+      state.config = config(auth)
+      backend()
+      const visitor = await browser()
+      expect((await next(visitor)).status).toBeLessThan(300)
+      const held = [...visitor.jar.keys()].sort()
+      expect(held).toEqual(expect.arrayContaining([SESSION_COOKIE, LOGOUT_TOKEN]))
+      failing(answer)
+      const response = await next(visitor)
+      const fresh = await next(await browser())
+
+      expect(response.status).toBe(status)
+      expect([response.status, await response.text()]).toEqual([fresh.status, await fresh.text()])
+      expect(cleared(response)).toEqual(expect.arrayContaining(held))
+      // Drupal's cookie goes under the site's host alone, and under the domain it was set with.
+      expect(response.headers.getSetCookie().filter((line) => line.startsWith(`${SESSION_COOKIE}=`))).toEqual([
+        `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`,
+        `${SESSION_COOKIE}=; Max-Age=0; Domain=site.test; Path=/; HttpOnly; Secure; SameSite=Lax`,
+      ])
+      expect(setCookieOf(response, LOGOUT_TOKEN)).toBe(`${LOGOUT_TOKEN}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax`)
+      expect([...visitor.jar.keys()]).toEqual([])
+    })
+
+    it.each(places)('leaves the cookies of a newer sign-in alone when the failure comes late, with %s', async (_name, auth, next) => {
+      state.config = config(auth)
+      backend()
+      const visitor = await browser()
+      await next(visitor)
+      const drupal = globalThis.fetch
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const asked = failing(async () => { await held; return answer() })
+      const late = next(visitor)
+      await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1))
+      // The browser signs in again in another tab, once Drupal has dropped the first session by itself.
+      vi.stubGlobal('fetch', drupal)
+      visitor.jar.delete(SESSION_COOKIE)
+      expect((await next(visitor)).status).toBeLessThan(300)
+      const kept = Object.fromEntries(visitor.jar)
+      expect(kept).toMatchObject({ [SESSION_COOKIE]: 'session-2', [LOGOUT_TOKEN]: 'logout-2' })
+      release()
+      const response = await late
+
+      expect(response.status).toBe(status)
+      expect(response.headers.getSetCookie()).toEqual([])
+      expect(Object.fromEntries(visitor.jar)).toEqual(kept)
+    })
+
+    it.each(places)('leaves the cookie of a session it did not open, with %s', async (_name, auth, next) => {
+      state.config = config(auth)
+      const asked = failing(answer)
+      const visitor = await browser({ [SESSION_COOKIE]: 'session-theirs' })
+      expect((await next(visitor)).status).toBe(status)
+      expect(asked).toHaveBeenCalledTimes(1)
+      expect(visitor.jar.get(SESSION_COOKIE)).toBe('session-theirs')
+    })
+  })
+
+  it('asks Drupal to close the session before when the login alone failed', async () => {
+    let down = false
+    const sessions = userSessions(accounts)
+    const { calls } = backend({ ...sessions.routes, 'POST /user/login': (call) => {
+      if (down) throw new TypeError('fetch failed')
+      return (sessions.routes['POST /user/login'] as (call: Call) => Response)(call)
+    } })
+    const visitor = await browser()
+    expect((await visitor.signIn()).status).toBe(200)
+    expect(sessions.open.size).toBe(1)
+    down = true
+    calls.length = 0
+    expect((await visitor.signIn()).status).toBe(500)
+    expect(requested(calls)).toEqual(['POST /user/login?_format=json', 'POST /user/logout?_format=json&token=logout-1'])
+    expect(sessions.open.size).toBe(0)
+    expect([...visitor.jar.keys()]).toEqual([])
+  })
+
+  // The session before is ended by then, so each later request that fails leaves none of its cookies.
+  it.each([
+    ['the login after it', 'POST /user/login?_format=json', 2],
+    ['the token request', 'POST /oauth/token', 1],
+  ])('leaves no cookie of the session before when Drupal closed it and %s never reaches Drupal', async (_name, failed, turn) => {
+    const { open } = backend()
+    const visitor = await browser()
+    expect((await visitor.signIn()).status).toBe(200)
+    const drupal = globalThis.fetch
+    let turns = 0
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (`${init.method} ${new URL(url).pathname}${new URL(url).search}` === failed && ++turns === turn) throw new TypeError('fetch failed')
+      return drupal(url, init)
+    })
+    expect((await visitor.signIn()).status).toBe(500)
+    expect(turns).toBeGreaterThanOrEqual(turn)
+    expect(open.size).toBe(0)
+    expect([...visitor.jar.keys()]).toEqual([])
+  })
+})
+
 describe('POST /api/_druxt/auth/token, behind a front proxy that ends TLS', () => {
   const https = { 'x-forwarded-proto': 'https', 'origin': 'https://site.test' }
 
