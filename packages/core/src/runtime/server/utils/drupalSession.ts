@@ -42,6 +42,9 @@ export const DRUPAL_LOGOUT_COOKIE = 'druxt.auth.logout_token'
 // sign-in that reaches another one is not seen.
 const closing = new Map<string, Set<{ replaced: boolean }>>()
 
+// The refreshes that Drupal is being asked for beside a Drupal session, by its logout token. Kept in this process only.
+const refreshes = new Map<string, Set<Promise<unknown>>>()
+
 /**
  * What tells the browser's session from every other browser's.
  *
@@ -209,6 +212,30 @@ export const passDrupalSession = (event: H3Event): void => passSession(sessionKe
  * @param refreshToken - The one Drupal answered with.
  */
 export const renewDrupalSession = (event: H3Event, refreshToken: string): void => renewSession(sessionKey(event), refreshToken)
+
+/**
+ * Has the browser's refreshes beside a Drupal session wait for each other, before a refused one ends that session.
+ *
+ * Drupal takes a refresh token once, so of two tabs that refresh together one is refused. Its refusal can come first,
+ * while the other refresh goes on to keep the sign-in.
+ *
+ * @param event - The refresh's request.
+ * @param asked - Settles once Drupal has answered this refresh, and its success has passed the session on.
+ * @returns A function that waits for the browser's other refreshes, however they end. With no logout token there is
+ *   no Drupal session to end, and nothing to wait for.
+ */
+export const besideRefreshes = (event: H3Event, asked: Promise<unknown>): (() => Promise<unknown>) => {
+  const token = sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
+  if (!token) return () => Promise.resolve()
+  const running = refreshes.get(token) || new Set()
+  refreshes.set(token, running.add(asked))
+  const settled = () => {
+    running.delete(asked)
+    if (!running.size && refreshes.get(token) === running) refreshes.delete(token)
+  }
+  asked.then(settled, settled)
+  return () => Promise.allSettled([...running].filter((other) => other !== asked))
+}
 
 /** The answer for a Drupal session that is open already, and is not this site's to end. */
 const inUse = (): DrupalSessionRefusal => ({

@@ -8,7 +8,7 @@ import { useRuntimeConfig } from '#imports'
 import { watchRefresh } from '../../utils/refresh'
 import { opensDrupalSession } from '../../utils/session'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
-import { closeDrupalSession, endDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
+import { besideRefreshes, closeDrupalSession, endDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
 import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, clearSessionCookies, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
 
@@ -155,7 +155,9 @@ const endSession = async (event: H3Event): Promise<void> => {
  * - The browser gets Drupal's session cookie, and the logout token is kept in an httpOnly cookie for the sign-out.
  * - The route sets cookies then, so it takes requests from the site's own pages only, whoever holds the tokens.
  * - A session that ends on a refresh Drupal refused takes the Drupal session with it, whoever holds the tokens. A
- *   Drupal session that a sign-in replaced meanwhile stays, and so does one whose tokens another tab refreshed.
+ *   Drupal session that a sign-in replaced meanwhile stays, and so does one whose tokens another tab refreshed. When
+ *   the browser holds the tokens, a refused refresh waits for the other tabs' refreshes, so the order of Drupal's
+ *   answers makes no difference.
  */
 export default defineEventHandler(async (event) => {
   const session = holdsSession(event)
@@ -265,9 +267,26 @@ export default defineEventHandler(async (event) => {
   const refreshed = session && body.grant_type === 'refresh_token' ? watchRefresh(String(given.refresh_token)) : undefined
   const watched = besideDrupal || besideCode ? watchDrupalSession(event) : undefined
   let ended: boolean | undefined
-  const response = await (refreshed ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token])), redeem) : redeem()).finally(() => {
+  // A refresh that succeeds passes the Drupal session on as Drupal answers, before a refused one looks at it.
+  const asked = refreshed
+    ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token])), redeem)
+    : redeem().then((answer) => {
+        if (besideDrupal && answer.ok && typeof answer.data.access_token === 'string') passDrupalSession(event)
+        return answer
+      })
+  const others = besideDrupal ? besideRefreshes(event, asked) : undefined
+  const response = await asked.then(async (answer) => {
+    // Another tab's refresh can still keep the sign-in, so a refused one waits for it. One of several refused together
+    // ends the Drupal session.
+    if (others && (answer.status === 400 || answer.status === 401)) {
+      await others()
+      closes = watched?.()
+      if (closes) passDrupalSession(event)
+    }
+    return answer
+  }).finally(() => {
     ended = refreshed?.()
-    closes = watched?.()
+    closes ??= watched?.()
   }).catch(async (error: unknown) => {
     await abandon()
     throw error
@@ -308,7 +327,6 @@ export default defineEventHandler(async (event) => {
     return { error: 'server_error', message: 'The token endpoint answered with no access token.' }
   }
   if (response.ok) {
-    if (besideDrupal && typeof data.access_token === 'string') passDrupalSession(event)
     if (opened && typeof data.access_token === 'string') keepDrupalSession(event, opened)
     return Object.fromEntries(TOKEN_FIELDS.filter((name) => data[name] !== undefined).map((name) => [name, data[name]]))
   }
