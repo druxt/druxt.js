@@ -859,6 +859,12 @@ export default defineNuxtModule<DruxtOptions>({
       const logoutError = drupalLogoutError(options.auth)
       if (logoutError) throw new Error(`[druxt] ${logoutError}`)
 
+      // Without the proxy, the browser calls Drupal itself, so it holds the tokens. `exposeToken` is a site that asked
+      // for that.
+      if (!options.proxy?.api && !options.auth.exposeToken) {
+        logger.info('druxt.auth keeps a signed-in visitor\'s tokens in cookies that the page\'s scripts can read, because druxt.proxy.api is off and the browser calls Drupal itself. Set druxt.proxy.api to true to keep the tokens on the site\'s server, or druxt.auth.exposeToken to true to keep them in the browser without this notice.')
+      }
+
       // On Simple OAuth 6, a token holds the roles its scopes name. With no scope it holds none.
       if (!options.auth.scope) {
         logger.warn('DRUXT_E01004: druxt.auth signs visitors in with no druxt.auth.scope. On Simple OAuth 6 a token holds only the roles its scopes name, so a signed-in editor reads less than an anonymous visitor, and Drupal refuses what anonymous may read. Set druxt.auth.scope to the scopes of the roles your editors need, separated by spaces.')

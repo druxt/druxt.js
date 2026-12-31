@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildNuxt } from 'nuxt/kit'
+import { buildNuxt, logger } from 'nuxt/kit'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { BASE_URL, drupal, index, json } from './fake-drupal'
@@ -460,6 +460,39 @@ describe('the core module\'s browser sign-in', () => {
       await load()
       expect(written.join('')).not.toContain('DRUXT_E01004')
     } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+
+  it('says at build where the tokens are kept when sign-in is on without proxy.api, once, and only then', async () => {
+    const written: string[] = []
+    const capture = (chunk: string | Uint8Array) => { written.push(String(chunk)); return true }
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(capture)
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(capture)
+    const build = async (druxt: Record<string, unknown>) => {
+      written.length = 0
+      loaded.push(await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), ready: true, overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', ...druxt } } as Record<string, unknown> }))
+      return written.join('')
+    }
+    // consola prints warnings alone while tests run, and a notice is at the info level.
+    const level = logger.level
+    logger.level = 3
+    const auth = { clientId: 'site', scope: 'editor' }
+    const notice = /cookies that the page's scripts can read/g
+    try {
+      for (const druxt of [{ auth }, { auth: { ...auth, exposeToken: false }, proxy: { files: true } }]) {
+        const output = await build(druxt)
+        expect(output.match(notice), JSON.stringify(druxt)).toHaveLength(1)
+        expect(output).toMatch(/druxt\.proxy\.api/)
+        expect(output).toMatch(/druxt\.auth\.exposeToken/)
+      }
+      // The site's server keeps the tokens, the site chose the browser, or no one signs in.
+      for (const druxt of [{ auth, proxy: { api: true } }, { auth: { ...auth, exposeToken: true } }, {}]) {
+        expect(await build(druxt), JSON.stringify(druxt)).not.toMatch(notice)
+      }
+    } finally {
+      logger.level = level
       stderr.mockRestore()
       stdout.mockRestore()
     }
