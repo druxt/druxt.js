@@ -82,6 +82,26 @@ describe('a request meant to be anonymous, from a client that holds its tokens',
     expect(asks(calls)).toEqual([undefined, 'none', 'none'])
   })
 
+  it.each(['GET', 'PATCH'])('asks the same for a %s that waits on a refresh while the visitor signs out', async (method) => {
+    vi.stubGlobal('location', { origin: BASE_URL })
+    let answer!: () => void
+    const { fetch, calls } = drupal({
+      'POST /oauth/token': () => new Promise<Response>((resolve) => { answer = () => resolve(json({ access_token: 'access-2', refresh_token: 'refresh-2' })) }),
+      'POST /api/_druxt/auth/logout': () => json({}, 500),
+      [`${method} ${ARTICLE}`]: article,
+    })
+    const client = signedIn(fetch, { logoutUrl: `${BASE_URL}/api/_druxt/auth/logout` })
+    expire(client)
+    const waiting = client.request(ARTICLE, { method })
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    await expect(client.auth.logout()).rejects.toThrow()
+    answer()
+    await waiting
+    expect(requested(calls)).toEqual(['POST /oauth/token', 'POST /api/_druxt/auth/logout', `${method} ${ARTICLE}`])
+    expect(calls[2]?.headers.Authorization).toBeUndefined()
+    expect(asks(calls)).toEqual(['none', 'none', 'none'])
+  })
+
   it('leaves the header off a signed-in request, and off a signed-out one with no sign-out route', async () => {
     vi.stubGlobal('location', { origin: BASE_URL })
     const { fetch, calls } = simpleOauth(() => true)
@@ -1646,6 +1666,39 @@ describe('a session the site\'s server holds', () => {
     const { fetch, calls } = server()
     await sessionClient(fetch, marker().storage).request(ARTICLE)
     expect(calls[0]?.headers['X-Druxt-Auth']).toBe('none')
+  })
+
+  // The cookies of a session the site's server holds stay without a `logoutUrl`, and while a sign-in runs.
+  it.each<[string, (auth: DruxtAuth) => unknown]>([
+    ['signs out', (auth) => auth.logout()],
+    ['starts to sign in', (auth) => { void auth.loginWithPassword({ username: 'b', password: 'pw' }) }],
+  ])('asks the proxy for no credentials on a request that waits on a refresh while the visitor %s', async (_name, end) => {
+    const answers: Array<() => void> = []
+    const { fetch, calls } = drupal({
+      'POST /api/_druxt/auth/token': () => new Promise<Response>((resolve) => { answers.push(() => resolve(json({ token_type: 'Bearer', expires_in: 300 }))) }),
+      [`GET ${ARTICLE}`]: article,
+    })
+    const { storage } = marker(String(Date.now() - 1000))
+    const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt', session: true, tokenUrl: TOKEN_ROUTE, storage } }) as DruxtClient & { auth: DruxtAuth }
+    const waiting = client.request(ARTICLE)
+    await vi.waitFor(() => expect(answers).toHaveLength(1))
+    await end(client.auth)
+    answers[0]!()
+    await waiting
+    expect(calls.filter((call) => call.url.endsWith(ARTICLE)).map((call) => call.headers['X-Druxt-Auth'])).toEqual(['none'])
+  })
+
+  it('sends a signed-out read again with the session another tab signed in meanwhile', async () => {
+    const { values, storage } = marker()
+    const { fetch, calls } = drupal({
+      [`GET ${ARTICLE}`]: (call) => {
+        if (call.headers['X-Druxt-Auth'] !== 'none') return json(article)
+        values.set(AUTH_STORAGE_KEYS.session, 'on')
+        return json({ errors: [{ title: 'Unauthorized' }] }, 401)
+      },
+    })
+    expect((await sessionClient(fetch, storage).request(ARTICLE)).status).toBe(200)
+    expect(calls.map((call) => call.headers['X-Druxt-Auth'])).toEqual(['none', undefined])
   })
 
   it('asks the proxy for no credentials on the read it repeats after a refused refresh', async () => {

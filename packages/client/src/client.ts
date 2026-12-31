@@ -443,8 +443,12 @@ export class DruxtClient {
     const anonymous = (given: DruxtRequestOptions): DruxtRequestOptions => (
       tells ? { ...given, headers: { ...given.headers, 'X-Druxt-Auth': 'none' } } : given
     )
-    const signedOut = !!this.auth && !this.auth.loggedIn && (this.auth.session || !!this.auth.options.logoutUrl)
-    if (options.auth === false || signedOut) options = anonymous(options)
+    // The options as the request is sent. A sign-out can overtake a request that waits on a refresh, and another client on
+    // the same storage can sign in before a read is sent again, so this is asked for each send.
+    const current = (): DruxtRequestOptions => {
+      const signedOut = !!this.auth && !this.auth.loggedIn && (this.auth.session || !!this.auth.options.logoutUrl)
+      return options.auth === false || signedOut ? anonymous(options) : options
+    }
 
     // A read repeated as the anonymous visitor has no `Authorization` header at all, whatever set one: the client's
     // own headers, or this request's. A header a site set can sign a request in by itself, as Drupal's basic_auth
@@ -501,7 +505,7 @@ export class DruxtClient {
     const sent = auth?.held()
     const carried = own && !!auth && (auth.session ? auth.loggedIn : !!auth.accessToken)
 
-    let response = await this.send<T>(url, options, token())
+    let response = await this.send<T>(url, current(), token())
 
     // A redirect may have led to another host, whose 401 says nothing about Drupal's session either.
     const end = redirectedTo.get(response)
@@ -515,7 +519,7 @@ export class DruxtClient {
       // Another client wrote the storage after the request was sent, by a sign-in, a sign-out or a refresh of its
       // own. Nothing is refreshed, as the refresh token may be another account's. A read is sent again once, with
       // what the storage holds. A write keeps its 401.
-      if (read && !once) response = auth.loggedIn ? await this.send<T>(url, options, token()) : await repeatAfter(response)
+      if (read && !once) response = auth.loggedIn ? await this.send<T>(url, current(), token()) : await repeatAfter(response)
     } else if (unauthorized && auth?.canRefresh) {
       // When another session signed in after the request was sent, the 401 is returned with no refresh or retry.
       if (auth.epoch === epoch) {
@@ -527,7 +531,7 @@ export class DruxtClient {
           // is sent again only as the session it was made for, and otherwise keeps its 401. A read is also sent with
           // what another client on the same storage stored, as above.
           const same = auth.epoch === epoch && (read || sent === undefined || auth.heldSince(sent))
-          if (same && !once) response = await this.send<T>(url, options, token())
+          if (same && !once) response = await this.send<T>(url, current(), token())
         } catch (error) {
           // The repeat carries no session, so it is made whichever session is held by now.
           if (refreshRefused(error) && read && !once) response = await repeatAfter(response)
