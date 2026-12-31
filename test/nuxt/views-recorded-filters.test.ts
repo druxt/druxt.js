@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { enableAutoUnmount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
@@ -340,6 +340,31 @@ describe('DruxtView against the mock, with the recorded Difficulty filter', () =
         await settle(() => expect(rows('second')).not.toStrictEqual(easyRecipes))
         await settle()
         expect(requests().slice(before + 1)).toStrictEqual([{ search: medium, status: 200 }])
+      })
+
+      // 1.x went to the first page on the filter change itself, whatever Drupal then answered.
+      it('returns both views to the first page when Drupal refuses the results of the filter they change to', async () => {
+        const { first, second, rows } = await two()
+        first.page.value = 1
+        second.page.value = 1
+        await settle(() => expect([rows('first'), rows('second')]).toStrictEqual([allSecondPage, allSecondPage]))
+        const asked: string[] = []
+        const refuse = (input: string | URL | Request) => {
+          const { pathname, search } = new URL(String(input))
+          if (pathname.includes('/jsonapi/views/')) asked.push(decodeURIComponent(search.replace(/^\?/, '')))
+          return Promise.resolve(new Response('{}', { status: 403 }))
+        }
+        vi.stubGlobal('fetch', refuse)
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        onTestFinished(() => warn.mockRestore())
+
+        first.filters.value = { difficulty: 'easy' }
+        second.filters.value = { difficulty: 'easy' }
+        await settle(() => expect([rows('first'), rows('second')]).toStrictEqual([[], []]))
+        await settle()
+        expect([first.page.value, second.page.value]).toStrictEqual([0, 0])
+        // The page model's change asks for the first page once more, as nothing is stored to answer it.
+        expect(asked).toStrictEqual([easy, easy])
       })
     })
 

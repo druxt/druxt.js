@@ -117,13 +117,42 @@ describe('DruxtMenu', () => {
   // Drupal's own path for a term is `/taxonomy/term/<id>`, where a node's is `/node/<id>`.
   it.each([['taxonomy_term', '/taxonomy/term/5'], ['node', '/node/5']])('marks a link to the page\'s %s by its own path, on its aliased page', async (type, path) => {
     const items = buildTree(fromLinkset(linksetEn, 'en').map((link) => (link.title === 'Recipes' ? { ...link, url: `/en${path}` } : link)))
-    useDruxtRouterStore().route = { entity: { type, bundle: 'tags', id: '5', uuid: 'c0c0c0c0-0000-4000-8000-000000000005' } } as never
+    const router = useDruxtRouterStore()
+    const route = { entity: { type, bundle: 'tags', id: '5', uuid: 'c0c0c0c0-0000-4000-8000-000000000005' } } as never
+    router.addRoute({ path: '/en/tags/vegan', route })
+    router.setRoute('/en/tags/vegan')
     try {
       const wrapper = await mountSuspended(menu(), { props: { modelValue: items }, route: '/en/tags/vegan' })
       await settle(() => expect(wrapper.find('nav').exists()).toBe(true))
-      expect(wrapper.findAll('[aria-current="page"]').map((node) => node.text())).toEqual(['Recipes'])
+      const current = () => wrapper.findAll('[aria-current="page"]').map((node) => node.text())
+      expect(current()).toEqual(['Recipes'])
+      // A cache clear empties the routes, and the page is still the entity's.
+      router.flushRoutes()
+      await settle()
+      expect(current()).toEqual(['Recipes'])
     } finally {
-      useDruxtRouterStore().route = {}
+      router.flushRoutes()
+      router.route = {}
+    }
+  })
+
+  // Only the router's middleware sets the active route. A page of the site's own without it leaves the one before.
+  it('marks no link to the entity of the page before, on a page the router did not resolve', async () => {
+    const items = buildTree(fromLinkset(linksetEn, 'en').map((link) => (link.title === 'Recipes' ? { ...link, url: '/en/node/5' } : link)))
+    const router = useDruxtRouterStore()
+    router.addRoute({ path: '/en/tags/vegan', route: { entity: { type: 'node', bundle: 'page', id: '5', uuid: 'c0c0c0c0-0000-4000-8000-000000000005' } } as never })
+    router.setRoute('/en/tags/vegan')
+    try {
+      const wrapper = await mountSuspended(menu(), { props: { modelValue: items }, route: '/en/tags/vegan' })
+      const current = () => wrapper.findAll('[aria-current="page"]').map((node) => node.text())
+      await settle(() => expect(current()).toEqual(['Recipes']))
+      await useRouter().push('/en/contact-us')
+      await settle()
+      expect(wrapper.find('nav').exists()).toBe(true)
+      expect(current()).toEqual([])
+    } finally {
+      router.flushRoutes()
+      router.route = {}
     }
   })
 
@@ -723,6 +752,41 @@ describe('DruxtMenu', () => {
     await write('Written in Spanish')
     await wrapper.setProps({ name: 'footer' })
     await settle(() => expect(shown()).toEqual(['Footer', 'Footer']))
+  })
+
+  // A write and a change in one tick: the change comes last, so its menu replaces what was written.
+  it.each([
+    ['name', { name: 'footer' }, 'Footer'],
+    ['language', { langcode: 'es' }, 'Drupal es'],
+  ])('replaces the items a wrapper writes in the tick its menu\'s %s changes', async (_, change, expected) => {
+    const linkset = (title: string) => json({ linkset: [{ item: [{ href: '/x', title, hierarchy: ['0'] }] }] })
+    site({
+      'GET /en/system/menu/main/linkset': () => linkset('Drupal'),
+      'GET /es/system/menu/main/linkset': () => linkset('Drupal es'),
+      'GET /en/system/menu/footer/linkset': () => linkset('Footer'),
+    })
+    let api: ReturnType<typeof useDruxtMenu> | undefined
+    const Wrapper = defineComponent({
+      props: druxtMenuProps,
+      setup: (props, { slots }) => {
+        api = useDruxtMenu(props)
+        return () => h('div', slots.default?.())
+      },
+    })
+    const wrapper = await mountSuspended(menu({ DruxtMenuMain: Wrapper, DruxtMenuFooter: Wrapper }), { route: '/en', props: { langcode: 'en' } })
+    await settle(() => expect(wrapper.find('a').text()).toBe('Drupal'))
+
+    const items = api!.model.value as DruxtMenuLink[]
+    api!.model.value = [{ ...items[0]!, title: 'Written' }]
+    await wrapper.setProps(change)
+    await settle()
+    expect(wrapper.find('a').text()).toBe(expected)
+    expect((api!.model.value as DruxtMenuLink[]).map((item) => item.title)).toEqual([expected])
+
+    // A write after the change stays.
+    api!.model.value = [{ ...items[0]!, title: 'Written after' }]
+    await settle()
+    expect(wrapper.find('a').text()).toBe('Written after')
   })
 
   it('keeps the items a wrapper writes over a parent\'s v-model, which the parent then gives', async () => {
