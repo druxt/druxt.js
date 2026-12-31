@@ -3,6 +3,7 @@ import { appendResponseHeader, createError, deleteCookie, getRequestHeader, getR
 import type { H3Event } from 'h3'
 import { AUTH_STORAGE_KEYS } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
+import { passSession, renewSession, watchSession } from '../../utils/refresh'
 import { isDrupalPath } from '../../utils/session'
 import { forwardedHeaders, hostname, proxyCookie, sessionHeaders } from './proxy'
 import { sessionConfig, sessionCookie, sessionCookieOptions } from './session'
@@ -40,10 +41,6 @@ export const DRUPAL_LOGOUT_COOKIE = 'druxt.auth.logout_token'
 // that session since. Kept in this process only, and for as long as Drupal takes to answer: with several processes, a
 // sign-in that reaches another one is not seen.
 const closing = new Map<string, Set<{ replaced: boolean }>>()
-
-// The requests that wait on Drupal, each with the keys of its browser's session, as `sessionKey()` gives them, and with
-// whether that session has ended, been replaced or been refreshed since. Kept in this process only, as `closing` is.
-const watching = new Set<{ keys: Set<string>, passed: boolean }>()
 
 /**
  * What tells the browser's session from every other browser's.
@@ -195,13 +192,7 @@ const clearDrupalCookie = (event: H3Event): void => {
  */
 export const watchDrupalSession = (event: H3Event): (() => boolean) => {
   const key = sessionKey(event)
-  if (!key) return () => false
-  const watch = { keys: new Set([key]), passed: false }
-  watching.add(watch)
-  return () => {
-    watching.delete(watch)
-    return !watch.passed
-  }
+  return key ? watchSession(key) : () => false
 }
 
 /**
@@ -209,10 +200,7 @@ export const watchDrupalSession = (event: H3Event): (() => boolean) => {
  *
  * @param event - The request that ended, replaced or refreshed the session.
  */
-export const passDrupalSession = (event: H3Event): void => {
-  const key = sessionKey(event)
-  for (const watch of watching) if (key && watch.keys.has(key)) watch.passed = true
-}
+export const passDrupalSession = (event: H3Event): void => passSession(sessionKey(event))
 
 /**
  * Has the requests that wait on Drupal follow the browser's session under the refresh token it has now.
@@ -220,10 +208,7 @@ export const passDrupalSession = (event: H3Event): void => {
  * @param event - The refresh's request, with the refresh token it spent.
  * @param refreshToken - The one Drupal answered with.
  */
-export const renewDrupalSession = (event: H3Event, refreshToken: string): void => {
-  const key = sessionKey(event)
-  for (const watch of watching) if (key && watch.keys.has(key)) watch.keys.add(refreshToken)
-}
+export const renewDrupalSession = (event: H3Event, refreshToken: string): void => renewSession(sessionKey(event), refreshToken)
 
 /** The answer for a Drupal session that is open already, and is not this site's to end. */
 const inUse = (): DrupalSessionRefusal => ({

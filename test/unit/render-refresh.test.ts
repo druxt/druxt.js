@@ -3,12 +3,12 @@ import { createApp, createRouter, defineEventHandler, deleteCookie, getRequestHe
 import type { EventHandler, H3Event } from 'h3'
 import { build } from 'vite'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BASE_URL, json } from './fake-drupal'
+import { BASE_URL, json, userSessions } from './fake-drupal'
 
 const config = {
   app: { baseURL: '/' },
   druxt: { auth: { clientSecret: '' } },
-  public: { druxt: { baseUrl: BASE_URL, endpoint: '/jsonapi', proxy: { api: true }, auth: { clientId: 'site', session: true } } },
+  public: { druxt: { baseUrl: BASE_URL, endpoint: '/jsonapi', proxy: { api: true }, auth: { clientId: 'site', session: true } as Record<string, unknown> } },
 }
 vi.mock('#imports', () => ({ useRuntimeConfig: () => config }))
 
@@ -76,11 +76,12 @@ const render = (ends: 'app:rendered' | 'app:error') => defineEventHandler(async 
 
 /** The site, with its page and its session routes. */
 const site = async () => {
-  const route = async (file: 'token' | 'logout') => (await import(`../../packages/core/src/runtime/server/routes/${file}.ts`)).default as EventHandler
+  const route = async (file: 'token' | 'logout' | 'session') => (await import(`../../packages/core/src/runtime/server/routes/${file}.ts`)).default as EventHandler
   return toWebHandler(createApp({ onError: () => {} }).use(createRouter()
     .get('/', render('app:rendered'))
     .get('/broken', render('app:error'))
     .post('/api/_druxt/auth/token', await route('token'))
+    .post('/api/_druxt/auth/session', await route('session'))
     .post('/api/_druxt/auth/logout', await route('logout'))))
 }
 
@@ -113,6 +114,7 @@ const browser = (handle: Awaited<ReturnType<typeof site>>) => {
     signOut: () => ask('/api/_druxt/auth/logout', {}),
     refresh: () => ask('/api/_druxt/auth/token', { grant_type: 'refresh_token' }),
     signIn: (username: string) => ask('/api/_druxt/auth/token', { grant_type: 'password', username, password: 'sesame' }),
+    openSession: (username: string) => ask('/api/_druxt/auth/session', { username, password: 'sesame' }),
   }
 }
 
@@ -231,5 +233,94 @@ describe('a server render that refreshes the session', () => {
     drupal.answer()
     await page
     expect(mine.jar.get('druxt.auth.access_token')).toBe(`${mine.user}-access-2`)
+  })
+})
+
+// The tokens change with the page, not with an answer of the token route. A sign-in that waits on Drupal still follows
+// them: the browser's next sign-in is sent with the new ones, and is the same browser's.
+describe('a server render that refreshes the session while a sign-in waits on Drupal\'s login', () => {
+  const { auth } = config.public.druxt
+  let handle: Awaited<ReturnType<typeof site>>
+  let release: (() => void) | undefined
+  beforeEach(async () => { handle = await site() })
+  afterEach(() => {
+    config.public.druxt.auth = auth
+    vi.unstubAllGlobals()
+    delete app.renderRefreshApp
+  })
+
+  /**
+   * A Drupal whose first login waits until it is released, and then fails. It answers every other request.
+   *
+   * @param refuses - Whether it refuses the browser's tokens.
+   */
+  const drupal = (refuses = false) => {
+    const { routes } = userSessions({ other: { pass: 'sesame' } })
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const login = vi.fn(async (call: { url: string, method: string, headers: Record<string, string>, body: unknown }) => {
+      if (login.mock.calls.length > 1) return (routes['POST /user/login'] as (from: typeof call) => Response)(call)
+      await held
+      return json({}, 503)
+    })
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      if (url.includes('/user/login')) return login({ url, method: 'POST', headers: { ...init.headers as Record<string, string> }, body: init.body })
+      if (url.endsWith('/oauth/userinfo')) return refuses ? json({}, 401) : json({ sub: '1' })
+      const form = new URLSearchParams(String(init.body))
+      if (refuses && form.get('grant_type') === 'refresh_token') return json({ error: 'invalid_grant' }, 400)
+      const [user, n] = form.get('grant_type') === 'password' ? ['other', 1] : [form.get('refresh_token')!.split('-')[0]!, Number(form.get('refresh_token')!.split('-')[2]) + 1]
+      return json({ token_type: 'Bearer', access_token: `${user}-access-${n}`, refresh_token: `${user}-refresh-${n}`, expires_in: 0 })
+    })
+    return { login }
+  }
+
+  describe.each<[string, Record<string, unknown>, 'signIn' | 'openSession']>([
+    ['auth.passwordSession', { passwordSession: true }, 'signIn'],
+    ['auth.credentials', { credentials: true }, 'openSession'],
+  ])('with %s', (_name, options, next) => {
+    beforeEach(() => { config.public.druxt.auth = { ...auth, ...options } })
+
+    it.each([1, 2])('leaves the cookies of the browser\'s own newer sign-in alone after %i renders', async (renders) => {
+      const { login } = drupal()
+      const visitor = browser(handle)
+      const late = visitor[next]('other')
+      await vi.waitFor(() => expect(login).toHaveBeenCalledTimes(1))
+      for (let n = 1; n <= renders; n += 1) await visitor.render()
+      expect(visitor.jar.get('druxt.auth.refresh_token')).toBe(`${visitor.user}-refresh-${renders + 1}`)
+      expect((await visitor[next]('other')).status).toBeLessThan(300)
+      const kept = Object.fromEntries(visitor.jar)
+      expect(kept['druxt.auth.logout_token']).toBe('logout-1')
+      release!()
+      expect(await late).toEqual({ status: 503, set: [] })
+      expect(Object.fromEntries(visitor.jar)).toEqual(kept)
+    })
+
+    it.each(['refresh_token', 'access_token'])('leaves the cookies of the browser\'s own newer sign-in alone after a render whose %s Drupal refused', async (held) => {
+      const { login } = drupal(true)
+      const visitor = browser(handle)
+      if (held === 'access_token') visitor.jar.delete('druxt.auth.refresh_token')
+      const late = visitor[next]('other')
+      await vi.waitFor(() => expect(login).toHaveBeenCalledTimes(1))
+      await visitor.render()
+      expect([...visitor.jar.keys()]).toEqual([])
+      expect((await visitor[next]('other')).status).toBeLessThan(300)
+      const kept = Object.fromEntries(visitor.jar)
+      release!()
+      expect(await late).toEqual({ status: 503, set: [] })
+      expect(Object.fromEntries(visitor.jar)).toEqual(kept)
+    })
+
+    it('clears the browser\'s session when only a render refreshed it', async () => {
+      const { login } = drupal()
+      const [visitor, other] = [browser(handle), browser(handle)]
+      const late = visitor[next]('other')
+      await vi.waitFor(() => expect(login).toHaveBeenCalledTimes(1))
+      await visitor.render()
+      // Another browser's render and sign-in are not this browser's.
+      await other.render()
+      expect((await other[next]('other')).status).toBeLessThan(300)
+      release!()
+      expect((await late).status).toBe(503)
+      expect([...visitor.jar.keys()]).toEqual([])
+    })
   })
 })

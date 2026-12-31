@@ -10,7 +10,7 @@ import { druxtClientOptions, siteLanguages } from '../utils/client-options'
 import { browserBaseUrl } from '../utils/origin'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '../utils/drupal-settings'
 import { forwardRequestHeaders, markVisitorRender, runtimeForwardHeaderNames } from '../utils/forward-headers'
-import { shareRefresh, watchRefresh } from '../utils/refresh'
+import { passSession, renewSession, shareRefresh, watchRefresh } from '../utils/refresh'
 import { decodeStoredCookie, secureSite, sessionMarkerStorage } from '../utils/session'
 import { isSiteCallback, readSignedInUser } from '../utils/sign-in'
 import type { DruxtPrivateConfig, DruxtPublicConfig } from '../types'
@@ -136,11 +136,16 @@ export default defineNuxtPlugin({
       options.auth.storage = storage
       // The render may refresh the session, and its page brings the browser the new cookies. A sign-in or a sign-out in
       // another tab can finish first. The browser's cookies are then not this session's, so the page changes none.
-      const held = event && storage.get(AUTH_STORAGE_KEYS.refreshToken)
+      // Otherwise a sign-in that waits on Drupal follows the session to its new tokens, or is told that it ended here.
+      const key = () => String(storage.get(AUTH_STORAGE_KEYS.refreshToken) || storage.get(AUTH_STORAGE_KEYS.accessToken) || '')
+      const held = event && key()
       if (held) {
-        const ended = watchRefresh(String(held))
+        const ended = watchRefresh(held)
         finish = () => {
+          const now = key()
           if (ended()) storage.restore?.()
+          else if (!now) passSession(held)
+          else if (now !== held) renewSession(held, now)
         }
       }
       // Each server render has a client of its own. Renders for one browser share one refresh of its session.
