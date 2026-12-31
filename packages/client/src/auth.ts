@@ -21,7 +21,8 @@ export const KEYS = {
    * Whether a session is signed in, in a form the browser can read.
    *
    * Its value is the access token's expiry in milliseconds, or `on` for a token that does not expire. It holds no
-   * token. In session mode, the browser's client reads only this key.
+   * token. In session mode, the browser's client keeps only this key, and `clientId` for a Consumer that isn't the
+   * client's own `clientId`.
    */
   session: 'druxt.auth.session',
 } as const
@@ -172,7 +173,7 @@ export class DruxtAuth {
     return this.generation
   }
 
-  /** Whether the client is in session mode: the site's server holds the tokens, and this client only a marker. */
+  /** Whether the client is in session mode: the site's server holds the tokens, and this client a marker and no token. */
   get session(): boolean {
     return !!this.options.session
   }
@@ -230,8 +231,11 @@ export class DruxtAuth {
       this.refreshes.clear()
     }
 
-    // In session mode the site's server has set the token cookies. The browser keeps the marker alone.
+    // In session mode the site's server has set the token cookies. The browser keeps the marker, and the Consumer when
+    // it is not `clientId`: a refresh then goes to the route that issued the session.
     if (this.session) {
+      if (clientId && clientId !== this.options.clientId) this.storage.set(KEYS.clientId, clientId)
+      else if (clientId || !refreshed) this.storage.remove(KEYS.clientId)
       // An `expires_in` of 0 is an expiry: the token is spent already. Only a missing one means no expiry.
       this.storage.set(KEYS.session, data.expires_in != null ? String(Date.now() + data.expires_in * 1000) : 'on')
       return

@@ -178,10 +178,11 @@ export interface DruxtAuthOptions {
    *
    * The client then:
    *
-   * - Holds only the session marker, `druxt.auth.session`.
+   * - Holds the session marker, `druxt.auth.session`, and no token. It also keeps `passwordClientId` for a session that
+   *   Consumer issued, when the storage takes it.
    * - Sends no `Authorization` header.
-   * - Refreshes through `tokenUrl`, or the confidential Consumer's `passwordTokenUrl`, with no refresh token of its
-   *   own.
+   * - Refreshes through the route its session was issued at, `tokenUrl` or `passwordTokenUrl`, with no refresh token
+   *   of its own.
    * - Signs out through `logoutUrl`. Without one, `logout()` clears the marker alone, and the server's cookies stay.
    * - Asks the proxy for no credentials, with `X-Druxt-Auth: none`, on every request while it holds no marker: after
    *   `logout()`, after a refused refresh, and while a sign-in runs.

@@ -1631,6 +1631,30 @@ describe('a session the site\'s server holds', () => {
     expect(requested(expired.calls)).toEqual(['POST /api/_druxt/auth/token', `GET ${ARTICLE}`])
   })
 
+  it('refreshes a session at the route that issued it, after a reload too, when the password sign-in has its own Consumer and route', async () => {
+    const PASSWORD_ROUTE = `${BASE_URL}/api/password-token`
+    const answer = () => json({ token_type: 'Bearer', expires_in: 300 })
+    const { fetch, calls } = drupal({ 'POST /api/_druxt/auth/token': answer, 'POST /api/password-token': answer })
+    const { values, storage } = marker()
+    const open = () => new DruxtClient(BASE_URL, {
+      fetch,
+      auth: { clientId: 'druxt', passwordClientId: 'druxt-password', session: true, tokenUrl: TOKEN_ROUTE, passwordTokenUrl: PASSWORD_ROUTE, storage },
+    }) as DruxtClient & { auth: DruxtAuth }
+    const client = open()
+    await client.auth.loginWithPassword({ username: 'editor', password: 'pw' })
+    await client.auth.refresh()
+    await open().auth.refresh()
+    expect(requested(calls)).toEqual(Array(3).fill('POST /api/password-token'))
+    expect(form(calls[2])).toEqual({ grant_type: 'refresh_token', client_id: 'druxt-password' })
+
+    // A code sign-in after it is the other Consumer's, and so is its refresh.
+    calls.length = 0
+    await client.auth.exchangeCode({ code: 'code', verifier: 'verifier', redirectUri: `${BASE_URL}/callback` })
+    await client.auth.refresh()
+    expect(requested(calls)).toEqual(Array(2).fill('POST /api/_druxt/auth/token'))
+    expect([...values.keys()]).toEqual([AUTH_STORAGE_KEYS.session])
+  })
+
   it('asks the proxy to leave its credentials off a request made with auth: false', async () => {
     const { fetch, calls } = server()
     await sessionClient(fetch, marker('on').storage).request(ARTICLE, { auth: false })
