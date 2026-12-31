@@ -332,6 +332,92 @@ describe('DruxtView\'s default controls', () => {
     })
   })
 
+  // Each view has keys of its own in the URL, so a view that becomes another one reads its keys from there.
+  describe('a view change, for a view placed on a page', () => {
+    const exposing = (name: string) => ({ [name]: { id: name, exposed: true, expose: { identifier: name, label: name } } })
+
+    /** Two views: `frontpage` exposes the title filter, and `recipes` the difficulty filter. */
+    const twoViews = () => {
+      const config = (viewId: string, filter: string) => {
+        const { data } = viewConfig(viewId)
+        Object.assign(data.attributes.display.default.display_options, { filters: exposing(filter), pager: { type: 'full', options: { id: viewId === 'recipes' ? 1 : 0, items_per_page: 10 } } })
+        return data
+      }
+      const fake = drupal({
+        'GET /jsonapi': index('', ['view--view', 'node--article', 'user--user']),
+        'GET /jsonapi/view/view': (call) => json({ data: [call.url.includes('recipes') ? config('recipes', 'difficulty') : config('frontpage', 'title')] }),
+        'GET /jsonapi/views/frontpage/page_1': () => json(viewResults()),
+        'GET /jsonapi/views/recipes/page_1': () => json(viewResults()),
+      })
+      calls = fake.calls
+      vi.stubGlobal('fetch', fake.fetch)
+      const router = useRouter()
+      if (!router.hasRoute('test-listing')) router.addRoute({ name: 'test-listing', path: '/listing', component: { render: () => null } })
+      return router
+    }
+    const url = '/listing?filter[title]=soup&filter[difficulty]=easy&page=3,2'
+    const query = { 'filter[title]': 'soup', 'filter[difficulty]': 'easy', 'page': '3,2' }
+    const recipes = () => resultRequests().filter((request) => request.includes('/recipes/'))
+
+    it.each([['as it is', {}], ['with the route setting off', { settings: { route: false } }]])('takes what the new view owns of the URL, %s', async (_, props) => {
+      const router = twoViews()
+      const wrapper = await mountSuspended(view(), { props: { viewId: 'frontpage', displayId: 'page_1', ...props }, route: url })
+      await settle(() => expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-filter[title]=soup&page=3'))
+
+      await wrapper.setProps({ viewId: 'recipes' })
+      await settle(() => expect(recipes().length).toBeGreaterThan(0))
+      await settle()
+      expect(recipes()).toEqual(['GET /jsonapi/views/recipes/page_1?views-filter[difficulty]=easy&page=0,2'])
+      expect((wrapper.find('input[name="difficulty"]').element as HTMLInputElement).value).toBe('easy')
+      // The URL is read, and left as it was.
+      expect(router.currentRoute.value.query).toEqual(query)
+    })
+
+    it('takes what the new view owns of the URL when another view on the page has read it already', async () => {
+      const router = twoViews()
+      const View = view()
+      const viewId = ref('frontpage')
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => [h('div', { class: 'first' }, h(View, { viewId: viewId.value, displayId: 'page_1' })), h('div', { class: 'second' }, h(View, { viewId: 'recipes', displayId: 'page_1' }))],
+      }), { route: url })
+      await settle(() => expect(wrapper.find('.first input[name="title"]').exists() && wrapper.find('.second input[name="difficulty"]').exists()).toBe(true))
+      viewId.value = 'recipes'
+      await settle(() => expect(wrapper.find('.first input[name="difficulty"]').exists()).toBe(true))
+      await settle()
+      expect((wrapper.find('.first input[name="difficulty"]').element as HTMLInputElement).value).toBe('easy')
+      expect(recipes()).toEqual(['GET /jsonapi/views/recipes/page_1?views-filter[difficulty]=easy&page=0,2'])
+      expect(router.currentRoute.value.query).toEqual(query)
+    })
+
+    it('follows the new view\'s keys after a navigation that changes the view and the URL together', async () => {
+      const router = twoViews()
+      const View = view()
+      const wrapper = await mountSuspended(defineComponent({
+        setup: () => () => h(View, { viewId: router.currentRoute.value.query['filter[difficulty]'] ? 'recipes' : 'frontpage', displayId: 'page_1' }),
+      }), { route: '/listing?filter[title]=soup' })
+      await settle(() => expect(resultRequests().at(-1)).toBe('GET /jsonapi/views/frontpage/page_1?views-filter[title]=soup'))
+      await router.push('/listing?filter[difficulty]=easy')
+      await settle(() => expect(wrapper.find('input[name="difficulty"]').exists()).toBe(true))
+      await settle()
+      expect(recipes()).toEqual(['GET /jsonapi/views/recipes/page_1?views-filter[difficulty]=easy'])
+      expect(router.currentRoute.value.query).toEqual({ 'filter[difficulty]': 'easy' })
+    })
+
+    it('keeps the filters its parent binds', async () => {
+      const router = twoViews()
+      const written: unknown[] = []
+      const props = { 'viewId': 'frontpage', 'displayId': 'page_1', 'filters': { difficulty: 'hard' }, 'onUpdate:filters': (value: unknown) => written.push(value) }
+      const wrapper = await mountSuspended(view(), { props, route: url })
+      await settle()
+      await wrapper.setProps({ viewId: 'recipes' })
+      await settle(() => expect(recipes().length).toBeGreaterThan(0))
+      await settle()
+      expect(recipes()).toEqual(['GET /jsonapi/views/recipes/page_1?views-filter[difficulty]=hard'])
+      expect(written).toEqual([])
+      expect(router.currentRoute.value.query).toEqual(query)
+    })
+  })
+
   // 1.x bound each filter's control to the model, so one shown later had its value.
   describe('a filter the form shows after it has mounted', () => {
     const filters = {

@@ -106,10 +106,10 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
   let shownPage = 0
   // The filters, the sort and the page of the last read that started.
   let lastAsked: { filters: string, page: number } | undefined
-  // What the rows on screen are the answer to: the filters and the sort, the page asked for, and the page the model had
-  // then, which differs when the read went back to the first page. It is sent in the payload, so a view whose rows
-  // another view read knows them as its own.
-  const shownFor = ref<{ filters: string, page: number, from: number } | undefined>()
+  // What the rows on screen are the answer to: the listing, the filters and the sort, the page asked for, and the page
+  // the model had then, which differs when the read went back to the first page. It is sent in the payload, so a view
+  // whose rows another view read knows them as its own.
+  const shownFor = ref<{ listing: string, filters: string, page: number, from: number } | undefined>()
   // The page the model holds while a read that goes back to the first page is out.
   let resetFrom: number | undefined
 
@@ -141,6 +141,8 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
   })
 
   const displayId = (): string => props.displayId || 'default'
+  // The listing the view is of. The filters, the sort and the page are states of one listing, and no part of it.
+  const listingNow = (ctx: DruxtModuleContext): string => JSON.stringify([props.viewId, displayId(), props.arguments || [], ctx.lang.value || ''])
 
   // The status of Drupal's answer to a read that failed, or undefined when there was no answer.
   const statusOf = (error: unknown): number | undefined => (error as { response?: { status?: number } } | undefined)?.response?.status
@@ -350,6 +352,11 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
     opened = true
     fromRoute()
   }
+  // Notes the view the configuration is of. Another view has other keys in the URL, so it opens at its own.
+  const configuredFor = (asked: string): void => {
+    if (configured !== undefined && configured !== asked) opened = false
+    configured = asked
+  }
   // This view's own URL writes that have not committed. Until they have, the URL is behind the view, and is not
   // followed.
   let writing = 0
@@ -459,7 +466,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         uuid.value = undefined
         throw failed
       }
-      configured = asked
+      configuredFor(asked)
       // Without its configuration the view still reads its results, as 1.x did, and its rows render in the default
       // view mode. Development says why.
       if (!entity && import.meta.dev) console.warn(`[druxt] DruxtView could not read the configuration of the ${props.viewId || props.uuid} view, so its rows render in the default view mode and its exposed controls are left out. Drupal answered with no view, as it does to a role that may not read the view's configuration: grant the anonymous role, or the role the reader has, access to it.`)
@@ -531,6 +538,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
       routeSetting.value = setting === undefined ? undefined : setting !== false
       // The view opens at what the URL holds, before its first results are asked for.
       open()
+      const listing = listingNow(ctx)
       const asking = JSON.stringify([filters.value ?? {}, sort.value ?? ''])
       const current = (page.value as number | undefined) || 0
       // Results the parent gives are rendered as they are, with no read, until the view asks for others.
@@ -540,7 +548,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         shownKey.value = undefined
         shownPage = current
         lastAsked = { filters: asking, page: current }
-        shownFor.value = { filters: asking, page: current, from: current }
+        shownFor.value = { listing, filters: asking, page: current, from: current }
         resetFrom = undefined
         seed(ctx, props.modelValue)
         return
@@ -600,12 +608,15 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         if (import.meta.dev) console.warn(`[druxt] DruxtView could not read ${props.viewId}/${displayId()}${why}, so it renders no rows.`)
         const none: DruxtViewResults = { resources: [] }
         shownPage = asked
-        shownFor.value = { filters: asking, page: asked, from: current }
+        shownFor.value = { listing, filters: asking, page: asked, from: current }
         shownKey.value = undefined
         cleared = false
         results.value = none
         fetched = none
         ctx.model.value = none
+        // The view is at the first page now, as after a read that brought rows.
+        resetFrom = undefined
+        if (firstPage) page.value = 0
       }
 
       let read: Awaited<ReturnType<typeof store.getResults>>
@@ -626,13 +637,14 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         if (!run.current()) return
         // Drupal refused this reader. Rows on screen were read for another visitor, as before a sign-out, so they go:
         // kept, they would show the next visitor what only the last one could read. After a clear of every view's
-        // results they go for any failure, as on 1.x: nothing says that this reader may have them. Any other failure
-        // keeps them, below.
+        // results they go for any failure, as on 1.x: nothing says that this reader may have them. They go for any
+        // failure of another listing too, as on 1.x: another view, display, language or set of arguments has rows of
+        // its own. Any other failure keeps them, below.
         //
         // A view with nothing on screen yet has no rows to keep. Either way it renders as a view with no rows, as on
         // 1.x, where its wrapper got no results. It reads again at the next flush, as a sign-in makes.
         const status = statusOf(error)
-        if (status === 401 || status === 403 || !fetched || cleared) {
+        if (status === 401 || status === 403 || !fetched || cleared || shownFor.value?.listing !== listing) {
           showNone(status ? ` (${status})` : '')
           return
         }
@@ -656,7 +668,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
         return
       }
       shownPage = asked
-      shownFor.value = { filters: asking, page: asked, from: current }
+      shownFor.value = { listing, filters: asking, page: asked, from: current }
       resetFrom = undefined
       if (firstPage) page.value = 0
       shownKey.value = resultsKey(props.viewId, displayId(), ctx.lang.value || '', query)
@@ -807,7 +819,7 @@ export const viewsContract = ({ props }: { props: DruxtViewProps }): DruxtModule
     /** Sets the restored results on the model, unless the parent gave their own. */
     restore(ctx: DruxtModuleContext) {
       context = ctx
-      configured = asksFor()
+      configuredFor(asksFor())
       restored = true
       // A hydrating view opens at what the URL holds too, as the server's render did.
       open()
