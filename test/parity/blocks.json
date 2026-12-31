@@ -1,0 +1,110 @@
+{
+  "components/DruxtBlock.test.js: uuid": {
+    "to": "test/nuxt/block.test.ts: renders a block by uuid, read alone, with 1.x's candidates"
+  },
+  "components/DruxtBlock.test.js: uuid - pluginId": {
+    "to": "test/nuxt/block.test.ts: names the candidates of a plugin with a derivative, the plugin id first"
+  },
+  "components/DruxtBlock.test.js: id": {
+    "to": "test/nuxt/block.test.ts: renders a block by its placement id"
+  },
+  "components/DruxtBlock.test.js: dev mode slot": {
+    "reason": "Changed: a block with no wrapper renders nothing inline in development, where 1.x rendered DruxtDebug. The development tools list it with the wrappers it looked for (packages/blocks/README.md). test/nuxt/block.test.ts: renders nothing inline for a block with no wrapper, and lists it in the development tools."
+  },
+  "components/DruxtBlock.test.js: custom default slot": {
+    "to": "test/nuxt/block.test.ts: hands a custom default slot the block"
+  },
+  "components/DruxtBlock.test.js: watch - props $fetch": {
+    "to": "test/nuxt/block.test.ts: renders another block when its id, uuid or block changes"
+  },
+  "components/DruxtBlock.test.js: error - missing required props": {
+    "to": "test/nuxt/block.test.ts: renders DRUXT_E08002 in development when given no id, uuid or block"
+  },
+  "components/DruxtBlockRegion.test.js: default": {
+    "to": "test/nuxt/block-region.test.ts: renders the region's visible blocks from one read of the theme, with no element of its own"
+  },
+  "components/DruxtBlockRegion.test.js: sort": {
+    "to": "test/nuxt/block-region.test.ts: sorts by weight and filters by visibility, again on a client navigation, with no read"
+  },
+  "components/DruxtBlockRegion.test.js: custom default slot": {
+    "reason": "Changed: the default slot and a wrapper get the visible placements only, and a named slot exists for a visible block only, where 1.x gave every placement of the region, hidden ones too, as a hidden block may be limited to a role (packages/blocks/README.md, Coming from 1.x; DRUXT_D12097). test/nuxt/block-region.test.ts: hands a custom default slot the visible blocks, the name and the theme."
+  },
+  "components/DruxtBlockRegion.test.js: watch - props $fetch": {
+    "to": "test/nuxt/block-region.test.ts: reads again and renders the new region when its name or theme changes"
+  },
+  "mixins/block.test.js: defaults": {
+    "to": "test/nuxt/block.test.ts: reads the block's settings, plugin, plugin id and label, as 1.x's mixin read its settings"
+  },
+  "nuxtModule.test.js: Nuxt module": {
+    "to": "test/unit/blocks-module.test.ts: installs core, and not the router, the menu or the breadcrumb"
+  },
+  "nuxtModule.test.js: Components register synchronously": {
+    "to": "test/unit/blocks-module.test.ts: registers DruxtBlock, DruxtBlockRegion and every bundled block wrapper globally and sync"
+  },
+  "components/blocks/DruxtBlockBlockContent.test.js: default": {
+    "to": "test/nuxt/block-plugins.test.ts: renders the block content entity from the placement's dependency, with no read and no page title"
+  },
+  "components/blocks/DruxtBlockBlockContent.test.js: renders nothing while the store holds no resource, and again after a flush": {
+    "reason": "Changed: the placement carries the content dependency, so no read is made and there is no store state to wait on. test/nuxt/block-plugins.test.ts: renders nothing for a placement with no content dependency."
+  },
+  "components/blocks/DruxtBlockPageTitleBlock.test.js: default": {
+    "to": "test/nuxt/block-plugins.test.ts: renders the route's label in an h1, inside the block's element"
+  },
+  "nuxtStorybook.test.js: Nuxt Storybook": {
+    "reason": "Removed with Storybook: 2.x ships no Storybook integration (.changeset/blocks-storybook-gone.md; packages/blocks/README.md, Coming from 1.x)."
+  },
+  "components/DruxtBlock.test.js: a fetch whose language changed while it ran leaves the block alone": {
+    "to": "test/nuxt/module.test.ts: shows the new language's data when the language changes during a read, whichever read ends last"
+  },
+  "components/DruxtBlockRegion.test.js: the Pages setting %s": {
+    "to": "test/unit/blocks-visibility.test.ts: the Pages setting %s"
+  },
+  "components/DruxtBlockRegion.test.js: a block limited to a path shows under a language prefix that is not the langcode": {
+    "to": "test/nuxt/block-region.test.ts: shows a block limited to a path under a language prefix that is not the langcode, given the region's langcode"
+  },
+  "components/DruxtBlockRegion.test.js: a fetch whose language changed while it ran leaves the blocks alone": {
+    "to": "test/nuxt/module.test.ts: shows the new language's data when the language changes during a read, whichever read ends last"
+  },
+  "components/DruxtBlocks.store.integration.test.js: clearCache fetches the region again": {
+    "to": "test/nuxt/block-region.test.ts: reads the placements again for a region that stays on the page through a clearCache()"
+  },
+  "components/DruxtBlocks.store.integration.test.js: the region keeps its blocks while it fetches again": {
+    "to": "test/nuxt/block-region.test.ts: keeps its blocks on the page while the read after a clearCache() is out"
+  },
+  "components/DruxtBlocks.store.integration.test.js: a clearCache while a new region name loads fetches it again": {
+    "reason": "Changed: a region makes no request of its own. The site's server holds each theme's placements, and a page reads a theme once for every region (.changeset/blocks-nuxt-server-reads-each.md). test/nuxt/block-region.test.ts: makes one placements read for every region of a theme, and none for their blocks."
+  },
+  "components/DruxtBlocks.store.integration.test.js: a new region name fetches once": {
+    "to": "test/nuxt/block-region.test.ts: reads again and renders the new region when its name or theme changes"
+  },
+  "components/DruxtBlocks.store.integration.test.js: clearCache fetches a block by UUID again": {
+    "to": "test/nuxt/block.test.ts: reads a block named by %s again after the Druxt store's clearCache(), and keeps it on the page"
+  },
+  "components/DruxtBlocks.store.integration.test.js: a block the region stores again in part during a running fetch fetches in full": {
+    "reason": "Changed: placements arrive whole from the site's server, so the store holds no partial copy of a block for a region to write (.changeset/blocks-nuxt-server-reads-each.md). test/unit/blocks-placements.test.ts: reads one theme under one prefix, filtered by theme and sorted by weight, keeping each placement's type, id and attributes."
+  },
+  "components/DruxtBlocks.store.integration.test.js: a block the region stores again in part after a second clearCache fetches in full": {
+    "reason": "Changed: placements arrive whole from the site's server, so the store holds no partial copy of a block for a region to write (.changeset/blocks-nuxt-server-reads-each.md). test/unit/blocks-placements.test.ts: reads one theme under one prefix, filtered by theme and sorted by weight, keeping each placement's type, id and attributes."
+  },
+  "components/DruxtBlocks.store.integration.test.js: clearCache fetches a block by ID again": {
+    "to": "test/nuxt/block.test.ts: reads a block named by %s again after the Druxt store's clearCache(), and keeps it on the page"
+  },
+  "components/DruxtBlocks.store.integration.test.js: clearCache brings back a content block when the site limits the block fields": {
+    "to": "test/unit/blocks-placements.test.ts: keeps the attributes druxt.blocks.query.fields names too"
+  },
+  "components/blocks/DruxtBlockBlockContent.test.js: fetches the block again in the language switched to": {
+    "to": "test/nuxt/carry-block-content-language.test.ts: DruxtBlock: reads the block content under the new prefix, and renders it in the new language"
+  },
+  "components/blocks/DruxtBlockBlockContent.test.js: a switch during a fetch waits for it, then fetches the new language": {
+    "reason": "Changed: the bundled wrapper reads nothing of its own. The placement carries the content dependency, and the nested DruxtEntity reads under the block's language. test/nuxt/carry-entity-form-races.test.ts: shows the new language's entity when the language changes during the read."
+  },
+  "components/blocks/DruxtBlockBlockContent.test.js: a switch during a fetch skips the fetch once the component is destroyed": {
+    "reason": "Removed: Nuxt 2's running fetch promise and the wrapper's own langcode watcher have no counterpart, as the bundled wrapper reads nothing. test/nuxt/module.test.ts: reads for the instance that asked, when the one that made the entry has left the page."
+  },
+  "components/blocks/DruxtBlockSystemMainBlock.test.js: the main block renders the Nuxt page": {
+    "to": "test/nuxt/block-plugins.test.ts: renders the page, NuxtPage, inside the block's element"
+  },
+  "index.test.js: exports the Nuxt module by default, and the mixins by name": {
+    "to": "test/nuxt/compat-site.test.ts: export every 1.x name"
+  }
+}

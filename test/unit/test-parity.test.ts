@@ -61,14 +61,8 @@ describe('the titles a parity mapping is checked against', () => {
 })
 
 // The 1.x cases of each navigation package's tests, by file, as its last 1.x release had them.
-// Empty until the first navigation package is ported; each port adds its own count.
-const CASES: Record<string, number> = {}
+const CASES: Record<string, number> = { menu: 83, breadcrumb: 18, blocks: 36, site: 10 }
 type Mapping = { to: string } | { reason: string }
-
-// A package mapped here has its mapping file there: with neither yet, this is the file's one case.
-it('maps a package only where test/parity/ holds its mapping', () => {
-  expect(existsSync(dir) || Object.keys(CASES).length === 0).toBe(true)
-})
 
 describe.each(Object.entries(CASES))('test/parity/%s.json', (name, count) => {
   const parity = JSON.parse(readFileSync(join(dir, `${name}.json`), 'utf8')) as Record<string, Mapping>
@@ -94,8 +88,7 @@ interface Covered { file: string, test: string }
 interface ParityCase { file: string, name: string, to?: Covered[], removed?: string, changed?: string, see?: Covered[] }
 interface ParityFile { baseline: { package: string, version: string, release: string, cases: number }, cases: ParityCase[] }
 
-// test/parity/ arrives with the first port's mapping.
-const listed = (existsSync(dir) ? readdirSync(dir) : []).filter((name) => name.endsWith('.json') && !(name.replace(/\.json$/, '') in CASES))
+const listed = readdirSync(dir).filter((name) => name.endsWith('.json') && !(name.replace(/\.json$/, '') in CASES))
 
 describe.each(listed)('test parity: %s', (name) => {
   const parity = JSON.parse(readFileSync(join(dir, name), 'utf8')) as ParityFile

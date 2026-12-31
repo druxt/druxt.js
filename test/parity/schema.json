@@ -1,0 +1,1303 @@
+{
+  "$comment": "Test parity: each case of the 1.x package mapped to the 2.x test that covers it, or the reason it has none. test/unit/test-parity.test.ts checks the file.",
+  "baseline": {
+    "package": "druxt-schema",
+    "version": "0.13.0",
+    "release": "2026-12-22",
+    "cases": 95
+  },
+  "cases": [
+    {
+      "file": "test/labels.test.js",
+      "name": "gives the labels a language translates, by resource type and field",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads the displays and the field config under the prefix, in the language Drupal answers there"
+        },
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "builds each other language\\'s schemas, and keeps those Drupal translates as chunks under the prefix"
+        }
+      ],
+      "changed": "Druxt 2 has no labels overlay. The build reads each other language's display and field config under its URL prefix and keeps a whole schema for it where Drupal translates something. packages/schema/README.md, Schemas per language: \"The build reads each language's config under its URL prefix.\""
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "reads under the language URL prefix, which needn't be its langcode",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads a langcode\\'s schema under the prefix the site serves the language at, for getSchemaById()"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "keys a field by its public name, as the schema does",
+      "to": [
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "keys a field by the public name the JSON:API resource config gives it"
+        },
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "gives a synthesized base field the bundle\\'s override of it, and its public name"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "nothing for a language served without a prefix, the default language",
+      "to": [
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "builds each other language\\'s schemas, and keeps those Drupal translates as chunks under the prefix"
+        },
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "reads a site whose default language has no prefix with the same requests as before, all unprefixed"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "the labels of a language without a prefix, when the default language has one",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads that language unprefixed, and the default language under its own prefix"
+        },
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "gives a language served with no prefix its own schema, and a read with no langcode the default language\\'s"
+        },
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "builds a language served with no prefix its own chunks when the default language has a prefix"
+        },
+        {
+          "file": "test/unit/schema-route.test.ts",
+          "test": "regenerates the language served with no prefix unprefixed, and the default language under its own prefix"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "gives an unprefixed page that is not the default language its own labels, and a default-language page the built ones"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "nothing for a language whose labels match the default language",
+      "to": [
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "builds each other language\\'s schemas, and keeps those Drupal translates as chunks under the prefix"
+        }
+      ],
+      "changed": "Druxt 2 keeps a language's whole schema, not its labels, and only where it differs. packages/schema/README.md: \"Another language's schema is kept only where Drupal translates something in it. The default language's schema serves it otherwise.\""
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "false for a langcode the site does not have, without asking Drupal",
+      "to": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "answers a language prefix the site has, and refuses any other without asking Drupal"
+        }
+      ],
+      "changed": "The route knows the site's prefixes from the build, and reads no languages at runtime. packages/schema/README.md: \"A prefix the site has no language for gets a 404, with no read of Drupal.\" The 404 has no X-Druxt-Schema header, so the built schema is used."
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "reads field config by entity type and bundle when a page after the first fails",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads every page of it, each by the id it starts after, so no field loses its storage"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "getAllLabels gives each language's labels by langcode",
+      "to": [
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "builds each other language\\'s schemas, and keeps those Drupal translates as chunks under the prefix"
+        }
+      ],
+      "changed": "Druxt 2 has no labels overlay. The build reads each other language's display and field config under its URL prefix and keeps a whole schema for it where Drupal translates something. packages/schema/README.md, Schemas per language: \"The build reads each language's config under its URL prefix.\""
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "getAllLabels leaves out a language whose labels cannot be read, with a warning, and gives the rest",
+      "to": [
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "warns of a language whose schemas cannot be read, leaves it on the default language\\'s, and builds the rest"
+        }
+      ],
+      "changed": "Druxt 2 has no labels overlay. The build reads each other language's display and field config under its URL prefix and keeps a whole schema for it where Drupal translates something. A language whose schemas cannot be read is warned about and uses the default language's. packages/schema/README.md, Schemas per language: \"The build reads each language's config under its URL prefix.\""
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "without the prefixes option, the prefixes are read from Drupal once, for the build",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "reads once for a build, whichever options object asks"
+        },
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "builds each other language\\'s schemas, and keeps those Drupal translates as chunks under the prefix"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "with the prefixes option, the languages are still read, and its prefixes go over them",
+      "to": [
+        {
+          "file": "test/unit/languages.test.ts",
+          "test": "takes a language\\'s prefix from the prefixes option, over the one it reads, with no probe and no warning"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "fails while no languages can be read, rather than call the language missing, and reads them again",
+      "to": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "answers a language prefix the site has, and refuses any other without asking Drupal"
+        }
+      ],
+      "changed": "The route knows the site's prefixes from the build, and reads no languages at runtime. packages/schema/README.md: \"A prefix the site has no language for gets a 404, with no read of Drupal.\" The 404 has no X-Druxt-Schema header, so the built schema is used."
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "gives the schema with the labels the language translates",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads a langcode\\'s schema under the prefix the site serves the language at, for getSchemaById()"
+        },
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads the displays and the field config under the prefix, in the language Drupal answers there"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "reads the languages before it generates, so the schema and its labels share a default language",
+      "to": [
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "generates the schemas under the default language\\'s own prefix, when it has one"
+        },
+        {
+          "file": "test/unit/schema-route.test.ts",
+          "test": "regenerates the default language\\'s schema under its own prefix, when it has one"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "gives the schema as built without a langcode, or in a language that translates none of its labels",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "serves a language\\'s own chunk under its prefix, and the built chunk where the language has none"
+        }
+      ],
+      "changed": "Druxt 2 keeps a language's whole schema, not its labels, and only where it differs. packages/schema/README.md: \"Another language's schema is kept only where Drupal translates something in it. The default language's schema serves it otherwise.\""
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "gives no schema for a language the site does not have",
+      "to": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "answers a language prefix the site has, and refuses any other without asking Drupal"
+        }
+      ],
+      "changed": "The route knows the site's prefixes from the build, and reads no languages at runtime. packages/schema/README.md: \"A prefix the site has no language for gets a 404, with no read of Drupal.\" The 404 has no X-Druxt-Schema header, so the built schema is used."
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "gives no schema for a labels path, which is not a schema ID",
+      "to": [
+        {
+          "file": "test/unit/schema-id.test.ts",
+          "test": "refuses anything else"
+        },
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "refuses an id the index cannot build, without asking Drupal"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "a labels ID gives its langcode",
+      "removed": "parseLabelsPath() read 1.x's labels path, labels/<langcode>, which Druxt 2 does not have. A language is a URL prefix on the schema route, checked against the site's prefixes.",
+      "see": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "answers a language prefix the site has, and refuses any other without asking Drupal"
+        }
+      ]
+    },
+    {
+      "file": "test/labels.test.js",
+      "name": "anything else is not a labels ID",
+      "removed": "parseLabelsPath() read 1.x's labels path, labels/<langcode>, which Druxt 2 does not have. A language is a URL prefix on the schema route, checked against the site's prefixes.",
+      "see": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "answers a language prefix the site has, and refuses any other without asking Drupal"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/schema.test.js",
+      "name": "default",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "DruxtSchemaMixin: loads the schema through the composable"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/schema.test.js",
+      "name": "in the component's language",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "DruxtSchemaMixin: loads the schema in the component\\'s language, and getSchema() takes a langcode"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxtModule.test.js",
+      "name": "Default",
+      "to": [
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "builds each other language\\'s schemas, and keeps those Drupal translates as chunks under the prefix"
+        },
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "leaves a display it could not generate out of the schemas, so every id listed has a schema"
+        },
+        {
+          "file": "test/standalone/schema.test.ts",
+          "test": "answers a plain 404 before any clear, so the page renders from the built schema"
+        },
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "says in the build log how many schemas it generated, and how many of them a language translates"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxtModule.test.js",
+      "name": "No schemas",
+      "to": [
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "ends the build when Drupal has no enabled display, and says what can cause it"
+        },
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "names the filter as a cause when its patterns leave every display out"
+        },
+        {
+          "file": "test/unit/schema-no-schemas.test.ts",
+          "test": "names access as a cause, the permission that grants it, and how to see what Drupal withheld"
+        },
+        {
+          "file": "test/unit/schema-no-schemas.test.ts",
+          "test": "names the filter as a cause"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxtModule.test.js",
+      "name": "Refresh",
+      "to": [
+        {
+          "file": "test/unit/schema-route.test.ts",
+          "test": "serves the build until a Druxt cache clear, which the plugin passes to the hold"
+        },
+        {
+          "file": "test/standalone/schema.test.ts",
+          "test": "regenerates a schema after a cache clear, never cached, and holds it"
+        }
+      ],
+      "changed": "Refresh is on by default, the route moved, one hold serves the process, and `nuxt dev` no longer regenerates on each request. packages/schema/README.md, Coming from 1.x: \"Refresh is on by default. 1.x regenerated schemas only with `druxt.schema.refresh: true`.\" and \"The server regenerates nothing until the first cache clear for a build. 1.x regenerated a schema on its first use, and on every request under `nuxt dev`.\""
+    },
+    {
+      "file": "test/nuxtModule.test.js",
+      "name": "Labels",
+      "to": [
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "builds each other language\\'s schemas, and keeps those Drupal translates as chunks under the prefix"
+        }
+      ],
+      "changed": "Druxt 2 has no labels overlay. The build reads each other language's display and field config under its URL prefix and keeps a whole schema for it where Drupal translates something. packages/schema/README.md, Schemas per language: \"The build reads each language's config under its URL prefix.\""
+    },
+    {
+      "file": "test/nuxtModule.test.js",
+      "name": "Labels in refresh",
+      "to": [
+        {
+          "file": "test/unit/schema-route.test.ts",
+          "test": "regenerates a language\\'s schema under its prefix, through a generator of its own"
+        }
+      ],
+      "changed": "The labels path is gone. A language's regenerated schema has its own route. packages/schema/README.md: \"The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.\""
+    },
+    {
+      "file": "test/refresh.test.js",
+      "name": "serves a held schema until clear()",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "stores what the generator regenerates after each clear, and knows a display Drupal lacks"
+        },
+        {
+          "file": "test/nuxt/compat-removed.test.ts",
+          "test": "provides or lists every export of 1.x\\'s druxt-schema package"
+        }
+      ],
+      "changed": "`createSchemaRefresh()` is gone, and is DRUXT_D12060 in DRUXT_REMOVED (packages/compat/src/removed.ts). packages/schema/README.md, Coming from 1.x: \"For a server of your own, `@druxt/schema/server` exports `createSchemaHold()`. It stores what a `DruxtSchema` generator, from `@druxt/schema/generator`, regenerates after each clear.\" Nothing is generated before the first clear, and a static site refreshes its schemas with a rebuild."
+    },
+    {
+      "file": "test/refresh.test.js",
+      "name": "a schema generated across clear() is not held",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "returns a schema generated across a clear to its callers, but does not hold it"
+        }
+      ]
+    },
+    {
+      "file": "test/refresh.test.js",
+      "name": "without a hold, each call regenerates",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "answers undefined, meaning the build, until a clear, without generating"
+        }
+      ],
+      "changed": "Nothing is regenerated before the first cache clear for a build, and the hold has no mode without holding, which 1.x used under `nuxt dev`. packages/schema/README.md, Coming from 1.x: \"The server regenerates nothing until the first cache clear for a build. 1.x regenerated a schema on its first use, and on every request under `nuxt dev`.\""
+    },
+    {
+      "file": "test/refresh.test.js",
+      "name": "refreshes for different sites never share a schema",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "never serves a schema that was read from another Drupal, as current or as the fallback"
+        }
+      ]
+    },
+    {
+      "file": "test/refresh.test.js",
+      "name": "labels have their own getter, held until clear()",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "generates and holds a language\\'s schema apart, through a generator for its prefix"
+        }
+      ],
+      "changed": "The labels path is gone. A language's regenerated schema has its own route. packages/schema/README.md: \"The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.\""
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "constructor",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "needs a base URL, with a client of its own or one it is given"
+        }
+      ]
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "get",
+      "to": [
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "names the display it was generated from"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "lists the fields in weight order, each with its formatter, its weight and where its label goes"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives each field its formatter\\'s settings"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives a field the label, description, required flag and settings of its field config"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives a field with no formatter a null type and label, and empty settings"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "lists the fields in weight order, each with its widget and its weight, and no label position"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives each field its widget\\'s settings"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives a field its field config and its storage, and a base field neither"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives a field with no widget a null type and label, and empty settings"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "carries each field\\'s third-party settings from the display"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "sorts a field with no weight as weight 0"
+        }
+      ],
+      "changed": "Druxt 2 adds to what 1.x generated: `settings.translatable` on every field, `cardinality` and `settings.storage` on a view field, and `config.thirdPartySettings`. .changeset/schema-translatable.md: \"each field of a view or form schema has `settings.translatable`.\" .changeset/schema-field-storage.md: \"a view schema has each field's storage settings in `settings.storage`, with its `cardinality`, as a form schema does.\""
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "a site that answers 500 past the first page of a config collection - builds the same schemas, with no other request carrying an offset",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads the displays again by entity type, and by bundle for a type with more than a page"
+        }
+      ]
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "a site that answers 500 past the first page of a config collection - fails, rather than leave displays out, when one bundle has more than a page",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "fails, and leaves no display out, when one bundle has more than a page of displays"
+        }
+      ]
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "a site that answers 500 past the first page of a config collection - still fails when the first page fails",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "still fails when the first page does, as a missing permission must be reported"
+        }
+      ]
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "getSchemaById",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "generates a schema the build could have generated"
+        },
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads the displays and the field config under the prefix, in the language Drupal answers there"
+        }
+      ]
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "getSchemaById - only IDs the index can build",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "refuses an id the index cannot build, without asking Drupal"
+        }
+      ],
+      "changed": "getSchemaById() answers undefined where 1.x answered false. packages/schema/README.md: \"`getSchemaById()` returns `undefined` when the id is not a schema id, when its resource type is not in the JSON:API index, or when Drupal has no enabled display for it.\""
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "getSchemaById - an invented or disabled mode never reaches Drupal",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "refuses an invented or disabled mode, reading the display list once"
+        }
+      ],
+      "changed": "getSchemaById() answers undefined where 1.x answered false. packages/schema/README.md: \"`getSchemaById()` returns `undefined` when the id is not a schema id, when its resource type is not in the JSON:API index, or when Drupal has no enabled display for it.\""
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "getDisplayIds - a failed read is tried again, not kept",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads the displays again after a read that failed, and does not keep the failure"
+        }
+      ]
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "get - mock error",
+      "to": [
+        {
+          "file": "test/unit/carry-omitted-warnings.test.ts",
+          "test": "fails on Drupal\\'s permissions with meta.omitted"
+        },
+        {
+          "file": "test/unit/schema-module.test.ts",
+          "test": "ends the build on the permissions explanation, with an empty module so no later error buries it"
+        }
+      ]
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "getSchema",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "getSchema() answers undefined for a mode the bundle has no display for"
+        },
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "refuses a display the build\\'s filter excludes, without generating it"
+        }
+      ],
+      "changed": "getSchema() answers undefined where 1.x answered false. packages/schema/README.md, Coming from 1.x: \"The store's `get()`, and the generator's `getSchema()` and `getSchemaById()`, answer `undefined` where 1.x answered `false`.\""
+    },
+    {
+      "file": "test/schema.test.js",
+      "name": "getSchema - a bundle with no display",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "getSchema() answers undefined for a mode the bundle has no display for"
+        }
+      ],
+      "changed": "getSchema() answers undefined where 1.x answered false. packages/schema/README.md, Coming from 1.x: \"The store's `get()`, and the generator's `getSchema()` and `getSchemaById()`, answer `undefined` where 1.x answered `false`.\""
+    },
+    {
+      "file": "test/server-middleware/schema.test.js",
+      "name": "serves a held schema as JSON",
+      "to": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "serves a schema as JSON, never cached"
+        }
+      ]
+    },
+    {
+      "file": "test/server-middleware/schema.test.js",
+      "name": "answers only GET",
+      "to": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "allows GET only"
+        }
+      ]
+    },
+    {
+      "file": "test/server-middleware/schema.test.js",
+      "name": "refuses anything but a schema ID, without asking Drupal",
+      "to": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "refuses anything but a schema id, without asking Drupal"
+        }
+      ]
+    },
+    {
+      "file": "test/server-middleware/schema.test.js",
+      "name": "404 when Drupal has no such display, 502 when generation fails",
+      "to": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "marks a display Drupal does not have, and reports a failed generation"
+        },
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "never lets the answer for a missing display, or for a failed generation, be cached"
+        }
+      ]
+    },
+    {
+      "file": "test/server-middleware/schema.test.js",
+      "name": "serves a language's labels from the labels getter",
+      "to": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "answers a language prefix the site has, and refuses any other without asking Drupal"
+        }
+      ],
+      "changed": "The labels path is gone. A language's regenerated schema has its own route. packages/schema/README.md: \"The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.\""
+    },
+    {
+      "file": "test/server-middleware/schema.test.js",
+      "name": "labels: 404 for a language Drupal does not have, 502 when the read fails, 404 without a labels getter",
+      "to": [
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "answers a language prefix the site has, and refuses any other without asking Drupal"
+        },
+        {
+          "file": "test/unit/schema-response.test.ts",
+          "test": "marks a display Drupal does not have, and reports a failed generation"
+        }
+      ],
+      "changed": "The labels path is gone. A language's regenerated schema has its own route. packages/schema/README.md: \"The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.\" The route knows the site's prefixes from the build, and reads no languages at runtime. packages/schema/README.md: \"A prefix the site has no language for gets a 404, with no read of Drupal.\" The 404 has no X-Druxt-Schema header, so the built schema is used."
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "init",
+      "removed": "The Vuex registration function, `DruxtSchemaStore({ store })`, is DRUXT_D12061 in DRUXT_REMOVED (packages/compat/src/removed.ts). packages/schema/README.md, Coming from 1.x: \"`DruxtSchemaStore({ store })` is gone, as the module registers its Pinia store itself.\"",
+      "see": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "reads each store\\'s state under its 1.x namespace"
+        },
+        {
+          "file": "test/nuxt/compat-removed.test.ts",
+          "test": "provides or lists every export of 1.x\\'s druxt-schema package"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "addSchema",
+      "removed": "The druxtSchema/addSchema mutation is in DRUXT_REMOVED as DRUXT_D12024 (packages/compat/src/removed.ts): the schema store reads schemas on get(), and there is nothing to add. The compat $store refuses the call by name.",
+      "see": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "dispatches to the action of that name, maps a moved call, and refuses a gone one by name"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "is undefined without an id"
+        },
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "loads a schema once and keeps it"
+        },
+        {
+          "file": "test/unit/schema-id.test.ts",
+          "test": "builds the id from a resource type, then from an entity type and bundle"
+        }
+      ],
+      "changed": "get() answers undefined without an id, and the state is keyed by prefix and then id. .changeset/schema-no-schema-undefined.md: \"BREAKING CHANGE: 1.x answered `false`. Test for a missing schema with `=== undefined`, or for a falsy value.\" packages/schema/README.md: \"The store keys schemas by the URL prefix of their language, then by id.\""
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "flushSchemas",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "flushSchemas() empties the store"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - a flush during the load loads the schema again",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "loads the schema again when a flush happens during the load"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - a flush during every load returns the last schema without storing it",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "returns the last schema without storing it when every load is flushed"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - in a language - gives the schema with the labels the language translates",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "gives a langcode\\'s schema, from the service under the prefix the site serves the language at"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "gives the fields the labels of the entity\\'s language, under the prefix the site serves it at"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - in a language - leaves the built schema in the default language",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "loads and keeps a schema per language prefix, each from the service under its prefix"
+        }
+      ],
+      "changed": "The store holds a schema per language, not labels beside the default language's schema. packages/schema/README.md: \"The store keys schemas by the URL prefix of their language, then by id.\""
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - in a language - loads a language's labels once, for every schema",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "loads and keeps a schema per language prefix, each from the service under its prefix"
+        }
+      ],
+      "changed": "The store holds a schema per language, not labels beside the default language's schema. packages/schema/README.md: \"The store keys schemas by the URL prefix of their language, then by id.\" Each language's schema is loaded once."
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - in a language - loads the labels of a langcode that names a property every object has",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "keeps a schema under that prefix in its own state, and loads it once"
+        },
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "gives another request its own schema under that prefix, never one a request before it loaded"
+        },
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "has no schema of that id, in any language"
+        },
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "has no language of that prefix, and serves the build\\'s own chunk for it"
+        }
+      ],
+      "changed": "The store holds a schema per language, not labels beside the default language's schema. packages/schema/README.md: \"The store keys schemas by the URL prefix of their language, then by id.\" A prefix named after a member every object inherits is a key like any other."
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - in a language - the built schema for a language without translated labels",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "serves a language\\'s own chunk under its prefix, and the built chunk where the language has none"
+        }
+      ],
+      "changed": "Druxt 2 keeps a language's whole schema, not its labels, and only where it differs. packages/schema/README.md: \"Another language's schema is kept only where Drupal translates something in it. The default language's schema serves it otherwise.\""
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - in a language - the built schema when the labels can't be loaded",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "serves the default language\\'s chunk when a language\\'s own chunk fails to load"
+        }
+      ]
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - in a language - a flush loads the labels again",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "flushSchemas() empties the store"
+        }
+      ],
+      "changed": "The store holds a schema per language, not labels beside the default language's schema. packages/schema/README.md: \"The store keys schemas by the URL prefix of their language, then by id.\" A flush empties every prefix."
+    },
+    {
+      "file": "test/stores/schema.test.js",
+      "name": "get - in a language - labels loaded across a flush are not kept, even beside the same built schema",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "loads the schema again when a flush happens during the load"
+        }
+      ],
+      "changed": "The store holds a schema per language, not labels beside the default language's schema. packages/schema/README.md: \"The store keys schemas by the URL prefix of their language, then by id.\" A schema loaded across a flush is loaded again, whatever its prefix."
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "without refresh, the built file",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "without refresh, serves the built chunk"
+        },
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "does not ask the schema route while the payload says this build was never cleared"
+        }
+      ]
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "on the server, the held schema, else the built file",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "serves the refreshed schema first, and the built chunk when there is none"
+        }
+      ]
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "a server started with another base URL than the build still refreshes",
+      "to": [
+        {
+          "file": "test/unit/schema-route.test.ts",
+          "test": "clears at start with another base URL than the build\\'s, and not while the settings turn refresh off"
+        },
+        {
+          "file": "test/standalone/schema-base-url.test.ts",
+          "test": "regenerates the schemas at start, with no cache clear, and serves them"
+        },
+        {
+          "file": "test/unit/schema-route.test.ts",
+          "test": "does not clear at start when the base URL differs from the build\\'s only by slashes at its end"
+        }
+      ]
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "in the browser, the server route under the router base, else the built file",
+      "to": [
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "asks the route under the app\\'s base URL"
+        },
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "takes a schema the route answers with"
+        },
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "asks the schema route once the payload carries a clear"
+        },
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "uses the built schema when a 200 has something that is not a schema"
+        }
+      ],
+      "changed": "The route moved under `/api`. packages/schema/README.md, Coming from 1.x: \"The schema route is `/api/_druxt/schema/<id>`. In 1.x it was `/_druxt/schema/<id>`.\" The browser asks it only once the payload carries a clear, and a static site never does."
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "a missing mode falls back to the default mode, refreshed first",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "falls back to the default mode, refreshed first"
+        }
+      ]
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "a mode with no built file falls back to the built default mode",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "throws an excluded error for a display the filter excluded, and never falls back to default"
+        },
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "serves a language\\'s own chunk under its prefix, and the built chunk where the language has none"
+        },
+        {
+          "file": "test/standalone/schema-filter.test.ts",
+          "test": "renders the default display for a mode Drupal has no display for"
+        },
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "falls back to the default mode of the same schema type"
+        }
+      ]
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "a mode that fails to load falls back to the default mode",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "gives the default mode\\'s schema when a mode\\'s chunk fails to load, and the failure when that has none"
+        },
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "uses the built schema when the request fails"
+        }
+      ]
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "the default mode has no fallback, and fails with its own error",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "throws for an id with no chunk and no default"
+        },
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "names the requested id when it and the default are both absent"
+        }
+      ],
+      "changed": "A mode whose default is missing too fails with an error for the id that was asked for, where 1.x's named the default mode's file. The error has `code: 'DRUXT_SCHEMA_MISSING'`. packages/schema/README.md: \"When neither Drupal nor the build has the display, the error has `code: 'DRUXT_SCHEMA_MISSING'`, as in 1.x, and `absent: true`.\""
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "a schema Drupal no longer has is not served from the build",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "does not serve a schema Drupal no longer has from the build"
+        },
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "rejects with the code DRUXT_SCHEMA_MISSING when neither Drupal nor the build has the display"
+        },
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "has no schema for a display the route marks as missing, though the build has one"
+        }
+      ]
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "labels - without refresh, the built labels file",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "serves a language\\'s own chunk under its prefix, and the built chunk where the language has none"
+        }
+      ],
+      "changed": "Druxt 2 keeps a language's whole schema, not its labels, and only where it differs. packages/schema/README.md: \"Another language's schema is kept only where Drupal translates something in it. The default language's schema serves it otherwise.\""
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "labels - none for a language without a labels file",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "serves a language\\'s own chunk under its prefix, and the built chunk where the language has none"
+        }
+      ],
+      "changed": "Druxt 2 keeps a language's whole schema, not its labels, and only where it differs. packages/schema/README.md: \"Another language's schema is kept only where Drupal translates something in it. The default language's schema serves it otherwise.\""
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "labels - on the server, the held labels",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "generates and holds a language\\'s schema apart, through a generator for its prefix"
+        },
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "loads a language\\'s own schema under the prefix, and asks the route under it once cleared"
+        }
+      ],
+      "changed": "The labels path is gone. A language's regenerated schema has its own route. packages/schema/README.md: \"The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.\""
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "labels - on the server, the built labels when they cannot be regenerated",
+      "to": [
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "serves a language\\'s own chunk under its prefix, and the built chunk where the language has none"
+        },
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "keeps the held schema when a regeneration after a clear fails"
+        }
+      ],
+      "changed": "The labels path is gone. A language's regenerated schema has its own route. packages/schema/README.md: \"The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.\" When the route gives nothing, the language's built chunk is used."
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "labels - in one store, the built labels while they cannot be regenerated, and the regenerated ones after a flush",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "loads a schema once and keeps it"
+        },
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "flushSchemas() empties the store"
+        }
+      ],
+      "changed": "The store holds a schema per language, not labels beside the default language's schema. packages/schema/README.md: \"The store keys schemas by the URL prefix of their language, then by id.\" The store keeps the schema it loaded until a flush."
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "labels - in the browser, the built labels when the server route fails",
+      "to": [
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "asks the schema route once the payload carries a clear"
+        },
+        {
+          "file": "test/unit/schema-service.test.ts",
+          "test": "serves a language\\'s own chunk under its prefix, and the built chunk where the language has none"
+        }
+      ],
+      "changed": "The labels path is gone. A language's regenerated schema has its own route. packages/schema/README.md: \"The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.\" When the route gives nothing, the language's built chunk is used."
+    },
+    {
+      "file": "test/templates/plugin.test.js",
+      "name": "labels - in the browser, the server route",
+      "to": [
+        {
+          "file": "test/nuxt/schema.test.ts",
+          "test": "loads a language\\'s own schema under the prefix, and asks the route under it once cleared"
+        }
+      ],
+      "changed": "The labels path is gone. A language's regenerated schema has its own route. packages/schema/README.md: \"The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.\""
+    },
+    {
+      "file": "test/utils/hold.test.js",
+      "name": "parseSchemaId",
+      "to": [
+        {
+          "file": "test/unit/schema-id.test.ts",
+          "test": "reads the four parts of a schema id"
+        },
+        {
+          "file": "test/unit/schema-id.test.ts",
+          "test": "refuses anything else"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/hold.test.js",
+      "name": "holds a schema until the next clear, with a new generator after it",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "generates after a clear, holds the schema with the epoch, and serves it until the next clear"
+        },
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "answers undefined, meaning the build, until a clear, without generating"
+        }
+      ],
+      "changed": "Nothing is regenerated before the first cache clear for a build, where 1.x regenerated on first use. packages/schema/README.md: \"Until the first `POST /api/_druxt/cache/clear` for a build, every page uses the schemas generated at build, and nothing is regenerated.\""
+    },
+    {
+      "file": "test/utils/hold.test.js",
+      "name": "concurrent calls share one generation",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "shares one generation between concurrent calls"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/hold.test.js",
+      "name": "a schema generated across a clear is returned but not held",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "returns a schema generated across a clear to its callers, but does not hold it"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/hold.test.js",
+      "name": "a request from before clear() does not replace what a later one holds",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "generates again after another instance cleared, though its own generation from before the clear is still running"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/hold.test.js",
+      "name": "a failed or empty generation is not held",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "rethrows a failed generation when nothing is held"
+        },
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "keeps the held schema when a regeneration after a clear fails"
+        },
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "removes the held schema when Drupal no longer has the display"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/hold.test.js",
+      "name": "holds for different sites stay apart, and clear() empties one",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "never serves a schema that was read from another Drupal, as current or as the fallback"
+        },
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "ignores another build\\'s schemas, and a clear sweeps them"
+        }
+      ],
+      "changed": "One hold serves a process, keyed by build and by the Drupal it read, and a clear reaches the other builds on its storage. packages/schema/README.md: \"A clear removes the schemas held for other builds, so a persistent driver does not keep them.\" and \"Give instances that read different Drupals a storage mount each.\""
+    },
+    {
+      "file": "test/utils/hold.test.js",
+      "name": "holds a language's labels beside the schemas, read with getLabels",
+      "to": [
+        {
+          "file": "test/unit/schema-hold.test.ts",
+          "test": "generates and holds a language\\'s schema apart, through a generator for its prefix"
+        }
+      ],
+      "changed": "The labels path is gone. A language's regenerated schema has its own route. packages/schema/README.md: \"The server serves a regenerated schema at `GET /api/_druxt/schema/:id`, or at `GET /api/_druxt/schema/:prefix/:id` for another language.\" The hold keeps a generator for each prefix."
+    },
+    {
+      "file": "test/utils/schema.test.js",
+      "name": "a disabled display has no schema",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "refuses an invented or disabled mode, reading the display list once"
+        },
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "records the ids of the displays the filter excluded, apart from the schemas it built"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/schema.test.js",
+      "name": "generate:view",
+      "to": [
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "names the display it was generated from"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "lists the fields in weight order, each with its formatter, its weight and where its label goes"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives each field its formatter\\'s settings"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives a field the label, description, required flag and settings of its field config"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives a field with no formatter a null type and label, and empty settings"
+        }
+      ],
+      "changed": "Druxt 2 adds to what 1.x generated: `settings.translatable` on every field, `cardinality` and `settings.storage` on a view field, and `config.thirdPartySettings`. .changeset/schema-translatable.md: \"each field of a view or form schema has `settings.translatable`.\" .changeset/schema-field-storage.md: \"a view schema has each field's storage settings in `settings.storage`, with its `cardinality`, as a form schema does.\""
+    },
+    {
+      "file": "test/utils/schema.test.js",
+      "name": "generate:form",
+      "to": [
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "names the display it was generated from"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "lists the fields in weight order, each with its widget and its weight, and no label position"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives each field its widget\\'s settings"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives a field its field config and its storage, and a base field neither"
+        },
+        {
+          "file": "test/unit/schema-displays.test.ts",
+          "test": "gives a field with no widget a null type and label, and empty settings"
+        }
+      ],
+      "changed": "Druxt 2 adds `settings.translatable` to every field of a form schema. .changeset/schema-translatable.md: \"each field of a view or form schema has `settings.translatable`.\""
+    },
+    {
+      "file": "test/utils/schema.test.js",
+      "name": "filter",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "refuses a display the build\\'s filter excludes, without generating it"
+        },
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "records the ids of the displays the filter excluded, apart from the schemas it built"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/schema.test.js",
+      "name": "data",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "keeps a preloaded resource under its resource type"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/schema.test.js",
+      "name": "getResources - cached per process",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "read the field storage once per entity type, however many bundles"
+        },
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "reads the display collections once across get() and getSchemaById()"
+        }
+      ]
+    },
+    {
+      "file": "test/utils/schema.test.js",
+      "name": "getResources - preloaded data wins",
+      "to": [
+        {
+          "file": "test/unit/schema.test.ts",
+          "test": "answers a preloaded resource before it asks Drupal"
+        }
+      ]
+    }
+  ]
+}

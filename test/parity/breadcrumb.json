@@ -1,0 +1,56 @@
+{
+  "components/DruxtBreadcrumb.test.js: root": {
+    "reason": "Changed: the front page's one crumb reads Home, or druxt.breadcrumb.homeLabel, with no lookup, where 1.x showed the front page route's label (packages/breadcrumb/README.md, Coming from 1.x; .changeset/breadcrumb-druxtbreadcrumb-builds-page-trail.md; DRUXT_D12099). test/nuxt/breadcrumb.test.ts: root: renders the home crumb alone, as the current page, with no lookup."
+  },
+  "components/DruxtBreadcrumb.test.js: level 1": {
+    "to": "test/nuxt/breadcrumb.test.ts: level 1: renders the home crumb and the current page"
+  },
+  "components/DruxtBreadcrumb.test.js: level 2": {
+    "to": "test/nuxt/breadcrumb.test.ts: level 2: renders the home crumb, the page above and the current page"
+  },
+  "components/DruxtBreadcrumb.test.js: manual path": {
+    "to": "test/nuxt/breadcrumb.test.ts: manual path: builds the trail for the path prop, not the route"
+  },
+  "components/DruxtBreadcrumb.test.js: missing parent": {
+    "to": "test/nuxt/breadcrumb.test.ts: missing parent: skips a page above that Drupal does not know"
+  },
+  "components/DruxtBreadcrumb.test.js: 404 route": {
+    "to": "test/nuxt/breadcrumb.test.ts: 404 route: renders the home crumb alone for a path Drupal does not know"
+  },
+  "components/DruxtBreadcrumb.test.js: multilingual home": {
+    "reason": "Changed: the home crumb of a prefixed page reads Home, or druxt.breadcrumb.homeLabel for its langcode, with no lookup, where 1.x showed the label of the prefix's own route (packages/breadcrumb/README.md, Coming from 1.x; DRUXT_D12099). test/nuxt/breadcrumb.test.ts: multilingual home: links the home crumb to the prefixed front page, with no lookup of it."
+  },
+  "components/DruxtBreadcrumb.test.js: error": {
+    "to": "test/nuxt/breadcrumb.test.ts: error: skips a page above whose lookup failed"
+  },
+  "components/DruxtBreadcrumb.test.js: no home": {
+    "to": "test/nuxt/breadcrumb.test.ts: no home: renders nothing on the front page without the home crumb"
+  },
+  "components/DruxtBreadcrumb.test.js: custom default slot": {
+    "to": "test/nuxt/breadcrumb.test.ts: custom default slot: hands the slot the crumbs, the langcode and the model"
+  },
+  "components/DruxtBreadcrumb.test.js: watch - props $fetch": {
+    "to": "test/nuxt/breadcrumb.test.ts: watch: builds the trail again when the path, home or the route changes"
+  },
+  "nuxtModule.test.js: Nuxt module": {
+    "to": "test/unit/breadcrumb-module.test.ts: installs core and the router, and not blocks or the menu"
+  },
+  "nuxtModule.test.js: Components register synchronously": {
+    "to": "test/unit/breadcrumb-module.test.ts: registers DruxtBreadcrumb globally and sync"
+  },
+  "components/DruxtBreadcrumb.store.integration.test.js: clearCache fetches the crumbs again": {
+    "to": "test/nuxt/breadcrumb.test.ts: builds the trail again when the routes are flushed, as a cache clear does"
+  },
+  "components/DruxtBreadcrumb.store.integration.test.js: the crumbs stay while they are fetched again": {
+    "reason": "Changed: a breadcrumb shows the home crumb alone while it looks its trail up again after the routes are flushed, where 1.x kept the crumbs until the answer arrived (.changeset/breadcrumb-flush-home-crumb-alone.md). test/nuxt/breadcrumb.test.ts: shows the home crumb alone while the lookups after a flush are out."
+  },
+  "components/DruxtBreadcrumb.store.integration.test.js: crumbs given by v-model fetch nothing after a flush": {
+    "to": "test/nuxt/breadcrumb.test.ts: looks nothing up after a flush for a breadcrumb given its crumbs, and keeps them"
+  },
+  "components/blocks/DruxtBlockSystemBreadcrumbBlock.test.js: the breadcrumb block renders the breadcrumb in its language": {
+    "to": "test/nuxt/block-plugins.test.ts: hands the menu block's and the breadcrumb block's language to the module each renders"
+  },
+  "index.test.js: exports the Nuxt module by default, and the mixin by name": {
+    "to": "test/nuxt/compat-site.test.ts: export every 1.x name"
+  }
+}

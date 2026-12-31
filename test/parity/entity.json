@@ -1,0 +1,1723 @@
+{
+  "$comment": "Test parity: each case of the 1.x package mapped to the 2.x test that covers it, or the reason it has none. test/unit/test-parity.test.ts checks the file.",
+  "baseline": {
+    "package": "druxt-entity",
+    "version": "0.30.0",
+    "release": "2026-12-22",
+    "cases": 150
+  },
+  "cases": [
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "component defaults",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "loads the schema and the entity, resolves the wrapper, and hands it the entity, fields and schema"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "names its wrappers from the resource type, the entity type and the mode"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "an attribute crosses the module chain without the data leaking into the markup",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "carries an attribute down to DruxtField, without the module data reaching the markup"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "wrapper component - filtered",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "filters by the wrapper\\'s druxt query, with the schema\\'s fields"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "wrapper component - includes",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "includes by the wrapper\\'s druxt query"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "component - query settings",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "sends the settings prop\\'s query"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "lets the settings prop replace the wrapper\\'s arrays"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "adds the settings\\' own fields to the display\\'s in auto, never filtering them"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "v-model - entity",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders a v-model entity without a request, and emits the entity when a field changes"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders a new v-model entity from the parent without a request"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "v-model - fields",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "writes a loaded entity\\'s field edit to its model"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "watch - props $fetch",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "runs the pipeline again when a watched prop changes"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "missing schema",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders a resource type with no schema through its wrapper, with schema undefined and nothing inline"
+        }
+      ],
+      "changed": "A resource type with no schema renders nothing of its own, in development too: its wrapper or template renders it (packages/entity/README.md). 1.x rendered the resource in a development panel."
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "create",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "creates the entity with a POST of the fields, emits submit, stores it, and then updates it with a PATCH"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "error",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "emits error with the required fields\\' errors as a document when one is empty, and sends nothing"
+        },
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "shows each error at the field it names, marks the control invalid, and emits error with Drupal's response"
+        },
+        {
+          "file": "test/nuxt/form-widgets.test.ts",
+          "test": "checks an emptied formatted text and an emptied link as required fields too"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "network error",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "shows \"Request failed\" when no response came back, emits error with undefined, and stops submitting"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "edit",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "edits an entity with a PATCH by its uuid, sending only the fields the user changed"
+        }
+      ],
+      "changed": "A PATCH sends only the fields the user changed, where 1.x sent the whole entity (.changeset/entity-patch-sends-only-fields.md)."
+    },
+    {
+      "file": "test/components/DruxtEntityFormButtons.test.js",
+      "name": "node--page",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "gives a wrapper the submit, reset and default slots, and its props"
+        },
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "saves through a wrapper calling useDruxtEntityForm().submit(), outside any form element"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "defaults",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "defaults: hands the wrapper its props, and gives a slot per item and the default"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "schema change swaps the field to its form widget without a refetch",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "swaps to the form widget when the schema changes, without a request"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "boolean - form",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "boolean - form: a checkbox writing the model"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "datetime - form",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "datetime - form: a datetime-local input keeping the offset"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "file - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "file - view: a link to the file, through a nested DruxtEntity"
+        },
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "file - view: a wrapper renders the link itself, with a target, from the file a nested DruxtEntity loads"
+        }
+      ],
+      "changed": "A file's link opens in the same tab, as Drupal's own file formatters render it, where 1.x gave it target=\"_blank\". A field wrapper renders the link with a target (packages/entity/README.md, Files and images and Coming from 1.x)."
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "image - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "image - view: the original file with its alt text, through a nested DruxtEntity"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "link - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: renders a javascript: URI as text, never as a link"
+        },
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: %s under %s links to %s"
+        },
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: an external link opens in the same tab when the formatter sets no target"
+        }
+      ],
+      "changed": "An external link opens in a new tab only when its formatter sets \"Open link in new window\", where 1.x always gave it target=\"_blank\" (packages/entity/README.md, Coming from 1.x)."
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "text - form",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "text - form: a text input writing the model"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "relationship - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "relationship - view: a nested DruxtEntity in the display\\'s view mode, and the wrapper names"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "fallback - form",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "fallback - form: an object as JSON in a textarea, read on blur, keeping the value for text that is not JSON"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldEntityReferenceEntityView.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "relationship - view: a nested DruxtEntity in the display\\'s view mode, and the wrapper names"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldEntityReferenceLabel.test.js",
+      "name": "link",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "links a reference label to the entity\\'s alias under the URL\\'s language when the store holds it"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "entity_reference_label: link on links to the entity, off writes its label"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldEntityReferenceLabel.test.js",
+      "name": "no link",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a reference label without a link when the formatter sets none"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldFileDefault.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "file - view: a link to the file, through a nested DruxtEntity"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "file_default: use_description_as_link_text, and file_url_plain"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldLink.test.js",
+      "name": "absolute",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: %s under %s links to %s"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "link: trim_length, rel and target, with noopener for a new window"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldLink.test.js",
+      "name": "relative",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: %s under %s links to %s"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldLink.test.js",
+      "name": "internal:",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "link - view: %s under %s links to %s"
+        },
+        {
+          "file": "test/unit/entity-field.test.ts",
+          "test": "points %s under %s to %j"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldNumberInteger.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a number with the prefix and suffix the field sets"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "number_integer and number_decimal: the thousand and decimal separators and the scale, with the prefix and suffix"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldNumberInteger.test.js",
+      "name": "prefix",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a number with the prefix and suffix the field sets"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "number_integer and number_decimal: the thousand and decimal separators and the scale, with the prefix and suffix"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldNumberInteger.test.js",
+      "name": "suffix",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a number with the prefix and suffix the field sets"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "number_integer and number_decimal: the thousand and decimal separators and the scale, with the prefix and suffix"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldNumberInteger.test.js",
+      "name": "prefix_suffix",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a number with the prefix and suffix the field sets"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "number_integer and number_decimal: the thousand and decimal separators and the scale, with the prefix and suffix"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldResponsiveImage.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders a responsive image as the original file"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldTextDefault.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders only processed text as HTML, and a raw value as escaped text"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldTextSummaryOrTrimmed.test.js",
+      "name": "summary",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders the summary as text for text_summary_or_trimmed, else the trimmed text"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldTextSummaryOrTrimmed.test.js",
+      "name": "trimmed",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "renders the summary as text for text_summary_or_trimmed, else the trimmed text"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldTextTrimmed.test.js",
+      "name": "default",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "trims text to the formatter\\'s trim length, closing its elements"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/componentSuggestion.test.js",
+      "name": "defaults",
+      "removed": "The component suggestion mixin was deprecated in 0.5.0 with its removal announced for 2.0.0. Wrapper names come from the module's component options, tested with the entity's own.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "names its wrappers from the resource type, the entity type and the mode"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/componentSuggestion.test.js",
+      "name": "suggestion rules",
+      "removed": "The component suggestion mixin was deprecated in 0.5.0 with its removal announced for 2.0.0. Wrapper names come from the module's component options, tested with the entity's own.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "names its wrappers from the resource type, the entity type and the mode"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/componentSuggestion.test.js",
+      "name": "suggest",
+      "removed": "The component suggestion mixin was deprecated in 0.5.0 with its removal announced for 2.0.0. Wrapper names come from the module's component options, tested with the entity's own.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "names its wrappers from the resource type, the entity type and the mode"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/entity.test.js",
+      "name": "classes",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "puts druxt-entity, the mode and the resource type on a div without a wrapper, with the site\\'s class once"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "reads the wrapper\\'s props, and gives the classes from the schema"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/field.test.js",
+      "name": "items - field",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "gives a wrapper the items of a scalar and of a relationship"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/field.test.js",
+      "name": "items - relationship",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "gives a wrapper the items of a scalar and of a relationship"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/field.test.js",
+      "name": "v-model",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "writes the model through update:modelValue from a wrapper"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxtModule.test.js",
+      "name": "Nuxt module",
+      "to": [
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "installs core, schema and the router"
+        },
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "registers five components globally, DruxtRouterEntity among them, however the router module comes in"
+        },
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "adds the prop objects and composables as imports"
+        },
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "reads the options given with the module entry as druxt.entity, and a baseUrl given there when the site sets none"
+        },
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "lets an option given with the module entry win over the same key under druxt.entity, but not its baseUrl"
+        }
+      ]
+    },
+    {
+      "file": "test/nuxtModule.test.js",
+      "name": "Components register synchronously",
+      "to": [
+        {
+          "file": "test/unit/entity-module.test.ts",
+          "test": "registers five components globally, DruxtRouterEntity among them, however the router module comes in"
+        }
+      ],
+      "changed": "Core resolves wrapper components lazily, async ones included, so registration order no longer matters. The module's registration is tested instead."
+    },
+    {
+      "file": "test/nuxtStorybook.test.js",
+      "name": "Nuxt Storybook",
+      "removed": "Storybook integration is not part of 2.0.0. The Druxt tab in Nuxt DevTools lists the entities, fields and wrapper candidates in development."
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a store write reaches every mounted entity",
+      "to": [
+        {
+          "file": "test/nuxt/edit.test.ts",
+          "test": "emits submit, error and reset to the page, and a save updates a DruxtEntity of the same entity beside it"
+        },
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "keeps a rendered entity when the store gets copies with fewer fields after a cache clear"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "an entity with unsaved edits keeps them",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "keeps a loaded entity's unsaved field edit when the store gets another copy"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a widget that edits in place counts as an edit",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "is false for a loaded entity, and true once it is edited in place, whatever the store gets after"
+        },
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "is false for a loaded form, true after an edit, and false again after a save and after a reset"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "the flip keeps the edits as a preview",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "keeps an edit made in its form display as a preview when its schema type flips to view and back, with no request"
+        },
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "previews its unsaved edit in the view display, with no request, and saves it once it is a form again"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "an assignment equal to the store stays clean",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "follows the store again after its field is set to the value it already has"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a store write that changes nothing leaves the entity as it is",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "keeps the entity it handed its wrapper, and renders nothing again, when the store gets the same copy"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a store write renders each entity that shows it once, and what it renders",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "renders each entity that shows a stored copy once, with what was stored"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "an entity copies what it fetched once, and tells its parent once",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "tells its parent of the entity it loaded once, and not again when the store gets the same copy"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "dirty read before the entity loads still sees a later edit",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "is false while the entity loads, and still sees an edit made after it loaded"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "an entity whose parent stops passing a value follows the store from then on",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "loads the entity by its uuid, and follows the store from then on"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "an answer from before a flush gives way to a newer copy stored meanwhile",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "shows a newer copy stored while its read was out, in place of the answer from before the clear"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "included resources from before a flush stay off a newer copy that links elsewhere",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "includes what a newer copy links to, and not what the answer from before the clear included"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a cleared field is an unsaved edit, which a store write leaves alone",
+      "to": [
+        {
+          "file": "test/unit/edit.test.ts",
+          "test": "keeps an attribute emptied to undefined as null, so a save sends it"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "keeps a loaded entity's unsaved field edit when the store gets another copy"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "another entity of the type loading re-renders nothing",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "renders nothing again when the store gets another entity of its type"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "an entity in another language ignores a write under another prefix",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "leaves an entity in another language alone when the store gets a copy under another prefix"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a uuid change drops the old entity's edits",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "keeps a new entity's edits when an input other than the type or uuid changes, and starts afresh for a new uuid"
+        }
+      ],
+      "changed": "A form keeps its edits in the entity's draft, which outlasts a change of uuid: a saved entity's draft is kept across a navigation, until a reset, a save that returns the entity, or a sign-in or sign-out (.changeset/entity-saved-entity-draft-kept.md). 1.x dropped the edits with the uuid. A view DruxtEntity holds no draft, and loads the new entity afresh.",
+      "see": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "leaves the previous entity's edits alone when the form is reset while another entity loads"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "an entity that never fetched follows the store",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "follows the store when it was rendered from the payload, with no read of its own"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a server-rendered entity fetches again after a flush, and keeps its content meanwhile",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "reads the entity again after a cache clear, and keeps its content until the answer arrives"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a hydrated entity keeps its edits",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "keeps a loaded entity's unsaved field edit when the store gets another copy"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a parent's value is kept",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "leaves an entity the parent gave alone"
+        },
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders a given entity and a loaded one with the same uuid each as its own"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "when the store empties - clearCache keeps the content and fetches again",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "reads the entity again after a cache clear, and keeps its content until the answer arrives"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "when the store empties - a copy without fields stored while the entity fetches again leaves its content",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "keeps a rendered entity when the store gets copies with fewer fields after a cache clear"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "when the store empties - a flush during a running fetch fetches after it",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "reads the entity again when the store was cleared as its answer arrived, and follows the store from then on"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "when the store empties - a refetch Drupal refuses shows the error state, not an empty entity",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "stops showing an entity Drupal refuses the next visitor"
+        },
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "asks again for an entity Drupal refused, once the store is cleared"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "when the store empties - a flush keeps unsaved edits",
+      "to": [
+        {
+          "file": "test/nuxt/edit.test.ts",
+          "test": "keeps a draft through a navigation and a cache clear, until a sign-out closes it"
+        },
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "keeps an unsaved edit when the store is cleared under it, while the entity beside it is read again"
+        },
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "reads the entity again after a cache clear, and keeps an unsaved edit"
+        }
+      ],
+      "changed": "A form's edits are a draft in core's edit store. clearCache() keeps the drafts, and clearCache({ drafts: true }), which a sign-in and a sign-out run, closes them (.changeset/core-drafts-survive-navigation-never.md). 1.x kept the edits through every clear. A view DruxtEntity keeps its own unsaved edit through any clear."
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a save writes the current language and keeps the others",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "loads the other translation when the language changes, and writes no edit of one language to another"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a language change during a save keeps the answer in the saved language",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "keeps the save\\'s answer in the language it saved, and shows it with no unsaved edits when that language comes back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a save while the next language loads sends nothing",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "sends nothing when the language changes while a field prepares the save"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a hydrated form sends nothing while the next language loads",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "sends nothing when the language changes while a field prepares the save"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - an edit while a save runs stays",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "keeps an edit made while the save was out over the saved entity, and sends it with the next save"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - an edit while a save runs stays after a language change",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "keeps an edit made while the save was out when the language changes and comes back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a field cleared while a save runs stays cleared",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "keeps a field emptied while the save was out emptied, over the saved value"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a save that returns while the form holds another language's model keeps that model out",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "shows the saved entity, with no unsaved edits, when the save answers after the form left its language and came back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - Reset while the next language loads leaves a save refused",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "resets nothing and sends nothing until that language has loaded"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a save reaches the store and the page",
+      "to": [
+        {
+          "file": "test/nuxt/edit.test.ts",
+          "test": "emits submit, error and reset to the page, and a save updates a DruxtEntity of the same entity beside it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a save in another language goes to that translation",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "loads the translation and saves to it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a failed save leaves the store and the edits",
+      "to": [
+        {
+          "file": "test/unit/edit-store.test.ts",
+          "test": "keeps the edits of a failed save, with Drupal's errors keyed by their pointer, and saves again"
+        },
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "shows each error at the field it names, marks the control invalid, and emits error with Drupal's response"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - Reset while the entity loads again after a flush returns to what was loaded",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "restores the entity as it was loaded, clears the errors, reads \"Reset\" and emits reset"
+        },
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "reads the entity again after a cache clear, and keeps an unsaved edit"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - Reset while the store holds a copy without fields returns to what was loaded",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "restores the entity as it was loaded while the store holds a copy without fields"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - an edit back to the first value while a save runs stays after a language change",
+      "to": [
+        {
+          "file": "test/unit/edit.test.ts",
+          "test": "keeps a field set back to its old value while its save ran, as an edit over the saved one"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - an edit while a save runs stays when its language is chosen again before it loads",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "keeps an edit made while the save was out when its language is chosen again before the save answers"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - Reset while another entity loads leaves the edits, and says nothing",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "leaves the previous entity's edits alone when the form is reset while another entity loads"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a save while another entity loads sends nothing",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "sends nothing when the form is submitted while another entity loads"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - input typed while another entity loads is dropped when uuid changes back",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "drops input typed while another entity loads when uuid changes back, and never saves it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - the first entity's copy in the previous language is not taken as this language's when uuid changes back",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "sends nothing when the uuid changed away and back while the language changed, until this language\\'s copy loads"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - the other entity's answer is not taken once uuid changes back",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "does not show the other entity's answer once a form's uuid changes back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a uuid set while the first entity loads is fetched once that fetch ends",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "does not show the answer for the previous uuid when a form's uuid changes while it loads"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a save that returns after the form moved to another entity leaves that entity alone",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "leaves the entity on screen alone when a save for the previous entity returns"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a save that returns before the next language starts loading is the saved language's new copy",
+      "removed": "The case turns on Nuxt 2's fetchDelay, which holds a finished fetch open so a change of language waits for it. Nuxt 4 has no such window. What a save does to the draft it saved is tested with the draft.",
+      "see": [
+        {
+          "file": "test/unit/edit.test.ts",
+          "test": "takes the saved resource as pristine, clears what was sent and keeps an edit made while it saved"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a save that returns before the next language loads is not an edit when its language comes back",
+      "removed": "The case turns on Nuxt 2's fetchDelay, which holds a finished fetch open so a change of language waits for it. Nuxt 4 has no such window. What a save does to the draft it saved is tested with the draft.",
+      "see": [
+        {
+          "file": "test/unit/edit.test.ts",
+          "test": "takes the saved resource as pristine, clears what was sent and keeps an edit made while it saved"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - an edit made after the save started and before its request is built stays out of the request",
+      "to": [
+        {
+          "file": "test/unit/edit-store.test.ts",
+          "test": "sends what canSave() was asked about when it agrees, and keeps an edit made meanwhile as unsaved"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - an edit back to the first value while a save runs stays when the store is written",
+      "to": [
+        {
+          "file": "test/unit/edit.test.ts",
+          "test": "keeps a field set back to its old value while its save ran, as an edit over the saved one"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - an edit back to the first value while a save runs stays when the form fetches",
+      "to": [
+        {
+          "file": "test/unit/edit.test.ts",
+          "test": "keeps a field set back to its old value while its save ran, as an edit over the saved one"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a request that started before a save does not bring the old copy back",
+      "to": [
+        {
+          "file": "test/unit/edit-store.test.ts",
+          "test": "publishes the saved resource as newer than a read of it that started before the save"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - a form in the default language sends nothing while the next language loads",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "sends nothing when the language changes while a field prepares the save"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - Reset of a parent's value clears the response when the stored copy has fewer fields",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "resets a form given a value and a uuid to the entity it was given, and clears its errors"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - Reset of a parent's value with a uuid clears the response when the entity isn't stored",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "resets a form given a value and a uuid to the entity it was given, and clears its errors"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "a save - Reset returns to the stored resource",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "restores a new entity to blank, and a saved one to what was saved"
+        },
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "resets to what another editor saved through the shared draft, and never sends the older value back"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "edits per language - a language switch shows that language, not the other's edits",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "loads the other translation when the language changes, and writes no edit of one language to another"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "edits per language - edits in the default language are put away when a language is chosen",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "loads the other translation when the language changes, and writes no edit of one language to another"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "edits per language - each language keeps its own edits",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "loads the other translation when the language changes, and writes no edit of one language to another"
+        },
+        {
+          "file": "test/unit/edit-store.test.ts",
+          "test": "opens one draft per entity and language, and keeps its edits over a newer pristine resource unless reset"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "edits per language - a language switch fetches the entity once",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "reads the entity once for a change of language"
+        },
+        {
+          "file": "test/nuxt/carry-entity-store.test.ts",
+          "test": "reads the entity once when its language changes"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "edits per language - an edit while the next language loads stays out of the kept edits",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "keeps what is typed meanwhile out of the edits of the language it left"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "edits per language - switching back while the other language loads keeps this language",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-languages.test.ts",
+          "test": "keeps the language it left, with its edits, when the form goes back before the other has loaded"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "edits per language - a language changed back while a fetch waits out its delay still loads",
+      "removed": "The case turns on Nuxt 2's fetchDelay and on $fetch() joining a running fetch. Nuxt 4 has neither. A change of language during a read is tested in core.",
+      "see": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "shows the new language's data when the language changes during a read, whichever read ends last"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "edits per language - a uuid change drops every language's edits",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "leaves the previous entity's edits alone when the form is reset while another entity loads"
+        }
+      ],
+      "changed": "A form keeps its edits in the entity's draft, which outlasts a change of uuid: a saved entity's draft is kept across a navigation, until a reset, a save that returns the entity, or a sign-in or sign-out (.changeset/entity-saved-entity-draft-kept.md). 1.x dropped the edits with the uuid. A view DruxtEntity holds no draft, and loads the new entity afresh."
+    },
+    {
+      "file": "test/components/DruxtEntity.store.integration.test.js",
+      "name": "edits per language - a uuid change to an entity the store already holds drops every language's edits",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "leaves the previous entity's edits alone when the form is reset while another entity loads"
+        }
+      ],
+      "changed": "A form keeps its edits in the entity's draft, which outlasts a change of uuid: a saved entity's draft is kept across a navigation, until a reset, a save that returns the entity, or a sign-in or sign-out (.changeset/entity-saved-entity-draft-kept.md). 1.x dropped the edits with the uuid. A view DruxtEntity holds no draft, and loads the new entity afresh."
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "v-model - a fetch that is still pending - leaves a value the parent set meanwhile in place",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "leaves a value the parent set while the entity loaded in place"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "v-model - a fetch that is still pending - applies the response when the parent set nothing",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "hands both instances sharing a fetch the entity on their model"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "a fetch whose language changed while it ran leaves the model alone",
+      "to": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "shows the new language's entity when the language changes during the read"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "watch - uuid waits for a running fetch",
+      "removed": "The case tests Nuxt 2's running fetch promise, which the uuid watcher waited on. Nuxt 4 has none: a read the uuid overtook is dropped.",
+      "see": [
+        {
+          "file": "test/nuxt/carry-entity-form-races.test.ts",
+          "test": "does not show the answer for the previous uuid when an entity's uuid changes while it loads"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "field labels in the entity's language",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "loads under the URL's language prefix, not the entity's langcode"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "a missing display names the resource type and the mode",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders the default display for a mode Drupal has no display for, with no warning and no note"
+        }
+      ],
+      "changed": "A mode Drupal has no display for renders the default display, quietly (.changeset/entity-mode-drupal-has-no.md), and a resource type with no schema renders nothing of its own (packages/entity/README.md). 1.x named the missing display in a development panel.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders a resource type with no schema through its wrapper, with schema undefined and nothing inline"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "a schema that fails to load shows the failure, not a missing display",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders the failure in development, and neither the entity nor its fields"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "a refreshed schema Drupal doesn't have is a missing display",
+      "to": [
+        {
+          "file": "test/unit/schema-store.test.ts",
+          "test": "removes a stored schema when a reload finds its display gone, and keeps it when the reload fails"
+        }
+      ],
+      "changed": "A display Drupal does not have falls back to the default display, quietly, and a type with no schema renders nothing of its own (.changeset/entity-mode-drupal-has-no.md). 1.x showed a missing-display panel in development.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders the default display for a mode Drupal has no display for, with no warning and no note"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntity.test.js",
+      "name": "a refetch whose schema fails to load drops the schema it had",
+      "to": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "renders the failure, and not the display it had, when a change of mode loads a schema that fails"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "a new entity keeps an edit made while it is created",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "keeps an edit made while the save was out over the saved entity, and sends it with the next save"
+        },
+        {
+          "file": "test/unit/edit-store.test.ts",
+          "test": "moves a new entity's draft to its id's key once saved, and publishes it"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityForm.test.js",
+      "name": "create - refused while signed out",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "shows a failure that names no field as an alert with the status text, focused, without Drupal's detail"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtEntityFormButtons.test.js",
+      "name": "each button emits its own event with the form value",
+      "to": [
+        {
+          "file": "test/nuxt/entity-form.test.ts",
+          "test": "emits submit and reset with its own model when a button is pressed, and gives each button its action as its id"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "fetch key - finds its entity through slots",
+      "to": [
+        {
+          "file": "test/nuxt/carry-field-fetch-key.test.ts",
+          "test": "keeps a date of two entities apart in one view mode"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "fetch key - one entity's field in a form and in each view mode has its own key",
+      "to": [
+        {
+          "file": "test/nuxt/carry-field-fetch-key.test.ts",
+          "test": "keeps a field in a view and the same field in a form apart, the #1140 case"
+        },
+        {
+          "file": "test/nuxt/carry-field-fetch-key.test.ts",
+          "test": "keeps a date in two view modes apart when its formatter differs in settings alone"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "field_body - view",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "body - view: names its wrappers from the formatter and field, and renders the processed HTML"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "image - view - size and text from the field item",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "image - view: the original file with its alt text, through a nested DruxtEntity"
+        },
+        {
+          "file": "test/nuxt/field-formatters.test.ts",
+          "test": "image: image_link to the content or the file, and image_loading"
+        },
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "image - view: an empty alt text is kept, as for a decorative image, and an item with none has no alt attribute"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "link - view - links to the resolvable_uri, with its language prefix",
+      "to": [
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: links to the resolvable_uri, with its language prefix, on a site whose prefix is not the langcode"
+        },
+        {
+          "file": "test/unit/entity-field.test.ts",
+          "test": "leaves a path already under a prefix that is not the langcode, or that a URL percent-encodes"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "link - view - renders a <nolink> item as text",
+      "to": [
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: an empty resolvable_uri, as a link to nowhere has, renders no link"
+        },
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: an empty resolvable_uri beside a stored uri renders the title as text"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "link - view - keeps %s on the current page, in the current tab",
+      "to": [
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: %s stays on the current page"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "link - view - links a file to Drupal, unless the files proxy serves it",
+      "to": [
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: a Drupal file is a plain link to Drupal, under no language prefix"
+        },
+        {
+          "file": "test/unit/files.test.ts",
+          "test": "keeps a path in the proxied files directory on the site, with proxy.files on"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "link - view - routes an absolute URL on the Drupal host through the frontend router",
+      "to": [
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: an absolute URL on Drupal's host is a page of the site"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "text - form: an emptied field stays empty through v-model",
+      "to": [
+        {
+          "file": "test/nuxt/field.test.ts",
+          "test": "text - form: an empty value stays empty"
+        },
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "hands the wrapper an empty string as its model, never true"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "leaves the model watch of every other module in place",
+      "to": [
+        {
+          "file": "test/nuxt/module.test.ts",
+          "test": "follows a parent that binds v-model, both ways"
+        }
+      ]
+    },
+    {
+      "file": "test/components/DruxtField.test.js",
+      "name": "options - warns only when the deprecated prop is passed",
+      "removed": "The deprecation warning of DruxtField's options prop, which had no effect in 1.x. The prop is gone with it, and nothing deprecated remains to warn about."
+    },
+    {
+      "file": "test/components/DruxtRouterEntity.test.js",
+      "name": "DruxtRouterEntity renders the entity its route names, in full",
+      "to": [
+        {
+          "file": "test/nuxt/entity-router.test.ts",
+          "test": "renders a route's entity in the full mode, its fields through DruxtEntity"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/Deprecations.test.js",
+      "name": "DruxtFieldComponents - Deprecations - `${name} warns that it is deprecated, and not that the component it extends is`",
+      "removed": "The deprecation warnings of the 16 formatter components, one case for each, which 2.0.0 removes as 0.16.0 announced. Nothing deprecated remains to warn about."
+    },
+    {
+      "file": "test/components/fields/Deprecations.test.js",
+      "name": "DruxtFieldComponents - Deprecations - a component that others extend still warns when it is used itself, after one of them has",
+      "removed": "The deprecation warnings of the 16 formatter components, which 2.0.0 removes as 0.16.0 announced. Nothing deprecated remains to warn about."
+    },
+    {
+      "file": "test/components/fields/DruxtFieldLink.test.js",
+      "name": "resolvable_uri",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: an internal: link goes to the alias Drupal resolved, as the menu link does"
+        }
+      ]
+    },
+    {
+      "file": "test/components/fields/DruxtFieldLink.test.js",
+      "name": "<nolink>",
+      "removed": "A 1.x field formatter component, deprecated in 0.16.0 with its removal announced for 2.0.0. The default output renders the formatter natively, and a wrapper chosen by name replaces a customized component.",
+      "see": [
+        {
+          "file": "test/nuxt/carry-link-field.test.ts",
+          "test": "link: an empty resolvable_uri, as a link to nowhere has, renders no link"
+        }
+      ]
+    },
+    {
+      "file": "test/index.test.js",
+      "name": "exports the Nuxt module by default, and every mixin by name",
+      "to": [
+        {
+          "file": "test/nuxt/compat-site.test.ts",
+          "test": "export every 1.x name"
+        }
+      ],
+      "changed": "Compat's druxt-entity alias exports DruxtEntityMixin, DruxtFieldMixin and DruxtEntityContextMixin. DruxtEntityComponentSuggestionMixin, deprecated in 0.5.0, is gone, as the README's Coming from 1.x says, and the module is the default export of @druxt/entity."
+    },
+    {
+      "file": "test/mixins/componentSuggestion.test.js",
+      "name": "warns that it is deprecated",
+      "removed": "The component suggestion mixin was deprecated in 0.5.0 with its removal announced for 2.0.0. Wrapper names come from the module's component options, tested with the entity's own.",
+      "see": [
+        {
+          "file": "test/nuxt/entity.test.ts",
+          "test": "names its wrappers from the resource type, the entity type and the mode"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/entity.test.js",
+      "name": "model follows a new value",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "DruxtEntityMixin: its model follows a new value, given the 1.x way or the 2.x way"
+        }
+      ]
+    },
+    {
+      "file": "test/mixins/field.test.js",
+      "name": "value - an empty string stays an empty string",
+      "to": [
+        {
+          "file": "test/nuxt/compat-mixins.test.ts",
+          "test": "DruxtFieldMixin: an empty string given as its value stays an empty string"
+        }
+      ]
+    }
+  ]
+}

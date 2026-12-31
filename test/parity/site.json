@@ -1,0 +1,32 @@
+{
+  "components/DruxtSite.test.js: defaults": {
+    "to": "test/nuxt/site.test.ts: defaults: renders a region per distinct region of the theme's placements, as they appear"
+  },
+  "components/DruxtSite.test.js: pending": {
+    "reason": "Changed: DruxtSite renders no element until its regions arrive, as every Druxt module does with its data, where 1.x rendered an empty div (packages/site/README.md, Coming from 1.x; DRUXT_D12100). Core's module tests cover the render before the data."
+  },
+  "components/DruxtSite.test.js: default slot": {
+    "to": "test/nuxt/site.test.ts: default slot: hands the template the regions and theme"
+  },
+  "components/DruxtSite.test.js: no blocks": {
+    "to": "test/nuxt/site.test.ts: no blocks: renders the page alone when the theme has no placements"
+  },
+  "mixins/site.test.js: defaults": {
+    "to": "test/nuxt/site.test.ts: wrapper: useDruxtSite() gives a DruxtSiteUmami wrapper the regions and theme"
+  },
+  "nuxtModule.test.js: Nuxt module": {
+    "to": "test/unit/site-module.test.ts: installs every Druxt module, core first"
+  },
+  "nuxtModule.test.js: Components register synchronously": {
+    "to": "test/unit/site-module.test.ts: registers DruxtSite globally and sync"
+  },
+  "nuxtStorybook.test.js: Nuxt Storybook": {
+    "reason": "Removed with Storybook: 2.x ships no Storybook integration (.changeset/site-storybook-gone.md; packages/site/README.md, Coming from 1.x)."
+  },
+  "index.test.js: loads without fs, as a client bundle must": {
+    "to": "test/unit/runtime-imports.test.ts: imports no Node builtin in a file the browser can load"
+  },
+  "mixins/index.test.js: druxt-site mixins index exports the site mixin": {
+    "to": "test/nuxt/compat-site.test.ts: export every 1.x name"
+  }
+}
