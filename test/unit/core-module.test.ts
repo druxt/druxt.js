@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildNuxt } from 'nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { loadNuxt } from './offline-nuxt'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -60,6 +64,45 @@ describe('the core module\'s client headers', () => {
       stderr.mockRestore()
       stdout.mockRestore()
     }
+  }, 120_000)
+})
+
+describe('the core module', () => {
+  it('registers the password route for password: true with no secret at build', async () => {
+    const { routes, password } = await load({ clientId: 'site', password: true })
+    expect(password).toBe(true)
+    expect(routes).toContain('/api/_druxt/auth/token')
+  }, 120_000)
+
+  it('registers nothing for password: false, even with a build secret', async () => {
+    const { routes, password } = await load({ clientId: 'site', clientSecret: 'secret', password: false })
+    expect(password).toBe(false)
+    expect(routes).not.toContain('/api/_druxt/auth/token')
+  }, 120_000)
+
+  it('registers the token and logout routes for a session the server holds, whatever password says', async () => {
+    for (const password of [true, false, undefined]) {
+      const nuxt = await loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: true,
+        overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', proxy: { api: true }, auth: { clientId: 'site', scope: 'editor', ...(password === undefined ? {} : { password }) } } } as Record<string, unknown>,
+      })
+      loaded.push(nuxt)
+      const routes = nuxt.options.serverHandlers.map((handler) => handler.route)
+      expect(routes, String(password)).toEqual(expect.arrayContaining(['/api/_druxt/auth/token', '/api/_druxt/auth/logout']))
+      const auth = (nuxt.options.runtimeConfig.public.druxt as { auth?: { password?: boolean, session?: boolean } }).auth
+      expect(auth, String(password)).toMatchObject({ session: true, password: password ?? false })
+    }
+  }, 120_000)
+
+  it('stops the build for druxt.auth with no clientId, and says which option is missing', async () => {
+    await expect(load({})).rejects.toThrow('[druxt] `druxt.auth` requires a clientId.')
+    await expect(load({ scope: 'editor', password: true })).rejects.toThrow('`druxt.auth` requires a clientId')
+  }, 120_000)
+
+  it('derives the password grant from a build secret or a Consumer of its own when unset', async () => {
+    expect((await load({ clientId: 'site' })).routes).not.toContain('/api/_druxt/auth/token')
+    expect((await load({ clientId: 'site', passwordClientId: 'site-password' })).routes).toContain('/api/_druxt/auth/token')
   }, 120_000)
 })
 
@@ -122,4 +165,243 @@ describe('the core module\'s cache options', () => {
     expect((nuxt.options.runtimeConfig.public.druxt as { cache?: unknown }).cache).toBe(false)
     expect((nuxt.options.runtimeConfig.druxt as { proxy?: { sessionCookie?: string } }).proxy?.sessionCookie).toBe('site_session')
   }, 120_000)
+})
+
+describe('the core module\'s own routes', () => {
+  const loadWith = async (druxt: Record<string, unknown>) => {
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/core-module'),
+      ready: true,
+      overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', ...druxt } } as Record<string, unknown>,
+    })
+    loaded.push(nuxt)
+    return nuxt.options.serverHandlers.map((handler) => handler.route)
+  }
+
+  it('registers them under /api/_druxt, beside a proxy for a JSON:API Drupal serves at /api', async () => {
+    const routes = await loadWith({ endpoint: '/api', proxy: { api: true }, cache: { secret: 'shared' }, auth: { clientId: 'site', scope: 'editor' } })
+    expect(routes).toEqual(expect.arrayContaining(['/api/_druxt/cache/clear', '/api/_druxt/auth/token', '/api/_druxt/auth/logout', '/api', '/api/**']))
+    expect(routes.filter((route) => route?.startsWith('/_druxt'))).toEqual([])
+  }, 120_000)
+
+  it('proxies one path for an endpoint however it is written, and gives the app that spelling', async () => {
+    for (const [endpoint, served] of [['/jsonapi/', '/jsonapi'], ['jsonapi', '/jsonapi'], ['api', '/api'], [undefined, '/jsonapi']] as const) {
+      const nuxt = await loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: true,
+        overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', proxy: { api: true }, ...(endpoint ? { endpoint } : {}) } } as Record<string, unknown>,
+      })
+      loaded.push(nuxt)
+      const routes = nuxt.options.serverHandlers.map((handler) => handler.route)
+      expect(routes, String(endpoint)).toEqual(expect.arrayContaining([served, `${served}/**`]))
+      expect(routes.filter((route) => route?.includes('//')), String(endpoint)).toEqual([])
+      expect((nuxt.options.runtimeConfig.public.druxt as { endpoint?: string }).endpoint, String(endpoint)).toBe(served)
+    }
+  }, 120_000)
+
+  it('proxies nothing until druxt.proxy turns it on, and then the JSON:API and the files directory it names', async () => {
+    const proxied = (routes: Array<string | undefined>) => routes.filter((route) => route?.startsWith('/jsonapi') || route?.startsWith('/sites/'))
+    expect(proxied(await loadWith({}))).toEqual([])
+    expect(proxied(await loadWith({ proxy: { api: false, files: false } }))).toEqual([])
+    expect(proxied(await loadWith({ proxy: { api: true, files: true } }))).toEqual(['/jsonapi', '/jsonapi/**', '/sites/default/files', '/sites/default/files/**'])
+    expect(proxied(await loadWith({ proxy: { files: 'example.com' } }))).toEqual(['/sites/example.com/files', '/sites/example.com/files/**'])
+  }, 120_000)
+
+  it('fails the build with DRUXT_E01006 for a JSON:API endpoint at or under /api/_druxt', async () => {
+    for (const endpoint of ['/api/_druxt', 'api/_druxt/', '/api/_druxt/jsonapi']) {
+      await expect(loadWith({ endpoint, proxy: { api: true } }), endpoint).rejects.toThrow(/DRUXT_E01006: Drupal's JSON:API is at \/api\/_druxt/)
+    }
+  }, 120_000)
+})
+
+describe('the core module\'s proxy, when the site\'s languages cannot be read', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  // Drupal lists its languages to a visitor, and refuses the build's credentials, so the build cannot read them.
+  const refusing = () => {
+    vi.stubEnv('DRUXT_BUILD_CLIENT_ID', 'build')
+    vi.stubEnv('DRUXT_BUILD_CLIENT_SECRET', 'wrong-secret')
+    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/vnd.api+json', 'content-language': 'en' } })
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+      if (path === '/oauth/token') return reply({ error: 'invalid_client', message: 'Client authentication failed' }, 401)
+      if (path === '/jsonapi') {
+        return reply({ links: { 'self': { href: 'https://drupal.test/jsonapi' }, 'configurable_language--configurable_language': { href: 'https://drupal.test/jsonapi/configurable_language/configurable_language' } } })
+      }
+      return reply({}, 404)
+    }))
+  }
+
+  it('warns once in development, naming the prefixed paths it loses, and proxies only the unprefixed endpoint', async () => {
+    refusing()
+    const written: string[] = []
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    try {
+      const nuxt = await loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: true,
+        dev: true,
+        overrides: { druxt: { baseUrl: 'https://drupal.test', proxy: { api: true } } } as Record<string, unknown>,
+      })
+      loaded.push(nuxt)
+      const proxied = (nuxt.options as unknown as { _druxtProxy?: string[] })._druxtProxy || []
+      expect(proxied.filter((path) => path.endsWith('/jsonapi/**'))).toEqual(['/jsonapi/**'])
+      // The app's languages, from the same read: none, with no second warning.
+      const template = nuxt.options.build.templates.find((entry) => entry.filename === 'druxt/languages.mjs')!
+      const contents = await (template.getContents as (data: unknown) => Promise<string>)({ nuxt, app: {}, options: {} })
+      expect(contents).toBe('export const languages = []\n')
+      const warnings = written.filter((line) => line.includes('languages could not be read'))
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toContain('language-prefixed')
+      expect(warnings[0]).toContain('/jsonapi')
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+
+  it('stops a production build Drupal refused, naming what the site would lose and what to check', async () => {
+    refusing()
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    try {
+      const load = loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: true,
+        overrides: { druxt: { baseUrl: 'https://drupal.test', proxy: { api: true } } } as Record<string, unknown>,
+      })
+      load.then((nuxt) => loaded.push(nuxt), () => {})
+      await expect(load).rejects.toThrow(/DRUXT_E01008: Drupal at https:\/\/drupal\.test refused the read of the site's languages, so the build stops/)
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+
+  // A build with no way to Drupal, as in a container, is not a mistake in the site: it builds, and says what it lacks.
+  it('builds in production with a warning when Drupal gives no answer', async () => {
+    // With build credentials, so the build signs in before it reads, and that request is the one with no answer.
+    vi.stubEnv('DRUXT_BUILD_CLIENT_ID', 'build')
+    vi.stubEnv('DRUXT_BUILD_CLIENT_SECRET', 'secret')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed') }))
+    const written: string[] = []
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true })
+    try {
+      const nuxt = await loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: true,
+        overrides: { druxt: { baseUrl: 'https://drupal.test', proxy: { api: true } } } as Record<string, unknown>,
+      })
+      loaded.push(nuxt)
+      const proxied = (nuxt.options as unknown as { _druxtProxy?: string[] })._druxtProxy || []
+      expect(proxied.filter((path) => path.endsWith('/jsonapi/**'))).toEqual(['/jsonapi/**'])
+      expect(written.filter((line) => line.includes('languages could not be read'))).toHaveLength(1)
+      expect(written.some((line) => line.includes('DRUXT_E01008'))).toBe(false)
+    } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+})
+
+/**
+ * Stubs a Drupal whose languages are served under these URL prefixes, the first one the default language. It
+ * publishes the prefixes to a visitor, through decoupled settings.
+ */
+const stubLanguages = (baseUrl: string, prefixes: Record<string, string>) => {
+  const type = 'configurable_language--configurable_language'
+  const langcodes = Object.keys(prefixes)
+  const reply = (body: unknown, langcode?: string, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/vnd.api+json', ...(langcode ? { 'content-language': langcode } : {}) } })
+  const indexAt = (prefix: string) => {
+    const at = `${baseUrl}${prefix ? `/${prefix}` : ''}/jsonapi`
+    return { links: { self: { href: at }, [type]: { href: `${at}/configurable_language/configurable_language` } } }
+  }
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    const path = decodeURI(new URL(input instanceof Request ? input.url : String(input)).pathname)
+    // Drupal answers an unprefixed request in the default language, and its index names that language's prefix.
+    if (path === '/jsonapi') return reply(indexAt(prefixes[langcodes[0]!]!), langcodes[0])
+    if (path === '/jsonapi/decoupled/settings') return reply({ data: { attributes: { settings: { 'language.negotiation': { url: { source: 'path_prefix', prefixes } } } } } })
+    for (const langcode of langcodes) {
+      const at = prefixes[langcode] ? `/${prefixes[langcode]}` : ''
+      if (path === `${at}/jsonapi`) return reply(indexAt(prefixes[langcode]!), langcode)
+      if (path === `${at}/jsonapi/configurable_language/configurable_language`) {
+        return reply({ data: langcodes.map((id) => ({ type, id, attributes: { drupal_internal__id: id } })), links: {} }, langcode)
+      }
+    }
+    return reply({}, undefined, 404)
+  }))
+}
+
+/** Reads the languages template a build wrote for the app. */
+// 0.26.0 proxied each language's prefix as the site writes it and as a request writes it. A browser percent-encodes a
+// prefix such as `français`, and so does the client. A prefix written partly percent-encoded is not encoded twice.
+describe('the core module\'s proxy, for a language prefix a URL percent-encodes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** The JSON:API paths a build proxies for a Drupal that serves these prefixes. */
+  const proxied = async (baseUrl: string, prefixes: Record<string, string>) => {
+    stubLanguages(baseUrl, prefixes)
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/core-module'),
+      ready: true,
+      overrides: { druxt: { baseUrl, proxy: { api: true } } } as Record<string, unknown>,
+    })
+    loaded.push(nuxt)
+    return ((nuxt.options as unknown as { _druxtProxy?: string[] })._druxtProxy || []).filter((path) => path.endsWith('/jsonapi/**'))
+  }
+
+  it('proxies a prefix with a character a URL reserves once, as the one path segment it is', async () => {
+    expect(await proxied('https://reserved.test', { en: '', fr: 'a%23b' })).toEqual(['/jsonapi/**', '/a%23b/jsonapi/**'])
+  }, 120_000)
+})
+
+describe('the core module\'s plugin', () => {
+  // 1.x sorted its plugin to the front of the list. Nuxt 4 orders a plugin by what it declares.
+  it('runs before the site\'s plugins and those of a module installed after core, so each finds $druxt', async () => {
+    const site = await realpath(await mkdtemp(join(tmpdir(), 'druxt-plugin-order-')))
+    try {
+      const plugin = async (name: string) => {
+        const file = join(site, `${name}.ts`)
+        await writeFile(file, 'export default defineNuxtPlugin(() => { void useNuxtApp().$druxt })\n')
+        return file
+      }
+      const [ofSite, ofModule] = [await plugin('of-site'), await plugin('of-module')]
+      const nuxt = await loadNuxt({
+        cwd: join(root, 'test/unit/fixtures/core-module'),
+        ready: false,
+        overrides: { _prepare: true, buildDir: join(site, '.nuxt'), plugins: [ofSite] } as Record<string, unknown>,
+      })
+      loaded.push(nuxt)
+      // A module installed after core puts its plugin ahead of core's in the list, as `addPlugin()` does.
+      nuxt.hook('modules:done', () => { nuxt.options.plugins.unshift({ src: ofModule }) })
+      await nuxt.ready()
+      await buildNuxt(nuxt)
+      for (const side of ['client', 'server']) {
+        const order = [...nuxt.vfs[join(nuxt.options.buildDir, `plugins.${side}.mjs`)]!.matchAll(/^import \w+ from "([^"]+)"/gm)].map(([, src]) => src!)
+        const at = (match: (src: string) => boolean) => order.findIndex(match)
+        const druxt = at((src) => /runtime\/plugins\/druxt(?:\.\w+)?$/.test(src))
+        expect(druxt, side).toBeGreaterThanOrEqual(0)
+        expect(at((src) => src === ofModule), side).toBeGreaterThan(druxt)
+        expect(at((src) => src === ofSite), side).toBeGreaterThan(druxt)
+      }
+    } finally {
+      await rm(site, { recursive: true, force: true })
+    }
+  }, 120_000)
+})
+
+describe('the hooks a site can use', () => {
+  it('are declared in the module\'s entry file', () => {
+    const entry = readFileSync(join(root, 'packages/core/src/module.ts'), 'utf8')
+    const declared = /declare module '@nuxt\/schema' \{\s*interface NuxtHooks \{([\s\S]*?)\n {2}\}\n\}/.exec(entry)?.[1] || ''
+    expect(declared).toContain('\'druxt:prerender\': (routes: Set<string>) => void | Promise<void>')
+    expect(declared).toContain('\'druxt:anchors\':')
+  })
 })

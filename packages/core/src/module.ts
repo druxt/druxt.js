@@ -1,13 +1,14 @@
-import { addImports, addPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, tryUseNuxt, useLogger } from '@nuxt/kit'
+import { addImports, addPlugin, addServerHandler, addServerImports, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, tryUseNuxt, useLogger } from '@nuxt/kit'
 import { clientOptions } from '@druxt/client'
 import type { DruxtClient, DruxtConfig, DruxtConnectionConfig } from '@druxt/client'
 import { defu } from 'defu'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import { splitDruxtConfig } from './utils/config'
-import { normalEndpoint, trimEndSlashes } from './routes'
-import { addPrebundle, addServerExternals, corePrebundle } from './kit'
+import { addDruxtProxy, addPrebundle, addServerExternals, corePrebundle, druxtDefaults, druxtProxyRoutes, DRUXT_DEFAULTS_IMPORT } from './kit'
 import type { DruxtAnchorsSetting, DruxtAnchorsState } from './anchors'
 import { serverAuthOptions, signedInClient } from './runtime/server/signIn'
+import { DRUXT_API_BASE, normalEndpoint, trimEndSlashes } from './routes'
+import { druxtApiConflict } from './utils/routes'
 
 // The hooks are declared in the module's entry file. A site's `nuxt.config.ts` loads these types, and never the kit's.
 declare module '@nuxt/schema' {
@@ -130,6 +131,10 @@ export interface DruxtOptions {
    * - `maxSize` bounds each cache area, in bytes. It is 50 MB by default.
    * - `vary` lists request headers that change Drupal's answer when its `Vary` header does not name them.
    * - `secret` turns on `POST /api/_druxt/cache/clear`. Prefer NUXT_DRUXT_CACHE_SECRET at runtime.
+   *
+   * `false` also leaves out the clear route. The config the modules hold, such as the schema and the date formats, is
+   * still held in Nitro's `druxt` storage. In memory, the default, it is held until the server restarts. A persistent
+   * storage holds it until the next build.
    */
   cache?: false | { content?: boolean, maxSize?: number, ttl?: number, sessionCookie?: string, vary?: string[], secret?: string }
   auth?: DruxtAuthModuleOptions
@@ -287,7 +292,8 @@ const warnOnce = (message: string): void => {
  * Drupal's languages and their URL prefixes, read at build through the build
  * client. Drupal keeps the prefixes in `language.negotiation`, which no
  * JSON:API resource holds, so they are read from Drupal's own answers, asked
- * for without credentials, so no negotiator by user or session takes part:
+ * for without signing in. No negotiator by user or session then takes part,
+ * unless `druxt.headers` holds credentials:
  *
  * - An unprefixed request is answered in the default language, which Drupal
  *   names in its `Content-Language` header, and the index's `self` link
@@ -491,6 +497,10 @@ export default defineNuxtModule<DruxtOptions>({
     if (options.siteUrl) options.siteUrl = trimEndSlashes(options.siteUrl)
     // One spelling, for the proxy's paths, the language read and the app's runtime config.
     options.endpoint = normalEndpoint(options.endpoint)
+    // Drupal's paths on the site stay clear of Druxt's own routes. Each language's prefix is checked once it is read.
+    const filesPath = options.proxy?.files ? `/sites/${typeof options.proxy.files === 'string' ? options.proxy.files : 'default'}/files` : undefined
+    const conflict = druxtApiConflict({ endpoints: [options.endpoint], files: filesPath ? [filesPath] : [] })
+    if (conflict) throw new Error(`[druxt] ${conflict}`)
 
     // Keep the JSON:API index between server requests that carry no credentials, in production only. The proxy still
     // reads the session cookie's pattern in development.
@@ -568,6 +578,29 @@ export default defineNuxtModule<DruxtOptions>({
     const publicConfig = nuxt.options.runtimeConfig.public as Record<string, unknown>
     publicConfig.druxt = defu(publicConfig.druxt as object | undefined, split.public)
 
+    // The modules' default settings, written into the build, so the app and the server resolve them below Drupal's
+    // settings and the site's config. Not the public runtime config, which outranks Drupal and which environment
+    // variables change. Read when written, after every module has registered its own.
+    const defaults = addTemplate({
+      filename: 'druxt/defaults.mjs',
+      write: true,
+      getContents: () => `export default ${JSON.stringify(druxtDefaults(nuxt))}\n`,
+    })
+    nuxt.options.alias[DRUXT_DEFAULTS_IMPORT] = defaults.dst
+    nuxt.hook('nitro:config', (nitroConfig) => {
+      nitroConfig.alias = { ...nitroConfig.alias, [DRUXT_DEFAULTS_IMPORT]: defaults.dst }
+    })
+    addTypeTemplate({
+      filename: 'types/druxt-defaults.d.ts',
+      getContents: () => [
+        `declare module '${DRUXT_DEFAULTS_IMPORT}' {`,
+        '  const defaults: Record<string, unknown>',
+        '  export default defaults',
+        '}',
+        '',
+      ].join('\n'),
+    }, { nuxt: true, nitro: true })
+
     // The site's languages, read once for the app's map and the proxy's prefixes, so the two agree. A read Drupal
     // refuses, as with the wrong build credentials, stops a production build: the site would otherwise be one with
     // one language and only a warning to say so, from a mistake a rebuild will not mend. A read with no answer, as
@@ -609,6 +642,59 @@ export default defineNuxtModule<DruxtOptions>({
       ].join('\n'),
     }, { nuxt: true, nitro: true })
 
+    if (options.cache) {
+      addServerHandler({ route: `${DRUXT_API_BASE}/cache/clear`, handler: resolve('./runtime/server/routes/cacheClear') })
+    }
+
+    // Where Druxt's server routes keep what they hold between requests. Memory
+    // by default: a site shares it across instances by mounting a driver of its own.
+    nuxt.options.nitro.storage = defu(nuxt.options.nitro.storage, { druxt: { driver: 'memory' } })
+    // Settings from Drupal, as a decoupled-settings fetcher stores them: read once per request, on demand.
+    addServerPlugin(await resolvePath(resolve('./runtime/server/plugins/druxt')))
+    addServerImports([
+      { name: 'useDruxtServerSettings', from: resolve('./runtime/server/settings') },
+      { name: 'storeDrupalSettings', from: resolve('./runtime/server/storage') },
+    ])
+
+    // Proxy Drupal through Nitro, which replaces @nuxtjs/proxy: the JSON:API under each language's configured prefix,
+    // and the files directory, `sites/default/files` unless a site is named.
+    // Druxt's own routes, under DRUXT_API_BASE, answer before the proxy, so a JSON:API at `/api` leaves them in place.
+    if (options.proxy?.api) {
+      const read = nuxt.options._prepare ? [] : await readSiteLanguages()
+      const prefixes = ['', ...read.filter((language) => language.prefix).map((language) => `/${language.prefix}`)]
+      const prefixed = druxtApiConflict({ endpoints: prefixes.map((prefix) => `${prefix}${options.endpoint}`) })
+      if (prefixed) throw new Error(`[druxt] ${prefixed}`)
+      for (const prefix of prefixes) addDruxtProxy(nuxt, `${prefix}${options.endpoint}/**`)
+    }
+    if (filesPath) addDruxtProxy(nuxt, `${filesPath}/**`)
+    // One handler for every proxied path, which reads the base URL at request time, so a runtime
+    // NUXT_PUBLIC_DRUXT_BASE_URL moves the browser's requests with the server's. Registered once every module is in,
+    // as the router adds its own path.
+    const proxyRoutes = addTemplate({
+      filename: 'druxt/proxy-routes.mjs',
+      write: true,
+      getContents: () => `export default ${JSON.stringify(druxtProxyRoutes(nuxt))}\n`,
+    })
+    nuxt.hook('nitro:config', (nitroConfig) => {
+      nitroConfig.alias = { ...nitroConfig.alias, '#druxt/proxy-routes': proxyRoutes.dst }
+    })
+    addTypeTemplate({
+      filename: 'types/druxt-proxy-routes.d.ts',
+      getContents: () => [
+        `declare module '#druxt/proxy-routes' {`,
+        '  const routes: string[]',
+        '  export default routes',
+        '}',
+        '',
+      ].join('\n'),
+    }, { nuxt: true, nitro: true })
+    const proxyHandler = resolve('./runtime/server/routes/proxy')
+    nuxt.hook('modules:done', () => {
+      // A route ending in `/**` matches below its path, so the path itself, such as the JSON:API index, is added too.
+      const routes = druxtProxyRoutes(nuxt).flatMap((route) => route.endsWith('/**') ? [route.slice(0, -3), route] : [route])
+      for (const route of new Set(routes)) addServerHandler({ route, handler: proxyHandler })
+    })
+
     await addPrebundle(nuxt, corePrebundle())
     addServerExternals(nuxt)
 
@@ -619,6 +705,24 @@ export default defineNuxtModule<DruxtOptions>({
     addPlugin(resolve('./runtime/plugins/druxt'))
     addImports({ name: 'useDruxtClient', from: resolve('./runtime/composables') })
     addImports({ name: 'useDruxtStore', from: resolve('./runtime/store') })
+    for (const name of ['useDruxtSettings', 'setDrupalSettings']) {
+      addImports({ name, from: resolve('./runtime/settings') })
+    }
     addPlugin(resolve('./runtime/plugins/pinia'))
+
+    const auth = options.auth
+    if (auth) {
+      // The browser's token requests and userinfo, on this origin.
+      if (options.proxy?.api) {
+        for (const path of ['/oauth/token', '/oauth/userinfo']) addDruxtProxy(nuxt, path)
+      }
+      // Registered whenever the password grant is offered, or the server holds the session, whose sign-in, refresh and
+      // sign-out run through it. The secret, if any, is read at runtime.
+      const session = (auth as { session?: boolean }).session
+      if (auth.password || session) {
+        addServerHandler({ route: `${DRUXT_API_BASE}/auth/token`, method: 'post', handler: resolve('./runtime/server/routes/token') })
+      }
+      if (session) addServerHandler({ route: `${DRUXT_API_BASE}/auth/logout`, method: 'post', handler: resolve('./runtime/server/routes/logout') })
+    }
   },
 })

@@ -28,6 +28,7 @@ canonicalises
 chunkloaderror
 cimg
 cloudflared
+cmsx
 codecov
 Codespaces
 Colour
@@ -169,6 +170,7 @@ nodetype
 nohup
 nolink
 nonword
+nosniff
 normalise
 normalised
 normalising
