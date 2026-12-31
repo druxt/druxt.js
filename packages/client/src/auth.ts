@@ -503,7 +503,7 @@ export class DruxtAuth {
    * starts its own refresh.
    *
    * In session mode, the site's server answers for the session. Its 2xx is taken as this session's, unless this client
-   * signed in or out meanwhile, or the marker is gone.
+   * signed in or out meanwhile, the marker is gone, or the storage names another Consumer.
    *
    * @returns The token response, or undefined when a recent refresh is reused.
    */
@@ -522,7 +522,8 @@ export class DruxtAuth {
       this.attempts.push(now)
 
       // The Consumer that issued the tokens refreshes them. It may be the password grant's Consumer.
-      const issuer = String(this.storage.get(KEYS.clientId) || this.options.clientId)
+      const consumer = () => String(this.storage.get(KEYS.clientId) || this.options.clientId)
+      const issuer = consumer()
 
       // The session this refresh is for, taken before it runs.
       const before = this.held()
@@ -531,8 +532,9 @@ export class DruxtAuth {
       // Whether an answer with new tokens is for the session now held. In session mode that answer has moved the
       // marker itself, before it is read here, so another marker is expected. The site's server decides whether the
       // session lasted: its route answers with an error when a sign-in or a sign-out ended it. A marker that is gone
-      // is a sign-out in another tab.
-      const renewed = () => (this.session ? this.loggedIn && this.generation === started : current())
+      // is a sign-out in another tab. A refresh never changes the Consumer, so another Consumer is another tab's
+      // sign-in.
+      const renewed = () => (this.session ? this.loggedIn && this.generation === started && consumer() === issuer : current())
 
       // Undefined in session mode, where the site's server adds the refresh token it holds.
       const refreshToken = this.refreshToken
