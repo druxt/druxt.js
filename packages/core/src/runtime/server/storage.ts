@@ -26,6 +26,39 @@ const inTurn = async (key: string, write: () => Promise<void>): Promise<void> =>
   }
 }
 
+// What a read of the stored settings waits for first. Undefined when it waits for nothing.
+let firstRead: (() => Promise<void>) | undefined
+
+/**
+ * Makes each read of the stored settings wait for a fetcher's first read of Drupal, up to a time limit.
+ *
+ * The limit starts at the first wait, and every wait shares it. A page that asks late in it waits for what is left.
+ *
+ * @param read - The fetcher's read. It never rejects. Without one, nothing waits.
+ * @param limit - The time limit, in milliseconds.
+ * @param onLimit - Called once, when the limit passes before the read ends.
+ * @internal
+ */
+export const waitForSettings = (read?: Promise<void>, limit = 0, onLimit: () => void = () => {}): void => {
+  let wait: Promise<void> | undefined
+  firstRead = read && (() => wait ||= new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      onLimit()
+      resolve()
+    }, limit)
+    void read.then(() => {
+      clearTimeout(timer)
+      resolve()
+    })
+  }))
+}
+
+/** Reads a connection's tiers from storage, once the settings that a page waits for are there. */
+export const readStoredSettings = async (connection: string): Promise<DrupalSettingsTiers | null> => {
+  await firstRead?.()
+  return useStorage('druxt').getItem<DrupalSettingsTiers>(drupalSettingsStorageKey(connection))
+}
+
 /**
  * Stores a connection's settings from Drupal on the server, for every request.
  *
@@ -101,7 +134,7 @@ export const storedDrupalSettings = (event: H3Event): (connection: string) => Pr
   return (connection) => {
     let read = reads.get(connection)
     if (!read) {
-      read = useStorage('druxt').getItem<DrupalSettingsTiers>(drupalSettingsStorageKey(connection)).catch((error: unknown) => {
+      read = readStoredSettings(connection).catch((error: unknown) => {
         logger.warn(`The settings from Drupal could not be read from storage, for ${event.path}: ${(error as Error)?.message || error}`)
         return null
       })

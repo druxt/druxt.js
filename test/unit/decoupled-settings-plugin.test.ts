@@ -1,11 +1,12 @@
 import { createStorage } from 'unstorage'
 import type { Storage } from 'unstorage'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // What Drupal answers the read with: a document, or an error to throw.
-const runtime = vi.hoisted(() => ({ storage: undefined as unknown, answer: undefined as unknown, config: {} as { druxt?: object, public?: object }, headers: [] as unknown[], urls: [] as string[] }))
+const runtime = vi.hoisted(() => ({ storage: undefined as unknown, answer: undefined as unknown, config: {} as { druxt?: object, public?: object }, headers: [] as unknown[], urls: [] as string[], prerender: false }))
 vi.mock('nitropack/runtime', () => ({ defineNitroPlugin: (plugin: unknown) => plugin, useStorage: () => runtime.storage }))
 vi.mock('#imports', () => ({ useRuntimeConfig: () => ({ druxt: runtime.config.druxt, public: { druxt: { baseUrl: 'https://drupal.test', endpoint: '/jsonapi', ...runtime.config.public } } }) }))
+vi.mock('../../packages/core/src/runtime/server/utils/prerender', () => ({ isPrerender: () => runtime.prerender }))
 vi.mock('../../packages/core/src/runtime/server/client', () => ({
   useDruxtServerClient: async () => ({
     get: async (url: string, options: { headers?: unknown }) => {
@@ -36,6 +37,7 @@ beforeEach(() => {
   runtime.config = {}
   runtime.headers = []
   runtime.urls = []
+  runtime.prerender = false
   vi.spyOn(console, 'info').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
@@ -320,5 +322,109 @@ describe('the decoupled settings, turned off over what an earlier run stored', (
     expect(await start(storage)).toBeUndefined()
     expect(runtime.urls).toEqual([])
     expect(await rendered()).toEqual({ public: {}, server: {} })
+  })
+})
+
+// Nitro starts a page as soon as the prerender server is up, and does not wait for a plugin.
+describe('the first page of a prerender, while the decoupled settings are read', () => {
+  const credentials = { druxt: { build: { auth: { clientId: 'server', clientSecret: 'secret' } } } }
+  const fallback = expect.stringMatching(/`druxt\.site`/)
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.mocked(console.warn).mockClear()
+    runtime.prerender = true
+    runtime.config = credentials
+    runtime.storage = createStorage()
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  /** Starts the plugin on a read that waits for `answer()`, and the pages that render meanwhile. */
+  const begin = async () => {
+    let answer!: (value: unknown) => void
+    const held = new Promise<unknown>((resolve) => { answer = resolve })
+    runtime.answer = () => held
+    const plugin = (await import('../../packages/core/src/runtime/server/plugins/decoupledSettings')).default as unknown as (nitro: unknown) => Promise<void>
+    const { storedDrupalSettings } = await import('../../packages/core/src/runtime/server/storage')
+    const started = plugin({ hooks: { hook: () => {} } })
+    const pages: Array<string | undefined> = []
+    /** What a page finds, as the app's plugin reads it for the render. */
+    const page = async () => {
+      const stored = await storedDrupalSettings({ path: '/', context: {} } as never)('default')
+      pages.push((stored?.public?.site as { name?: string } | undefined)?.name)
+    }
+    return { answer, page, pages, started }
+  }
+
+  it('waits for the read, and has Drupal\'s values', async () => {
+    const { answer, page, pages, started } = await begin()
+    const rendered = Promise.all([page(), page()])
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(pages).toEqual([])
+    answer(read)
+    await Promise.all([rendered, started])
+    expect(pages).toEqual(['Partner Portal', 'Partner Portal'])
+    // The limit went with the read.
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  it('waits in a server route that reads the settings with no request', async () => {
+    const { answer, started } = await begin()
+    vi.doMock('#druxt/defaults', () => ({ default: {} }))
+    const { druxtSettingsFrom } = await import('../../packages/core/src/runtime/server/settings')
+    const settings = druxtSettingsFrom({ public: { druxt: {} } })
+    answer(read)
+    await started
+    expect(await settings).toMatchObject({ site: { name: 'Partner Portal' } })
+  })
+
+  it.each(['answers later', 'fails later'])('renders without them once 30 seconds have passed, and warns once, when Drupal %s', async (later) => {
+    const { answer, page, pages, started } = await begin()
+    const rendered = Promise.all([page(), page()])
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(pages).toEqual([])
+    await vi.advanceTimersByTimeAsync(1_000)
+    await rendered
+    // The next page does not wait for a limit of its own.
+    await page()
+    expect(pages).toEqual([undefined, undefined, undefined])
+    answer(later === 'fails later' ? new Error('fetch failed') : read)
+    await started
+    await page()
+    expect(pages[3]).toBe(later === 'fails later' ? undefined : 'Partner Portal')
+    expect(console.warn).toHaveBeenCalledTimes(1)
+    expect(console.warn).toHaveBeenCalledWith(fallback)
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('30 seconds'))
+  })
+
+  it.each([
+    ['refuses the reader', refused],
+    ['does not answer', () => new Error('fetch failed')],
+  ])('goes on at once, and warns once, when Drupal %s', async (_, failure) => {
+    const { answer, page, pages, started } = await begin()
+    const rendered = page()
+    answer(failure())
+    await Promise.all([rendered, started])
+    await page()
+    expect(pages).toEqual([undefined, undefined])
+    expect(console.warn).toHaveBeenCalledTimes(1)
+    expect(console.warn).toHaveBeenCalledWith(fallback)
+  })
+
+  it.each([
+    ['the build has no credentials', () => { runtime.config = {} }],
+    ['the server is running', () => { runtime.prerender = false }],
+  ])('does not wait when %s', async (_, set) => {
+    set()
+    const { answer, page, pages, started } = await begin()
+    await page()
+    expect(pages).toEqual([undefined])
+    answer(read)
+    await started
+    await page()
+    expect(pages).toEqual([undefined, 'Partner Portal'])
+    expect(console.warn).not.toHaveBeenCalled()
   })
 })
