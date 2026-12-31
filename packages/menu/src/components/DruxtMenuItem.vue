@@ -160,7 +160,7 @@ export default {
             this.getLink(h, entity),
             h(
               this.menu.parentWrapperComponent,
-              { class: this.menu.parenWrapperClass },
+              { class: this.menu.parentWrapperClass },
               childElements,
             ),
           ])
