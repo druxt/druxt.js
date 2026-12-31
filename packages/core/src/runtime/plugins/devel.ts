@@ -162,9 +162,8 @@ export default defineNuxtPlugin({
     }, { immediate: true, deep: true })
 
     // The connection the browser uses, and who is signed in. It is shown again as a sign-in or a sign-out changes it.
-    const { siteUrl } = config.public.druxt as { siteUrl?: string }
     const user = useState<UserInfo | null>('druxt-auth-user', () => null)
-    const connection = useDruxtDevtools().section({ id: 'connection', label: 'Connection' }, () => connectionBlocks(client, { siteUrl, user: user.value }))
+    const connection = useDruxtDevtools().section({ id: 'connection', label: 'Connection' }, () => connectionBlocks(client, { siteUrl: settings.siteUrl as string | undefined, user: user.value }))
     watch(() => [client.auth?.loggedIn, user.value], () => connection.refresh())
 
     // Vue DevTools, when its API is installed. It is loaded on demand, without holding the app up. It reads what was
