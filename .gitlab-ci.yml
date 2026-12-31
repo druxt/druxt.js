@@ -4,12 +4,9 @@
 #
 # On 2.0.x GitHub runs .github/workflows/ci.yml, which mirrors the lint, unit
 # test and release jobs here, and codeql-analysis.yml, which reads the tree.
-# The other GitHub workflows are 1.x's; release.yml is kept off 2.0.x until
-# the 2.x release flow returns.
-# Of test:release only the release script tests run there; the rehearsal half
-# (snapshot version, build, release:check) returns with the packages. The 1.x
-# example, end-to-end, performance and preview jobs return as 2.x versions
-# once the examples are ported.
+# release.yml packs the development snapshots, which test:release rehearses.
+# The other GitHub workflows are 1.x's. The 1.x example, end-to-end, performance
+# and preview jobs return as 2.x versions once the examples are ported.
 
 stages:
   - lint
@@ -496,8 +493,9 @@ test:nuxt-floor:
     - yarn vitest run --project unit --project nuxt
     - section_end "floor"
 
-# Rehearses a release up to the publish: cut a snapshot, build it, and run
-# the pre-publish gate against npm.
+# Rehearses a development release up to the publish, as release.yml's snapshot
+# job does: cut a snapshot, build it, pin the packages to each other, run the
+# pre-publish gate against npm, and pack.
 test:release:
   extends: .node
   stage: test
@@ -516,10 +514,13 @@ test:release:
       echo "$count pending changeset(s)"
       if [ "$count" -gt 0 ]; then
         rm -f .changeset/pre.json
+        node scripts/release/snapshot.mjs
         yarn changeset version --snapshot dev
       fi
       yarn build
-      yarn release:check
+      node scripts/release/pin-siblings.mjs
+      yarn release:check --require-packages
+      node scripts/release/pack.mjs dev-packages
     - section_end "release-rehearsal"
 
 #

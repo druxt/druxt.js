@@ -1,10 +1,13 @@
 name: Release
 
-# Publishes the packages to npm.
+# Publishes the 2.x packages to npm.
 #
-# dev: a push to a release line that changes a changeset publishes a snapshot of all
-# pending packages under the `dev` dist-tag. `latest` never moves, nothing is
-# committed and no git tag is made. Install one with `druxt-site@dev`.
+# A workflow runs from the ref it is on, so this copy only ever has a 2.0.x
+# checkout. The 1.x line runs its own copy of this file.
+#
+# dev: a push to 2.0.x that changes a changeset publishes a snapshot of all
+# pending packages under the `dev` dist-tag. Nothing is committed and no git
+# tag is made. Install one with `@druxt/core@dev`.
 #
 # The trigger is scoped to the changeset files themselves, not every push: a
 # changeset is how this repository marks a package-affecting change (see
@@ -14,10 +17,8 @@ name: Release
 # ones left over from earlier merges, since the step that counts them reads
 # the whole directory, not just this push's diff.
 #
-# release: while changesets are pending, keeps a "version packages" pull
-# request open against the release line. Merging it is the release decision: the push
-# that follows finds versions npm does not have, publishes them to `latest`,
-# and creates a tag and a GitHub Release for each.
+# release: off, with the version and release jobs that make it. They come with
+# the first alpha. Until then their steps are the 1.x line's.
 #
 # Building and publishing are separate jobs. The build job runs repository
 # code, install scripts included, so it holds no publishing rights: it ends by
@@ -25,24 +26,20 @@ name: Release
 # from the repository: it downloads those tarballs and hands them to npm.
 #
 # Publishing authenticates through npm trusted publishing (OIDC), so there is
-# no token. It stays off until the repository variable NPM_PUBLISH is `true`,
-# which is set once each package names this file as its trusted publisher on
-# npmjs.com. Until then the packed tarballs are the dry run.
-#
-# This copy of the workflow is the 2.x line's, and it is off: every job has
-# `if: false`. A workflow runs from the ref it is on, so this copy only ever
-# has a 2.x checkout, whatever the branch is called, and the steps below are
-# the 1.x line's. The 2.x release flow replaces them before alpha.1. The 1.x
-# line runs its own copy of this file. The branch filters below only keep
-# the skipped runs out of the list.
+# no token. It stays off until the repository variable NPM_PUBLISH_2X is
+# `true`, which is set once each package names this file as its trusted
+# publisher on npmjs.com. NPM_PUBLISH is the 1.x line's and changes nothing
+# here. Until then the packed tarballs are the dry run, and a manual run on
+# 2.0.x makes them for a first publish by hand.
 on:
   push:
-    branches: ['*.x', '!2.0.x']
+    branches: ['2.0.x']
     paths:
       - '.changeset/*.md'
       - '!.changeset/README.md'
   pull_request:
-    branches-ignore: ['2.0.x', 'feature/2.0.x-**']
+    # No branch filter, for the reason given in ci.yml: it matches the base,
+    # so a stacked pull request that changes these paths would run no jobs.
     paths:
       - .github/workflows/release.yml
       - .changeset/config.json
@@ -68,7 +65,7 @@ jobs:
   # Runs on pull requests too, as a rehearsal. No id-token here: a lifecycle
   # script in a pull request must not be able to reach npm.
   snapshot:
-    if: ${{ false }}
+    if: github.repository == 'druxt/druxt.js'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -81,7 +78,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 16.20.1
+          node-version-file: .nvmrc
 
       - run: corepack enable
 
@@ -118,17 +115,22 @@ jobs:
         if: steps.pending.outputs.count != '0'
         run: yarn build
 
+      # npm pack copies a `workspace:` range into the tarball, and npm cannot
+      # install one. The checkout is thrown away, so nothing is committed.
+      - name: Pin the packages to each other
+        if: steps.pending.outputs.count != '0'
+        run: node scripts/release/pin-siblings.mjs
+
       - name: Check the release set
         if: steps.pending.outputs.count != '0'
-        run: yarn release:check
+        run: yarn release:check --require-packages
 
       - name: Pack the tarballs
         if: steps.pending.outputs.count != '0'
-        # Only the versions npm does not have. A package outside the snapshot
-        # keeps its released version, which npm refuses, and one refusal
-        # stops the dev job's loop before the packages after it.
+        # Only the versions this snapshot made. A package outside the snapshot
+        # keeps the version it had, which must not go out under the dev tag.
         run: |
-          unpublished=$(node scripts/release/check.mjs --list-unpublished)
+          unpublished=$(node scripts/release/check.mjs --list-unpublished --tag=dev)
           if [ -z "$unpublished" ]; then
             echo "Pending changesets, yet npm has every version." >&2
             exit 1
@@ -155,7 +157,14 @@ jobs:
   # a newer Node than the one the packages build on.
   dev:
     needs: snapshot
-    if: ${{ false }}
+    # workflow_dispatch takes no branch filter and can target a tag, so the
+    # whole ref is compared. A variable that is not set reads as an empty
+    # string, which is not 'true'.
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/2.0.x' &&
+      vars.NPM_PUBLISH_2X == 'true' &&
+      needs.snapshot.outputs.count != '0'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -176,16 +185,30 @@ jobs:
 
       # The leading ./ matters: npm reads a bare "dir/file.tgz" as the GitHub
       # shorthand "user/repo" and tries to clone it.
+      #
+      # npm refuses a version it already has. A rerun of this job gets the same
+      # tarballs, so it skips the ones an earlier attempt published.
       - name: Publish under the dev tag
         # Explicit shell, so pipefail applies: the runner's default `bash -e`
         # has none, and a pipe added here later would mask a failure.
         shell: bash
         run: |
-          for file in $(node -p "require('./dev-packages/manifest.json').map((p) => p.file).join(' ')"); do
-            npm publish "./dev-packages/$file" --tag dev --access public
-          done
-          echo "Published under the dev tag." >> "$GITHUB_STEP_SUMMARY"
+          node -p "require('./dev-packages/manifest.json').map((p) => p.name + ' ' + p.version + ' ' + p.file).join('\n')" > entries.txt
+          while read -r name version file; do
+            if [ -n "$(npm view "$name@$version" version 2>/dev/null)" ]; then
+              echo "$name@$version is already on npm."
+              state="already on npm"
+            else
+              npm publish "./dev-packages/$file" --tag dev --access public
+              state="published under the dev tag"
+            fi
+            echo "- $name@$version ($state)" >> "$GITHUB_STEP_SUMMARY"
+          done < entries.txt
 
+  # Off: this job and the release job come with the first alpha. This job then
+  # needs the snapshot job's pin-siblings step before it packs, and the release
+  # job needs a dist-tag for a prerelease and the NPM_PUBLISH_2X switch.
+  #
   # Opens or updates the version pull request, and packs any version npm does
   # not have yet. It runs repository code, so it holds no publishing rights.
   #
@@ -227,7 +250,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 16.20.1
+          node-version-file: .nvmrc
 
       - run: corepack enable
 
@@ -323,6 +346,8 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  # Off until the first alpha, as the version job is.
+  #
   # No checkout and no install: nothing from the repository runs with the
   # OIDC permission. A rerun skips whatever an earlier attempt published.
   release:

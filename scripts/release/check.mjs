@@ -3,13 +3,17 @@
  * skewed packages. Run after `changeset version` and `yarn build`, before
  * any `changeset publish`.
  *
- *   node scripts/release/check.mjs [--offline] [--skip-files]
- *   node scripts/release/check.mjs --list-unpublished
+ *   node scripts/release/check.mjs [--offline] [--skip-files] [--require-packages]
+ *   node scripts/release/check.mjs --list-unpublished [--tag=<tag>]
  *
  * --offline           skip the npm registry comparison.
  * --skip-files        skip the built-files check (no build has run).
+ * --require-packages  fail when no package would publish, so a rehearsal
+ *                     that checks nothing cannot pass.
  * --list-unpublished  print `name@version` for each package version npm
  *                     does not have yet, and check nothing.
+ * --tag=<tag>         with --list-unpublished, list only the prereleases of
+ *                     that tag, such as `dev` for a snapshot's own versions.
  */
 import fs from 'node:fs'
 import https from 'node:https'
@@ -157,11 +161,14 @@ export function checkPackages({ packages, registry, files = true }) {
  * @param {object} options - The input.
  * @param {object[]} options.packages - `{ dir, manifest }` entries.
  * @param {object} options.registry - Package name to `{ latest, versions }`, or `null` when unpublished.
+ * @param {string} [options.tag] - Lists only the prereleases of this tag. A snapshot leaves the packages outside it
+ *   alone, and their versions must not go out under the snapshot's dist-tag.
  * @returns {string[]} One `name@version` per unpublished package version.
  */
-export function listUnpublished({ packages, registry }) {
+export function listUnpublished({ packages, registry, tag }) {
   return packages
     .filter(({ manifest }) => !manifest.private)
+    .filter(({ manifest }) => !tag || (semver.prerelease(manifest.version) || [])[0] === tag)
     .filter(({ manifest }) => !registry[manifest.name] || !registry[manifest.name].versions.includes(manifest.version))
     .map(({ manifest }) => `${manifest.name}@${manifest.version}`)
 }
@@ -204,10 +211,14 @@ export function fetchRecord(name) {
 
 async function main() {
   const args = process.argv.slice(2)
-  const unknown = args.filter((arg) => !['--offline', '--skip-files', '--list-unpublished'].includes(arg))
+  const tag = args.find((arg) => arg.startsWith('--tag='))?.slice('--tag='.length)
+  const unknown = args.filter((arg) => !['--offline', '--skip-files', '--require-packages', '--list-unpublished'].includes(arg) && !/^--tag=[a-z]+$/.test(arg))
   if (unknown.length) throw new Error(`Unknown option: ${unknown.join(', ')}`)
+  if (tag && !args.includes('--list-unpublished')) throw new Error('--tag goes with --list-unpublished.')
 
   const packages = readPackages(process.cwd())
+  const count = packages.filter(({ manifest }) => !manifest.private).length
+  if (args.includes('--require-packages') && count === 0) throw new Error('no package of this release set is public, so there is nothing to check.')
   if (packages.length === 0) {
     // On stderr, so --list-unpublished prints nothing for the caller to filter by.
     console.error('release-check: no workspaces yet, so there is nothing to check.')
@@ -224,14 +235,13 @@ async function main() {
 
   if (args.includes('--list-unpublished')) {
     if (!registry) throw new Error('--list-unpublished needs the registry, so it cannot run with --offline.')
-    for (const entry of listUnpublished({ packages, registry })) console.log(entry)
+    for (const entry of listUnpublished({ packages, registry, tag })) console.log(entry)
     return
   }
 
   const problems = checkPackages({ packages, registry, files: !args.includes('--skip-files') })
   for (const problem of problems) console.error(`release-check: ${problem}`)
 
-  const count = packages.filter(({ manifest }) => !manifest.private).length
   if (problems.length) {
     console.error(`release-check: ${problems.length} problem(s) across ${count} published package(s).`)
     process.exit(1)

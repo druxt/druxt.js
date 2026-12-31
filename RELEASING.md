@@ -19,9 +19,33 @@ A snapshot version reads `0.24.1-dev.20260920004838`: the version the pending ch
 npm install druxt-site@dev
 ```
 
-A development release does not commit anything, make a git tag or move `latest`.
+A development release does not commit anything, make a git tag or move `latest`. The first publish of a new package is the exception: npm can give that version the `latest` tag too. See [One-time setup](#one-time-setup).
 
 To use one on a site, see [Use a development release](https://druxtjs.org/how-to/use-development-releases). It also explains how to keep one copy of `druxt` installed.
+
+### On the 2.x line
+
+The 2.x packages have scoped names, such as `@druxt/core`, so their `dev` tag is separate from the one on the 1.x packages. A push to `2.0.x` that adds or edits a changeset publishes every public `@druxt/*` package with a pending changeset, and every one that depends on it.
+
+A version reads `2.0.0-dev.20260920004838`. Install it with its exact version:
+
+```bash
+npm i @druxt/core@dev --save-exact
+```
+
+`--save-exact` matters here. npm sorts `dev` after `alpha`, so a range such as `^2.0.0-alpha.1` can also install a development release.
+
+The 2.x line works differently from 1.x in places:
+
+- A 2.x package depends on its siblings through a `workspace:` range. After the build, `scripts/release/pin-siblings.mjs` writes the exact snapshot version in its place, in the checkout only.
+- Publishing waits for the repository variable `NPM_PUBLISH_2X`. `NPM_PUBLISH` doesn't affect this line.
+- The jobs that make a stable release, `version` and `release`, are off. They come with the first alpha.
+
+The changesets and `.changeset/pre.json` stay on the branch, so they still count towards the alpha and the 2.0.0 release.
+
+To make the tarballs without publishing, run the **Release** workflow by hand on `2.0.x` while `NPM_PUBLISH_2X` is not `true`. The run attaches them as the `dev-packages` artifact, with a `manifest.json` that lists them in publish order.
+
+If a publish stops part way, use "re-run failed jobs" on that run. The `dev` job then publishes the same tarballs again, and skips each version that npm already has.
 
 ## Stable releases
 
@@ -68,6 +92,24 @@ Publishing uses npm trusted publishing, so there is no npm token to store or rot
 
 1. On npmjs.com, open each published package, then **Settings**, then **Trusted publisher**. Choose GitHub Actions, and enter the organization `druxt`, the repository `druxt.js` and the workflow filename `release.yml`. Leave the environment empty. Under **Allowed actions**, tick **Allow npm publish**: the workflow publishes directly, and a publisher limited to staged publishing refuses it.
 2. Create a GitHub App for the organization with read and write access to **Contents** and **Pull requests**, and install it on this repository. Store its ID as the repository variable `RELEASE_APP_ID` and its private key as the secret `RELEASE_APP_PRIVATE_KEY`. GitHub doesn't run checks on a pull request opened with the workflow's own token, and the release line requires them. Grant the App only **Contents** and **Pull requests**. The workflow requests those two permissions on the token rather than inheriting the installation's.
-3. Set the repository variable `NPM_PUBLISH` to `true`.
+3. Set the repository variable `NPM_PUBLISH` to `true`. On the 2.x line, set `NPM_PUBLISH_2X` instead.
 
-A package that does not exist on npm yet cannot have a trusted publisher. Publish its first version by hand, then complete step 1 for it.
+A package that does not exist on npm yet cannot have a trusted publisher. Publish its first version by hand, then complete step 1 for it. On the 2.x line, take the tarballs from the `dev-packages` artifact and publish each one in the order in `manifest.json`:
+
+```bash
+npm publish ./dev-packages/<file> --tag dev --access public
+```
+
+npm can give the first version of a new package the `latest` tag as well as `dev`, even when the command says `--tag dev`. After each first publish, look at the tags:
+
+```bash
+npm view <name> dist-tags
+```
+
+If `latest` names the development version, a plain `npm install <name>` installs it. Don't try to remove the tag, because npm's registry defines `latest` for each package. Deprecate that version instead, so that npm shows a message to anyone who installs it:
+
+```bash
+npm deprecate <name>@<version> "Development release. Use <name>@dev until the first alpha or stable release."
+```
+
+Until the next development release, `<name>@dev` is the same version and shows the message too. `latest` stays on the deprecated version until a stable release moves it, or until you point it at an alpha with `npm dist-tag add <name>@<version> latest`.

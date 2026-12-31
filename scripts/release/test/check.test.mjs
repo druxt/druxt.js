@@ -131,6 +131,37 @@ test('unpublished versions are listed, private packages left out', () => {
   assert.deepEqual(listUnpublished({ packages, registry }), ['core@1.2.1', 'fresh@0.1.0'])
 })
 
+test('a snapshot lists only the versions it made', () => {
+  const packages = [core('2.0.0-dev.20261231000000'), pkg({ name: 'site', version: '2.0.0-alpha.0' }), pkg({ name: 'fresh', version: '0.1.0' })]
+  const registry = { core: null, site: null, fresh: null }
+  assert.deepEqual(listUnpublished({ packages, registry }), ['core@2.0.0-dev.20261231000000', 'site@2.0.0-alpha.0', 'fresh@0.1.0'])
+  assert.deepEqual(listUnpublished({ packages, registry, tag: 'dev' }), ['core@2.0.0-dev.20261231000000'])
+})
+
+test('a release set with no public package fails only when one is required', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-check-'))
+  const script = fileURLToPath(new URL('../check.mjs', import.meta.url))
+  const run = (...args) => spawnSync(process.execPath, [script, '--offline', '--skip-files', ...args], { cwd: root, encoding: 'utf8' })
+  const write = (manifest) => fs.writeFileSync(path.join(root, 'packages/core/package.json'), JSON.stringify(manifest))
+  try {
+    fs.mkdirSync(path.join(root, 'packages/core'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ workspaces: ['packages/core'] }))
+
+    write({ name: 'core', version: '2.0.0', private: true })
+    assert.equal(run().status, 0)
+    const empty = run('--require-packages')
+    assert.equal(empty.status, 1)
+    assert.match(empty.stderr, /no package of this release set is public/)
+
+    write({ name: 'core', version: '2.0.0' })
+    const one = run('--require-packages')
+    assert.equal(one.status, 0, one.stderr)
+    assert.match(one.stdout, /1 published package\(s\) can publish/)
+  } finally {
+    fs.rmSync(root, { recursive: true })
+  }
+})
+
 test('only the root workspaces are read when it names them', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-check-'))
   for (const name of ['core', 'legacy']) {

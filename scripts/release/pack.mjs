@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readPackages } from './check.mjs'
+import { workspaceRanges } from './pin-siblings.mjs'
 
 const DEPENDENCY_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies']
 
@@ -56,18 +57,21 @@ function main() {
   const [out, ...only] = process.argv.slice(2)
   if (!out) throw new Error('Pass an output directory.')
 
-  const destination = path.resolve(out)
-  fs.mkdirSync(destination, { recursive: true })
-
   const ordered = publishOrder(readPackages(process.cwd()))
   const known = new Set(ordered.map(({ manifest }) => `${manifest.name}@${manifest.version}`))
   const unknown = only.filter((tag) => !known.has(tag))
   if (unknown.length) throw new Error(`Not in this release set: ${unknown.join(', ')}`)
 
-  const manifest = []
-  for (const { dir, manifest: pkg } of ordered) {
-    if (only.length && !only.includes(`${pkg.name}@${pkg.version}`)) continue
+  const selected = ordered.filter(({ manifest }) => !only.length || only.includes(`${manifest.name}@${manifest.version}`))
+  // npm copies a `workspace:` range into the tarball, and then cannot install it.
+  const unpinned = selected.flatMap(({ manifest }) => workspaceRanges(manifest).map((range) => `${manifest.name}: ${range}`))
+  if (unpinned.length) throw new Error(`${unpinned.join(', ')}. Run node scripts/release/pin-siblings.mjs first.`)
 
+  const destination = path.resolve(out)
+  fs.mkdirSync(destination, { recursive: true })
+
+  const manifest = []
+  for (const { dir, manifest: pkg } of selected) {
     const output = execFileSync('npm', ['pack', '--json', '--pack-destination', destination], { cwd: dir, encoding: 'utf8' })
     const [{ filename }] = JSON.parse(output)
     // npm 8 reports a scoped tarball as "@scope/name-1.0.0.tgz" and writes "scope-name-1.0.0.tgz".
