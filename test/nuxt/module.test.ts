@@ -857,6 +857,54 @@ describe('useDruxtModule()', () => {
       expect(labels()).toEqual(['Read 3', 'Read 3'])
       expect(current).toEqual({ 1: true, 2: false, 3: true })
     })
+
+    // The first read is slower than a refresh by each instance.
+    it.each([
+      ['asks its run', true],
+      ['does not ask its run', false],
+    ])('shows the newest read in both when an instance\'s first read ends after a refresh by each: the hook %s', async (_, asks) => {
+      const contexts: DruxtModuleContext[] = []
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => { release = resolve })
+      let reads = 0
+      const Shared = nest(defineComponent({
+        name: 'DruxtShared',
+        props: druxtModuleProps,
+        emits: [...druxtModuleEmits],
+        components: { DruxtSharedDefault: defineComponent({ props: { label: String }, setup: (p) => () => h('p', { class: 'label' }, p.label) }) },
+        setup: (p) => {
+          const label = ref<string>()
+          return useDruxtModule(p, {
+            componentOptions: () => [['default']],
+            key: () => `shared-slow-first-${asks}`,
+            fetchData: async (ctx, _settings, run) => {
+              if (!contexts.includes(ctx)) contexts.push(ctx)
+              const read = ++reads
+              if (read === 1) await held
+              if (!asks || run.current()) label.value = `Read ${read}`
+            },
+            // Each instance reads its props as it is set up, before any read has ended.
+            propsData: (ctx) => {
+              if (ctx && !contexts.includes(ctx)) contexts.push(ctx)
+              return { label: label.value }
+            },
+            state: { label },
+          })
+        },
+      }))
+      const mounting = mountSuspended(defineComponent({ setup: () => () => h('div', [h(Shared), h(Shared)]) }))
+      await vi.waitFor(() => expect(reads).toBe(1))
+      await contexts[0]!.refresh()
+      const wrapper = await mounting
+      const labels = () => wrapper.findAll('p.label').map((label) => label.text())
+      await settle(() => expect(labels()).toEqual(['Read 2', 'Read 2']))
+      expect(contexts).toHaveLength(2)
+      await contexts[1]!.refresh()
+      await settle(() => expect(labels()).toEqual(['Read 3', 'Read 3']))
+      release()
+      await settle()
+      expect(labels()).toEqual(['Read 3', 'Read 3'])
+    })
   })
 
   it('refresh() starts a fresh run while the first is still in flight', async () => {

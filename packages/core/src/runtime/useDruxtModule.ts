@@ -572,9 +572,11 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   let runs = 0
   // Whether the newest run is still in its hooks. It sets the state itself, so the state is not put back under it.
   let busy = false
-  // The newest run's result with its key. Nuxt assigns a result a few microtasks after the run returns it, and until
-  // then the async data still holds the entry before.
-  let owned: { key: string, result: DruxtModulePayload } | undefined
+  // The newest run's result with its key, and what the entry held then. Nuxt assigns a result a few microtasks after
+  // the run returns it, and until then the async data still holds the entry before.
+  let owned: { key: string, result: DruxtModulePayload, before: unknown } | undefined
+  // What an entry holds, as it was read.
+  const heldBy = (key: string): DruxtModulePayload | undefined => toRaw((nuxtApp._asyncData[key]?.data.value ?? undefined) as DruxtModulePayload | undefined)
 
   // Nuxt's newest run of an entry. Nuxt makes a controller for each run, so another one means a newer run, whichever
   // instance asked for it.
@@ -596,7 +598,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     owned = undefined
     try {
       const result = await read({ current })
-      if (newest()) owned = { key, result }
+      if (newest()) owned = { key, result, before: heldBy(key) }
       return result
     } finally {
       if (run === runs) busy = false
@@ -710,8 +712,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     const key = dataKey()
     const started = nuxtRun(key)
     // The entry as the read starts. Another instance's read again for the same key can set it before this one ends.
-    const held = (): unknown => toRaw(nuxtApp._asyncData[key]?.data.value)
-    const before = held()
+    const before = heldBy(key)
     const reading = pipeline()
     // The pipeline counts its run before its first `await`.
     const run = runs
@@ -719,7 +720,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     const current = (): boolean => run === runs && wanted() && nuxtRun(key) === started
     // Hands the read on, unless a newer run or another read again has answered for the entry.
     const handOn = async (): Promise<void> => {
-      if (wanted() || nuxtRun(key) !== started || held() !== before) return
+      if (wanted() || nuxtRun(key) !== started || heldBy(key) !== before) return
       await [...reads().mounted].find((other) => other.key() === key)?.again()
     }
     try {
@@ -732,7 +733,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
       if (!current()) return handOn()
       // Another read again for the key ended first and brought a result. This failure does not replace it, and the
       // state is put back from that result.
-      const now = held()
+      const now = heldBy(key)
       if (now && now !== before) {
         revert()
         return
@@ -757,9 +758,14 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   }
   // Puts the state back from the current entry, after an overtaken run's hooks set it. The entry is restored as a
   // payload from elsewhere is: the declared state, then the contract's `restore()`, which sets what it derives.
+  //
+  // This instance's own result stands in for the entry only until Nuxt assigns it. Another instance can have refreshed
+  // the entry since.
   const revert = () => {
     if (busy || instance.isUnmounted) return
-    const raw = owned?.key === dataKey() ? owned.result : asyncData.data.value ? toRaw(asyncData.data.value) : undefined
+    const key = dataKey()
+    const now = heldBy(key)
+    const raw = owned?.key === key && now === owned.before ? owned.result : now
     if (!raw) return
     seen = undefined
     produced.delete(raw)
