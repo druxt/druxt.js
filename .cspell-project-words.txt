@@ -83,6 +83,7 @@ druxtcomponentmixin
 druxtentitycontextmixin
 druxtfield
 druxtjs
+druxtwrapper
 DSCN
 endswith
 esm
@@ -101,6 +102,7 @@ getresources
 giget
 gruntfuggly
 homepath
+horno
 hrefs
 httpbundled
 humanises

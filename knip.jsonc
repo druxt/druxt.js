@@ -11,9 +11,10 @@
     "test/mixins.test.js",
     // Compat's copy of the 1.x sources, kept as 1.x laid them out.
     "packages/compat/src/legacy/**",
-    // 1.x examples, run on the 1.x line.
+    // 1.x examples, run on the 1.x line. The druxt-entity example is 2.x code, and is checked.
     "examples/**",
-    "test/__fixtures__/**"
+    "!examples/druxt-entity/**",
+    "test/__fixtures__/**",
   ],
   "workspaces": {
     ".": {
@@ -21,6 +22,10 @@
         "test/standalone/fixtures/*/app/app.vue",
         "test/standalone/fixtures/*/app/components/**/*.vue",
         "test/standalone/fixtures/*/app/pages/*.vue",
+        // The druxt-entity example: Nuxt loads its app and its components by path.
+        "examples/druxt-entity/nuxt.config.ts",
+        "examples/druxt-entity/app/app.vue",
+        "examples/druxt-entity/app/components/**/*.vue",
         // The component tests' Nuxt app.
         "test/nuxt/app/app.vue",
         "test/nuxt/setup.ts",
@@ -30,7 +35,14 @@
       // pinia: the packages that use it declare it. The unit tests of their stores import it too.
       // vue-router: Nuxt's own, which a unit test builds a router with.
       // nuxt-auth-utils: a module the auth-utils standalone fixture lists by name, beside @druxt/core.
-      "ignoreDependencies": ["pinia", "vue-router", "nuxt-auth-utils"],
+      // decoupled-drupal-mock: the example's mock backend, a peer of its Umami package, which a script runs by name.
+      "ignoreDependencies": [
+        "pinia",
+        "vue-router",
+        "nuxt-auth-utils",
+        "decoupled-drupal-mock",
+        "decoupled-drupal-mock-umami",
+      ],
     },
     "packages/*": {
       // A Nuxt module registers its runtime files by path, through

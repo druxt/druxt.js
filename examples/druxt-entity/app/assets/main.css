@@ -1,0 +1,162 @@
+/* Plain CSS, with no library. The `druxt-*` classes are the ones Druxt's own output carries. */
+
+:root {
+  --ink: #2a2520;
+  --muted: #6d655d;
+  --paper: #fffdf9;
+  --line: #e7dfd3;
+  --accent: #b3351c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem/1.6 Georgia, 'Times New Roman', serif;
+}
+
+a {
+  color: var(--accent);
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+}
+
+/* The layout. */
+
+.site {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.site__header,
+.site__main,
+.site__footer {
+  width: 100%;
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1rem 1.25rem;
+}
+
+.site__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.site__name {
+  font-size: 1.5rem;
+  font-weight: bold;
+  text-decoration: none;
+}
+
+.site__nav {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.site__main {
+  flex: 1;
+}
+
+.site__footer {
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* The front page's cards. */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.card__title {
+  margin: 0;
+  padding: 0.75rem 1rem 1rem;
+  font-size: 1.1rem;
+}
+
+/* A recipe's page. */
+
+.recipe__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.recipe__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 2rem;
+}
+
+.recipe__footer {
+  margin-top: 2rem;
+  color: var(--muted);
+}
+
+@media (max-width: 40rem) {
+  .recipe__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* An article's page. */
+
+.article {
+  max-width: 44rem;
+}
+
+.article__date {
+  margin-bottom: 0;
+  color: var(--muted);
+}
+
+/* Druxt's field output: a label above its items, and a list for a field with several values. */
+
+.druxt-field__label {
+  font-size: 0.8rem;
+  font-weight: bold;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+ul.druxt-field__items {
+  margin: 0;
+  padding-left: 1.25rem;
+}

@@ -20,8 +20,11 @@ export default createConfigForNuxt({
       'test/mixins.test.js',
       // Compat's copy of the 1.x sources, kept as 1.x laid them out.
       'packages/compat/src/legacy/**',
-      // 1.x examples and tooling, run on the 1.x line.
-      'examples/**',
+      // 1.x examples and tooling, run on the 1.x line. The druxt-entity example is 2.x code, and is linted.
+      'examples/*',
+      '!examples/druxt-entity',
+      'examples/druxt-entity/.nuxt/**',
+      'examples/druxt-entity/.output/**',
       'test/__fixtures__/**',
       'scripts/**',
       '.agents/**',
