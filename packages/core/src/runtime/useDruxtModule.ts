@@ -294,6 +294,10 @@ interface ModuleReads {
   mounted: Set<MountedModule>
   /** The Nuxt runs that have a read, each by its controller. */
   started: WeakSet<AbortController>
+  /** How many reads past Nuxt's cache have begun. */
+  again: number
+  /** The results of those reads that are on an entry, each with its read's place in the order they began. */
+  order: WeakMap<DruxtModulePayload, number>
 }
 const readsByApp = new WeakMap<object, ModuleReads>()
 
@@ -624,7 +628,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   const reads = (): ModuleReads => {
     let held = readsByApp.get(nuxtApp)
     if (!held) {
-      held = { mounted: new Set(), started: new WeakSet() }
+      held = { mounted: new Set(), started: new WeakSet(), again: 0, order: new WeakMap() }
       readsByApp.set(nuxtApp, held)
     }
     return held
@@ -713,6 +717,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     const started = nuxtRun(key)
     // The entry as the read starts. Another instance's read again for the same key can set it before this one ends.
     const before = heldBy(key)
+    const turn = ++reads().again
     const reading = pipeline()
     // The pipeline counts its run before its first `await`.
     const run = runs
@@ -726,6 +731,16 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     try {
       const result = await reading
       if (!current()) return handOn()
+      // Another read again for the key began after this one and has ended. This older result does not replace that one,
+      // and the state is put back from it.
+      const { order } = reads()
+      const now = heldBy(key)
+      if (now && (order.get(now) ?? 0) > turn) {
+        owned = undefined
+        revert()
+        return
+      }
+      order.set(result, turn)
       asyncData.data.value = result
       // As Nuxt's own run does: the error of a read before this one is not this one's.
       asyncData.error.value = undefined

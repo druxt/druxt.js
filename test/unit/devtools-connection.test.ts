@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { DruxtClient } from '@druxt/client'
 import { connectionBlocks } from '../../packages/core/src/runtime/devel/utils/connection'
+import { settingsWithTiers } from '../../packages/core/src/runtime/devel/utils/devtools'
+import { requestPath } from '../../packages/core/src/runtime/devel/utils/requests'
 
 const auth = { clientId: 'site-client', scope: 'editor' }
 const user = { sub: '7', name: 'Ada Editor', preferred_username: 'ada', email: 'ada@example.com' }
@@ -55,5 +57,40 @@ describe('the development tools\' connection section', () => {
     expect(shown).toContain('https://drupal.test/cms')
     expect(shown).toContain('https://www.example.com')
     for (const value of ['the-access-token', 'the-refresh-token', 'the-secret', 'pass-word', 'build:', 'stage:', 'ada@example.com']) expect(shown).not.toContain(value)
+  })
+
+  // Each is written as a browser reads it, whatever its scheme, its slashes or the space around it.
+  it.each([
+    ['//build:pass-word@drupal.test/cms', '//drupal.test/cms'],
+    [' https://build:pass-word@drupal.test/cms', 'https://drupal.test/cms'],
+    ['https:build:pass-word@drupal.test', 'not a web address'],
+    ['https:\\\\build:pass-word@drupal.test/cms', 'https://drupal.test/cms'],
+    ['https://build:pass@word@drupal.test/cms', 'https://drupal.test/cms'],
+    ['build:pass-word@drupal.test', 'not a web address'],
+    ['build@drupal.test', 'not a web address'],
+    ['https://build:pass-word@', 'not a web address'],
+  ])('leaves the user name and password out of %j', (url, shown) => {
+    expect(lists({ baseUrl: url }, { siteUrl: url }).connection).toMatchObject({ baseUrl: shown, siteUrl: shown })
+  })
+
+  it.each(['https://drupal.test/@editor', '//drupal.test/cms', '/cms', 'http://localhost:8888'])('shows %s as it is', (url) => {
+    expect(lists({}, { siteUrl: url }).connection!.siteUrl).toBe(url)
+  })
+})
+
+// The tools' other sections name the site's URL and Drupal's too.
+describe('the development tools\' other sections', () => {
+  it('list the siteUrl setting with no user name or password', () => {
+    const site = { siteUrl: 'https://stage:pass-word@www.example.com', develMessages: 'inline' }
+    expect(settingsWithTiers(site, { drupal: undefined, site })).toEqual([
+      { key: 'siteUrl', value: 'https://www.example.com', tier: 'site' },
+      { key: 'develMessages', value: 'inline', tier: 'site' },
+    ])
+    expect(settingsWithTiers({ siteUrl: '' }, { drupal: undefined, site: {} })).toEqual([{ key: 'siteUrl', value: '', tier: 'default' }])
+  })
+
+  it('list a request by its path alone, when its query does not decode', () => {
+    expect(requestPath('https://build:pass-word@drupal.test/jsonapi/node/page?a=%E0%A4%A')).toBe('/jsonapi/node/page?a=%E0%A4%A')
+    expect(requestPath('https://drupal.test/jsonapi/node/page?a=%C3%A9')).toBe('/jsonapi/node/page?a=é')
   })
 })

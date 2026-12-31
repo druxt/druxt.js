@@ -34,8 +34,11 @@ const bootstraps = (): boolean => {
   return /^successful$/i.test(said) || unavailable(`Drush reaches no Drupal site: ${said || 'it is not installed'}`)
 }
 
-/** Whether a server answers for the site. A backend that was stopped keeps its database, and Drush still reaches it. */
-const answers = (): Promise<boolean> => fetch(BASE_URL, { redirect: 'manual' })
+/**
+ * Whether a server answers for the site. A backend that was stopped keeps its database, and Drush still reaches it. One
+ * that takes the connection and says nothing counts as stopped, once a first page has had time to build its caches.
+ */
+const answers = (): Promise<boolean> => fetch(BASE_URL, { redirect: 'manual', signal: AbortSignal.timeout(30_000) })
   .then(() => true, () => unavailable(`${BASE_URL} does not answer.`))
 
 /** Whether the standalone tests can set up the example backend with Drush and ask it. Found out once for each test file. */

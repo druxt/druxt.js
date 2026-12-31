@@ -1,11 +1,34 @@
 import type { DruxtClient, UserInfo } from '@druxt/client'
+import { trimEndSlashes } from '@druxt/core/routes'
 import type { DruxtDevtoolsBlock } from '../types'
 
-// A URL's user name and password, between its scheme and its host.
-const USER_INFO = /^([a-z][a-z\d+.-]*:\/\/)[^/?#]*@/i
+// Where a path or a host with no scheme is read from.
+const BASE = 'https://druxt.invalid'
+const NO_ADDRESS = 'not a web address'
 
-/** A URL as the tools list it. Its user name and password are left out. */
-const shownUrl = (url: string | undefined): string => (url || '').replace(USER_INFO, '$1') || 'not set'
+/**
+ * A URL as the tools list it. Its user name and password are left out.
+ *
+ * It is parsed as a browser parses it, so `//name:password@host` and a URL after a space have theirs left out too.
+ * Text that is no web address could hold them anywhere, so it isn't shown.
+ *
+ * @param given - The URL, as the site set it.
+ */
+export const shownUrl = (given: string | undefined): string => {
+  if (!given) return 'not set'
+  try {
+    const url = new URL(given, BASE)
+    if (!/^https?:$/.test(url.protocol)) return NO_ADDRESS
+    // A path keeps its `@`. In a host with no scheme, it ends a user name.
+    if (url.origin === BASE && !given.trim().startsWith('/') && given.includes('@')) return NO_ADDRESS
+    if (!url.username && !url.password) return given
+    url.username = ''
+    url.password = ''
+    return trimEndSlashes(/^\s*[\\/]/.test(given) ? url.href.slice(url.protocol.length) : url.href)
+  } catch {
+    return NO_ADDRESS
+  }
+}
 
 /** What the app knows that its client doesn't. */
 interface ConnectionApp {

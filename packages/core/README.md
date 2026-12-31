@@ -1517,7 +1517,7 @@ const Module = useDruxtModule(props, { componentOptions: () => [['default']] })
 </template>
 ```
 
-A `<script setup>` module passes only `class`, `style` and listeners through to its wrapper. A `defineComponent()` module passes its other attributes too, such as `id` and `data-*`.
+Both forms pass the attributes set on the module through to its wrapper's root: `class`, `style`, listeners, and others such as `id`, `aria-label` and `data-*`.
 
 ### Wrappers
 

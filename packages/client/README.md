@@ -188,7 +188,7 @@ Tabs on the same cookies are clients that share one storage. Each request keeps 
 - A write keeps its 401, even when the other tab only refreshed the same session. The stored tokens look the same as another account's sign-in.
 - A write that waited on a refresh rejects as superseded.
 
-With `auth.session`, the site's server stores the tokens in httpOnly cookies and the client has a marker and no token. A refresh goes to the route the session was issued at. For a session from `passwordClientId`, the client keeps that ID beside the marker, when the storage takes it.
+With `auth.session`, the site's server stores the tokens in httpOnly cookies and the client has a marker and no token. A refresh goes to the route of the Consumer that issued the session: `passwordTokenUrl`, when set, for `passwordClientId`, and `tokenUrl` for `clientId`. With no `passwordClientId`, one Consumer has both sign-ins, and a refresh goes to `passwordTokenUrl` when it is set, after a code sign-in too. For a session from `passwordClientId`, the client keeps that ID beside the marker, when the storage takes it.
 
 Set `auth.logoutUrl` to the site's route that clears those cookies. `logout()` posts to it first, and when it fails, `logout()` rejects and the session is kept. Without a `logoutUrl`, `logout()` forgets the marker alone, and the server's cookies stay. A sign-in forgets only the marker as it starts too, and the cookies keep the last session until the `tokenUrl` route answers.
 

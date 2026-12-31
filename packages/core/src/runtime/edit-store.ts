@@ -292,6 +292,7 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
     const existing = draftOf(key)
     if (!existing || options.reset) {
       const fresh = createDraft(target, pristine, options)
+      savedFields.delete(key)
       // The write in flight keeps the draft, and the draft stays the same opening, so the write's result settles it.
       const writing = existing?.status === 'saving' ? existing.pending : null
       if (existing && writing) {
@@ -300,7 +301,6 @@ export const useDruxtEditStore = defineStore('druxtEdit', () => {
       }
       drafts[key] = fresh
       openings.set(key, ++opened)
-      savedFields.delete(key)
       return key
     }
     const rebased = rebaseDraft(existing, pristine)

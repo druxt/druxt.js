@@ -65,7 +65,8 @@ export default defineComponent({
      * - Unlike the site's attributes, they add an element only around content.
      * - When given, even empty, they add one. The module has a root of its own, whatever its attributes.
      * - Their classes join the site's.
-     * - An `id` or a `style` set on this wrapper replaces theirs whole. One set on the module replaces both.
+     * - An `id` or a `style` set on this wrapper replaces theirs whole. One set on the module replaces both. An
+     *   empty `style` sets nothing.
      */
     moduleAttrs: { type: Object as PropType<Record<string, unknown>>, default: undefined },
     /** The element of the module's root, from its contract's `wrapperTag`, such as DruxtEntityForm's `form`. */
@@ -81,10 +82,13 @@ export default defineComponent({
     //
     // Vue passes the module's attributes to its root, so there they are among this wrapper's own. A wrapper further in,
     // as in a site's `<section><DruxtWrapper>`, is not passed them, and the section alone has them. Only the style needs
-    // a look at the module: Vue joins it to this wrapper's, and the module's replaces it whole.
+    // a look at the module: Vue joins it to this wrapper's, and the module's replaces it whole. An empty one sets nothing.
+    //
+    // With an element of the module's own, from the `wrapper` prop, that element is the root, and this wrapper never is.
     moduleSiteStyle(): StyleValue | undefined {
-      const style = (this.druxtModule as DruxtModuleContext | null)?.attrs.style as StyleValue | undefined
-      return !isEmptyAttr(style) && holdsStyle(this.$attrs.style, style) ? style : undefined
+      const module = this.druxtModule as DruxtModuleContext | null
+      const style = module?.attrs.style as StyleValue | undefined
+      return !module?.ownElement?.value && !isEmptyAttr(style) && holdsStyle(this.$attrs.style, style) ? style : undefined
     },
 
     // The class, style and id set on the module or on this wrapper. Only an element can carry them.

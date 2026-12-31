@@ -1117,6 +1117,69 @@ describe('useDruxtModule()', () => {
     pair.unmount()
   })
 
+  // Several instances can read again for one key at once. The read that began last is the newest, whichever ends last.
+  describe('reads again for the same key that overlap', () => {
+    /** A module whose reads after its first wait for `end()`, by their number. */
+    const probe = async (key: string) => {
+      const held = new Set<string>()
+      const ends = new Map<number, () => void>()
+      let count = 0
+      const Shared = nest(defineComponent({
+        name: 'DruxtShared',
+        props: druxtModuleProps,
+        emits: [...druxtModuleEmits],
+        components: { DruxtSharedDefault: defineComponent({ props: { label: String }, setup: (p) => () => h('p', p.label) }) },
+        setup: (p) => {
+          const label = ref<string>()
+          return useDruxtModule(p, {
+            componentOptions: () => [['default']],
+            fetchData: async () => {
+              const read = ++count
+              if (read > 1) await new Promise<void>((resolve) => { ends.set(read, resolve) })
+              held.add('read')
+              label.value = `read ${read}`
+            },
+            propsData: () => ({ label: label.value }),
+            restore: () => held.has('read'),
+            state: { label },
+            key: () => key,
+          })
+        },
+      }))
+      const first = await mountSuspended(Shared)
+      await settle(() => expect(first.text()).toBe('read 1'))
+      useDruxtStore().clearCache()
+      held.clear()
+      // The instances that mount now each find the stores empty, and read again.
+      const [second, third] = [ref(true), ref(true)]
+      const pair = await mountSuspended(defineComponent({ setup: () => () => h('div', [second.value ? h(Shared, { key: 2 }) : undefined, third.value ? h(Shared, { key: 3 }) : undefined]) }))
+      await vi.waitFor(() => expect([...ends.keys()]).toEqual([2, 3]))
+      const shown = () => [first, pair].flatMap((mounted) => mounted.findAll('p').map((p) => p.text()))
+      return { first, pair, second, ends, shown, end: async (read: number) => { ends.get(read)!(); await settle() } }
+    }
+
+    it.each([[[2, 3]], [[3, 2]]])('shows the newest one\'s in every instance, when they end in the order %j', async (order) => {
+      const { end, first, pair, shown } = await probe(`overlap-${order.join('-')}`)
+      for (const read of order) await end(read)
+      expect(shown()).toEqual(['read 3', 'read 3', 'read 3'])
+      first.unmount()
+      pair.unmount()
+    })
+
+    it('shows the newest one\'s, when an instance that left the page handed its read on', async () => {
+      const { end, ends, first, pair, second, shown } = await probe('overlap-handed-on')
+      second.value = false
+      await settle()
+      await end(2)
+      await vi.waitFor(() => expect(ends.has(4)).toBe(true))
+      await end(4)
+      await end(3)
+      expect(shown()).toEqual(['read 4', 'read 4'])
+      first.unmount()
+      pair.unmount()
+    })
+  })
+
   // A read again belongs to the instance that found the stores empty. Its answer is for the entry's other instances too.
   describe('a read again whose instance stops wanting it', () => {
     /** A module that reads again after a cache clear, when it mounts on an entry. Its second read waits for `release()`. */

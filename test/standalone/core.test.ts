@@ -37,7 +37,7 @@ standalone('core', '/', ['Borscht with pork ribs'], () => {
     // The scan reads the app's chunks: DruxtDebug, which production keeps, is among them.
     expect(sources.some(([, source]) => source.includes('druxt-debug'))).toBe(true)
     for (const [file, source] of sources) {
-      for (const marker of ['druxt-devtools', '/__druxt/devtools', 'module:missing', 'Druxt requests', '$druxtDevtools', 'druxt:devtools:requests', 'module:note']) {
+      for (const marker of ['druxt-devtools', '/__druxt/devtools', 'module:missing', 'Druxt requests', '$druxtDevtools', 'druxt:devtools:requests', 'module:note', 'tokens kept in']) {
         expect(source.includes(marker), `${marker} in ${file}`).toBe(false)
       }
     }

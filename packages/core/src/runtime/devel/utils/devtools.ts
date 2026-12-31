@@ -4,6 +4,7 @@ import { isTemplateName, renderTemplate, templatePath } from '../../utils/templa
 import type { DruxtTemplateRequest } from '../../utils/template'
 import type { DruxtTemplateConfig } from '../../types'
 import type { DruxtAnchorsState } from '@druxt/core/anchors'
+import { shownUrl } from './connection'
 
 // The module instances on the page, by id. Vue DevTools uses them to point at the component. Created on first use.
 let instances: Map<string, ComponentInternalInstance> | undefined
@@ -102,7 +103,8 @@ export interface SettingsSources {
 /**
  * The resolved settings by dotted key, each with the tier it came from.
  *
- * The site's config wins over Drupal, and Drupal wins over a module's default.
+ * The site's config wins over Drupal, and Drupal wins over a module's default. The `siteUrl` is listed without its user
+ * name and password.
  *
  * @param resolved - The resolved settings.
  * @param sources - What they resolved from.
@@ -111,7 +113,7 @@ export const settingsWithTiers = (resolved: unknown, sources: SettingsSources): 
   const keys = (value: unknown) => new Set(flatten(value).map(([key]) => key))
   const site = keys(sources.site)
   const drupal = keys(sources.drupal)
-  return flatten(resolved).map(([key, value]) => ({ key, value, tier: site.has(key) ? 'site' : drupal.has(key) ? 'drupal' : 'default' }))
+  return flatten(resolved).map(([key, value]) => ({ key, value: key === 'siteUrl' && value ? shownUrl(String(value)) : value, tier: site.has(key) ? 'site' : drupal.has(key) ? 'drupal' : 'default' }))
 }
 
 /**

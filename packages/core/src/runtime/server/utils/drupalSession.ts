@@ -221,10 +221,10 @@ export const renewDrupalSession = (event: H3Event, refreshToken: string): void =
  *
  * @param event - The refresh's request.
  * @param asked - Settles once Drupal has answered this refresh, and its success has passed the session on.
- * @returns A function that waits for the browser's other refreshes, however they end. With no logout token there is
- *   no Drupal session to end, and nothing to wait for.
+ * @returns A function that waits for the browser's other refreshes, however they end, and for those that begin while it
+ *   waits. With no logout token there is no Drupal session to end, and nothing to wait for.
  */
-export const besideRefreshes = (event: H3Event, asked: Promise<unknown>): (() => Promise<unknown>) => {
+export const besideRefreshes = (event: H3Event, asked: Promise<unknown>): (() => Promise<void>) => {
   const token = sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
   if (!token) return () => Promise.resolve()
   const running = refreshes.get(token) || new Set()
@@ -234,7 +234,11 @@ export const besideRefreshes = (event: H3Event, asked: Promise<unknown>): (() =>
     if (!running.size && refreshes.get(token) === running) refreshes.delete(token)
   }
   asked.then(settled, settled)
-  return () => Promise.allSettled([...running].filter((other) => other !== asked))
+  return async () => {
+    // The set is read again after each wait. Once it is empty, a refresh that begins has a set of its own.
+    const others = () => [...refreshes.get(token) || []].filter((other) => other !== asked)
+    for (let left = others(); left.length; left = others()) await Promise.allSettled(left)
+  }
 }
 
 /** The answer for a Drupal session that is open already, and is not this site's to end. */
@@ -326,13 +330,22 @@ const endForeignSession = async (event: H3Event): Promise<boolean> => {
  *
  * - Its JSON logout answers 204. A 2xx of another kind counts too, but no HTML page: a page is no answer to a logout.
  * - Its HTML logout answers with a 302 to the front page. The confirmation form it asks for instead is a 302 too, and
- *   leaves the session open. A redirect of the route itself, such as a 301 to https, ended nothing either.
+ *   leaves the session open. A redirect of the route itself, such as one to https, ended nothing either.
  * - A 403 is for a session that has gone, or for a token of another session.
  *
  * @param answer - Drupal's answer, with no redirect followed.
+ * @param url - The URL Drupal was asked at. A `Location` can be a path from it, such as `logout/confirm`.
  */
-const endsSession = (answer: Response): boolean => {
-  if (answer.status === 302 || answer.status === 303) return !/\/logout\/confirm(?:[?#]|$)/.test(answer.headers.get('location') || '')
+const endsSession = (answer: Response, url: string): boolean => {
+  if (answer.status === 302 || answer.status === 303) {
+    try {
+      const { pathname } = new URL(answer.headers.get('location') || '', url)
+      return pathname !== new URL(url).pathname && !/\/logout\/confirm\/?$/.test(pathname)
+    } catch {
+      // A redirect to no address says nothing of the session.
+      return false
+    }
+  }
   return answer.status === 403 || (answer.ok && !/html/i.test(answer.headers.get('content-type') || ''))
 }
 
@@ -386,7 +399,7 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession,
     // The cookies the route cleared as it began were the replaced session's too.
     if (close.replaced) removeResponseHeader(event, 'set-cookie')
   }
-  const ended = !!answer && endsSession(answer)
+  const ended = !!answer && endsSession(answer, url)
   if (!opened && !close.replaced) {
     // Drupal clears its cookie itself with the 2xx that ends the session, and with no other answer for certain.
     if (answer?.status === 403 ? signedOut : !(ended && answer?.ok)) clearDrupalCookie(event)

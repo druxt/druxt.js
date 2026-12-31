@@ -232,7 +232,7 @@ export class DruxtAuth {
     }
 
     // In session mode the site's server has set the token cookies. The browser keeps the marker, and the Consumer when
-    // it is not `clientId`: a refresh then goes to the route that issued the session.
+    // it is not `clientId`: a refresh then goes to that Consumer's route.
     if (this.session) {
       if (clientId && clientId !== this.options.clientId) this.storage.set(KEYS.clientId, clientId)
       else if (clientId || !refreshed) this.storage.remove(KEYS.clientId)

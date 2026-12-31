@@ -133,6 +133,29 @@ describe('Druxt core components', () => {
     expect(bare.html().replace(/\n\s*/g, '')).toBe('<section id="site" class="hero"><span>Hi</span></section>')
   })
 
+  // The element is the module's root, whatever style the wrapper in it happens to share with it.
+  it('keeps a DruxtWrapper\'s own style in an element of the module\'s own, when it holds the module\'s style too', async () => {
+    const Card = defineComponent({ setup: () => () => h(resolveComponent('DruxtWrapper'), { class: 'card', style: { color: 'red', padding: '1px' } }, () => h('span', 'Hi')) })
+    for (const option of [{ component: 'section' }, { class: 'frame' }]) {
+      const wrapper = await mountSuspended(nest(Module), { props: { wrapper: option }, attrs: { id: 'site', style: { color: 'red' } }, global: { components: { DruxtTestDefault: Card } } })
+      await settle(() => expect(wrapper.find('.card span').exists()).toBe(true))
+      expect(wrapper.find('#site').attributes('style')).toBe('color: red;')
+      expect(wrapper.find('.card').attributes('style')).toBe('color: red; padding: 1px;')
+      wrapper.unmount()
+    }
+  })
+
+  // An empty style sets nothing, on a module as on any component.
+  it('keeps a DruxtWrapper\'s own style when the style set on the module is empty', async () => {
+    const Inner = () => h(resolveComponent('DruxtWrapper'), { class: 'card', style: { padding: '1px' } }, () => h('span', 'Hi'))
+    for (const Card of [defineComponent({ setup: () => Inner }), defineComponent({ setup: () => () => h('section', [Inner()]) })]) {
+      const wrapper = await mountSuspended(nest(Module), { attrs: { style: {} }, global: { components: { DruxtTestDefault: Card } } })
+      await settle(() => expect(wrapper.find('.card span').exists()).toBe(true))
+      expect(wrapper.find('.card').attributes('style')).toBe('padding: 1px;')
+      wrapper.unmount()
+    }
+  })
+
   it('leaves the module\'s attributes to the element around a rootless wrapper, with a DruxtWrapper inside it', async () => {
     const Rootless = defineComponent({ druxtRootless: true, setup: () => () => [h('h2', 'Title'), h(resolveComponent('DruxtWrapper'), { class: 'card' }, () => h('span', 'Hi'))] } as never)
     const wrapper = await mountSuspended(nest(Module), { attrs: { 'id': 'site', 'class': 'hero', 'aria-label': 'Card' }, global: { components: { DruxtTestDefault: Rootless } } })

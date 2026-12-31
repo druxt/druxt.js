@@ -515,7 +515,12 @@ describe('POST /api/_druxt/auth/logout, with a Drupal session', () => {
   it.each<[string, () => Response, boolean]>([
     ['a page', page, false],
     ['a redirect to the confirmation form', redirect('https://drupal.test/en/user/logout/confirm?destination=/'), false],
+    ['a redirect to the confirmation form by a path from the site\'s root', redirect('/user/logout/confirm'), false],
+    ['a redirect to the confirmation form by a path from the route', redirect('logout/confirm?destination=/'), false],
     ['a redirect of the route itself', redirect('https://www.drupal.test/user/logout', 301), false],
+    ['a temporary redirect of the route itself', redirect('https://www.drupal.test/user/logout?_format=json&token=logout-1'), false],
+    ['a redirect to a page that names the form in its query', redirect('/?from=/user/logout/confirm'), true],
+    ['a redirect to no address', redirect('https://'), false],
     ['a redirect to the front page', redirect('https://drupal.test/'), true],
     ['a redirect to a path', redirect('/user/login', 303), true],
     ['JSON', () => json({}), true],
@@ -870,6 +875,23 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
         expect(logouts(calls)).toEqual(['POST /user/logout?_format=json&token=logout-1'])
         expect(open.size).toBe(0)
         expect([...jar.keys()]).toEqual([])
+      })
+
+      // The one it waits for is refused as well, while a third is still out.
+      it.each([
+        ['keeps the Drupal session when a later one succeeds', () => json({ token_type: 'Bearer', access_token: 'access-two', refresh_token: 'refresh-two', expires_in: 300 }), true],
+        ['ends it once when a later one is refused too', refusal, false],
+      ])('%s, though it began after the refusal', async (_name, last, kept) => {
+        const { answers, calls, first, jar, open, post, second } = await refused()
+        const third = post('/api/_druxt/auth/token', refresh)
+        await vi.waitFor(() => expect(answers).toHaveLength(3))
+        answers[1]!(refusal())
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(logouts(calls)).toEqual([])
+        answers[2]!(last())
+        await Promise.all([first, second, third])
+        expect(logouts(calls)).toHaveLength(kept ? 0 : 1)
+        expect([open.size, jar.has(LOGOUT_TOKEN), jar.has(SESSION_COOKIE)]).toEqual([kept ? 1 : 0, kept, kept])
       })
 
       it('leaves a newer sign-in alone', async () => {
