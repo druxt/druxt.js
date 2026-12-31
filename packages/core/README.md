@@ -85,10 +85,28 @@ Druxt runs on the current Nuxt 4, which is on vite 8, and that is what it is dev
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Nuxt          | 4.4.4 or later in the 4.x line. CI tests 4.4.4 and the workspace's own Nuxt.                                                                                                                                          |
 | Vue           | 3.5                                                                                                                                                                                                                   |
-| Vite          | 7 on Nuxt 4.4, 8 on Nuxt 4.5 and later, as Nuxt requires.                                                                                                                                                             |
+| Vite          | 7 on Nuxt 4.4, 8 on Nuxt 4.5 and later, as Nuxt requires. Nuxt 4.5 and 4.6 need Vite 8.3 or earlier. See [below](#nuxt-45-and-46-with-vite-84).                                                                       |
 | Node          | 22.19 or later in 22, 24.11 or later in 24, or 26 and later, as Nuxt 4 requires. Tested on 24.                                                                                                                        |
 | Drupal core   | 10 or 11. `drupal/druxt` 1.2.2 declares `^10 \|\| ^11 \|\| ^12` and ended 8 and 9 support. 12 is declared but waits on JSON:API Menu Items. Tested against 10 and 11.                                                 |
 | Drupal module | `drupal/druxt` ^1.2.2, which brings `decoupled_router`, `jsonapi_menu_items` and `jsonapi_views`. Earlier 1.2.x releases are incompatible with Decoupled Router 2.0.7 ([#3618675](https://www.drupal.org/i/3618675)). |
+
+### Nuxt 4.5 and 4.6 with Vite 8.4
+
+Nuxt 4.5 and 4.6 accept Vite 8.4, and a new install brings it, but their production build then stops with `EXTERNAL_MODULES_CANNOT_BE_TRANSFORMED_TO_MODULES` or `INVALID_EXTERNAL_ID`, naming `unctx`. It is [a Nuxt bug](https://github.com/nuxt/nuxt/issues/37335), and a site with pages and no Druxt has it too. Nuxt 4.7.0 fixes it, so update Nuxt:
+
+```sh
+npm i nuxt@^4.7.0
+```
+
+A site that stays on Nuxt 4.5 or 4.6 can keep Vite at 8.3 in its `package.json`, then run `npm i`:
+
+```json
+{
+  "overrides": {
+    "vite": "~8.3.8"
+  }
+}
+```
 
 What these bounds promise over time is stated in the [support and versioning policy](https://druxtjs.org/explanation/support-and-versioning).
 

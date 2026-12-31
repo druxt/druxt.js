@@ -47,6 +47,10 @@ You need Nuxt 4.4.4 or later in the 4.x line, and a Drupal site with the
 [Druxt module](https://www.drupal.org/project/druxt). Grant the permission
 called **access druxt resources** to the roles that read the site.
 
+For a new site, use Nuxt 4.7 or later. Nuxt 4.5 and 4.6
+[don't build with Vite 8.4](packages/core/README.md#nuxt-45-and-46-with-vite-84),
+which a new install brings.
+
 Add the core module to your Nuxt project:
 
 ```sh
