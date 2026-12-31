@@ -87,7 +87,7 @@ export default {
           token: '/oauth/token',
           userInfo: '/oauth/userinfo',
         },
-        clientId: 'c6e3275c-05cb-45f0-a3c3-c037bf730963',
+        clientId: 'druxt',
         responseType: 'code',
         grantType: 'authorization_code',
         codeChallengeMethod: 'S256',
@@ -103,7 +103,7 @@ export default {
     // (public, PKCE, redirect http://localhost:3004/callback) - see
     // docs/drupal/.devtools/consumer-cleanup.php.
     auth: {
-      clientId: 'c6e3275c-05cb-45f0-a3c3-c037bf730963',
+      clientId: 'druxt',
     },
 
     // DruxtEntity module settings; https://druxtjs.org/modules/entity

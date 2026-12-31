@@ -1,24 +1,30 @@
 # DruxtSite Example
 
-The DruxtSite module provides an out-of-the-box decoupled Druxt site experience for Nuxt.js.
+The DruxtSite module provides an out-of-the-box decoupled Druxt site experience for Nuxt.
 
-This example demonstrates a full DruxtSite integration with the Druxt demonstration backend. Its example pages each cover one Druxt feature.
+This example is the 1.x druxt-site example on Nuxt 4, through `@druxt/compat`: its theme under `components/druxt`
+and its example pages are the 1.x files, except the menu editing page. That one takes the menu's items through
+`v-model`. The example demonstrates a full DruxtSite integration with the Druxt demonstration backend, including consolidated example pages
+that were previously standalone projects. It is the proof that a 1.x site runs on 2.x with compat in place.
 
 ## Quick start
 
-From the monorepo root:
+From the monorepo root, with the example backend running (see `examples/drupal`):
 
 ```bash
 yarn install
 yarn build          # build all packages
-yarn example:druxt-site
+cd examples/druxt-site
+DRUXT_BASE_URL=http://127.0.0.1:8888 npx nuxt dev --port 3004
 ```
 
-Or from this directory:
+Set `DRUXT_BASE_URL` to the URL that the backend prints as it starts. It is `http://127.0.0.1:8888`, or another port
+when that one is taken.
 
-```bash
-yarn && yarn dev
-```
+Open the example at `http://localhost:3004`. The backend's OAuth consumer returns a visitor there after a sign-in, and
+to no other address.
+
+The four-page check against the 1.x suite is `test/standalone/compat-example.test.ts`.
 
 ## Example pages
 
@@ -72,14 +78,16 @@ A few small wrapper components fix real gaps in the plain
 
 ## Configuration
 
-The backend URL defaults to `http://127.0.0.1:8888`, the port
-`examples/drupal/.devtools/start` serves on. Override with the `BASE_URL`
-environment variable if your backend runs elsewhere:
+The backend URL is the `DRUXT_BASE_URL` environment variable. Without it, the example reads `http://127.0.0.1:8888`,
+the port that `examples/drupal/.devtools/start` takes when it is free.
 
 ```bash
-# .devtools/ backend (default, no override needed)
-yarn dev
-
-# Custom backend URL
-BASE_URL=https://cms.example.com yarn dev
+# In examples/druxt-site, with another backend
+DRUXT_BASE_URL=https://cms.example.com npx nuxt dev --port 3004
 ```
+
+The example is not a workspace of the repository, so `yarn dev` does not run in its directory. `npx nuxt dev` runs the
+repository's Nuxt.
+
+`druxt.auth` in `nuxt.config.ts` has the client id and the scope of the example backend's consumer. Another backend
+needs its own.
