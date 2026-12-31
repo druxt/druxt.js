@@ -857,7 +857,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     })
   }
 
-  return (): VNode => {
+  const render = (): VNode => {
     rendered = true
     const option: WrapperOption = typeof props.wrapper === 'object' && props.wrapper ? props.wrapper : {}
     const elementProps = Object.fromEntries(Object.entries({ class: option.class, style: option.style, ...option.propsData })
@@ -914,4 +914,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     const root = rootAttrs ? (is === 'DruxtWrapper' ? moduleRoot : rootAttrs) : {}
     return wrap(h(registeredOrGlobal(is), { ...root, ...delivered, ...listeners }, renderSlots()))
   }
+  // A `<script setup>` module renders this function as a component. Vue passes only a class, a style and listeners on
+  // from a function that declares no props. With an empty declaration, every attribute reaches the module's root.
+  return Object.assign(render, { props: {} })
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { Comment, defineComponent, Fragment, h, mergeProps, normalizeClass, renderSlot } from 'vue'
+import { Comment, defineComponent, Fragment, h, mergeProps, normalizeClass, normalizeStyle, renderSlot } from 'vue'
 import type { ClassValue, PropType, SlotsType, StyleValue, VNode, VNodeArrayChildren } from 'vue'
 import { DRUXT_MODULE } from '../context'
 import type { DruxtModuleContext } from '../context'
@@ -36,6 +36,12 @@ const listeners = (attrs: Record<string, unknown>): Record<string, unknown> => O
 const others = (attrs: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(attrs)
   .filter(([name, value]) => !['id', 'class', 'style'].includes(name) && !isListener(name) && value !== undefined && value !== null))
 
+/** Whether a style holds every property of another, with the same values. */
+const holdsStyle = (style: unknown, part: unknown): boolean => {
+  const all = normalizeStyle([style]) as Record<string, unknown>
+  return Object.entries(normalizeStyle([part]) as Record<string, unknown>).every(([name, value]) => all[name] === value)
+}
+
 /**
  * The default wrapper of the Druxt Wrapper theming system.
  *
@@ -71,19 +77,22 @@ export default defineComponent({
   slots: Object as SlotsType<{ default: Record<string, unknown> }>,
 
   computed: {
-    // The attributes the site set on the module, for this wrapper's element. With an element of the module's own,
-    // from the `wrapper` prop, they are on that element, and none is repeated here: an id is on one element.
-    moduleSiteAttrs(): Record<string, unknown> {
-      const module = this.druxtModule as DruxtModuleContext | null
-      return module && !module.ownElement?.value ? module.attrs : {}
+    // The style the site set on the module, when this wrapper is the module's root.
+    //
+    // Vue passes the module's attributes to its root, so there they are among this wrapper's own. A wrapper further in,
+    // as in a site's `<section><DruxtWrapper>`, is not passed them, and the section alone has them. Only the style needs
+    // a look at the module: Vue joins it to this wrapper's, and the module's replaces it whole.
+    moduleSiteStyle(): StyleValue | undefined {
+      const style = (this.druxtModule as DruxtModuleContext | null)?.attrs.style as StyleValue | undefined
+      return !isEmptyAttr(style) && holdsStyle(this.$attrs.style, style) ? style : undefined
     },
 
     // The class, style and id set on the module or on this wrapper. Only an element can carry them.
     elementAttrs(): { id?: string, class?: ClassValue, style?: StyleValue } {
-      const { id, style } = { ...this.moduleAttrs, ...this.$attrs, ...this.moduleSiteAttrs }
+      const { id, style } = { ...this.moduleAttrs, ...this.$attrs, ...(this.moduleSiteStyle ? { style: this.moduleSiteStyle } : {}) }
       // The module's own classes, such as DruxtEntity's, joined with the site's. Each class appears once. As the
       // module's root, this wrapper's attributes already hold the site's classes.
-      const classes = [...new Set(normalizeClass([this.moduleAttrs?.class, this.$attrs.class, this.moduleSiteAttrs.class]).split(/\s+/).filter(Boolean))]
+      const classes = [...new Set(normalizeClass([this.moduleAttrs?.class, this.$attrs.class]).split(/\s+/).filter(Boolean))]
       return { id: id === undefined || id === null ? undefined : String(id), class: classes.join(' '), style: style as StyleValue }
     },
 
@@ -91,8 +100,7 @@ export default defineComponent({
     // The module's other attributes, such as DruxtEntity's `data-druxt-*` anchors, go on the element too, and so do
     // the site's, such as an `aria-label` or a `data-*` attribute.
     //
-    // The site's listeners go on it too, each beside the module's own for that event. They are this wrapper's own
-    // attributes alone: Vue passes the module's to its root, so a listener is heard once, wherever this wrapper is.
+    // The site's listeners go on it too, each beside the module's own for that event.
     //
     // An attribute the site set is kept as the site wrote it. `false` and an empty string are values there, as in
     // `aria-expanded="false"` and a bare `data-nosnippet`. Only a missing one is left out.
@@ -101,11 +109,10 @@ export default defineComponent({
       void id
       void _class
       void style
-      const site = { ...this.$attrs, ...this.moduleSiteAttrs }
-      const siteOthers = others(site)
+      const siteOthers = others(this.$attrs)
       const ownListeners = listeners(own)
       const attributes = Object.fromEntries(Object.entries({ ...this.elementAttrs, ...own, ...siteOthers }).filter(([name, value]) => (
-        (name in own && name in site) || name in siteOthers ? value !== undefined && value !== null : !isEmptyAttr(value)
+        (name in own && name in this.$attrs) || name in siteOthers ? value !== undefined && value !== null : !isEmptyAttr(value)
       )))
       return { ...attributes, ...mergeProps(ownListeners, listeners(this.$attrs)) }
     },
@@ -113,7 +120,7 @@ export default defineComponent({
     // What the site set, on the module or on this wrapper, but its listeners. It keeps the element even with nothing
     // in it.
     siteBindings(): Record<string, unknown> {
-      return { ...bindings(this.$attrs), ...bindings(this.moduleSiteAttrs), ...others(this.$attrs), ...others(this.moduleSiteAttrs) }
+      return { ...bindings(this.$attrs), ...others(this.$attrs) }
     },
 
     // The module's attributes, for the default slot. The `id` is left out, as only one element can have it. So are the
