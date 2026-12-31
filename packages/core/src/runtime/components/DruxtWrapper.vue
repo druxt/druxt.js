@@ -89,7 +89,7 @@ export default defineComponent({
 
     // The class, style and id set on the module or on this wrapper. Only an element can carry them.
     elementAttrs(): { id?: string, class?: ClassValue, style?: StyleValue } {
-      const { id, style } = { ...this.moduleAttrs, ...this.$attrs, ...(this.moduleSiteStyle ? { style: this.moduleSiteStyle } : {}) }
+      const { id, style }: Record<string, unknown> = { ...this.moduleAttrs, ...this.$attrs, ...(this.moduleSiteStyle ? { style: this.moduleSiteStyle } : {}) }
       // The module's own classes, such as DruxtEntity's, joined with the site's. Each class appears once. As the
       // module's root, this wrapper's attributes already hold the site's classes.
       const classes = [...new Set(normalizeClass([this.moduleAttrs?.class, this.$attrs.class]).split(/\s+/).filter(Boolean))]
