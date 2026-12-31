@@ -43,7 +43,7 @@ const backend = (routes: Record<string, (call: Call) => Response | Promise<Respo
       return json({ error: 'invalid_grant', error_description: 'The user credentials were incorrect.' }, 400)
     },
     ...routes,
-  })
+  }, { follows: true })
   vi.stubGlobal('fetch', fake.fetch)
   return { ...sessions, calls: fake.calls }
 }
@@ -158,6 +158,7 @@ describe('POST /api/_druxt/auth/token, with auth.passwordSession', () => {
     ['JSON with no account', () => json({ logout_token: 'logout-9' })],
     ['JSON with no logout token', () => json({ current_user: { uid: '2', name: 'editor' } })],
     ['a redirect', () => new Response(null, { status: 302, headers: { Location: 'https://elsewhere.test/user/login' } })],
+    ['a redirect that keeps the method', () => new Response(null, { status: 307, headers: { Location: 'https://elsewhere.test/user/login' } })],
   ])('takes %s from the login path for no session, and asks for no token', async (_name, answer) => {
     const { calls } = backend({ 'POST /user/login': answer })
     const { jar, signIn } = await browser()
@@ -660,6 +661,26 @@ describe('POST /api/_druxt/auth/logout, with a Drupal session', () => {
 
 // A server render reads the session's cookies, and clears them when Drupal refuses its refresh. It asks Drupal as
 // itself, with no cookie of the browser's, so the Drupal session is never its to end.
+// Each of these carries the visitor's session cookie, and a logout its token too.
+describe('a redirect that Drupal answers one of the server\'s session requests with', () => {
+  const away = () => new Response(null, { status: 307, headers: { Location: 'https://elsewhere.test/away' } })
+  const sessionLogout = '/user/logout/session'
+
+  it.each([
+    ['logout', 'POST /user/logout', {}, { [LOGOUT_TOKEN]: 'logout-open' }],
+    ['CSRF token', 'GET /session/token', { sessionLogout }, {}],
+    ['sessionLogout', `POST ${sessionLogout}`, { sessionLogout }, {}],
+  ])('is not followed for the %s request', async (_name, route, auth, held) => {
+    state.config = config(auth)
+    const { calls, open } = backend({ [route]: away })
+    open.set('session-open', { name: 'editor', logoutToken: 'logout-open', csrfToken: 'csrf-open' })
+    const { signIn } = await browser({ [SESSION_COOKIE]: 'session-open', ...held })
+    await signIn()
+    expect(requested(calls).filter((call) => call.startsWith(route))).toHaveLength(1)
+    expect(calls.filter(({ url }) => url.includes('elsewhere.test'))).toEqual([])
+  })
+})
+
 describe('the logout token\'s cookie', () => {
   it('is none of the cookies a client clears, so a server render that ends a session leaves the Drupal session to the routes', async () => {
     const { AUTH_STORAGE_KEYS, DruxtClient } = await import('../../packages/client/src')

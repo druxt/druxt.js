@@ -25,7 +25,7 @@ const config = (auth: Record<string, unknown> = {}, { siteUrl, trustForwarded = 
 /** A Drupal with the editor's account. */
 const backend = (routes: Record<string, (call: Call) => Response | Promise<Response>> = {}) => {
   const sessions = userSessions(accounts)
-  const fake = drupal({ ...sessions.routes, ...routes })
+  const fake = drupal({ ...sessions.routes, ...routes }, { follows: true })
   vi.stubGlobal('fetch', fake.fetch)
   return { ...sessions, calls: fake.calls }
 }
@@ -68,6 +68,7 @@ describe('POST /api/_druxt/auth/password', () => {
     ['a flooded address', () => json({ message: 'Too many password recovery requests from your IP address.' }, 429)],
     ['an error of Drupal\'s', () => json({ message: 'The website encountered an unexpected error.' }, 500)],
     ['a redirect', () => new Response(null, { status: 302, headers: { Location: 'https://elsewhere.test/user/password' } })],
+    ['a redirect that keeps the method', () => new Response(null, { status: 307, headers: { Location: 'https://elsewhere.test/user/password' } })],
   ])('answers 204 with nothing for %s, as for an account that was mailed', async (_name, answer) => {
     const { calls } = backend(answer ? { 'POST /user/password': answer } : {})
     const response = await ask({ name: 'stranger' })

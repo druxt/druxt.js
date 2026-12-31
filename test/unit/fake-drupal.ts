@@ -58,8 +58,11 @@ export const index = (prefix = '', types = ['node--article', 'node--page']) => (
  * A fetch that answers from routes keyed by method and path, with a JSON:API 404 otherwise.
  *
  * @param routes - A document to answer with, or a function building the response.
+ * @param options - How it answers.
+ * @param options.follows - Whether it follows a redirect as fetch does, unless the request says `redirect: 'manual'`. A
+ *   request that must not be sent on then shows up in `calls` when it is.
  */
-export const drupal = (routes: Record<string, Reply>) => {
+export const drupal = (routes: Record<string, Reply>, { follows = false }: { follows?: boolean } = {}) => {
   const calls: Call[] = []
   const fetch: DruxtFetch = async (url, init = {}) => {
     const call: Call = { url, method: init.method || 'GET', headers: { ...init.headers as Record<string, string> }, body: init.body }
@@ -68,7 +71,12 @@ export const drupal = (routes: Record<string, Reply>) => {
     const bare = routes[`${call.method} ${path(url).split('?')[0]}`]
     const reply = routes[`${call.method} ${path(url)}`] || (typeof bare === 'function' ? bare : undefined)
     if (!reply) return json({ errors: [{ status: '404', title: 'Not Found', detail: `No route for ${url}.` }] }, 404)
-    return typeof reply === 'function' ? reply(call) : json(reply)
+    const answer = typeof reply === 'function' ? await reply(call) : json(reply)
+    const location = follows && answer.status >= 300 && answer.status < 400 && answer.headers.get('location')
+    if (!location || (init.redirect || 'follow') !== 'follow') return answer
+    // A 307 and a 308 keep the method and the body. The others are followed as a GET.
+    const keeps = answer.status === 307 || answer.status === 308
+    return fetch(new URL(location, url).href, keeps ? init : { ...init, method: 'GET', body: undefined })
   }
   return { fetch, calls }
 }
