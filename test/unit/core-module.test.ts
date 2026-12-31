@@ -68,6 +68,22 @@ describe('the core module\'s client headers', () => {
 })
 
 describe('the core module', () => {
+  it('auto-imports the store, as it does every other Druxt composable', async () => {
+    const { imports } = await load()
+    expect(imports).toEqual(expect.arrayContaining(['useDruxtStore', 'useDruxtClient', 'useDruxtSettings', 'useDruxtModule']))
+  }, 120_000)
+
+  // A site's plugin calls defineDruxtClasses() as its README shows, and a module reads useDruxtAnchors().
+  it('auto-imports the class hook and the anchors state', async () => {
+    const { imports } = await load()
+    expect(imports).toEqual(expect.arrayContaining(['defineDruxtClasses', 'useDruxtClasses', 'useDruxtAnchors']))
+  }, 120_000)
+
+  it('auto-imports the languages, as it does the other runtime composables', async () => {
+    const { imports } = await load()
+    expect(imports).toEqual(expect.arrayContaining(['useDruxtLanguages', 'useDruxtFileUrl', 'useDruxtSiteLink', 'useDruxtPageTitle', 'useDruxtDevtools']))
+  }, 120_000)
+
   it('registers the password route for password: true with no secret at build', async () => {
     const { routes, password } = await load({ clientId: 'site', password: true })
     expect(password).toBe(true)
@@ -205,6 +221,21 @@ describe('the core module\'s own routes', () => {
     expect(proxied(await loadWith({ proxy: { api: false, files: false } }))).toEqual([])
     expect(proxied(await loadWith({ proxy: { api: true, files: true } }))).toEqual(['/jsonapi', '/jsonapi/**', '/sites/default/files', '/sites/default/files/**'])
     expect(proxied(await loadWith({ proxy: { files: 'example.com' } }))).toEqual(['/sites/example.com/files', '/sites/example.com/files/**'])
+  }, 120_000)
+
+  // The template tool writes a wrapper file into the site, so its route is the development server's alone.
+  it('registers the template route on the development server, and on no production server', async () => {
+    const routesOf = async (dev: boolean) => {
+      const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), dev, ready: true, overrides: { _prepare: true } as Record<string, unknown> })
+      loaded.push(nuxt)
+      return { dev: nuxt.options.devServerHandlers.map((handler) => handler.route), server: nuxt.options.serverHandlers.map((handler) => handler.route) }
+    }
+    const development = await routesOf(true)
+    expect(development.dev).toContain('/api/_druxt/template')
+    expect(development.server).not.toContain('/api/_druxt/template')
+    const production = await routesOf(false)
+    expect(production.dev).not.toContain('/api/_druxt/template')
+    expect(production.server).not.toContain('/api/_druxt/template')
   }, 120_000)
 
   it('fails the build with DRUXT_E01006 for a JSON:API endpoint at or under /api/_druxt', async () => {
@@ -359,6 +390,26 @@ describe('the core module\'s proxy, for a language prefix a URL percent-encodes'
 
   it('proxies a prefix with a character a URL reserves once, as the one path segment it is', async () => {
     expect(await proxied('https://reserved.test', { en: '', fr: 'a%23b' })).toEqual(['/jsonapi/**', '/a%23b/jsonapi/**'])
+  }, 120_000)
+})
+
+// A site's `nuxt.config.ts` loads the types of the module's entry file, and never the kit's. A hook declared in the
+// kit alone is unknown there, so `hooks: { 'druxt:prerender'(routes) {} }` failed a site's type check.
+describe('the core module\'s components', () => {
+  // A module finds its wrappers by name among the components registered on the app. Nuxt 2 registered every one.
+  it('registers a site\'s Druxt components globally, and leaves any other as the site registered it', async () => {
+    const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), ready: true, overrides: { _prepare: true } as Record<string, unknown> })
+    loaded.push(nuxt)
+    const names = ['DruxtEntityNodePage', 'DruxtRecipesDefault', 'MyCustomModuleDefault', 'PageHeader']
+    const components = names.map((pascalName) => ({ pascalName, global: false as boolean | 'sync' }))
+    await nuxt.callHook('components:extend', components as never)
+    expect(Object.fromEntries(components.filter((component) => names.includes(component.pascalName)).map(({ pascalName, global }) => [pascalName, global]))).toEqual({
+      DruxtEntityNodePage: true,
+      DruxtRecipesDefault: true,
+      // The wrapper of a module not named `Druxt…`: its module lists it in its own `components`.
+      MyCustomModuleDefault: false,
+      PageHeader: false,
+    })
   }, 120_000)
 })
 
