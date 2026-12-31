@@ -326,15 +326,17 @@ describe('the decoupled settings, turned off over what an earlier run stored', (
 })
 
 // Nitro starts a page as soon as the prerender server is up, and does not wait for a plugin.
-describe('the first page of a prerender, while the decoupled settings are read', () => {
-  const credentials = { druxt: { build: { auth: { clientId: 'server', clientSecret: 'secret' } } } }
+describe.each([
+  ['with the build\'s credentials', { druxt: { build: { auth: { clientId: 'server', clientSecret: 'secret' } } } }],
+  ['as an anonymous reader', {}],
+])('the first page of a prerender, while the decoupled settings are read %s', (_, config) => {
   const fallback = expect.stringMatching(/`druxt\.site`/)
 
   beforeEach(() => {
     vi.useFakeTimers()
     vi.mocked(console.warn).mockClear()
     runtime.prerender = true
-    runtime.config = credentials
+    runtime.config = config
     runtime.storage = createStorage()
   })
   afterEach(() => { vi.useRealTimers() })
@@ -413,11 +415,8 @@ describe('the first page of a prerender, while the decoupled settings are read',
     expect(console.warn).toHaveBeenCalledWith(fallback)
   })
 
-  it.each([
-    ['the build has no credentials', () => { runtime.config = {} }],
-    ['the server is running', () => { runtime.prerender = false }],
-  ])('does not wait when %s', async (_, set) => {
-    set()
+  it('does not wait on a running server', async () => {
+    runtime.prerender = false
     const { answer, page, pages, started } = await begin()
     await page()
     expect(pages).toEqual([undefined])

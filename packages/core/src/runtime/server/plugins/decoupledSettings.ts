@@ -6,7 +6,7 @@ import { DRUXT_SETTINGS_ASSET_NAMES, DRUXT_SETTINGS_ASSETS_PATH, druxtSettingsFr
 import { drupalSettingsStorageKey } from '../../utils/drupal-settings'
 import type { DrupalSettingsTiers } from '../../utils/drupal-settings'
 import { useDruxtServerClient } from '../client'
-import { serverAuthConfig, serverAuthOptions } from '../signIn'
+import { serverAuthConfig } from '../signIn'
 import type { DruxtPrivateConfig } from '../../types'
 import { DRUXT_SETTINGS_ASSETS_KEY, readDecoupledSettings, settingsConsumerId } from '../utils/decoupledSettings'
 import { dropDrupalSettings, storeDrupalSettings, waitForSettings } from '../storage'
@@ -21,8 +21,9 @@ const FIRST_READ_LIMIT = 30_000
  * It reads when the server starts, while `nuxt generate` builds the pages, and again on a Druxt cache clear. It never
  * reads on a request. The site's own config stays above what it stores.
  *
- * A prerender with the server's credentials holds its pages until the first read ends, for 30 seconds at most. A page's
- * file keeps what it was rendered with, and Nitro doesn't wait for a plugin. A running server takes requests meanwhile.
+ * A prerender holds its pages until the first read ends, for 30 seconds at most, with the build's credentials or
+ * without. A page's file keeps what it was rendered with, and Nitro doesn't wait for a plugin. A running server takes
+ * requests meanwhile.
  *
  * The `decoupled_settings` Drupal module is optional. Without it there is one info line, and the settings stay as the
  * site's config has them. A refused reader and a Drupal that does not answer are warnings. Nothing stops the server.
@@ -40,8 +41,7 @@ export default defineNitroPlugin(async (nitroApp) => {
   const config = useRuntimeConfig()
   const druxt = config.public.druxt as { baseUrl?: string, endpoint?: string, staticBuild?: boolean, staticFiles?: boolean, auth?: object, decoupledSettings?: DruxtDecoupledSettingsOptions | boolean } | undefined
   const options = typeof druxt?.decoupledSettings === 'object' ? druxt.decoupledSettings : {}
-  const auth = serverAuthConfig((config.druxt as Partial<DruxtPrivateConfig> | undefined)?.build?.auth || {})
-  const consumerId = settingsConsumerId(druxt, auth)
+  const consumerId = settingsConsumerId(druxt, serverAuthConfig((config.druxt as Partial<DruxtPrivateConfig> | undefined)?.build?.auth || {}))
   // Each message is logged once, however many cache clears read again.
   const said = new Set<string>()
   const log = (level: 'info' | 'warn', message: string) => {
@@ -171,7 +171,7 @@ export default defineNitroPlugin(async (nitroApp) => {
   }
 
   const started = run(read)
-  waitForSettings(prerender && serverAuthOptions(auth) ? started : undefined, FIRST_READ_LIMIT, () => {
+  waitForSettings(prerender ? started : undefined, FIRST_READ_LIMIT, () => {
     failed(`Drupal did not answer for the decoupled settings within ${FIRST_READ_LIMIT / 1000} seconds, so the build goes on without them.`)
     late = true
   })
