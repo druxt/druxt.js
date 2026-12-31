@@ -12,12 +12,14 @@ import { testEditor } from './editor'
 import { installPackages } from './installed'
 
 const BASE_URL = process.env.DRUXT_BASE_URL || 'http://127.0.0.1:8888'
-const CLIENT_ID = 'druxt-session-test'
-const RUN = randomUUID()
+const RUN = randomUUID().slice(0, 8)
+// This run's own names, so a run that overlaps with it removes none of them.
+const CLIENT_ID = `druxt-session-${RUN}`
+const EDITOR = `druxt-session-editor-${RUN}`
 const TITLE = `Druxt session test ${RUN}`
 
 // The editor, and an unpublished page only an editor may read.
-const editor = testEditor({ client: CLIENT_ID, scope: 'druxt_session_test', editor: 'druxt-session-editor', title: TITLE, published: false })
+const editor = testEditor({ client: CLIENT_ID, scope: `druxt_session_${RUN}`, editor: EDITOR, title: TITLE, published: false })
 
 /** A request the front to Drupal received: its method, path and headers. */
 interface Received { method: string, url: string, headers: IncomingHttpHeaders }
@@ -64,6 +66,7 @@ const valueOf = (cookie?: string) => decodeURIComponent((cookie || '').split(';'
 describe.skipIf(!hasDrush)('@druxt/core, a browser session the site\'s server holds', async () => {
   const drupal = await front()
   process.env.DRUXT_SESSION_BACKEND = drupal.origin
+  process.env.DRUXT_SESSION_CLIENT = CLIENT_ID
   let created: { uuid: string, token: string }
   afterAll(async () => {
     editor.tearDown()
@@ -87,7 +90,7 @@ describe.skipIf(!hasDrush)('@druxt/core, a browser session the site\'s server ho
   const signIn = async (headers: Record<string, string> = {}) => fetch('/api/_druxt/auth/token', {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
-    body: JSON.stringify({ grant_type: 'password', username: 'druxt-session-editor', password: 'unused' }),
+    body: JSON.stringify({ grant_type: 'password', username: EDITOR, password: 'unused' }),
   })
 
   it('sets the tokens as httpOnly cookies on the site, and gives the browser no token', async () => {

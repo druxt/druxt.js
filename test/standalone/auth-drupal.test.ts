@@ -14,9 +14,10 @@ const EDITOR = `druxt-auth-drupal-editor-${RUN}`
 const OTHER = `druxt-auth-drupal-other-${RUN}`
 // An editor whose roles may not approve the code grant.
 const WITHOUT_GRANT = `druxt-auth-drupal-plain-${RUN}`
-const CLIENT = 'druxt-auth-drupal-test'
-const SCOPE = 'druxt_auth_drupal_test'
-const ROLE = 'druxt_auth_drupal_test'
+// This run's own too, so a run that overlaps with it removes neither. The fixture reads both from the environment.
+const CLIENT = `druxt-auth-drupal-${RUN}`
+const SCOPE = `druxt_auth_drupal_${RUN}`
+const ROLE = SCOPE
 const TITLE = `Druxt Drupal session test ${RUN}`
 
 const php = (code: string) => drush(['php:eval', code])
@@ -82,6 +83,8 @@ describe.skipIf(!hasDrush)('@druxt/core, sign-in with a Drupal session on the ex
   /** The grants the site's server asked Drupal's token endpoint for. */
   const grantsAsked = () => front.received.filter((request) => request.url === '/oauth/token').map((request) => new URLSearchParams(request.body).get('grant_type'))
   process.env.DRUXT_AUTH_DRUPAL_BACKEND = front.origin
+  process.env.DRUXT_AUTH_DRUPAL_CLIENT = CLIENT
+  process.env.DRUXT_AUTH_DRUPAL_SCOPE = SCOPE
   let uuid: string
   installPackages('auth-drupal', ['client', 'core'])
   beforeAll(() => {

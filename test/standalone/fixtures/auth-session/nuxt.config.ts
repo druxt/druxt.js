@@ -6,6 +6,6 @@ export default defineNuxtConfig({
   druxt: {
     baseUrl: process.env.DRUXT_SESSION_BACKEND || 'http://127.0.0.1:9',
     proxy: { api: true },
-    auth: { clientId: 'druxt-session-test', password: true },
+    auth: { clientId: process.env.DRUXT_SESSION_CLIENT || 'druxt-session-test', password: true },
   },
 })
