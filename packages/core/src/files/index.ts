@@ -232,8 +232,8 @@ export function resolveFileUrlsInHtml(html: string, resolve: (url: string) => st
     // A value written with no quotes stays so, unless what it became needs them. An empty one does: without quotes,
     // the next attribute would be read as the value.
     if (bare !== undefined) return !resolved || /[\s"'=<>`]/.test(resolved) ? `${lead}"${resolved.replace(/"/g, '&quot;')}"` : `${lead}${resolved}`
-    const quote = double === undefined ? '\'' : '"'
-    return `${lead}${quote}${resolved}${quote}`
+    // What it became may hold the quote the value is in, which would end the value there.
+    return double === undefined ? `${lead}'${resolved.replace(/'/g, '&#39;')}'` : `${lead}"${resolved.replace(/"/g, '&quot;')}"`
   })
   return html.replace(MARKUP, (match: string, textTag?: string, _name?: string, text?: string) => {
     if (match.startsWith('<!--')) return match
