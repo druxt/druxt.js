@@ -19,7 +19,7 @@ A snapshot version reads `0.24.1-dev.20260920004838`: the version the pending ch
 npm install druxt-site@dev
 ```
 
-A development release does not commit anything, make a git tag or move `latest`.
+A development release does not commit anything, make a git tag or move `latest`. The first publish of a new package is the exception: npm can give that version the `latest` tag too. See [One-time setup](#one-time-setup).
 
 To use one on a site, see [Use a development release](https://druxtjs.org/how-to/use-development-releases). It also explains how to keep one copy of `druxt` installed.
 
@@ -44,6 +44,8 @@ The 2.x line works differently from 1.x in places:
 The changesets and `.changeset/pre.json` stay on the branch, so they still count towards the alpha and the 2.0.0 release.
 
 To make the tarballs without publishing, run the **Release** workflow by hand on `2.0.x` while `NPM_PUBLISH_2X` is not `true`. The run attaches them as the `dev-packages` artifact, with a `manifest.json` that lists them in publish order.
+
+If a publish stops part way, use "re-run failed jobs" on that run. The `dev` job then publishes the same tarballs again, and skips each version that npm already has.
 
 ## Stable releases
 
@@ -97,3 +99,17 @@ A package that does not exist on npm yet cannot have a trusted publisher. Publis
 ```bash
 npm publish ./dev-packages/<file> --tag dev --access public
 ```
+
+npm can give the first version of a new package the `latest` tag as well as `dev`, even when the command says `--tag dev`. After each first publish, look at the tags:
+
+```bash
+npm view <name> dist-tags
+```
+
+If `latest` names the development version, a plain `npm install <name>` installs it. Don't try to remove the tag, because npm's registry defines `latest` for each package. Deprecate that version instead, so that npm shows a message to anyone who installs it:
+
+```bash
+npm deprecate <name>@<version> "Development release. Use <name>@dev until the first alpha or stable release."
+```
+
+Until the next development release, `<name>@dev` is the same version and shows the message too. `latest` stays on the deprecated version until a stable release moves it, or until you point it at an alpha with `npm dist-tag add <name>@<version> latest`.

@@ -185,15 +185,25 @@ jobs:
 
       # The leading ./ matters: npm reads a bare "dir/file.tgz" as the GitHub
       # shorthand "user/repo" and tries to clone it.
+      #
+      # npm refuses a version it already has. A rerun of this job gets the same
+      # tarballs, so it skips the ones an earlier attempt published.
       - name: Publish under the dev tag
         # Explicit shell, so pipefail applies: the runner's default `bash -e`
         # has none, and a pipe added here later would mask a failure.
         shell: bash
         run: |
-          for file in $(node -p "require('./dev-packages/manifest.json').map((p) => p.file).join(' ')"); do
-            npm publish "./dev-packages/$file" --tag dev --access public
-          done
-          echo "Published under the dev tag." >> "$GITHUB_STEP_SUMMARY"
+          node -p "require('./dev-packages/manifest.json').map((p) => p.name + ' ' + p.version + ' ' + p.file).join('\n')" > entries.txt
+          while read -r name version file; do
+            if [ -n "$(npm view "$name@$version" version 2>/dev/null)" ]; then
+              echo "$name@$version is already on npm."
+              state="already on npm"
+            else
+              npm publish "./dev-packages/$file" --tag dev --access public
+              state="published under the dev tag"
+            fi
+            echo "- $name@$version ($state)" >> "$GITHUB_STEP_SUMMARY"
+          done < entries.txt
 
   # Off: this job and the release job come with the first alpha. This job then
   # needs the snapshot job's pin-siblings step before it packs, and the release
