@@ -4,7 +4,7 @@ import { getRequestProtocol } from 'h3'
 import { ref } from 'vue'
 import type { Pinia } from 'pinia'
 import type { AuthStorage, UserInfo } from '@druxt/client'
-import { defineNuxtPlugin, useCookie, useRequestEvent, useRuntimeConfig, useState } from '#app'
+import { defineNuxtPlugin, useCookie, useRequestEvent, useRouter, useRuntimeConfig, useState } from '#app'
 import { languages } from '#druxt/languages'
 import { druxtClientOptions, siteLanguages } from '../utils/client-options'
 import { browserBaseUrl } from '../utils/origin'
@@ -12,7 +12,7 @@ import { DRUXT_SETTINGS_DRUPAL_KEY } from '../utils/drupal-settings'
 import { forwardRequestHeaders, markVisitorRender, runtimeForwardHeaderNames } from '../utils/forward-headers'
 import { shareRefresh, watchRefresh } from '../utils/refresh'
 import { decodeStoredCookie, secureSite, sessionMarkerStorage } from '../utils/session'
-import { readSignedInUser } from '../utils/sign-in'
+import { isSiteCallback, readSignedInUser } from '../utils/sign-in'
 import type { DruxtPrivateConfig, DruxtPublicConfig } from '../types'
 
 /**
@@ -196,6 +196,18 @@ export default defineNuxtPlugin({
       // as it was rendered, and shows the user once Drupal has answered.
       void readSignedInUser(druxt.auth, useState<UserInfo | null>('druxt-auth-user', () => null))
 
+      // A page of the site's own at the callback path finishes the sign-in too, as with druxt-auth 0.x. A
+      // sign-in Drupal refused ends there, with the Drupal session it opened. Druxt's own callback page does it
+      // itself. A failure is the developer's to read: the page is the site's to write.
+      const router = useRouter()
+      nuxtApp.hook('app:mounted', async () => {
+        const callback = (druxt.options.auth as { callback?: string } | undefined)?.callback
+        const route = router.currentRoute.value
+        if (!callback || !isSiteCallback(route, router.resolve(callback).path)) return
+        const { useDruxtAuth } = await import('../auth')
+        await nuxtApp.runWithContext(() => useDruxtAuth().handleCallback(route.query))
+          .catch((error: unknown) => druxt.log.warn(`The sign-in could not be finished on the site's callback page: ${(error as Error)?.message || error}`))
+      })
     }
 
     return { provide: { druxt } }
