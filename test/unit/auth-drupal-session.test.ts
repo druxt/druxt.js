@@ -509,6 +509,39 @@ describe('POST /api/_druxt/auth/logout, with a Drupal session', () => {
     expect([...jar.keys()]).toEqual([])
   })
 
+  // Drupal ends a session at its HTML logout with a redirect. One to the confirmation form has ended nothing.
+  const page = () => new Response('<!doctype html><html></html>', { status: 200, headers: { 'Content-Type': 'text/html; charset=UTF-8' } })
+  const redirect = (location: string, status = 302) => () => new Response(null, { status, headers: { Location: location } })
+  it.each<[string, () => Response, boolean]>([
+    ['a page', page, false],
+    ['a redirect to the confirmation form', redirect('https://drupal.test/en/user/logout/confirm?destination=/'), false],
+    ['a redirect of the route itself', redirect('https://www.drupal.test/user/logout', 301), false],
+    ['a redirect to the front page', redirect('https://drupal.test/'), true],
+    ['a redirect to a path', redirect('/user/login', 303), true],
+    ['JSON', () => json({}), true],
+    ['nothing', () => new Response(null, { status: 204 }), true],
+  ])('takes %s for a session that ended or not, and clears the cookies either way', async (_name, answer, ended) => {
+    const { jar, post } = await signedIn()
+    vi.stubGlobal('fetch', drupal({ 'POST /user/logout': answer }).fetch)
+    expect((await post('/api/_druxt/auth/logout')).status).toBe(204)
+    expect(jar.has(LOGOUT_TOKEN)).toBe(false)
+    // An answer that ends the session clears Drupal's cookie itself. A page, or a redirect, may not.
+    expect(jar.has(SESSION_COOKIE)).toBe(ended && answer().ok)
+    expect(state.logged).toEqual(ended ? [] : [expect.stringContaining('A Drupal session was left open at a sign-out')])
+  })
+
+  it('signs in on the next try when the logout path answers the sign-in with a page', async () => {
+    const { calls } = backend({ 'POST /user/logout': page })
+    const { jar, signIn } = await browser()
+    expect((await signIn()).status).toBe(200)
+    // Drupal still has the session, so it refuses a login beside it. The browser is left with no cookie of it.
+    expect((await signIn()).status).toBe(409)
+    expect([...jar.keys()]).toEqual([])
+    calls.length = 0
+    expect((await signIn()).status).toBe(200)
+    expect(requested(calls)).toEqual(['POST /user/login?_format=json', 'POST /oauth/token'])
+  })
+
   // A browser tells cookies apart by name, domain and path. One cleared with another domain or path stays.
   it.each([
     ['for its own host', 'SSESSabc', 'path=/; domain=.drupal.test; secure', {}],

@@ -322,13 +322,28 @@ const endForeignSession = async (event: H3Event): Promise<boolean> => {
 }
 
 /**
+ * Whether Drupal's answer to a logout says that the session has ended.
+ *
+ * - Its JSON logout answers 204. A 2xx of another kind counts too, but no HTML page: a page is no answer to a logout.
+ * - Its HTML logout answers with a 302 to the front page. The confirmation form it asks for instead is a 302 too, and
+ *   leaves the session open. A redirect of the route itself, such as a 301 to https, ended nothing either.
+ * - A 403 is for a session that has gone, or for a token of another session.
+ *
+ * @param answer - Drupal's answer, with no redirect followed.
+ */
+const endsSession = (answer: Response): boolean => {
+  if (answer.status === 302 || answer.status === 303) return !/\/logout\/confirm(?:[?#]|$)/.test(answer.headers.get('location') || '')
+  return answer.status === 403 || (answer.ok && !/html/i.test(answer.headers.get('content-type') || ''))
+}
+
+/**
  * Ends a Drupal session the site opened, with the logout token Drupal issued for it.
  *
  * Holding the token is what makes a session the site's to end. With no token, Drupal is asked nothing.
  *
  * The browser's cookies for the session are cleared whatever Drupal answers, so Drupal's own pages on the site do not
- * go on as the visitor who left it. When Drupal cannot be reached, or answers with an error, it keeps the session
- * until it expires. An `auth.drupalLogout` that is no path asks Drupal nothing, and clears nothing.
+ * go on as the visitor who left it. When Drupal cannot be reached, or answers with an error or a page, it keeps the
+ * session until it expires. An `auth.drupalLogout` that is no path asks Drupal nothing, and clears nothing.
  *
  * Drupal answers 403 for a session that has ended, and for a token of another session. That other one can be a
  * session the site did not open, so its cookie stays unless `signedOut` is set.
@@ -371,10 +386,10 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession,
     // The cookies the route cleared as it began were the replaced session's too.
     if (close.replaced) removeResponseHeader(event, 'set-cookie')
   }
-  const ended = !!answer && (answer.ok || answer.status === 403)
+  const ended = !!answer && endsSession(answer)
   if (!opened && !close.replaced) {
-    // Drupal clears its cookie itself when it ends the session, and with no other answer.
-    if (signedOut ? !answer?.ok : !ended) clearDrupalCookie(event)
+    // Drupal clears its cookie itself with the 2xx that ends the session, and with no other answer for certain.
+    if (answer?.status === 403 ? signedOut : !(ended && answer?.ok)) clearDrupalCookie(event)
     if (answer && ended) relayCookies(event, answer.headers.getSetCookie())
     deleteCookie(event, DRUPAL_LOGOUT_COOKIE, sessionCookieOptions(event, true))
   }
