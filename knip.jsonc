@@ -7,7 +7,6 @@
     "packages/docgen/**",
     "packages/menu/**",
     "packages/site/**",
-    "packages/views/**",
     "test/mixins.test.js",
     // Compat's copy of the 1.x sources, kept as 1.x laid them out.
     "packages/compat/src/legacy/**",
@@ -35,14 +34,7 @@
       // pinia: the packages that use it declare it. The unit tests of their stores import it too.
       // vue-router: Nuxt's own, which a unit test builds a router with.
       // nuxt-auth-utils: a module the auth-utils standalone fixture lists by name, beside @druxt/core.
-      // decoupled-drupal-mock: the example's mock backend, a peer of its Umami package, which a script runs by name.
-      "ignoreDependencies": [
-        "pinia",
-        "vue-router",
-        "nuxt-auth-utils",
-        "decoupled-drupal-mock",
-        "decoupled-drupal-mock-umami",
-      ],
+      "ignoreDependencies": ["pinia", "vue-router", "nuxt-auth-utils"],
     },
     "packages/*": {
       // A Nuxt module registers its runtime files by path, through

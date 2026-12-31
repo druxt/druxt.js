@@ -13,7 +13,6 @@
     "packages/docgen/",
     "packages/menu/",
     "packages/site/",
-    "packages/views/",
     "test/mixins.test.js",
     "packages/compat/src/legacy/",
     "**/CHANGELOG.md",

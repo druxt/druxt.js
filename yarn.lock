@@ -1447,6 +1447,21 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@druxt/views@workspace:packages/views":
+  version: 0.0.0-use.local
+  resolution: "@druxt/views@workspace:packages/views"
+  dependencies:
+    "@druxt/client": "workspace:^"
+    "@druxt/core": "workspace:^"
+    "@nuxt/kit": "npm:^4.4.4"
+    ohash: "npm:^2.0.11"
+    pinia: "npm:^4.0.3"
+  peerDependencies:
+    nuxt: ^4.4.4
+    pinia: ^4.0.3
+  languageName: unknown
+  linkType: soft
+
 "@dxup/nuxt@npm:^0.5.10":
   version: 0.5.10
   resolution: "@dxup/nuxt@npm:0.5.10"

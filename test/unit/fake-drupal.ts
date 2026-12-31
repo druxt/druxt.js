@@ -283,8 +283,8 @@ export const viewConfig = (viewId = 'frontpage') => ({
  */
 export const viewResultsFields = () => ({
   data: [
-    { type: 'node--article', id: 'a0a0a0a0-0000-4000-8000-000000000001', attributes: { title: 'First', nid: 1, created: '2026-01-01T00:00:00+00:00' }, links: { self: { href: `${BASE_URL}/en/jsonapi/node/article/a0a0a0a0-0000-4000-8000-000000000001` } } },
-    { type: 'node--article', id: 'a0a0a0a0-0000-4000-8000-000000000002', attributes: { title: 'Second', nid: 2, created: '2026-02-02T00:00:00+00:00' }, links: { self: { href: `${BASE_URL}/en/jsonapi/node/article/a0a0a0a0-0000-4000-8000-000000000002` } } },
+    { type: 'node--article', id: 'a0a0a0a0-0000-4000-8000-000000000001', attributes: { title: 'First', drupal_internal__nid: 1, created: '2026-01-01T00:00:00+00:00' }, links: { self: { href: `${BASE_URL}/en/jsonapi/node/article/a0a0a0a0-0000-4000-8000-000000000001` } } },
+    { type: 'node--article', id: 'a0a0a0a0-0000-4000-8000-000000000002', attributes: { title: 'Second', drupal_internal__nid: 2, created: '2026-02-02T00:00:00+00:00' }, links: { self: { href: `${BASE_URL}/en/jsonapi/node/article/a0a0a0a0-0000-4000-8000-000000000002` } } },
   ],
   meta: { count: 2 },
   links: { self: { href: `${BASE_URL}/en/jsonapi/views/frontpage/page_1` } },
