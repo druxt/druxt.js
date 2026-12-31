@@ -9,7 +9,6 @@
   "dictionaries": ["bash", "misc", "node", "project-words", "softwareTerms"],
   "ignorePaths": [
     "packages/blocks/",
-    "packages/breadcrumb/",
     "packages/docgen/",
     "packages/site/",
     "test/mixins.test.js",

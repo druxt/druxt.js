@@ -1,61 +1,58 @@
 {
-  "name": "druxt-breadcrumb",
-  "version": "0.19.0",
-  "description": "Decoupled Router based Breadcrumb Druxt component.",
-  "keywords": [
-    "breadcrumb",
-    "breadcrumbs",
-    "cms",
-    "decoupled",
-    "drupal",
-    "druxt",
-    "druxtjs",
-    "headless",
-    "jsonapi",
-    "json:api",
-    "nuxt",
-    "nuxtjs",
-    "module",
-    "storybook",
-    "vue"
+  "name": "@druxt/breadcrumb",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "description": "Druxt breadcrumb for Nuxt 4: a breadcrumb trail from Drupal's decoupled router or a menu's active trail.",
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || ^24.11.0 || >=26.0.0"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/module.ts",
+      "types": "./dist/module.d.mts",
+      "import": "./dist/module.mjs"
+    },
+    "./runtime": {
+      "source": "./src/runtime/index.ts",
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./types": {
+      "source": "./src/runtime/types.ts",
+      "types": "./dist/runtime/types.d.ts",
+      "import": "./dist/runtime/types.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/module.d.mts",
+  "files": [
+    "dist"
   ],
-  "homepage": "https://druxtjs.org",
-  "bugs": {
-    "url": "https://github.com/druxt/druxt.js/issues"
+  "scripts": {
+    "build": "nuxt-module-build build --sourcemap"
+  },
+  "dependencies": {
+    "@druxt/core": "workspace:^",
+    "@druxt/router": "workspace:^",
+    "@nuxt/kit": "^4.4.4"
+  },
+  "peerDependencies": {
+    "@druxt/menu": "workspace:^",
+    "nuxt": "^4.4.4"
+  },
+  "peerDependenciesMeta": {
+    "@druxt/menu": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@druxt/menu": "workspace:^"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/druxt/druxt.js",
     "directory": "packages/breadcrumb"
   },
-  "license": "MIT",
-  "author": "Stuart Clark <stuart@druxtjs.org>",
-  "exports": {
-    "./package.json": "./package.json",
-    ".": {
-      "require": "./dist/druxt-breadcrumb.ssr.js",
-      "import": "./dist/druxt-breadcrumb.esm.js"
-    },
-    "./components/*": "./dist/components/*"
-  },
-  "main": "dist/druxt-breadcrumb.ssr.js",
-  "module": "dist/druxt-breadcrumb.esm.js",
-  "files": [
-    "dist",
-    "templates",
-    "icon.svg",
-    "banner.svg"
-  ],
-  "dependencies": {
-    "druxt": "^0.26.0",
-    "druxt-blocks": "^0.19.0",
-    "druxt-router": "^0.33.0"
-  },
-  "peerDependencies": {
-    "vue": "^2.7.14",
-    "vuex": "^3.6.2"
-  },
-  "publishConfig": {
-    "access": "public"
-  }
+  "license": "MIT"
 }

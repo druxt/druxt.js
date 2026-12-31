@@ -13,7 +13,8 @@
     "packages/router",
     "packages/entity",
     "packages/views",
-    "packages/menu"
+    "packages/menu",
+    "packages/breadcrumb"
   ],
   "scripts": {
     "build": "yarn workspaces foreach -A -t --include '@druxt/*' run build",
