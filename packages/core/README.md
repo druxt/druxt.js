@@ -1,4 +1,4 @@
-<img src="https://raw.githubusercontent.com/druxt/druxt.js/HEAD/packages/core/banner.svg" alt="Druxt: the core module, client, store and module contract">
+<img src="https://raw.githubusercontent.com/druxt/druxt.js/2.0.x/packages/core/banner.svg" alt="Druxt: the core module, client, store and module contract">
 
 # @druxt/core
 

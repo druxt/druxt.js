@@ -4,16 +4,16 @@
 # ref it is on. This file runs on a push to 2.0.x and on every pull request
 # that carries it, whatever the pull request's base is called.
 # codeql-analysis.yml runs on this line too, since CodeQL reads the tree
-# rather than the toolchain. release.yml and perf-audit.yml hold the 1.x
-# line's steps, and every job in this line's copies of them is off.
+# rather than the toolchain. release.yml packs and publishes the development
+# snapshots. perf-audit.yml holds the 1.x line's steps, and every job in this
+# line's copy of it is off.
 #
 # It mirrors the GitLab jobs of the same names in .gitlab-ci.yml that apply on
 # GitHub: lint:js, lint:skills, lint:markdown, lint:cspell, lint:knip,
 # lint:dependency-audit, lint:commits, test:unit, test:nuxt-floor,
 # test:typecheck and test:release. Secret detection and the preview jobs stay
 # on GitLab. Only the release script tests of test:release run here; its
-# rehearsal half (snapshot version, build, release:check) returns with the
-# packages. test:standalone waits for a backend this workflow can start, the
+# rehearsal half is release.yml's snapshot job. test:standalone waits for a backend this workflow can start, the
 # mock-backed standalone suite. Later changes on this line add the jobs for
 # tools this tree does not have yet.
 #

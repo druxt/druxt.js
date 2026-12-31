@@ -136,7 +136,7 @@ yarn changeset
 
 Be sure to commit your changeset file alongside your changes. `yarn lint:changesets` checks it against the project style, which the [add-changeset skill](.agents/skills/add-changeset/SKILL.md) describes, and `yarn lint:changesets --preview` prints the changelog it will produce.
 
-The pull request that versions the packages publishes the release line's packages once it is merged. On `0.x`, each merged changeset also publishes a development release. The 2.0.x release flow is switched on before alpha.1. See [Releasing](RELEASING.md).
+Each changeset merged to `2.0.x` publishes a development release under the `dev` tag, once publishing is switched on for the line. The pull request that versions the packages for an alpha or a stable release is switched on with the first alpha. See [Releasing](RELEASING.md).
 
 ### Codecov
 

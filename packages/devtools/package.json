@@ -1,7 +1,6 @@
 {
   "name": "@druxt/devtools",
   "version": "2.0.0-alpha.0",
-  "private": true,
   "description": "The Druxt development tools: a framework-free model, console summary and <druxt-devtools> element that Nuxt DevTools, Vue DevTools or any host can embed.",
   "type": "module",
   "engines": {
@@ -17,10 +16,18 @@
   },
   "types": "./dist/index.d.mts",
   "files": [
-    "dist"
+    "dist",
+    "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "unbuild"
+  },
+  "homepage": "https://druxtjs.org",
+  "bugs": {
+    "url": "https://github.com/druxt/druxt.js/issues"
   },
   "repository": {
     "type": "git",
