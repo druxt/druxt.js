@@ -10,7 +10,8 @@
     "packages/devtools",
     "packages/core",
     "packages/schema",
-    "packages/router"
+    "packages/router",
+    "packages/entity"
   ],
   "scripts": {
     "build": "yarn workspaces foreach -A -t --include '@druxt/*' run build",

@@ -46,6 +46,7 @@ contentacms
 corepack
 coretags
 creds
+Cuerpo
 customisations
 cweagans
 daisyui
