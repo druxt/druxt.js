@@ -1,0 +1,74 @@
+{
+  "name": "@druxt/compat",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "description": "Druxt compat for Nuxt 4: the 1.x options API, mixins, store and imports over the 2.x modules, so a 1.x site upgrades in steps.",
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || ^24.11.0 || >=26.0.0"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/module.ts",
+      "types": "./dist/module.d.mts",
+      "import": "./dist/module.mjs"
+    },
+    "./removed": {
+      "source": "./src/removed.ts",
+      "types": "./dist/removed.d.mts",
+      "import": "./dist/removed.mjs"
+    },
+    "./runtime": {
+      "source": "./src/runtime/index.ts",
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./transform": {
+      "source": "./src/transform.ts",
+      "types": "./dist/transform.d.mts",
+      "import": "./dist/transform.mjs"
+    },
+    "./types": {
+      "source": "./src/runtime/types.ts",
+      "types": "./dist/runtime/types.d.ts",
+      "import": "./dist/runtime/types.js"
+    },
+    "./vuex": {
+      "source": "./src/runtime/aliases/vuex.ts",
+      "types": "./dist/runtime/aliases/vuex.d.ts",
+      "import": "./dist/runtime/aliases/vuex.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/module.d.mts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "nuxt-module-build build --sourcemap"
+  },
+  "dependencies": {
+    "@druxt/blocks": "workspace:^",
+    "@druxt/breadcrumb": "workspace:^",
+    "@druxt/client": "workspace:^",
+    "@druxt/core": "workspace:^",
+    "@druxt/entity": "workspace:^",
+    "@druxt/menu": "workspace:^",
+    "@druxt/router": "workspace:^",
+    "@druxt/schema": "workspace:^",
+    "@druxt/site": "workspace:^",
+    "@druxt/views": "workspace:^",
+    "@nuxt/kit": "^4.4.4",
+    "@vue/compiler-core": "^3.5.0",
+    "consola": "^3.0.0"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.4.4"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/druxt/druxt.js",
+    "directory": "packages/compat"
+  },
+  "license": "MIT"
+}

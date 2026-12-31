@@ -42,6 +42,12 @@
       // The types of http-cache-semantics, which the cache imports as a type only and loads on first use.
       "ignoreDependencies": ["@types/http-cache-semantics"],
     },
+    "packages/compat": {
+      // build.config.ts: unbuild's, read by nuxt-module-build for the transform entry.
+      "entry": ["src/module.ts", "src/runtime/**/*.{ts,vue}", "build.config.ts"],
+      // nitropack: Nuxt's own server runtime, imported for defineNitroPlugin().
+      "ignoreDependencies": ["nitropack"]
+    },
     "packages/site": {
       "entry": ["src/runtime/**/*.{ts,vue}", "build.config.ts"],
       // The modules the site module installs by name, through installModule(), which no import names.
