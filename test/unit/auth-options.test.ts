@@ -1,6 +1,7 @@
 import type { NuxtPage } from 'nuxt/schema'
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import type { DruxtAuthModuleOptions } from '../../packages/core/src/module'
 import { authOptionShapes, drupalLogoutError, hasPage } from '../../packages/core/src/utils/auth'
 
 const page = (path: string, children?: NuxtPage[]): NuxtPage => ({ path, file: `${path}.vue`, ...(children ? { children } : {}) })
@@ -62,6 +63,12 @@ describe('drupalLogoutError()', () => {
 })
 
 describe('authOptionShapes()', () => {
+  // `yarn typecheck` refuses these when the type of `druxt.auth` takes less than the module reads.
+  it('reads each form the type of druxt.auth takes, as a typed nuxt.config.ts writes them', () => {
+    const given: DruxtAuthModuleOptions[] = [{ clientId: 'site', login: true }, { clientId: 'site', login: false }, { clientId: 'site', scope: ['editor', 'author'] }]
+    expect(given.map((auth) => authOptionShapes(auth))).toEqual([{ login: '/user/login' }, {}, { scope: 'editor author' }])
+  })
+
   it('leaves the options of a site that wrote them as Druxt 2 names them alone', () => {
     expect(authOptionShapes({})).toEqual({})
     expect(authOptionShapes({ login: '/sign-in', scope: 'editor author' })).toEqual({})

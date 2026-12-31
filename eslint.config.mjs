@@ -17,7 +17,6 @@ export default createConfigForNuxt({
       'packages/entity/**',
       'packages/menu/**',
       'packages/router/**',
-      'packages/schema/**',
       'packages/site/**',
       'packages/views/**',
       'test/mixins.test.js',
