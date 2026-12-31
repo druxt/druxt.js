@@ -1249,6 +1249,155 @@ describe('a sign-in that opens a Drupal session, when Drupal fails to answer the
   })
 })
 
+// A sign-in that opened no Drupal session leaves tokens and no logout token. That is a code sign-in, or one from before
+// the site turned the option on. The next sign-in there still follows the browser's own session, and no other browser's.
+describe('a sign-in in a browser with no logout token, when Drupal fails the login late', () => {
+  const SESSION_ROUTE = '/api/_druxt/auth/session'
+  const editor = { username: 'editor', password: accounts.editor.pass }
+  type Visitor = Awaited<ReturnType<typeof browser>>
+  const places: Array<[string, Record<string, unknown>, (visitor: Visitor) => Promise<Response>]> = [
+    ['auth.passwordSession', {}, ({ signIn }) => signIn()],
+    ['auth.credentials', { passwordSession: false, credentials: true }, ({ post }) => post(SESSION_ROUTE, editor)],
+  ]
+  /** The cookies of a session the server holds, for one browser. */
+  const tokens = (name: string) => ({
+    'druxt.auth.access_token': `access-${name}`,
+    'druxt.auth.refresh_token': `refresh-${name}`,
+    'druxt.auth.session': 'on',
+  })
+  /** The same session from a Consumer without the refresh grant. */
+  const accessOnly = (name: string) => ({ 'druxt.auth.access_token': `access-${name}`, 'druxt.auth.session': 'on' })
+
+  /** Starts a sign-in whose login waits until it is released, and then fails. Every later login is answered. */
+  const failLate = async (visitor: Visitor, next: (visitor: Visitor) => Promise<Response>) => {
+    const drupal = globalThis.fetch
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const asked = vi.fn(async () => { await held; return json({}, 503) })
+    vi.stubGlobal('fetch', asked)
+    const late = next(visitor)
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1))
+    vi.stubGlobal('fetch', drupal)
+    return async () => {
+      release()
+      return late
+    }
+  }
+
+  describe.each(places)('with %s', (_name, auth, next) => {
+    beforeEach(() => { state.config = config(auth) })
+
+    it.each([
+      ['tokens', tokens('a'), tokens('b')],
+      ['an access token alone', accessOnly('a'), accessOnly('b')],
+      ['tokens, and the other has no session', tokens('a'), {}],
+    ])('clears the session before when another browser signs in meanwhile, with %s', async (_held, own, others) => {
+      backend()
+      const [visitor, other] = [await browser(own), await browser(others)]
+      const finish = await failLate(visitor, next)
+      expect((await next(other)).status).toBeLessThan(300)
+      const kept = Object.fromEntries(other.jar)
+      expect((await finish()).status).toBe(503)
+      expect([...visitor.jar.keys()]).toEqual([])
+      expect(Object.fromEntries(other.jar)).toEqual(kept)
+    })
+
+    it('clears the session before when another browser signs out meanwhile', async () => {
+      backend()
+      const [visitor, other] = [await browser(tokens('a')), await browser(tokens('b'))]
+      const finish = await failLate(visitor, next)
+      expect((await other.post('/api/_druxt/auth/logout')).status).toBe(204)
+      expect((await finish()).status).toBe(503)
+      expect([...visitor.jar.keys()]).toEqual([])
+    })
+
+    it('clears the session before when a browser with a logout token signs in meanwhile', async () => {
+      backend()
+      const [visitor, other] = [await browser(tokens('a')), await browser({ ...tokens('b'), [LOGOUT_TOKEN]: 'logout-b' })]
+      const finish = await failLate(visitor, next)
+      expect((await next(other)).status).toBeLessThan(300)
+      expect((await finish()).status).toBe(503)
+      expect([...visitor.jar.keys()]).toEqual([])
+    })
+
+    it.each([
+      ['tokens', tokens('a')],
+      ['an access token alone', accessOnly('a')],
+      ['no session', {}],
+    ])('leaves the cookies of the browser\'s own newer sign-in alone, with %s', async (_held, own) => {
+      backend()
+      const visitor = await browser(own)
+      const finish = await failLate(visitor, next)
+      expect((await next(visitor)).status).toBeLessThan(300)
+      const kept = Object.fromEntries(visitor.jar)
+      expect(kept).toMatchObject({ [SESSION_COOKIE]: 'session-1', [LOGOUT_TOKEN]: 'logout-1' })
+      const response = await finish()
+      expect(response.status).toBe(503)
+      expect(response.headers.getSetCookie()).toEqual([])
+      expect(Object.fromEntries(visitor.jar)).toEqual(kept)
+    })
+
+    // Each of these clears the browser's tokens, so the sign-in after it is sent with none.
+    it.each<[string, (visitor: Visitor) => Promise<Response>]>([
+      ['a sign-out', ({ post }) => post('/api/_druxt/auth/logout')],
+      ['a refused sign-in', ({ post }) => post(auth.credentials ? SESSION_ROUTE : '/api/_druxt/auth/token', { grant_type: 'password', username: 'editor', password: 'wrong' })],
+      ['a sign-in with no password', ({ post }) => post(auth.credentials ? SESSION_ROUTE : '/api/_druxt/auth/token', { grant_type: 'password', username: 'editor' })],
+      ['a refused refresh', ({ post }) => post('/api/_druxt/auth/token', { grant_type: 'refresh_token' })],
+    ])('leaves the cookies of the browser\'s own newer sign-in alone when it comes after %s', async (_name, between) => {
+      backend()
+      const visitor = await browser(tokens('a'))
+      const finish = await failLate(visitor, next)
+      await between(visitor)
+      expect([...visitor.jar.keys()]).toEqual([])
+      expect((await next(visitor)).status).toBeLessThan(300)
+      const kept = Object.fromEntries(visitor.jar)
+      const response = await finish()
+      expect(response.status).toBe(503)
+      expect(response.headers.getSetCookie()).toEqual([])
+      expect(Object.fromEntries(visitor.jar)).toEqual(kept)
+    })
+
+    it('leaves the cookies of the browser\'s own newer sign-in alone when it comes after a refresh', async () => {
+      const { calls } = backend({ 'POST /oauth/token': () => json({ token_type: 'Bearer', access_token: 'access-new', refresh_token: 'refresh-new', expires_in: 300 }) })
+      const visitor = await browser(tokens('a'))
+      const finish = await failLate(visitor, next)
+      expect((await visitor.post('/api/_druxt/auth/token', { grant_type: 'refresh_token' })).status).toBe(200)
+      expect(requested(calls)).toEqual(['POST /oauth/token'])
+      expect(visitor.jar.get('druxt.auth.refresh_token')).toBe('refresh-new')
+      expect((await next(visitor)).status).toBeLessThan(300)
+      const kept = Object.fromEntries(visitor.jar)
+      const response = await finish()
+      expect(response.status).toBe(503)
+      expect(response.headers.getSetCookie()).toEqual([])
+      expect(Object.fromEntries(visitor.jar)).toEqual(kept)
+    })
+
+    it('clears the browser\'s session when only a refresh came meanwhile', async () => {
+      backend({ 'POST /oauth/token': () => json({ token_type: 'Bearer', access_token: 'access-new', refresh_token: 'refresh-new', expires_in: 300 }) })
+      const visitor = await browser(tokens('a'))
+      const finish = await failLate(visitor, next)
+      expect((await visitor.post('/api/_druxt/auth/token', { grant_type: 'refresh_token' })).status).toBe(200)
+      expect((await finish()).status).toBe(503)
+      expect([...visitor.jar.keys()]).toEqual([])
+    })
+
+    it('keeps two browsers with logout tokens apart', async () => {
+      backend()
+      const [visitor, other] = [await browser(tokens('a')), await browser(tokens('b'))]
+      await next(visitor)
+      await next(other)
+      expect([visitor.jar.get(LOGOUT_TOKEN), other.jar.get(LOGOUT_TOKEN)]).toEqual(['logout-1', 'logout-2'])
+      const finish = await failLate(visitor, next)
+      other.jar.delete(SESSION_COOKIE)
+      expect((await next(other)).status).toBeLessThan(300)
+      const kept = Object.fromEntries(other.jar)
+      expect((await finish()).status).toBe(503)
+      expect([...visitor.jar.keys()]).toEqual([])
+      expect(Object.fromEntries(other.jar)).toEqual(kept)
+    })
+  })
+})
+
 describe('POST /api/_druxt/auth/token, behind a front proxy that ends TLS', () => {
   const https = { 'x-forwarded-proto': 'https', 'origin': 'https://site.test' }
 

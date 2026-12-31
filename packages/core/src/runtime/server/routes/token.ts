@@ -8,7 +8,7 @@ import { useRuntimeConfig } from '#imports'
 import { watchRefresh } from '../../utils/refresh'
 import { opensDrupalSession } from '../../utils/session'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
-import { closeDrupalSession, endDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
+import { closeDrupalSession, endDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
 import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, clearSessionCookies, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
 
@@ -297,6 +297,7 @@ export default defineEventHandler(async (event) => {
     }
     if (opened) keepDrupalSession(event, opened)
     else if (signsIn) replaceDrupalSession(event)
+    else if (typeof data.refresh_token === 'string') renewDrupalSession(event, data.refresh_token)
     // The browser learns when the session expires. It never gets a token. A kept answer has the seconds that are left.
     const left = data.expires_in == null ? undefined : Math.max(0, Number(data.expires_in) - Math.floor((Date.now() - response.at) / 1000))
     return Object.fromEntries(Object.entries({ token_type: data.token_type, expires_in: left }).filter(([, value]) => value !== undefined))

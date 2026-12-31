@@ -1,6 +1,7 @@
 import { consola } from 'consola'
 import { appendResponseHeader, createError, deleteCookie, getRequestHeader, getRequestHeaders, getRequestHost, getRequestIP, getRequestProtocol, removeResponseHeader, setCookie } from 'h3'
 import type { H3Event } from 'h3'
+import { AUTH_STORAGE_KEYS } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
 import { isDrupalPath } from '../../utils/session'
 import { forwardedHeaders, hostname, proxyCookie, sessionHeaders } from './proxy'
@@ -40,9 +41,21 @@ export const DRUPAL_LOGOUT_COOKIE = 'druxt.auth.logout_token'
 // sign-in that reaches another one is not seen.
 const closing = new Map<string, Set<{ replaced: boolean }>>()
 
-// The token requests that wait on Drupal, by the logout token of the Drupal session beside each, with whether that
-// session has ended, been replaced or been refreshed since. Kept in this process only, as `closing` is.
-const watching = new Map<string, Set<{ passed: boolean }>>()
+// The requests that wait on Drupal, each with the keys of its browser's session, as `sessionKey()` gives them, and with
+// whether that session has ended, been replaced or been refreshed since. Kept in this process only, as `closing` is.
+const watching = new Set<{ keys: Set<string>, passed: boolean }>()
+
+/**
+ * What tells the browser's session from every other browser's.
+ *
+ * It is the logout token of the Drupal session the site opened. A browser with none has the refresh token of its
+ * session with the site, or the access token when it has no refresh token.
+ *
+ * @param event - The request.
+ * @returns The key, or undefined for a browser with no session.
+ */
+const sessionKey = (event: H3Event): string | undefined =>
+  [DRUPAL_LOGOUT_COOKIE, AUTH_STORAGE_KEYS.refreshToken, AUTH_STORAGE_KEYS.accessToken].map((name) => sessionCookie(event, name)).find(Boolean)
 
 /** The paths of Drupal core's own routes. A `druxt.auth` option of the same name replaces one. */
 const PATHS = {
@@ -169,33 +182,47 @@ const clearDrupalCookie = (event: H3Event): void => {
 }
 
 /**
- * Follows the browser's Drupal session while Drupal is asked for the tokens beside it: a refresh, or a code's.
+ * Follows the browser's session while Drupal is asked for a sign-in's login, or for the tokens beside a Drupal session:
+ * a refresh, or a code's.
  *
- * A refused request ends that Drupal session. By then a sign-in or a sign-out can have ended it already, or another
- * tab's refresh can have succeeded. The browser's cookies are then not the refused request's to change.
+ * A request that fails ends that session. By then a sign-in or a sign-out can have ended it already, or another tab's
+ * refresh can have succeeded. The browser's cookies are then not the failed request's to change.
  *
- * @param event - The token request.
- * @returns A function to call once, when Drupal has answered. It says whether the Drupal session is still the request's.
+ * A browser with no session has none to end. Any cookies it has by then are a newer sign-in's.
+ *
+ * @param event - The request.
+ * @returns A function to call once, when Drupal has answered. It says whether the session is still the request's.
  */
 export const watchDrupalSession = (event: H3Event): (() => boolean) => {
-  const token = sessionCookie(event, DRUPAL_LOGOUT_COOKIE) || ''
-  const watch = { passed: false }
-  const watches = watching.get(token) || new Set()
-  watching.set(token, watches.add(watch))
+  const key = sessionKey(event)
+  if (!key) return () => false
+  const watch = { keys: new Set([key]), passed: false }
+  watching.add(watch)
   return () => {
-    watches.delete(watch)
-    if (!watches.size && watching.get(token) === watches) watching.delete(token)
+    watching.delete(watch)
     return !watch.passed
   }
 }
 
 /**
- * Tells the token requests that wait on Drupal that the browser's Drupal session is no longer theirs to end.
+ * Tells the requests that wait on Drupal that the browser's session is no longer theirs to end.
  *
  * @param event - The request that ended, replaced or refreshed the session.
  */
 export const passDrupalSession = (event: H3Event): void => {
-  for (const watch of watching.get(sessionCookie(event, DRUPAL_LOGOUT_COOKIE) || '') || []) watch.passed = true
+  const key = sessionKey(event)
+  for (const watch of watching) if (key && watch.keys.has(key)) watch.passed = true
+}
+
+/**
+ * Has the requests that wait on Drupal follow the browser's session under the refresh token it has now.
+ *
+ * @param event - The refresh's request, with the refresh token it spent.
+ * @param refreshToken - The one Drupal answered with.
+ */
+export const renewDrupalSession = (event: H3Event, refreshToken: string): void => {
+  const key = sessionKey(event)
+  for (const watch of watching) if (key && watch.keys.has(key)) watch.keys.add(refreshToken)
 }
 
 /** The answer for a Drupal session that is open already, and is not this site's to end. */
@@ -306,7 +333,11 @@ const endForeignSession = async (event: H3Event): Promise<boolean> => {
  */
 export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession, signedOut = false): Promise<boolean> => {
   const token = opened ? opened.logoutToken : sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
-  if (!token) return false
+  // With no logout token, the caller ends the browser's session with the site alone.
+  if (!token) {
+    passDrupalSession(event)
+    return false
+  }
   // Resolved before the request: an option that names no path is the site's mistake, and says so.
   const url = drupalUrl(event, 'drupalLogout')
   let answer: Response | undefined
@@ -379,6 +410,8 @@ const firstLogin = async (event: H3Event, credentials: { name: string, pass: str
     return answer
   } finally {
     const own = watched()
+    // With no logout token, the answer leaves nothing of the session the browser had, whatever Drupal said.
+    if (own && !sessionCookie(event, DRUPAL_LOGOUT_COOKIE)) passDrupalSession(event)
     if (failed && own) await endDrupalSession(event).catch(() => false)
     // The cookies the route cleared as it began were the replaced session's too.
     else if (failed) removeResponseHeader(event, 'set-cookie')
