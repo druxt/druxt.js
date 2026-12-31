@@ -272,10 +272,12 @@ const asSlot = (slot: DruxtSlot): Slot => (props?: Record<string, unknown>) => {
  */
 const producedByApp = new WeakMap<object, { generation: number, results: WeakSet<DruxtModulePayload> }>()
 
-/** A module on the page: the key of its inputs, and its read, as Nuxt's handler runs it. */
+/** A module on the page: the key of its inputs, its read, as Nuxt's handler runs it, and its read again. */
 interface MountedModule {
   key: () => string
   read: () => Promise<DruxtModulePayload>
+  /** Reads past Nuxt's cache, and puts the answer on the entry. */
+  again: () => Promise<void>
 }
 
 /**
@@ -625,7 +627,7 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
     }
     return held
   }
-  const mounted: MountedModule = { key: dataKey, read: () => pipeline() }
+  const mounted: MountedModule = { key: dataKey, read: () => pipeline(), again: () => rerun() }
   reads().mounted.add(mounted)
   onScopeDispose(() => reads().mounted.delete(mounted))
   // Runs an instance's read of its entry. The instance can leave the page, or move to other inputs, before the read
@@ -700,27 +702,37 @@ export function useDruxtModule(props: DruxtModuleProps, contract: DruxtModuleCon
   // The run carries its key and its number. A read that ends after the inputs or the language moved on is dropped, and
   // so is one that ends after a newer run for the same key, such as a refresh by this instance or by another. The
   // pipeline has by then put the state its hooks set back from the current entry.
+  //
+  // The instance can leave the page, or move to other inputs, before its read ends. The entry's other instances still
+  // lack what the read was for, so one of them reads again in its place, as `readFor()` does for Nuxt's own runs.
   const rerun = async (): Promise<void> => {
     missed = false
     const key = dataKey()
     const started = nuxtRun(key)
     // The entry as the read starts. Another instance's read again for the same key can set it before this one ends.
-    const before = asyncData.data.value ? toRaw(asyncData.data.value) : undefined
+    const held = (): unknown => toRaw(nuxtApp._asyncData[key]?.data.value)
+    const before = held()
     const reading = pipeline()
     // The pipeline counts its run before its first `await`.
     const run = runs
-    const current = (): boolean => run === runs && dataKey() === key && nuxtRun(key) === started
+    const wanted = (): boolean => !instance.isUnmounted && dataKey() === key
+    const current = (): boolean => run === runs && wanted() && nuxtRun(key) === started
+    // Hands the read on, unless a newer run or another read again has answered for the entry.
+    const handOn = async (): Promise<void> => {
+      if (wanted() || nuxtRun(key) !== started || held() !== before) return
+      await [...reads().mounted].find((other) => other.key() === key)?.again()
+    }
     try {
       const result = await reading
-      if (!current()) return
+      if (!current()) return handOn()
       asyncData.data.value = result
       // As Nuxt's own run does: the error of a read before this one is not this one's.
       asyncData.error.value = undefined
     } catch (err) {
-      if (!current()) return
+      if (!current()) return handOn()
       // Another read again for the key ended first and brought a result. This failure does not replace it, and the
       // state is put back from that result.
-      const now = asyncData.data.value ? toRaw(asyncData.data.value) : undefined
+      const now = held()
       if (now && now !== before) {
         revert()
         return

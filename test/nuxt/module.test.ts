@@ -1069,6 +1069,90 @@ describe('useDruxtModule()', () => {
     pair.unmount()
   })
 
+  // A read again belongs to the instance that found the stores empty. Its answer is for the entry's other instances too.
+  describe('a read again whose instance stops wanting it', () => {
+    /** A module that reads again after a cache clear, when it mounts on an entry. Its second read waits for `release()`. */
+    const probe = (key: string, overtaken: 'returns' | 'throws') => {
+      const held = new Set<string>()
+      let release: () => void = () => {}
+      const waits = new Promise<void>((resolve) => { release = resolve })
+      const reads: string[] = []
+      const Shared = nest(defineComponent({
+        name: 'DruxtShared',
+        props: { ...druxtModuleProps, name: { type: String, default: 'main' } },
+        emits: [...druxtModuleEmits],
+        components: { DruxtSharedDefault: defineComponent({ props: { label: String }, setup: (p) => () => h('p', { class: 'label' }, p.label) }) },
+        setup: (p) => {
+          const label = ref<string>()
+          return useDruxtModule(p, {
+            componentOptions: () => [['default']],
+            fetchData: async (_ctx, _settings, run) => {
+              const name = p.name
+              const read = reads.push(name)
+              if (read === 2) await waits
+              held.add(name)
+              if (run.current()) label.value = `${name} ${read}`
+              else if (overtaken === 'throws') throw new Error('The module moved on.')
+            },
+            propsData: () => ({ label: label.value }),
+            restore: () => held.has(p.name),
+            state: { label },
+            key: () => `${key}-${p.name}`,
+            watch: () => [p.name],
+          })
+        },
+      }))
+      const clear = () => { useDruxtStore().clearCache(); held.clear() }
+      return { Shared, reads, clear, release: () => release() }
+    }
+
+    it.each(['returns', 'throws'] as const)('is the other\'s once it leaves the page: the overtaken hook %s', async (overtaken) => {
+      const { Shared, reads, clear, release } = probe(`again-leaves-${overtaken}`, overtaken)
+      const first = await mountSuspended(Shared)
+      await settle(() => expect(first.text()).toBe('main 1'))
+      clear()
+      const second = await mountSuspended(Shared)
+      await settle(() => expect(reads).toHaveLength(2))
+      second.unmount()
+      release()
+      await settle()
+      expect(first.text()).toBe('main 3')
+      expect(reads).toHaveLength(3)
+      first.unmount()
+    })
+
+    it.each(['returns', 'throws'] as const)('is the other\'s once it moves to other inputs: the overtaken hook %s', async (overtaken) => {
+      const { Shared, reads, clear, release } = probe(`again-moves-${overtaken}`, overtaken)
+      const first = await mountSuspended(Shared)
+      await settle(() => expect(first.text()).toBe('main 1'))
+      clear()
+      const name = ref('main')
+      const second = await mountSuspended(defineComponent({ setup: () => () => h('div', [h(Shared, { name: name.value })]) }))
+      await settle(() => expect(reads).toHaveLength(2))
+      name.value = 'footer'
+      await settle(() => expect(second.text()).toBe('footer 3'))
+      release()
+      await settle()
+      expect([first.text(), second.text()]).toEqual(['main 4', 'footer 3'])
+      first.unmount()
+      second.unmount()
+    })
+
+    it('reads no more once every instance has left the page', async () => {
+      const { Shared, reads, clear, release } = probe('again-none', 'returns')
+      const first = await mountSuspended(Shared)
+      await settle(() => expect(first.text()).toBe('main 1'))
+      clear()
+      const second = await mountSuspended(Shared)
+      await settle(() => expect(reads).toHaveLength(2))
+      first.unmount()
+      second.unmount()
+      release()
+      await settle()
+      expect(reads).toHaveLength(2)
+    })
+  })
+
   // Nuxt keeps the error of the read before until the next one ends. 1.x showed its loading state meanwhile.
   // A failure in `fetchConfig` comes before any wrapper is chosen, and one in `fetchData` after.
   it.each(['fetchConfig', 'fetchData'] as const)('renders its loading state while it reads again after a failure in %s, not the earlier failure', async (hook) => {
