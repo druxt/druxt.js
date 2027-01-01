@@ -250,7 +250,7 @@ export const clearSessionCookies = (event: H3Event): void => {
 export const clearSession = (event: H3Event): void => {
   const token = sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken)
   endRefreshes(token)
-  forgetRedeemed(token)
+  forgetRedeemed(event, token)
   clearSessionCookies(event)
 }
 

@@ -374,7 +374,7 @@ const endsSession = (answer: Response, url: string): boolean => {
  */
 export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession, signedOut = false): Promise<boolean> => {
   const token = opened ? opened.logoutToken : sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
-  if (!opened) forgetRedeemed(token)
+  if (!opened) forgetRedeemed(event, token)
   // With no logout token, the caller ends the browser's session with the site alone.
   if (!token) {
     passDrupalSession(event)
@@ -537,7 +537,7 @@ export const openDrupalSession = async (event: H3Event, credentials: { name: str
 export const replaceDrupalSession = (event: H3Event): void => {
   passDrupalSession(event)
   const token = sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
-  forgetRedeemed(token)
+  forgetRedeemed(event, token)
   for (const close of closing.get(token || '') || []) close.replaced = true
 }
 

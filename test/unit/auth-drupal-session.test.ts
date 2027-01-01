@@ -794,6 +794,27 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
       expect([...jar.keys()]).toEqual([])
     })
 
+    it.each([
+      ['a list', ['refresh-one']],
+      ['a number', 1],
+      ['zero', 0],
+      ['an object', { token: 'refresh-one' }],
+      ['true', true],
+      ['null', null],
+    ])('refuses %s as a refresh token, asks Drupal nothing and keeps the session', async (_name, token) => {
+      const { calls, open } = backend()
+      const { jar, post, signIn } = await browser()
+      expect((await signIn()).status).toBe(200)
+      const cookies = [...jar]
+      calls.length = 0
+      const response = await post('/api/_druxt/auth/token', { grant_type: 'refresh_token', refresh_token: token })
+      expect(response.status).toBe(400)
+      expect(requested(calls)).toEqual([])
+      expect(response.headers.getSetCookie()).toEqual([])
+      expect([...jar]).toEqual(cookies)
+      expect(open.size).toBe(1)
+    })
+
     it('keeps the Drupal session when Drupal fails to answer the refresh, as the sign-in goes on', async () => {
       const { answers, open } = holding()
       const { jar, post, signIn } = await browser()
@@ -1161,6 +1182,9 @@ describe('POST /api/_druxt/auth/token, for a spent refresh token repeated after 
     for (const name of TOKENS) expect(setCookieOf(response, name) || 'Max-Age=0').toMatch(/Max-Age=0/i)
   }
 
+  /** What a test ends the first sign-in with. */
+  type Ending = ReturnType<typeof spending> & Awaited<ReturnType<typeof visiting>>
+
   describe.each([['the browser', false], ['the server', true]])('with the tokens held by %s', (_holder, session) => {
     beforeEach(() => { state.config = config({ session }) })
 
@@ -1203,19 +1227,33 @@ describe('POST /api/_druxt/auth/token, for a spent refresh token repeated after 
     })
 
     it.each([
-      ['is still open on Drupal', false],
-      ['has gone from Drupal', true],
-    ])('refuses it after a sign-in over a session that %s', async (_name, gone) => {
-      const { open } = spending()
-      const { refresh, repeatLater, signIn } = await visiting()
+      ['a sign-in over a session that is still open on Drupal', () => {}],
+      ['a sign-in over a session that has gone from Drupal', ({ open }: Ending) => open.clear()],
+      ['a sign-out and a sign-in', async ({ post }: Ending) => { await post('/api/_druxt/auth/logout') }],
+      ['a refused refresh and a sign-in', async ({ refresh, revoked }: Ending) => {
+        revoked.add('refresh-2')
+        expect((await refresh('refresh-2')).status).toBe(401)
+      }],
+    ])('refuses it after %s, and leaves the newer session in the browser', async (_name, end) => {
+      const fake = spending()
+      const { open } = fake
+      const visitor = await visiting()
+      const { jar, refresh, repeatLater, signIn } = visitor
       const repeat = repeatLater('refresh-1')
       expect((await refresh('refresh-1')).status).toBe(200)
-      if (gone) open.clear()
+      await end({ ...fake, ...visitor })
       expect((await signIn()).status).toBe(200)
       const newer = [...open.keys()]
       expect(newer).toHaveLength(1)
-      await expectRefused(await repeat())
+      const cookies = [...jar]
+      const refused = await repeat()
+      await expectRefused(refused)
       expect([...open.keys()]).toEqual(newer)
+      expect(refused.headers.getSetCookie()).toEqual([])
+      expect([...jar]).toEqual(cookies)
+      // The browser goes on as the newer sign-in: its refresh succeeds, beside its own Drupal session.
+      expect((await refresh('refresh-3')).status).toBe(200)
+      expect(jar.get(SESSION_COOKIE)).toBe(newer[0])
     })
 
     it('refuses it after Drupal refused the newest refresh token', async () => {
@@ -1238,6 +1276,40 @@ describe('POST /api/_druxt/auth/token, for a spent refresh token repeated after 
       await visitor.post('/api/_druxt/auth/logout')
       expect((await repeat()).status).toBe(200)
     })
+  })
+
+  // The sign-in has asked Drupal by then, and the browser still has the older session's cookies.
+  it('sets none of the older session\'s cookies over a newer one, when the refresh begins while the sign-in runs', async () => {
+    const waiting: Array<(response: Response) => void> = []
+    backend({ 'POST /oauth/token': () => new Promise<Response>((resolve) => { waiting.push(resolve) }) })
+    const tokens = (number: number) => json({ token_type: 'Bearer', access_token: `access-${number}`, refresh_token: `refresh-${number}`, expires_in: 300 })
+    const { jar, post, signIn } = await browser({ [AUTH_STORAGE_KEYS.accessToken]: 'access-1', [AUTH_STORAGE_KEYS.refreshToken]: 'refresh-1' })
+    const newer = signIn()
+    await vi.waitFor(() => expect(waiting).toHaveLength(1))
+    const late = post('/api/_druxt/auth/token', { grant_type: 'refresh_token' })
+    await vi.waitFor(() => expect(waiting).toHaveLength(2))
+    waiting[0]!(tokens(2))
+    expect((await newer).status).toBe(200)
+    const cookies = [...jar]
+    waiting[1]!(tokens(3))
+    const response = await late
+    expect(response.status).toBe(409)
+    expect(response.headers.getSetCookie()).toEqual([])
+    expect([...jar]).toEqual(cookies)
+  })
+
+  // Drupal still takes a refresh token that the sign-in before never spent.
+  it('sets none of the older session\'s cookies over a newer one, when Drupal takes the refresh token late', async () => {
+    spending()
+    const { jar, repeatLater, signIn } = await visiting()
+    const late = repeatLater('refresh-1')
+    expect((await signIn()).status).toBe(200)
+    const cookies = [...jar]
+    const response = await late()
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ error: 'session_ended' })
+    expect(response.headers.getSetCookie()).toEqual([])
+    expect([...jar]).toEqual(cookies)
   })
 })
 

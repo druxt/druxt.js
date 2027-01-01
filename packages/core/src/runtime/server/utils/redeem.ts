@@ -1,3 +1,4 @@
+import type { EventHandler, H3Event } from 'h3'
 import { digest } from 'ohash'
 
 /** Drupal's answer to a token request. */
@@ -27,6 +28,13 @@ const REDEEMED_FOR = 10_000
 // The refresh tokens being redeemed or just redeemed, by a digest, with Drupal's answer. Kept in this process only: with
 // several processes, two refreshes that reach different ones are not joined.
 const redeeming = new Map<string, Redeeming>()
+
+// The sessions that have ended, by a digest of each token that named one, with when. Each is kept as long as an answer
+// is, and in this process only.
+const over = new Map<string, number>()
+
+// The digests of the sessions that a request is ending. The browser has those sessions until the request is answered.
+const ending = new WeakMap<H3Event, Set<string>>()
 
 /** The digests of the tokens that are set. */
 const digests = (tokens: Array<string | undefined>): Set<string> => new Set(tokens.flatMap((token) => token ? [digest(token)] : []))
@@ -77,9 +85,12 @@ export const redeemOnce = (key: string, redeem: () => Promise<Redeemed>, tokens:
  * that Drupal has not given yet is forgotten too: who waits for it still gets it, and nobody joins it. A refusal is kept,
  * as it has no tokens.
  *
+ * Once the request is answered, `sessionOver()` knows the tokens as those of a session that has ended.
+ *
+ * @param event - The request that ends the session. Its route is one of `endsSessions()`.
  * @param tokens - The tokens that name the session: its refresh token, or its logout token.
  */
-export const forgetRedeemed = (...tokens: Array<string | undefined>): void => {
+export const forgetRedeemed = (event: H3Event, ...tokens: Array<string | undefined>): void => {
   const names = digests(tokens)
   for (let size = -1; size !== names.size;) {
     size = names.size
@@ -89,4 +100,32 @@ export const forgetRedeemed = (...tokens: Array<string | undefined>): void => {
       for (const name of held.names) names.add(name)
     }
   }
+  ending.set(event, new Set([...ending.get(event) || [], ...names]))
 }
+
+/**
+ * Wraps a route that can end a browser's session, so the session is over once the route has its answer.
+ *
+ * A sign-in ends the session before it as it asks Drupal. Until it answers, the browser still has that session's
+ * cookies, and a refresh of it goes on as any other.
+ *
+ * @param route - The route.
+ */
+export const endsSessions = <T>(route: (event: H3Event) => Promise<T>): EventHandler => (event) => route(event).finally(() => {
+  const now = Date.now()
+  for (const [name, at] of over) {
+    if (now - at > REDEEMED_FOR) over.delete(name)
+  }
+  for (const name of ending.get(event) || []) over.set(name, now)
+})
+
+/**
+ * Whether the session that a request names has ended in the last ten seconds.
+ *
+ * A browser can send a refresh before its session ends, and the site can read it after. By then the browser can have a
+ * newer session, whose cookies the request does not show.
+ *
+ * @param token - The token that names the session: its refresh token, or its logout token.
+ */
+export const sessionOver = (token: string | undefined): boolean =>
+  !!token && Date.now() - (over.get(digest(token)) ?? -Infinity) <= REDEEMED_FOR

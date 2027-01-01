@@ -1,5 +1,6 @@
 import { createError, defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { endLastDrupalSession, keepDrupalSession, openDrupalSession } from '../utils/drupalSession'
+import { endsSessions } from '../utils/redeem'
 import { clearSession, holdsSession, requireSameOrigin, sessionConfig } from '../utils/session'
 
 /**
@@ -21,7 +22,7 @@ import { clearSession, holdsSession, requireSameOrigin, sessionConfig } from '..
  * - A sign-in with no username or no password answers 400. It ends a Drupal session the site opened before it.
  * - A request from another site answers 403, and Drupal is asked nothing.
  */
-export default defineEventHandler(async (event) => {
+export default defineEventHandler(endsSessions(async (event) => {
   requireSameOrigin(event)
   if (sessionConfig(event).auth.credentials !== true) throw createError({ statusCode: 404, statusMessage: 'Not Found' })
   const body = ((await readBody(event)) || {}) as Record<string, unknown>
@@ -40,4 +41,4 @@ export default defineEventHandler(async (event) => {
   keepDrupalSession(event, opened)
   setResponseStatus(event, 204)
   return null
-})
+}))
