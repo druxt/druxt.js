@@ -311,8 +311,9 @@ const processSettingsReads = new Map<string, Promise<DecoupledSettingsRead>>()
 /**
  * Reads Drupal's decoupled settings for the build, once.
  *
- * The build's checks and its static copy share the answer, so a build asks Drupal one time. The read is the build
- * client's, signed in when the build has credentials.
+ * The build's checks and its static copy share the answer, so a build asks Drupal one time. The read goes through the
+ * language read's client, signed in when the build has credentials. Each of that client's requests is aborted after
+ * `buildRead.timeout`, so a request the build gave up on doesn't keep the process open.
  *
  * It never throws. A build that cannot sign in or reach Drupal is `unreachable`, and so is one that has waited for
  * `buildRead.timeout`. The limit covers the sign-in too, when the read makes the client. An `unreachable` answer is
@@ -322,7 +323,7 @@ const processSettingsReads = new Map<string, Promise<DecoupledSettingsRead>>()
  * for the languages included, each later call is `unreachable` at once. From `modules:done` a call asks Drupal again.
  *
  * @param options - The module's options.
- * @param client - The build's client. One is made when none is given.
+ * @param client - A client to read through, in place of the language read's. Its requests have no limit of their own.
  * @returns The document, or why there is none: `missing`, `refused` or `unreachable`.
  */
 export const readBuildDecoupledSettings = (options: DruxtOptions, client?: DruxtClient): Promise<DecoupledSettingsRead> => {
@@ -339,13 +340,13 @@ export const readBuildDecoupledSettings = (options: DruxtOptions, client?: Druxt
   if (!read) {
     const ask = async (): Promise<DecoupledSettingsRead> => {
       try {
-        const reader = client || await createBuildClient(options)
+        const reader = client || await signedInClient(languageClients, options.baseUrl, languageClientOptions(options), buildAuth(options))
         return await readDecoupledSettings(reader as never, { consumerId, endpoint: options.endpoint })
       } catch (error) {
         return { status: 'unreachable', message: (error as Error)?.message || String(error) }
       }
     }
-    // The client's requests take no signal, so the request itself is left open when the limit passes.
+    // The client gives each request the limit, and this is the limit of the sign-in and the read together.
     read = new Promise<DecoupledSettingsRead>((resolve) => {
       const timer = setTimeout(() => {
         settingsTimedOut(nuxt, options)
@@ -368,12 +369,12 @@ export const readBuildDecoupledSettings = (options: DruxtOptions, client?: Druxt
  * Each is copied from its URL on Drupal to the path the asset route serves it at. A Drupal with no decoupled settings
  * gives none.
  *
- * @param client - The build's client.
+ * @param client - A client to read through, or undefined for the one `readBuildDecoupledSettings()` uses.
  * @param options - The module's options.
  * @returns The files, as `copyFiles()` takes them, with each `request` a whole URL.
  * @internal
  */
-export const staticSettingsAssets = async (client: DruxtClient, options: DruxtOptions): Promise<DruxtStaticFile[]> => {
+export const staticSettingsAssets = async (client: DruxtClient | undefined, options: DruxtOptions): Promise<DruxtStaticFile[]> => {
   const answer = await readBuildDecoupledSettings(options, client)
   if (answer.status !== 'read') return []
   const tiers = druxtSettingsFromDecoupled(answer.document, { baseUrl: options.baseUrl })
@@ -423,20 +424,24 @@ class NoAnswerError extends Error {
   }
 }
 
-/** The clients the language read asks through, one for each backend, endpoint and set of credentials. */
+/**
+ * The clients the language read and the read of the decoupled settings ask through, one for each backend, endpoint and
+ * set of credentials.
+ */
 const languageClients = new Map<string, Promise<DruxtClient>>()
 
 /**
- * Gets the client options of the language read: the site's, with a request that gives up.
+ * Gets the client options of the language read and the read of the decoupled settings: the site's, with a request that
+ * gives up.
  *
  * The language read comes first in a build, and every module waits on it. A Drupal that takes the connection and
  * never answers would hold the build for good. Each of its requests is aborted after `buildRead.timeout`, and fails
  * as a request that never reached Drupal does. The limit covers the response's body as well as its headers. A caller's
  * own signal is kept.
  *
- * The read of the decoupled settings has the same limit, in `readBuildDecoupledSettings()`. The build's other reads have
- * none. A schema build asks for many resources at once, and a slow Drupal answers them in turn, each later than the one
- * before.
+ * The read of the decoupled settings also has the limit as a whole, in `readBuildDecoupledSettings()`. The build's other
+ * reads have none. A schema build asks for many resources at once, and a slow Drupal answers them in turn, each later
+ * than the one before.
  */
 const languageClientOptions = (options: DruxtOptions): Record<string, unknown> => {
   const given = clientOptions(options as unknown as DruxtConfig) as Record<string, unknown>
@@ -1193,9 +1198,8 @@ export default defineNuxtModule<DruxtOptions>({
           // The logo and favicon the decoupled settings name. No page's HTML holds their paths on Drupal, so they are
           // read from the settings and copied to the paths the asset route serves them at.
           if (settingsAssets) {
-            const client = await createBuildClient(options)
             // The hook runs outside the Nuxt context, which holds the read the build has already made.
-            const assets = await runWithNuxtContext(nuxt, () => staticSettingsAssets(client, options))
+            const assets = await runWithNuxtContext(nuxt, () => staticSettingsAssets(undefined, options))
             if (assets.length) {
               // As with the asset route, a redirect is not followed. The settings picked this host, and not the next.
               const done = await copyFiles(assets, { origin: '', publicDir: nitro.options.output.publicDir, redirect: 'manual', warn: (message) => logger.warn(message) })

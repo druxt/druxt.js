@@ -235,7 +235,7 @@ A server route reads the settings with `useDruxtServerSettings(event)`, which ad
 
 The build reads the site's languages first, and each request of that read gives up after 30 seconds. A Drupal that takes the connection and never answers then fails the read. The build goes on as it does when it cannot connect to Drupal. The build's other reads, such as the schemas, don't have this limit.
 
-Each read of the decoupled settings has the same limit. After one has timed out, the build doesn't wait for the settings again while its modules are set up. A later step, such as a static build's copy of the logo and favicon, asks again.
+Each read of the decoupled settings has the same limit. After one has timed out, the build doesn't wait for the settings again while its modules are set up. A later step, such as a static build's copy of the logo and favicon, asks again. When the build gives up on a request, it cancels it, and the process can end with the build.
 
 | Option                    | Type     | Falls back to               | Description                                                                      |
 | ------------------------- | -------- | --------------------------- | -------------------------------------------------------------------------------- |
@@ -654,7 +654,7 @@ The read:
 
 - It runs when the server starts, while `nuxt generate` builds the pages, and again on a Druxt cache clear. It never runs on a request.
 - A running server takes requests while the first read runs. With no stored settings from an earlier run, a page rendered then has the name, logo and regions of `nuxt.config.ts`. That lasts until the first read ends.
-- In a static build, a page waits for the first read before it uses the settings, with the build's credentials or as an anonymous visitor. The wait is 30 seconds at most. After that, or when the read fails, the build goes on and warns once. The pages rendered without Drupal's settings keep what `druxt.site` sets, so set the values there that those pages need.
+- In a static build, a page waits for the first read before it uses the settings, with the build's credentials or as an anonymous visitor. The wait is 30 seconds at most. After that the build cancels the read. Then, or when the read fails, it goes on and warns once. The pages rendered without Drupal's settings keep what `druxt.site` sets, so set the values there that those pages need.
 - Because it uses the server's client, the server needs its credentials at run time, in `NUXT_DRUXT_BUILD_AUTH_*`, to read settings an anonymous visitor may not.
 - It fills `site.name`, `site.slogan`, `site.frontPage`, `site.logo`, `site.favicon`, `site.theme`, `site.regions` and `site.regionsHidden` in the public tier. `@druxt/site` and the branding block of `@druxt/blocks` read them.
 - The whole document goes to the server tier, under `decoupled`. A signed-in read can hold settings a visitor may not see, so only the `site` keys and the objects named in `decoupledSettings.public` reach the browser.

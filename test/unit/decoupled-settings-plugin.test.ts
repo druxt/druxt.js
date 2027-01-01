@@ -3,13 +3,14 @@ import type { Storage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // What Drupal answers the read with: a document, or an error to throw.
-const runtime = vi.hoisted(() => ({ storage: undefined as unknown, answer: undefined as unknown, config: {} as { druxt?: object, public?: object }, headers: [] as unknown[], urls: [] as string[], prerender: false }))
+const runtime = vi.hoisted(() => ({ storage: undefined as unknown, answer: undefined as unknown, config: {} as { druxt?: object, public?: object }, headers: [] as unknown[], urls: [] as string[], signals: [] as Array<AbortSignal | undefined>, prerender: false }))
 vi.mock('nitropack/runtime', () => ({ defineNitroPlugin: (plugin: unknown) => plugin, useStorage: () => runtime.storage }))
 vi.mock('#imports', () => ({ useRuntimeConfig: () => ({ druxt: runtime.config.druxt, public: { druxt: { baseUrl: 'https://drupal.test', endpoint: '/jsonapi', ...runtime.config.public } } }) }))
 vi.mock('../../packages/core/src/runtime/server/utils/prerender', () => ({ isPrerender: () => runtime.prerender }))
 vi.mock('../../packages/core/src/runtime/server/client', () => ({
-  useDruxtServerClient: async () => ({
+  useDruxtServerClient: async (_event?: unknown, signal?: AbortSignal) => ({
     get: async (url: string, options: { headers?: unknown }) => {
+      runtime.signals.push(signal)
       runtime.urls.push(url)
       runtime.headers.push(options.headers)
       // A function answers each read in its own time.
@@ -37,6 +38,7 @@ beforeEach(() => {
   runtime.config = {}
   runtime.headers = []
   runtime.urls = []
+  runtime.signals = []
   runtime.prerender = false
   vi.spyOn(console, 'info').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -413,6 +415,28 @@ describe.each([
     expect(pages).toEqual([undefined, undefined])
     expect(console.warn).toHaveBeenCalledTimes(1)
     expect(console.warn).toHaveBeenCalledWith(fallback)
+  })
+
+  // A request left open holds the build's process after its pages are written.
+  it('ends the client\'s requests once 30 seconds have passed, and not before', async () => {
+    const { answer, page, started } = await begin()
+    const rendered = page()
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(runtime.signals.map((signal) => signal?.aborted)).toEqual([false])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(runtime.signals.map((signal) => signal?.aborted)).toEqual([true])
+    answer(new Error('This operation was aborted'))
+    await Promise.all([rendered, started])
+    expect(vi.getTimerCount()).toBe(0)
+    expect(console.warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads through the server\'s shared client, with no limit, on a running server', async () => {
+    runtime.prerender = false
+    const { answer, started } = await begin()
+    answer(read)
+    await started
+    expect(runtime.signals).toEqual([undefined])
   })
 
   it('does not wait on a running server', async () => {

@@ -307,6 +307,27 @@ describe('readBuildDecoupledSettings()', () => {
       expect(answers).toEqual([gaveUp])
     })
 
+    // A request left open holds the process after the build has ended, until Drupal closes it.
+    it.each([
+      ['the sign-in', '/oauth/token'],
+      ['the settings', '/jsonapi/decoupled/settings'],
+    ])('ends its request when it gives up on %s, and leaves no timer behind', async (name, held) => {
+      const signals = new Map<string, AbortSignal | null | undefined>()
+      vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+        const { pathname } = new URL(input)
+        signals.set(pathname, init?.signal)
+        if (pathname !== held) return new Response(JSON.stringify({ access_token: 'token', token_type: 'Bearer', expires_in: 300 }), { headers: { 'content-type': 'application/json' } })
+        return new Promise<Response>((_resolve, reject) => { init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)) })
+      }))
+      const options = { baseUrl: `https://ends-${held.length}.test`, endpoint: '/jsonapi', build: { auth: { clientId: 'build', clientSecret: 'secret' } } } as never
+      // The static build's copy of the logo and favicon reads the same way.
+      const assets = ended(staticSettingsAssets(undefined, options))
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(assets, name).toEqual([[]])
+      expect(signals.get(held)?.aborted).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
     // Core, and then a module such as @druxt/site, ask while the modules are set up. One wait is enough for both.
     describe('while the modules are set up', () => {
       /** A build whose modules are being set up, until `done()`. */

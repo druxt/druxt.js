@@ -22,8 +22,8 @@ const FIRST_READ_LIMIT = 30_000
  * reads on a request. The site's own config stays above what it stores.
  *
  * A prerender holds its pages until the first read ends, for 30 seconds at most, with the build's credentials or
- * without. A page's file keeps what it was rendered with, and Nitro doesn't wait for a plugin. A running server takes
- * requests meanwhile.
+ * without. After that the read is aborted, so it doesn't keep the build's process open. A page's file keeps what it was
+ * rendered with, and Nitro doesn't wait for a plugin. A running server takes requests meanwhile.
  *
  * The `decoupled_settings` Drupal module is optional. Without it there is one info line, and the settings stay as the
  * site's config has them. A refused reader and a Drupal that does not answer are warnings. Nothing stops the server.
@@ -122,10 +122,10 @@ export default defineNitroPlugin(async (nitroApp) => {
     })
   }
 
-  const read = async (): Promise<void> => {
+  const read = async (signal?: AbortSignal): Promise<void> => {
     await settle()
     try {
-      const client = await useDruxtServerClient()
+      const client = await useDruxtServerClient(undefined, signal)
       // The endpoint can be set at runtime, as it is typed. It is read in the one spelling the build writes.
       const answer = await readDecoupledSettings(client as never, { consumerId, endpoint: normalEndpoint(druxt?.endpoint) })
       if (answer.status !== 'read') {
@@ -162,7 +162,7 @@ export default defineNitroPlugin(async (nitroApp) => {
     return running
   }
   const refresh = (): Promise<void> => {
-    if (!running) return run(read)
+    if (!running) return run(() => read())
     next ||= running.then(() => {
       next = undefined
       return refresh()
@@ -170,10 +170,13 @@ export default defineNitroPlugin(async (nitroApp) => {
     return next
   }
 
-  const started = run(read)
+  // A request left open would hold the build's process until Drupal closed it, long after the pages are written.
+  const limit = prerender ? new AbortController() : undefined
+  const started = run(() => read(limit?.signal))
   waitForSettings(prerender ? started : undefined, FIRST_READ_LIMIT, () => {
     failed(`Drupal did not answer for the decoupled settings within ${FIRST_READ_LIMIT / 1000} seconds, so the build goes on without them.`)
     late = true
+    limit?.abort()
   })
   // A Druxt cache clear reads them again, so a change in Drupal reaches the site without a restart. Nitro takes
   // requests while a plugin runs, so the hook is there before the first read ends.
