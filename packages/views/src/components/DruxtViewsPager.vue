@@ -1,5 +1,6 @@
 <script>
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+import { emitOnce } from './emitOnce.mjs'
 
 /**
  * Writes one pager's page into a `page` query value and keeps the other pagers'
@@ -31,6 +32,8 @@ export default {
   name: 'DruxtViewsPager',
 
   extends: DruxtModule,
+
+  mixins: [emitOnce],
 
   /** */
   props: {
@@ -111,60 +114,45 @@ export default {
     // A link's click changes the URL and doesn't set the page. Inside a view
     // the view passes the URL's page down. A pager used alone reads it here.
     '$route.query.page'(to) {
-      this.setPageFromQuery(to)
-    },
-
-    // DruxtModule emits input for its default wrapper when the model leaves
-    // its value. Emit here for a custom wrapper, or when it returns to it.
-    model: {
-      // Sync so the value is still the one before a v-model parent answers
-      // DruxtModule's input and updates the prop.
-      sync: true,
-      handler(to, from) {
-        // Server rendering does not observe data, so created() emits instead.
-        if (this.$isServer || to === from) return
-        // The wrapper's own input handler has already emitted this value.
-        if (this.hasEmittedInput && this.model === this.emittedInput) return
-        if (this.component.is === 'DruxtWrapper' && this.model !== this.value)
-          return
-
-        /**
-         * Emitted with the new page number when the reader changes page, so
-         * `v-model` stays in step.
-         *
-         * @type {number}
-         */
-        this.$emit('input', this.model)
-      },
+      if (!this.route) return
+      const page = this.pageFromQuery(to) || 0
+      if ((this.model || 0) !== page) this.model = page
     },
   },
 
   created() {
-    // A pager used alone takes its page from the URL it opens at. Inside a
-    // view the view passes the URL's page down.
-    const model = this.model
-    if (this.$route) this.setPageFromQuery((this.$route.query || {}).page)
+    // A pager used alone takes its page from the URL it opens at. A URL without
+    // one keeps the value.
+    if (!this.route || !this.$route) return
+    const page = this.pageFromQuery((this.$route.query || {}).page)
+    if (page === undefined || page === (this.model || 0)) return
+    this.model = page
     // Watchers do not run during server rendering, so tell the parent here.
-    if (this.$isServer && this.model !== model) this.$emit('input', this.model)
+    if (this.$isServer) {
+      /**
+       * Emitted with the new page number when the reader changes page, so
+       * `v-model` stays in step.
+       *
+       * @type {number}
+       */
+      this.$emit('input', this.model)
+    }
   },
 
   /** */
   methods: {
     /**
-     * Sets the model from a `page` query value.
+     * Gets this pager's page from a `page` query value.
      *
      * @param {string} [value] - The `page` query value.
+     * @returns {number|undefined} The page, or `undefined` when the value has none for this pager.
      * @private
      */
-    setPageFromQuery(value) {
-      if (!this.route) return
-      const page =
-        parseInt(
-          String(value === undefined || value === null ? '' : value).split(',')[
-            this.pagerId
-          ],
-        ) || 0
-      if ((this.model || 0) !== page) this.model = page
+    pageFromQuery(value) {
+      const page = String(
+        value === undefined || value === null ? '' : value,
+      ).split(',')[this.pagerId]
+      return page ? parseInt(page) || 0 : undefined
     },
 
     /**

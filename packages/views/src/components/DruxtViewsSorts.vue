@@ -1,5 +1,6 @@
 <script>
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+import { emitOnce } from './emitOnce.mjs'
 
 /**
  * Used by the DruxtView component to render a Druxt Wrapper themeable sort.
@@ -15,6 +16,8 @@ export default {
   name: 'DruxtViewsSorts',
 
   extends: DruxtModule,
+
+  mixins: [emitOnce],
 
   /** */
   props: {
@@ -67,46 +70,26 @@ export default {
       this.setSortFromQuery(to)
     },
 
-    // Sorts fetched after creation can still match the URL's sort. A URL
-    // without a sort keeps the selection, which is only cleared on creation
-    // and route changes.
+    // Sorts fetched after creation can still match the URL's sort. A selection
+    // made before then stays.
     sorts() {
-      const sort = this.$route && (this.$route.query || {}).sort
-      if (sort && !this.model) this.setSortFromQuery(sort)
-    },
-
-    // DruxtModule emits input for its default wrapper when the model leaves
-    // its value. Emit here for a custom wrapper, or when it returns to it.
-    model: {
-      // Sync so the value is still the one before a v-model parent answers
-      // DruxtModule's input and updates the prop.
-      sync: true,
-      handler(to, from) {
-        // Server rendering does not observe data, so created() emits instead.
-        if (this.$isServer || to === from) return
-        // The wrapper's own input handler has already emitted this value.
-        if (this.hasEmittedInput && this.model === this.emittedInput) return
-        if (this.component.is === 'DruxtWrapper' && this.model !== this.value)
-          return
-
-        /**
-         * Emitted with the selected sort ID when the reader picks a sort, so
-         * `v-model` stays in step.
-         *
-         * @type {string}
-         */
-        this.$emit('input', this.model)
-      },
+      if (!this.model) this.setSortFromURL()
     },
   },
 
   created() {
-    // Sorts used alone take the sort from the URL they open at. Inside a view
-    // the view passes the URL's sort down.
-    const model = this.model
-    if (this.$route) this.setSortFromQuery((this.$route.query || {}).sort)
+    const { model } = this
+    this.setSortFromURL()
     // Watchers do not run during server rendering, so tell the parent here.
-    if (this.$isServer && this.model !== model) this.$emit('input', this.model)
+    if (this.$isServer && this.model !== model) {
+      /**
+       * Emitted with the selected sort ID when the reader picks a sort, so
+       * `v-model` stays in step.
+       *
+       * @type {string}
+       */
+      this.$emit('input', this.model)
+    }
   },
 
   methods: {
@@ -124,6 +107,17 @@ export default {
         if (this.model) this.model = null
       } else if ((this.sorts || []).some((sort) => sort.id === value))
         this.model = value
+    },
+
+    /**
+     * Sets the model from the sort in the current URL. Sorts used alone take it
+     * from there, and a URL without one keeps the value.
+     *
+     * @private
+     */
+    setSortFromURL() {
+      const { sort } = (this.$route || {}).query || {}
+      if (sort) this.setSortFromQuery(sort)
     },
 
     /**

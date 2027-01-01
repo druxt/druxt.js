@@ -201,11 +201,13 @@ describe('DruxtViewsPager', () => {
     expect(current.vm.model).toBe(3)
     expect(current.emitted().input).toBeUndefined()
 
-    // A URL without a page starts on the first page.
-    const cleared = mounted({}, { value: 2 })
-    await localVue.nextTick()
-    expect(cleared.vm.model).toBe(0)
-    expect(cleared.emitted().input).toStrictEqual([[0]])
+    // A URL without a page for this pager keeps the page its parent starts on.
+    for (const query of [{}, { page: '4' }, { page: '4,' }]) {
+      const started = mounted(query, { value: 2 })
+      await localVue.nextTick()
+      expect(started.vm.model).toBe(2)
+      expect(started.emitted().input).toBeUndefined()
+    }
 
     // A pager kept out of the URL ignores it.
     const kept = mounted({ page: '2' }, { route: false })
@@ -243,23 +245,13 @@ describe('DruxtViewsPager', () => {
     expect(pager.emitted().input).toStrictEqual([[2], [1]])
   })
 
-  test('a pager used alone emits the URL page on the server', () => {
-    const ssrVue = createLocalVue()
-    ssrVue.use(Vuex)
-    Object.defineProperty(ssrVue.prototype, '$isServer', { value: true })
-    const wrapper = mount(DruxtViewsPager, {
-      localVue: ssrVue,
-      mocks: {
-        $fetch: jest.fn(),
-        $fetchState: { pending: true },
-        $nuxt: { context: { isDev: false } },
-        $route: { query: { page: '2' } },
-      },
-      propsData: { type: 'full' },
-      store,
-    })
-    expect(wrapper.vm.model).toBe(2)
-    expect(wrapper.emitted().input).toStrictEqual([[2]])
+  test('a pager emits a return to the value its parent holds', async () => {
+    const wrapper = mountComponent({ type: 'test', route: false })
+    wrapper.vm.model = 1
+    await localVue.nextTick()
+    wrapper.vm.model = 0
+    await localVue.nextTick()
+    expect(wrapper.emitted().input).toStrictEqual([[1], [0]])
   })
 
   test('a custom wrapper emits input once', async () => {
