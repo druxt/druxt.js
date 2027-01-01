@@ -313,8 +313,9 @@ const processSettingsReads = new Map<string, Promise<DecoupledSettingsRead>>()
  * The build's checks and its static copy share the answer, so a build asks Drupal one time. The read is the build
  * client's, signed in when the build has credentials.
  *
- * It never throws. A build that cannot sign in or reach Drupal is `unreachable`. That answer is forgotten, so the next
- * call asks again.
+ * It never throws. A build that cannot sign in or reach Drupal is `unreachable`, and so is one that has waited for
+ * `buildRead.timeout`. The limit covers the sign-in too, when the read makes the client. An `unreachable` answer is
+ * forgotten, so the next call asks again, with a limit of its own.
  *
  * @param options - The module's options.
  * @param client - The build's client. One is made when none is given.
@@ -331,14 +332,22 @@ export const readBuildDecoupledSettings = (options: DruxtOptions, client?: Druxt
   const key = JSON.stringify([options.baseUrl, options.endpoint, consumerId])
   let read = reads.get(key)
   if (!read) {
-    read = (async (): Promise<DecoupledSettingsRead> => {
+    const ask = async (): Promise<DecoupledSettingsRead> => {
       try {
         const reader = client || await createBuildClient(options)
         return await readDecoupledSettings(reader as never, { consumerId, endpoint: options.endpoint })
       } catch (error) {
         return { status: 'unreachable', message: (error as Error)?.message || String(error) }
       }
-    })()
+    }
+    // The client's requests take no signal, so the request itself is left open when the limit passes.
+    read = new Promise<DecoupledSettingsRead>((resolve) => {
+      const timer = setTimeout(() => resolve({ status: 'unreachable', message: noAnswerMessage() }), buildRead.timeout)
+      void ask().then((answer) => {
+        clearTimeout(timer)
+        resolve(answer)
+      })
+    })
     reads.set(key, read)
     void read.then((answer) => { if (answer.status === 'unreachable') reads.delete(key) })
   }
@@ -390,8 +399,14 @@ export const staticSettingsAssets = async (client: DruxtClient, options: DruxtOp
 export const createBuildClient = (options: DruxtOptions): Promise<DruxtClient> =>
   signedInClient(buildClients, options.baseUrl, clientOptions(options as unknown as DruxtConfig) as Record<string, unknown>, buildAuth(options))
 
-/** How the build reads the site's languages. `timeout` is the milliseconds each request is given. A test shortens it. */
+/**
+ * How long the build waits for Drupal. `timeout` is the milliseconds given to each request of the language read, and to
+ * each read of the decoupled settings. A test shortens it.
+ */
 export const buildRead = { timeout: 30_000 }
+
+/** Says that Drupal took longer than `buildRead.timeout`. */
+const noAnswerMessage = (): string => `Drupal did not answer in ${buildRead.timeout / 1000} seconds.`
 
 /** The clients the language read asks through, one for each backend, endpoint and set of credentials. */
 const languageClients = new Map<string, Promise<DruxtClient>>()
@@ -404,8 +419,9 @@ const languageClients = new Map<string, Promise<DruxtClient>>()
  * as a request that never reached Drupal does. The limit covers the response's body as well as its headers. A caller's
  * own signal is kept.
  *
- * The build's other reads have no such limit. A schema build asks for many resources at once, and a slow Drupal
- * answers them in turn, each later than the one before.
+ * The read of the decoupled settings has the same limit, in `readBuildDecoupledSettings()`. The build's other reads have
+ * none. A schema build asks for many resources at once, and a slow Drupal answers them in turn, each later than the one
+ * before.
  */
 const languageClientOptions = (options: DruxtOptions): Record<string, unknown> => {
   const given = clientOptions(options as unknown as DruxtConfig) as Record<string, unknown>
@@ -417,7 +433,7 @@ const languageClientOptions = (options: DruxtOptions): Record<string, unknown> =
   const fetch: typeof globalThis.fetch = async (input, init) => {
     if (init?.signal) return send(input, init)
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(new Error(`Drupal did not answer in ${buildRead.timeout / 1000} seconds.`)), buildRead.timeout)
+    const timer = setTimeout(() => controller.abort(new Error(noAnswerMessage())), buildRead.timeout)
     try {
       const response = await send(input, { ...init, signal: controller.signal })
       // A status no response can be built with is handed on as it came.

@@ -1,5 +1,5 @@
 import { runWithNuxtContext } from 'nuxt/kit'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveFileUrl } from '../../packages/core/src/files'
 import { readBuildDecoupledSettings, staticSettingsAssets } from '../../packages/core/src/module'
 import { readDecoupledSettings } from '../../packages/core/src/runtime/server/utils/decoupledSettings'
@@ -255,6 +255,56 @@ describe('readBuildDecoupledSettings()', () => {
     expect(drupal.calls).toHaveLength(1)
     await read({} as never)
     expect(drupal.calls).toHaveLength(2)
+  })
+
+  // A build waits on this read while its modules are set up, and again for the static copy.
+  describe('with a Drupal that is slow to answer', () => {
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    /** The answer, once the read has ended. */
+    const ended = (read: Promise<unknown>) => {
+      const answers: unknown[] = []
+      void read.then((answer) => { answers.push(answer) })
+      return answers
+    }
+    const gaveUp = { status: 'unreachable', message: 'Drupal did not answer in 30 seconds.' }
+
+    it('gives up after 30 seconds, for every caller that shares the read, and asks again after it', async () => {
+      const options = { baseUrl: 'https://held.test', endpoint: '/jsonapi' } as never
+      const get = vi.fn((): Promise<unknown> => new Promise(() => {}))
+      const held = { get } as never
+      const answers = ended(readBuildDecoupledSettings(options, held))
+      const assets = ended(staticSettingsAssets(held, options))
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect([...answers, ...assets]).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(answers).toEqual([gaveUp])
+      expect(assets).toEqual([[]])
+      expect(get).toHaveBeenCalledTimes(1)
+      // Drupal has recovered by the static copy, which then has the two files the pages link.
+      expect(await staticSettingsAssets(client({ data: { attributes: document() } }) as never, options)).toHaveLength(2)
+    })
+
+    it('has an answer that comes within the limit, and leaves no timer behind', async () => {
+      const get = () => new Promise((resolve) => { setTimeout(() => resolve({ data: { data: { attributes: document() } } }), 29_000) })
+      const answers = ended(readBuildDecoupledSettings({ baseUrl: 'https://slow.test' } as never, { get } as never))
+      await vi.advanceTimersByTimeAsync(29_000)
+      expect(answers).toMatchObject([{ status: 'read' }])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('counts the sign-in of the client it makes', async () => {
+      const fetch = vi.fn((_input: string) => new Promise<Response>(() => {}))
+      vi.stubGlobal('fetch', fetch)
+      const answers = ended(readBuildDecoupledSettings({ baseUrl: 'https://token.test', endpoint: '/jsonapi', build: { auth: { clientId: 'build', clientSecret: 'secret' } } } as never))
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(fetch.mock.calls.map(([input]) => input)).toEqual(['https://token.test/oauth/token'])
+      expect(answers).toEqual([gaveUp])
+    })
   })
 
   // As the README says: the Consumer of the build's credentials, or else the one visitors sign in to.
