@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { buildNuxt, logger } from 'nuxt/kit'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import core, { buildRead, readBuildDecoupledSettings } from '../../packages/core/src/module'
+import type { DruxtOptions } from '../../packages/core/src/module'
 import { BASE_URL, drupal, index, json } from './fake-drupal'
 import { loadNuxt } from './offline-nuxt'
 
@@ -916,6 +918,47 @@ describe('the languages the core module gives the app', () => {
     })
     loaded.push(nuxt)
     expect(await languagesTemplate(nuxt)).toBe('export const languages = [{"langcode":"en","prefix":"en","default":true},{"langcode":"es","prefix":"es"}]\n')
+  }, 120_000)
+})
+
+// Core's read of the languages asks for the decoupled settings first, and @druxt/site asks for them after it.
+describe('a build whose Drupal leaves the decoupled settings unanswered', () => {
+  const timeout = buildRead.timeout
+  afterEach(() => {
+    buildRead.timeout = timeout
+    vi.unstubAllGlobals()
+  })
+
+  it('waits for them once while its modules are set up, and asks again after that', async () => {
+    const baseUrl = 'https://settings-held.test'
+    stubLanguages(baseUrl, { en: '', es: 'es' })
+    const answering = globalThis.fetch
+    let asked = 0
+    vi.stubGlobal('fetch', vi.fn((input: string, init?: RequestInit) => {
+      if (new URL(input).pathname !== '/jsonapi/decoupled/settings') return answering(input, init)
+      asked++
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+      })
+    }))
+    buildRead.timeout = 200
+    const options = { baseUrl, endpoint: '/jsonapi' } as DruxtOptions
+    const reads: Array<{ status: string, asked: number }> = []
+    const read = async () => {
+      const { status } = await readBuildDecoupledSettings(options)
+      reads.push({ status, asked })
+    }
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/anchors'),
+      ready: true,
+      // The second module reads the settings in its setup, as @druxt/site does, and again once every module is set up.
+      overrides: { modules: [core, async (_options: unknown, nuxt: Nuxt) => {
+        await read()
+        nuxt.hook('ready', read)
+      }], druxt: options } as Record<string, unknown>,
+    })
+    loaded.push(nuxt)
+    expect(reads).toEqual([{ status: 'unreachable', asked: 1 }, { status: 'unreachable', asked: 2 }])
   }, 120_000)
 })
 

@@ -233,7 +233,9 @@ A server route reads the settings with `useDruxtServerSettings(event)`, which ad
 
 `build.auth` signs the build in to Drupal, so it can read what an anonymous visitor cannot, such as restricted display configuration. It is read at build only.
 
-The build reads the site's languages first, and each request of that read gives up after 30 seconds. A Drupal that takes the connection and never answers then fails the read. The build goes on as it does when it cannot connect to Drupal. Each read of the decoupled settings has the same limit. The build's other reads, such as the schemas, don't have it.
+The build reads the site's languages first, and each request of that read gives up after 30 seconds. A Drupal that takes the connection and never answers then fails the read. The build goes on as it does when it cannot connect to Drupal. The build's other reads, such as the schemas, don't have this limit.
+
+Each read of the decoupled settings has the same limit. After one has timed out, the build doesn't wait for the settings again while its modules are set up. A later step, such as a static build's copy of the logo and favicon, asks again.
 
 | Option                    | Type     | Falls back to               | Description                                                                      |
 | ------------------------- | -------- | --------------------------- | -------------------------------------------------------------------------------- |

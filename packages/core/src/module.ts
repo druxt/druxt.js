@@ -15,6 +15,7 @@ import { serverAuthOptions, signedInClient } from './runtime/server/signIn'
 import { DRUXT_API_BASE, normalEndpoint, trimEndSlashes } from './routes'
 import { authOptionShapes, authProxyPaths, drupalLogoutError, hasPage, legacyAuthOptions, legacyGuardWarning } from './utils/auth'
 import { druxtApiConflict, proxyMounts } from './utils/routes'
+import { haveSettingsTimedOut, recordSettingsTimeouts, settingsTimedOut } from './utils/settings-timeouts'
 import { templateRoute } from './utils/template-route'
 import { DRUXT_PRERENDER_MANIFEST, copyFiles, fileCollector, prerenderCollector, prerenderPaths, readPrerenderPages, resolveStatic } from './utils/static'
 import type { DruxtStaticFile, DruxtStaticState } from './utils/static'
@@ -317,6 +318,9 @@ const processSettingsReads = new Map<string, Promise<DecoupledSettingsRead>>()
  * `buildRead.timeout`. The limit covers the sign-in too, when the read makes the client. An `unreachable` answer is
  * forgotten, so the next call asks again, with a limit of its own.
  *
+ * While the build's modules are set up, one wait is enough. After a read of the settings has timed out, core's own read
+ * for the languages included, each later call is `unreachable` at once. From `modules:done` a call asks Drupal again.
+ *
  * @param options - The module's options.
  * @param client - The build's client. One is made when none is given.
  * @returns The document, or why there is none: `missing`, `refused` or `unreachable`.
@@ -331,6 +335,7 @@ export const readBuildDecoupledSettings = (options: DruxtOptions, client?: Druxt
   const consumerId = settingsConsumerId(options, buildAuth(options))
   const key = JSON.stringify([options.baseUrl, options.endpoint, consumerId])
   let read = reads.get(key)
+  if (!read && haveSettingsTimedOut(nuxt, options)) return Promise.resolve({ status: 'unreachable', message: noAnswerMessage() })
   if (!read) {
     const ask = async (): Promise<DecoupledSettingsRead> => {
       try {
@@ -342,7 +347,10 @@ export const readBuildDecoupledSettings = (options: DruxtOptions, client?: Druxt
     }
     // The client's requests take no signal, so the request itself is left open when the limit passes.
     read = new Promise<DecoupledSettingsRead>((resolve) => {
-      const timer = setTimeout(() => resolve({ status: 'unreachable', message: noAnswerMessage() }), buildRead.timeout)
+      const timer = setTimeout(() => {
+        settingsTimedOut(nuxt, options)
+        resolve({ status: 'unreachable', message: noAnswerMessage() })
+      }, buildRead.timeout)
       void ask().then((answer) => {
         clearTimeout(timer)
         resolve(answer)
@@ -408,6 +416,13 @@ export const buildRead = { timeout: 30_000 }
 /** Says that Drupal took longer than `buildRead.timeout`. */
 const noAnswerMessage = (): string => `Drupal did not answer in ${buildRead.timeout / 1000} seconds.`
 
+/** A request of the language read that took longer than `buildRead.timeout`. */
+class NoAnswerError extends Error {
+  constructor() {
+    super(noAnswerMessage())
+  }
+}
+
 /** The clients the language read asks through, one for each backend, endpoint and set of credentials. */
 const languageClients = new Map<string, Promise<DruxtClient>>()
 
@@ -433,7 +448,7 @@ const languageClientOptions = (options: DruxtOptions): Record<string, unknown> =
   const fetch: typeof globalThis.fetch = async (input, init) => {
     if (init?.signal) return send(input, init)
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(new Error(noAnswerMessage())), buildRead.timeout)
+    const timer = setTimeout(() => controller.abort(new NoAnswerError()), buildRead.timeout)
     try {
       const response = await send(input, { ...init, signal: controller.signal })
       // A status no response can be built with is handed on as it came.
@@ -622,7 +637,7 @@ export const getLanguages = (options: DruxtOptions): Promise<DruxtLanguage[]> =>
   const key = `${trimEndSlashes(options.baseUrl)} ${normalEndpoint(options.endpoint)} ${JSON.stringify(given)}`
   let read = reads.get(key)
   if (!read) {
-    read = readLanguages(options)
+    read = readLanguages(options, () => settingsTimedOut(nuxt, options))
     reads.set(key, read)
     read.catch(() => reads.delete(key))
   }
@@ -634,8 +649,12 @@ export const getLanguages = (options: DruxtOptions): Promise<DruxtLanguage[]> =>
   })
 }
 
-/** Reads the languages from Drupal. `getLanguages()` shares one call of this between its callers. */
-const readLanguages = async (options: DruxtOptions): Promise<DruxtLanguage[]> => {
+/**
+ * Reads the languages from Drupal. `getLanguages()` shares one call of this between its callers.
+ *
+ * `onSettingsTimeout` is called when Drupal does not answer for the decoupled settings in time.
+ */
+const readLanguages = async (options: DruxtOptions, onSettingsTimeout: () => void): Promise<DruxtLanguage[]> => {
   const endpoint = normalEndpoint(options.endpoint)
   const type = 'configurable_language--configurable_language'
   // The probes ask as a visitor, through a client that never signs in.
@@ -711,7 +730,8 @@ const readLanguages = async (options: DruxtOptions): Promise<DruxtLanguage[]> =>
       const prefixes = response.data?.data?.attributes?.settings?.['language.negotiation']?.url?.prefixes
       if (!prefixes || typeof prefixes !== 'object') return undefined
       return Object.fromEntries(Object.entries(prefixes as Record<string, unknown>).filter(([, prefix]) => typeof prefix === 'string')) as Record<string, string>
-    } catch {
+    } catch (error) {
+      if (error instanceof NoAnswerError) onSettingsTimeout()
       return undefined
     }
   })()
@@ -825,6 +845,9 @@ export default defineNuxtModule<DruxtOptions>({
 
     // One spelling of the endpoint, for the proxy's paths, the language read and the app's runtime config.
     options.endpoint = normalEndpoint(options.endpoint)
+
+    // A read of the decoupled settings that times out is not waited for again until every module is installed.
+    recordSettingsTimeouts(nuxt)
 
     // Drupal's paths on the site must stay clear of Druxt's own routes. Each language's prefix is checked later, once
     // it is read.
