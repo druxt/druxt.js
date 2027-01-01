@@ -1,10 +1,10 @@
 import type { ComponentInternalInstance } from 'vue'
+import { shownUrl } from '@druxt/client'
 import type { DruxtDevtoolsSetting, DruxtDevtoolsTemplate } from '@druxt/devtools'
 import { isTemplateName, renderTemplate, templatePath } from '../../utils/template'
 import type { DruxtTemplateRequest } from '../../utils/template'
 import type { DruxtTemplateConfig } from '../../types'
 import type { DruxtAnchorsState } from '@druxt/core/anchors'
-import { shownUrl } from './connection'
 
 // The module instances on the page, by id. Vue DevTools uses them to point at the component. Created on first use.
 let instances: Map<string, ComponentInternalInstance> | undefined

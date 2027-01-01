@@ -11,6 +11,7 @@ import { endsSessions, redeemOnce, replaced, secondsLeft, sessionOver } from '..
 import type { Redeemed } from '../utils/redeem'
 import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
+import { shownFetch } from '../utils/shownFetch'
 
 const logger = consola.withTag('druxt')
 
@@ -193,7 +194,7 @@ export default defineEventHandler(endsSessions(async (event) => {
   })
 
   const redeem = async (): Promise<Redeemed> => {
-    const answer = await fetch(`${baseUrl}/oauth/token`, {
+    const answer = await shownFetch(`${baseUrl}/oauth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: params,

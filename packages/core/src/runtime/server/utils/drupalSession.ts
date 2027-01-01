@@ -8,6 +8,7 @@ import { isDrupalPath } from '../../utils/session'
 import { forwardedHeaders, hostname, proxyCookie, sessionHeaders } from './proxy'
 import { forgetRedeemed } from './redeem'
 import { clearSessionCookies, sessionConfig, sessionCookie, sessionCookieOptions } from './session'
+import { shownFetch } from './shownFetch'
 
 // A Drupal session, opened and closed by the site's server.
 //
@@ -264,7 +265,7 @@ const inUse = (): DrupalSessionRefusal => ({
  * @returns The session, `existing` for a session already open, or why Drupal opened none.
  */
 const drupalLogin = async (event: H3Event, { name, pass }: { name: string, pass: string }): Promise<DrupalSession | 'existing' | DrupalSessionRefusal> => {
-  const answer = await fetch(drupalUrl(event, 'drupalLogin'), {
+  const answer = await shownFetch(drupalUrl(event, 'drupalLogin'), {
     method: 'POST',
     headers: { ...drupalHeaders(event), 'content-type': 'application/json' },
     body: JSON.stringify({ name, pass }),

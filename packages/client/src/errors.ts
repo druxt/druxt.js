@@ -1,4 +1,5 @@
 // The errors the client throws, and the shape of the errors it reports.
+import { shownMessage } from './shownUrl'
 import type { DruxtError, DruxtResponse } from './types'
 
 /** A failed request, with the response when there was one. */
@@ -131,5 +132,5 @@ export const failureSummary = (error: unknown): string => {
   if (!response?.status) return message || String(error)
   const line = [response.status, reasonPhrase(response.status)].filter(Boolean).join(': ')
   const url = response.url || druxt?.url || response.config?.url
-  return url ? `${line} (${url})` : line
+  return url ? `${line} (${shownMessage(url, url)})` : line
 }

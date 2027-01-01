@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { addComponent, addDevServerHandler, addImports, addPlugin, addRouteMiddleware, addServerHandler, addServerImports, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, runWithNuxtContext, tryUseNuxt, useLogger } from '@nuxt/kit'
 import { defineEventHandler, setResponseHeader } from 'h3'
 import type { NuxtPage } from '@nuxt/schema'
-import { clientOptions, encodePrefix } from '@druxt/client'
+import { clientOptions, encodePrefix, shownMessage } from '@druxt/client'
 import type { DruxtClient, DruxtConfig, DruxtConnectionConfig } from '@druxt/client'
 import { defu } from 'defu'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
@@ -720,7 +720,7 @@ const readLanguages = async (options: DruxtOptions, onSettingsTimeout: () => voi
     .filter((langcode) => !['und', 'zxx'].includes(langcode))
   if (!langcodes.length) {
     if (!serverAuthOptions(buildAuth(options))) {
-      warnOnce(`Drupal at ${options.baseUrl} lists languages but shows none to an anonymous build, so no language prefixes are proxied or routed. Set build credentials in druxt.build.auth, or the DRUXT_BUILD_* variables, with a scope whose role may view configurable languages.`)
+      warnOnce(`Drupal at ${shownMessage(options.baseUrl, options.baseUrl)} lists languages but shows none to an anonymous build, so no language prefixes are proxied or routed. Set build credentials in druxt.build.auth, or the DRUXT_BUILD_* variables, with a scope whose role may view configurable languages.`)
     }
     return []
   }
@@ -761,7 +761,7 @@ const readLanguages = async (options: DruxtOptions, onSettingsTimeout: () => voi
     // The default language has the prefix its index names only when Drupal answers there in it, and none otherwise.
     if (langcode === unprefixed.langcode && defaultPrefix !== undefined) return defaultPrefix && !(await answersIn(defaultPrefix, langcode)) ? '' : defaultPrefix
     if (await answersIn(langcode, langcode)) return langcode
-    warnOnce(`The URL prefix of the language '${langcode}' on Drupal at ${options.baseUrl} could not be read, so '/${langcode}' is assumed. Requests under its real prefix are neither proxied nor routed.`)
+    warnOnce(`The URL prefix of the language '${langcode}' on Drupal at ${shownMessage(options.baseUrl, options.baseUrl)} could not be read, so '/${langcode}' is assumed. Requests under its real prefix are neither proxied nor routed.`)
     return langcode
   }))
   return langcodes.map((langcode, index) => {
@@ -1021,7 +1021,7 @@ export default defineNuxtModule<DruxtOptions>({
     const readSiteLanguages = () => siteLanguages ||= getLanguages(options).catch((error: unknown) => {
       const proxied = options.proxy?.api ? `, and the proxy serves only the unprefixed ${options.endpoint}, not its language-prefixed paths, until a build reads them` : ''
       const reason = (error as Error)?.message || error
-      if (!nuxt.options.dev && refusedByDrupal(error)) throw new Error(`[druxt] DRUXT_E01008: Drupal at ${options.baseUrl} refused the read of the site's languages, so the build stops: it would route and proxy no language prefix. Check the build's credentials and what their role may read: ${reason}`, { cause: error })
+      if (!nuxt.options.dev && refusedByDrupal(error)) throw new Error(`[druxt] DRUXT_E01008: Drupal at ${shownMessage(options.baseUrl, options.baseUrl)} refused the read of the site's languages, so the build stops: it would route and proxy no language prefix. Check the build's credentials and what their role may read: ${reason}`, { cause: error })
       const given = optionLanguages(options)
       useLogger('@druxt/core').warn(given.length
         ? `The site's languages could not be read, so the build goes on with those druxt.prefixes sets, ${given.map((language) => language.langcode).join(', ')}, until a build reads them: ${reason}`
@@ -1153,7 +1153,8 @@ export default defineNuxtModule<DruxtOptions>({
       // With `static.hybrid`, a page the build did not generate is still asked of Drupal.
       if (staticState.hybrid) (publicConfig.druxt as Record<string, unknown>).staticHybrid = true
       if (options.proxy?.files && !staticState.files) {
-        logger.warn(`DRUXT_E01002: druxt.proxy.files applies only to a server deployment. A static build has no proxy, so Drupal's file URLs are absolute on ${options.filesUrl || options.baseUrl}. Set druxt.static.files to copy the files into the build.`)
+        const origin = options.filesUrl || options.baseUrl
+        logger.warn(`DRUXT_E01002: druxt.proxy.files applies only to a server deployment. A static build has no proxy, so Drupal's file URLs are absolute on ${shownMessage(origin, origin)}. Set druxt.static.files to copy the files into the build.`)
       }
     })
 

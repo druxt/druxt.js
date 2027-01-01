@@ -4,6 +4,7 @@ import { ServerResponse, createServer } from 'node:http'
 import type { Server } from 'node:http'
 import { connect } from 'node:net'
 import type { AddressInfo } from 'node:net'
+import { inspect } from 'node:util'
 import { createApp, createEvent, createRouter, eventHandler, toNodeListener, toWebHandler } from 'h3'
 import type { EventHandler } from 'h3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -101,6 +102,19 @@ describe('the proxy route, for a language prefix a URL percent-encodes', () => {
 })
 
 describe('the proxy route', () => {
+  // Node's own fetch refuses the URL, and names it in its error. Nitro logs an error with its cause in development.
+  it('names Drupal without its user name and password when the request fails', async () => {
+    runtime.config = { app: { baseURL: '/' }, public: { druxt: { baseUrl: 'http://name:secret@host' } }, druxt: {} }
+    const errors: unknown[] = []
+    const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+    const app = createApp({ onError: (error) => { errors.push(error) } }).use(createRouter().get('/jsonapi/**', handler))
+    const response = await toWebHandler(app)(new Request('http://site.test/jsonapi/node'))
+    expect(response.status).toBe(502)
+    const logged = inspect(errors, { depth: 10 })
+    expect(logged).toContain('http://host/jsonapi/node')
+    expect(logged).not.toContain('secret')
+  })
+
   it('answers 502, not 500, for a runtime base URL that is not a URL', async () => {
     runtime.config = { public: { druxt: { baseUrl: 'not a url' } }, druxt: {} }
     const handle = await serve('/jsonapi/**', '../../packages/core/src/runtime/server/routes/proxy')

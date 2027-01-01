@@ -10,6 +10,7 @@ import { indexPath, resourceTypeOf, setHeader } from './utils/href'
 import { ownValue } from './keys'
 import { prefixOf, prefixPath } from './languages'
 import { normalEndpoint, trimEndSlashes, trimStartSlashes } from './paths'
+import { shownError, shownMessage } from './shownUrl'
 import { listenerUrl, prefixed } from './utils/listener'
 import { omittedResources, warnedOmitted } from './omitted'
 import type { DruxtOmitted } from './omitted'
@@ -658,7 +659,7 @@ export class DruxtClient {
       const written = current.method || 'GET'
       const method = /^(?:delete|get|head|options|post|put)$/i.test(written) ? written.toUpperCase() : written
       if (res.type === 'opaqueredirect') {
-        if (!READS.has(method)) throw new TypeError(`The ${method} to ${url} was answered with a redirect that fetch does not show, so it was not sent again. The write may have been made. Send it to the URL it redirects to, or with the \`redirect: 'manual'\` option.`)
+        if (!READS.has(method)) throw new TypeError(`The ${method} to ${shownMessage(url, url)} was answered with a redirect that fetch does not show, so it was not sent again. The write may have been made. Send it to the URL it redirects to, or with the \`redirect: 'manual'\` option.`)
         return this.fetch(url, { ...current, headers: kept(current.headers as Record<string, string>), redirect: 'follow' })
       }
       const location = res.headers.get('location')
@@ -729,7 +730,7 @@ export class DruxtClient {
     // Sends the request to Drupal. It sets `sent`, and resolves to the response as the server cache reads it.
     let sent: DruxtResponse<T> | undefined
     const dispatch = async (): Promise<HttpCacheResponse> => {
-      if (this.options.debug) this.log.info(href)
+      if (this.options.debug) this.log.info(shownMessage(href, href))
 
       const event = { id: ++this.requestCount, method, url: listenerUrl(href) }
       const now = () => globalThis.performance?.now() ?? Date.now()
@@ -747,7 +748,7 @@ export class DruxtClient {
         res = forwarding ? await this.followRedirects(href, init) : await this.fetch(href, init)
       } catch (error) {
         if (this.requestListeners.size) this.notify({ type: 'end', ...event, duration: now() - started, failed: true })
-        throw error
+        throw shownError(error, href)
       }
 
       const duration = now() - started
@@ -931,8 +932,8 @@ export class DruxtClient {
   /**
    * Throws a formatted error for a failed request.
    *
-   * The message holds the status and its text, the URL, and the detail of Drupal's first JSON:API error when there
-   * is one. The error carries the response as `response` and the context as `druxt`.
+   * The message holds the status and its text, the URL without a user name or password, and the detail of Drupal's
+   * first JSON:API error when there is one. The error carries the response as `response` and the context as `druxt`.
    *
    * Without a URL in the context, the URL is the response's own, or the one an Axios error keeps in
    * `response.config.url`, as 1.x read it.
@@ -980,7 +981,8 @@ export class DruxtClient {
       message.push(detail)
     }
 
-    const error = new Error(message.join('\n\n')) as DruxtError
+    const text = message.join('\n\n')
+    const error = new Error(meta.url ? shownMessage(text, meta.url) : text) as DruxtError
     error.response = err.response
     error.druxt = context
     throw error

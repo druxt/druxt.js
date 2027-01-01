@@ -7,6 +7,7 @@ import { forgetHttpCache, normalEndpoint } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
 import { fileHeaders, forwardedHeaders, hostname, isDruxtRoute, isSessionFormPost, proxyCookie, proxyLocation, proxyTarget, requestPath, responseHopHeaders, sendProxyBody, sentPath, sessionHeaders, takesNoToken, withoutToken, writtenResource } from '../utils/proxy'
 import { holdsSession } from '../utils/session'
+import { shownFetch } from '../utils/shownFetch'
 
 /** The methods that send a body. Their body is streamed to Drupal. */
 const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
@@ -126,6 +127,7 @@ export const proxyRequest = (event: H3Event, passOn = false) => {
   const stream = payloadMethods.has(event.method)
   const site = hostname(host)
   return sendProxy(event, target, {
+    fetch: shownFetch as typeof fetch,
     fetchOptions: {
       method: event.method,
       headers,

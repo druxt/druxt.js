@@ -7,6 +7,7 @@
 // The behaviour follows druxt-auth 0.x: its @nuxtjs/auth-next schemes and its refresh plugin.
 import type { DruxtClient } from './client'
 import type { RequestError } from './errors'
+import { shownMessage } from './shownUrl'
 import type { AuthStorage, DruxtAuthOptions } from './types'
 import { withQuery } from './utils/query'
 import { supersededError } from './utils/superseded'
@@ -366,6 +367,8 @@ export class DruxtAuth {
     const code = fields.grant_type === 'authorization_code'
     const option = confidential && !code && this.options.passwordTokenUrl ? 'passwordTokenUrl' : 'tokenUrl'
     const url = this.options[option]!
+    const href = this.client.url(url)
+    const shown = shownMessage(href, href)
 
     // Sent with `auth: false`, because a token request must not carry the user's token. An `Authorization` header
     // the site set for every request is left off too, as druxt-auth 0.x left it: the request names its Consumer in
@@ -378,7 +381,7 @@ export class DruxtAuth {
         const status = error.response?.status
         // A browser gives the status 0 for a redirect it was told not to follow, and says nothing of where it points.
         if (status === 0 || (status && status >= 300 && status < 400)) {
-          error.message = `${this.client.url(url)} answered with a redirect, which a token request does not follow. Set \`auth.${option}\`, or the Drupal base URL, to the address it redirects to.`
+          error.message = `${shown} answered with a redirect, which a token request does not follow. Set \`auth.${option}\`, or the Drupal base URL, to the address it redirects to.`
           // A sign-in page shows its visitor none of this, so it is logged for the site's developer.
           this.client.log.warn(error.message)
         }
@@ -388,7 +391,7 @@ export class DruxtAuth {
     // A 200 can be another page's, such as a login page a proxy sends in place of Drupal's answer. It holds no token,
     // and stored it would read as a session. In session mode the answer has none by design: the site's server keeps it.
     if (!this.session && (typeof data?.access_token !== 'string' || !data.access_token)) {
-      const message = `${this.client.url(url)} answered with no access token. Check that \`auth.${option}\` is Simple OAuth's token endpoint, or a route that returns its answer.`
+      const message = `${shown} answered with no access token. Check that \`auth.${option}\` is Simple OAuth's token endpoint, or a route that returns its answer.`
       this.client.log.warn(message)
       throw new Error(message)
     }
