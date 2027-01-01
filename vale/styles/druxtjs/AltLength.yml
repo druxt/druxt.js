@@ -3,11 +3,18 @@
 # the package's tests are left out.
 # Alt text is read in one pass, with no way to skim or go back. Past about
 # 150 characters, the detail belongs in the body or a caption.
+# Vale's characters formula leaves out spaces and punctuation, so count every
+# character of the alt text instead.
 # https://www.w3.org/WAI/tutorials/images/complex/
-extends: metric
+extends: script
 message: 'Alt text of %s characters. Keep it under 150, and put the detail in the body or a caption.'
 link: https://www.w3.org/WAI/tutorials/images/complex/
 level: error
 scope: alt
-formula: characters
-condition: '> 150'
+script: |
+  text := import("text")
+  matches := []
+  count := len(text.split(scope, ""))
+  if count > 150 {
+    matches = append(matches, {begin: 0, end: len(scope), message: "Alt text of " + string(count) + " characters. Keep it under 150, and put the detail in the body or a caption."})
+  }
