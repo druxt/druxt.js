@@ -196,16 +196,46 @@ describe.skipIf(!hasDrush)('@druxt/core, sign-in with a Drupal session on the ex
     const cookies = setCookies(await signIn(EDITOR))
     const name = drupalCookie(cookies)!
     const session = cookieHeader({ [name]: cookies[name]! })
-    // The first refresh spends the refresh token. Drupal refuses it the second time.
-    const spent = cookieHeader(cookies)
-    expect((await post('/api/_druxt/auth/token', { grant_type: 'refresh_token' }, { cookie: spent })).status).toBe(200)
-    // A refresh joins one Drupal answered within ten seconds, so the spent token is sent once that has passed.
-    await new Promise((done) => setTimeout(done, 10_500))
-    const refused = await post('/api/_druxt/auth/token', { grant_type: 'refresh_token' }, { cookie: spent })
+    // Drupal revokes every token of this run's editor, and no other account's.
+    expect(php(`$types = \\Drupal::entityTypeManager();
+$user = current($types->getStorage('user')->loadByProperties(['name' => '${EDITOR}']));
+$tokens = $types->getStorage('oauth2_token')->loadByProperties(['auth_user_id' => $user->id()]);
+foreach ($tokens as $token) { $token->revoke(); $token->save(); }
+print count($tokens) > 0 ? 'revoked' : 'none';`)).toBe('revoked')
+    const refused = await post('/api/_druxt/auth/token', { grant_type: 'refresh_token' }, { cookie: cookieHeader(cookies) })
     expect(refused.status).toBe(400)
     const cleared = setCookies(refused)
     for (const cookie of ['druxt.auth.access_token', 'druxt.auth.refresh_token', 'druxt.auth.session', 'druxt.auth.logout_token']) expect(deletes(cleared[cookie])).toBe(true)
     expect((await readPage(session)).status).not.toBe(200)
+  }, 60_000)
+
+  // A tab can send the refresh token from before another tab's refresh. The browser has the newer session's cookies by then.
+  it('leaves the newer session and its Drupal session alone when a spent refresh token is sent again', async () => {
+    const cookies = setCookies(await signIn(EDITOR))
+    const name = drupalCookie(cookies)!
+    const session = cookieHeader({ [name]: cookies[name]! })
+    const spent = cookieHeader(cookies)
+    try {
+      const refreshed = await post('/api/_druxt/auth/token', { grant_type: 'refresh_token' }, { cookie: spent })
+      expect(refreshed.status).toBe(200)
+      Object.assign(cookies, setCookies(refreshed))
+      // A refresh joins one Drupal answered within ten seconds, so the spent token is sent once that has passed.
+      await new Promise((done) => setTimeout(done, 10_500))
+      const grants = grantsAsked().length
+      const late = await post('/api/_druxt/auth/token', { grant_type: 'refresh_token' }, { cookie: spent })
+      expect(late.status).toBe(409)
+      expect(await late.json()).toMatchObject({ error: 'session_refreshed' })
+      expect(late.headers.getSetCookie()).toEqual([])
+      // Drupal was asked, and refused the spent token.
+      expect(grantsAsked().length).toBe(grants + 1)
+      expect((await readPage(session)).status).toBe(200)
+      // The newer session goes on: its refresh token still works.
+      const next = await post('/api/_druxt/auth/token', { grant_type: 'refresh_token' }, { cookie: cookieHeader(cookies) })
+      expect(next.status).toBe(200)
+      Object.assign(cookies, setCookies(next))
+    } finally {
+      await fetch('/api/_druxt/auth/logout', { method: 'POST', headers: { cookie: cookieHeader(cookies) } })
+    }
   }, 60_000)
 
   it('saves through the proxy for a visitor signed in with a Drupal session, with no CSRF token from the browser', async () => {
