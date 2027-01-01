@@ -157,100 +157,120 @@ describe('Component - DruxtBlockBlockContent', () => {
     expect($fetch).not.toHaveBeenCalled()
   })
 
-  test('keeps the block rendered during a language switch and updates when ready', async () => {
+  // Mounts a block whose $fetch() runs the component's fetch, as Nuxt does, and
+  // whose requests each wait for `answer()`.
+  const mountLive = async (propsData) => {
     const query = new DrupalJsonApiParams().addFilter(
       'settings.provider',
       'block_content',
     )
     const mockBlock = await getMockResource('block--block', query)
-    store.commit('druxt/addResource', { resource: mockBlock, prefix: 'en' })
-
-    const $fetch = jest.fn()
+    const requests = []
+    jest.spyOn(store, 'dispatch').mockImplementation(
+      (action, { id, prefix }) =>
+        new Promise((resolve) => {
+          requests.push({
+            id,
+            prefix,
+            answer: async (resource = mockBlock) => {
+              if (resource.data)
+                store.commit('druxt/addResource', { resource, prefix })
+              resolve(resource)
+              await new Promise((done) => setTimeout(done))
+            },
+          })
+        }),
+    )
     const $fetchState = Vue.observable({ pending: false })
     const wrapper = mountComponent(mockBlock.data, {
       mocks: {
         $fetchState,
-        $fetch,
+        async $fetch() {
+          $fetchState.pending = true
+          this._fetchPromise = this.$options.fetch.call(this)
+          await this._fetchPromise
+          this._fetchPromise = undefined
+          $fetchState.pending = false
+        },
         $store: store,
         $route: { meta: {} },
       },
-      propsData: { block: mockBlock.data, langcode: 'en' },
+      propsData: { block: mockBlock.data, langcode: 'en', ...propsData },
     })
+    wrapper.vm.$fetch()
+    return {
+      entity: () => wrapper.find('druxtentity-stub'),
+      mockBlock,
+      requests,
+      wrapper,
+    }
+  }
 
-    expect(wrapper.vm.propsData.langcode).toBe('en')
-    expect(wrapper.find('druxtentity-stub').exists()).toBe(true)
+  test('keeps the block on the page during a language switch', async () => {
+    const { entity, requests, wrapper } = await mountLive()
+    expect(entity().exists()).toBe(false)
+    await requests[0].answer()
+    expect(entity().attributes('langcode')).toBe('en')
 
-    // A language switch starts a fetch for the new language.
-    $fetchState.pending = true
     await wrapper.setProps({ langcode: 'es' })
-    await wrapper.vm.$nextTick()
+    expect(requests[1].prefix).toBe('es')
+    expect(entity().attributes('langcode')).toBe('en')
 
-    expect($fetch).toHaveBeenCalledTimes(1)
-    expect(wrapper.vm.propsData).not.toBe(false)
-    expect(wrapper.vm.propsData.langcode).toBe('en')
-    expect(wrapper.find('druxtentity-stub').exists()).toBe(true)
-
-    // The block updates in place once the new language is stored.
-    store.commit('druxt/addResource', { resource: mockBlock, prefix: 'es' })
-    await wrapper.vm.$nextTick()
-
-    expect(wrapper.vm.propsData.langcode).toBe('es')
-    expect(wrapper.find('druxtentity-stub').exists()).toBe(true)
+    await requests[1].answer()
+    expect(entity().attributes('langcode')).toBe('es')
   })
 
-  test('does not reuse the previous block content when the block changes', async () => {
-    const query = new DrupalJsonApiParams().addFilter(
-      'settings.provider',
-      'block_content',
-    )
-    const mockBlock = await getMockResource('block--block', query)
-    store.commit('druxt/addResource', { resource: mockBlock, prefix: 'en' })
+  test('leaves the answer for a language already switched away from', async () => {
+    const { entity, requests, wrapper } = await mountLive()
+    await wrapper.setProps({ langcode: 'es' })
+    await requests[0].answer()
+    expect(entity().exists()).toBe(false)
 
-    const $fetchState = Vue.observable({ pending: false })
-    const wrapper = mountComponent(mockBlock.data, {
-      mocks: {
-        $fetchState,
-        $fetch: jest.fn(),
-        $store: store,
-        $route: { meta: {} },
-      },
-      propsData: { block: mockBlock.data, langcode: 'en' },
-    })
-
-    expect(wrapper.vm.propsData.uuid).toBeDefined()
-    expect(wrapper.find('druxtentity-stub').exists()).toBe(true)
-
-    // The parent swaps in another block while a fetch is pending.
-    const otherBlock = { ...mockBlock.data, id: 'other-block' }
-    $fetchState.pending = true
-    await wrapper.setProps({ block: otherBlock })
-    await wrapper.vm.$nextTick()
-
-    expect(wrapper.vm.propsData).toBe(false)
-    expect(wrapper.find('druxtentity-stub').exists()).toBe(false)
+    expect(requests[1].prefix).toBe('es')
+    await requests[1].answer()
+    expect(entity().attributes('langcode')).toBe('es')
   })
 
-  test('renders nothing while the store holds no resource, and again after a flush', async () => {
-    const query = new DrupalJsonApiParams().addFilter(
-      'settings.provider',
-      'block_content',
-    )
-    const mockBlock = await getMockResource('block--block', query)
+  test('takes the old block off the page and loads the new one', async () => {
+    const { entity, mockBlock, requests, wrapper } = await mountLive()
+    await requests[0].answer()
+    expect(entity().exists()).toBe(true)
 
-    // Mounted before anything is stored.
-    const wrapper = mountComponent(mockBlock.data)
-    expect(wrapper.vm.propsData).toBe(false)
+    await wrapper.setProps({ block: { ...mockBlock.data, id: 'other-block' } })
+    expect(entity().exists()).toBe(false)
+    expect(requests[1].id).toBe('other-block')
 
-    store.commit('druxt/addResource', { resource: mockBlock })
-    expect(wrapper.vm.propsData.uuid).toBeDefined()
+    await requests[1].answer()
+    expect(entity().exists()).toBe(true)
+  })
 
-    // The block is stored under another language only.
+  test('renders nothing for a block Drupal does not return', async () => {
+    const { entity, requests, wrapper } = await mountLive()
+    await requests[0].answer()
+
+    await wrapper.setProps({ langcode: 'es' })
+    await requests[1].answer({})
+    expect(entity().exists()).toBe(false)
+  })
+
+  test('stays on the page when the store is cleared', async () => {
+    const { entity, requests, wrapper } = await mountLive()
+    await requests[0].answer()
+
     store.commit('druxt/flushResource', {})
-    store.commit('druxt/addResource', { resource: mockBlock, prefix: 'es' })
-    expect(wrapper.vm.propsData).toBe(false)
+    await wrapper.vm.$nextTick()
+    expect(entity().exists()).toBe(true)
+  })
 
-    // A clear empties the store while the block is on the page.
-    store.commit('druxt/flushResource', {})
-    expect(wrapper.vm.propsData).toBe(false)
+  test('each block has a fetch key of its own', () => {
+    const { fetchKey } = DruxtBlockBlockContent
+    const counts = {}
+    const getCounter = (id) => (counts[id] = (counts[id] || 0) + 1) - 1
+    const key = (id) => fetchKey.call({ block: { id } }, getCounter)
+    expect([key('a'), key('b'), key('a')]).toStrictEqual([
+      'DruxtBlockBlockContent:a:0',
+      'DruxtBlockBlockContent:b:0',
+      'DruxtBlockBlockContent:a:1',
+    ])
   })
 })
