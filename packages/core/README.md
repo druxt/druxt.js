@@ -876,6 +876,17 @@ When the visitor is signed in, it shows who is signed in and a **Sign out** butt
 - The server render reads the session's cookies, so a signed-in visitor never sees the form, not even before the page hydrates.
 - Signing out reloads the page the visitor is on, which then shows the form.
 
+A sign-in that fails shows a message, and emits it with `error`. It never repeats Drupal's own text:
+
+| The failure                                                               | The message                                                                                 |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| A wrong username or password, or an account or address that Drupal blocks | Check the username and password, then try again. Repeated attempts are blocked for a while. |
+| A 5xx answer, or none, as when Drupal cannot be reached                   | Sign-in is unavailable right now. Try again later.                                          |
+| An account that Drupal does not let sign in here                          | This account is not permitted to sign in here.                                              |
+| A Consumer without the password grant                                     | Drupal does not take this sign-in from this site, so no password can work here.             |
+| A Drupal session the site did not open                                    | A Drupal session is already open in this browser. Sign out of it first.                     |
+| Any other failure                                                         | Sign in failed. Try again.                                                                  |
+
 ```html
 <div class="druxt-auth-login druxt-auth-login--signed-in">
   <p class="druxt-auth-login__user">Signed in as Editor.</p>
