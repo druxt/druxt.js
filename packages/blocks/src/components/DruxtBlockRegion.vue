@@ -149,7 +149,8 @@ export default {
      * Drupal's Pages setting matches paths regardless of case. `*` matches any
      * text and `<front>` matches the home page. A block set to hide on the
      * listed pages appears only when none of them match.
-     * On an aliased page, this checks only the alias, not the system path.
+     * On an aliased page, a page matches the alias or the entity's system path,
+     * such as `/node/1`, as Drupal's request path condition does.
      *
      * @param {object} block - The Block entity object.
      *
@@ -175,6 +176,13 @@ export default {
             : path,
         ).toLowerCase()
 
+        // The system path of the page's entity, when it differs from the alias.
+        const { type, id } = this.route.entity || {}
+        const systemPath =
+          type && id
+            ? `/${type === 'taxonomy_term' ? 'taxonomy/term' : type}/${id}`.toLowerCase()
+            : null
+
         const matches = pages
           .toLowerCase()
           .split(/[\r\n]+/)
@@ -182,7 +190,8 @@ export default {
           .some((page) =>
             page === '<front>'
               ? this.route.isHomePath
-              : matchesPath(resolvedPath, page),
+              : matchesPath(resolvedPath, page) ||
+                (systemPath !== null && matchesPath(systemPath, page)),
           )
         return negate ? !matches : matches
       }
