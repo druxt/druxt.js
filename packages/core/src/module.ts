@@ -846,6 +846,11 @@ export default defineNuxtModule<DruxtOptions>({
       throw new Error('[druxt] The `druxt.baseUrl` option is required.')
     }
     options.baseUrl = options.baseUrl.replace(/\/$/, '')
+    // The public config holds the base URL, and every page contains that config. Node and browsers refuse to request
+    // such a URL, so no site works with one.
+    if (shownMessage(options.baseUrl, options.baseUrl) !== options.baseUrl) {
+      throw new Error('[druxt] DRUXT_E01012: druxt.baseUrl has a user name and password in it, which every page would contain. No request to Drupal works with such a URL either, as Node and browsers refuse it. Take them out of the URL. For a Drupal behind HTTP authentication, such as a staging site, set an Authorization header in druxt.headers, which every page contains too.')
+    }
     if (options.siteUrl) options.siteUrl = trimEndSlashes(options.siteUrl)
 
     // One spelling of the endpoint, for the proxy's paths, the language read and the app's runtime config.

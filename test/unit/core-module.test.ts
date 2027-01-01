@@ -396,6 +396,30 @@ describe('the core module\'s client headers', () => {
   }, 120_000)
 })
 
+// Node and browsers refuse to request such a URL, and the public config, which every page contains, holds the base URL.
+describe('the core module, with a user name and password in druxt.baseUrl', () => {
+  const build = async (baseUrl: string, dev = false) => {
+    const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), dev, ready: true, overrides: { _prepare: true, druxt: { baseUrl } } as Record<string, unknown> })
+    loaded.push(nuxt)
+    return (nuxt.options.runtimeConfig.public.druxt as { baseUrl: string }).baseUrl
+  }
+
+  it.each([
+    ['https://name:secret@drupal.test', false],
+    ['https://name:secret@drupal.test/', true],
+    // The slash ends the host, so this is no URL.
+    ['https://name:sec/ret@drupal.test', false],
+  ])('stops the build for %s, in development too, with a message that names neither', async (baseUrl, dev) => {
+    const error = await build(baseUrl, dev).then(() => undefined, (error: Error) => error)
+    expect(error?.message).toMatch(/DRUXT_E01012: druxt\.baseUrl /)
+    for (const part of ['name:', 'secret', 'sec/ret']) expect(error?.message).not.toContain(part)
+  }, 120_000)
+
+  it('builds for a base URL with an @ in its path', async () => {
+    expect(await build('https://drupal.test/@cms')).toBe('https://drupal.test/@cms')
+  }, 120_000)
+})
+
 describe('the core module\'s forwarded headers', () => {
   const forwarded = async (forwardHeaders?: unknown, more: Record<string, unknown> = {}) => {
     const nuxt = await loadNuxt({
