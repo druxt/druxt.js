@@ -3,7 +3,8 @@ import { createApp, createRouter, defineEventHandler, deleteCookie, getRequestHe
 import type { EventHandler, H3Event } from 'h3'
 import { build } from 'vite'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BASE_URL, json, userSessions } from './fake-drupal'
+import { BASE_URL, SESSION_COOKIE, drupal as fakeDrupal, json, requested, userSessions } from './fake-drupal'
+import type { Call } from './fake-drupal'
 
 const config = {
   app: { baseURL: '/' },
@@ -11,6 +12,7 @@ const config = {
   public: { druxt: { baseUrl: BASE_URL, endpoint: '/jsonapi', proxy: { api: true }, auth: { clientId: 'site', session: true } as Record<string, unknown> } },
 }
 vi.mock('#imports', () => ({ useRuntimeConfig: () => config }))
+vi.mock('nitropack/runtime', () => ({ defineNitroPlugin: (plugin: unknown) => plugin }))
 
 type Plugin = { setup: (nuxtApp: unknown) => Promise<unknown> }
 interface CookieOptions { decode: (value: string) => unknown, path: string, httpOnly: boolean }
@@ -47,8 +49,8 @@ beforeAll(async () => {
 /** A server render, as Nuxt makes one: the plugin runs, then the page renders, and the cookies that changed are written. */
 const render = (ends: 'app:rendered' | 'app:error') => defineEventHandler(async (event: H3Event) => {
   // Nuxt calls a hook's functions in the order they were added.
-  const hooks: Record<string, Array<() => void>> = {}
-  const hook = (name: string, run: () => void) => { (hooks[name] ||= []).push(run) }
+  const hooks: Record<string, Array<() => void | Promise<void>>> = {}
+  const hook = (name: string, run: () => void | Promise<void>) => { (hooks[name] ||= []).push(run) }
   // The browser's cookies as they were sent, which each cookie's own options decode.
   const sent = Object.fromEntries((getRequestHeader(event, 'cookie') || '').split('; ').map((cookie) => cookie.split('='))) as Record<string, string | undefined>
   app.renderRefreshApp = {
@@ -70,14 +72,24 @@ const render = (ends: 'app:rendered' | 'app:error') => defineEventHandler(async 
     useState: () => ({ value: null }),
   }
   await plugin.setup({ hook })
-  for (const run of hooks[ends] || []) run()
+  for (const run of hooks[ends] || []) await run()
   return 'page'
 })
 
-/** The site, with its page and its session routes. */
-const site = async () => {
+/**
+ * The site, with its page and its session routes.
+ *
+ * @param joined - Whether the server's own plugin runs for each request, as it does on a site. Without it, the page and
+ *   the routes refresh apart, as they do in two server processes.
+ */
+const site = async (joined = true) => {
+  const requests: Array<(event: H3Event) => void> = []
+  if (joined) {
+    const { default: server } = await import('../../packages/core/src/runtime/server/plugins/session')
+    server({ hooks: { hook: (_name: string, run: (event: H3Event) => void) => { requests.push(run) } } } as never)
+  }
   const route = async (file: 'token' | 'logout' | 'session') => (await import(`../../packages/core/src/runtime/server/routes/${file}.ts`)).default as EventHandler
-  return toWebHandler(createApp({ onError: () => {} }).use(createRouter()
+  return toWebHandler(createApp({ onError: () => {}, onRequest: (event) => { for (const run of requests) run(event) } }).use(createRouter()
     .get('/', render('app:rendered'))
     .get('/broken', render('app:error'))
     .post('/api/_druxt/auth/token', await route('token'))
@@ -207,8 +219,10 @@ describe('a server render that refreshes the session', () => {
     expect(Object.fromEntries(jar)).toEqual(newer)
   })
 
-  // Drupal takes a refresh token once. The browser's own refresh is then refused, and the page brings the session back.
+  // Drupal takes a refresh token once. In two server processes the browser's own refresh is then refused, and the page
+  // brings the session back.
   it('sets the new session\'s cookies when Drupal refuses the browser\'s own refresh of the same session meanwhile', async () => {
+    handle = await site(false)
     const drupal = backend()
     const { user, jar, render, refresh } = browser(handle)
     const page = render()
@@ -322,5 +336,226 @@ describe('a server render that refreshes the session while a sign-in waits on Dr
       expect((await late).status).toBe(503)
       expect([...visitor.jar.keys()]).toEqual([])
     })
+  })
+})
+
+/**
+ * A Drupal that takes each refresh token once, as Simple OAuth does, with its JSON login and logout.
+ *
+ * It signs `editor` in, and answers each refresh after a moment. A refresh token in `revoked` is refused.
+ */
+const spending = () => {
+  // Each test has tokens of its own, as a refresh is shared for a while after it ends.
+  const user = `user${browsers += 1}`
+  const sessions = userSessions({ editor: { pass: 'sesame' } })
+  const valid = new Map<string, string>()
+  const revoked = new Set<string>()
+  const live = new Set<string>()
+  const gate: { held?: Promise<void> } = {}
+  let issued = 0
+  const issue = () => {
+    const [access, refresh] = [`${user}-access-${++issued}`, `${user}-refresh-${issued}`]
+    live.add(access)
+    valid.set(refresh, access)
+    return json({ token_type: 'Bearer', access_token: access, refresh_token: refresh, expires_in: 300 })
+  }
+  const fake = fakeDrupal({
+    ...sessions.routes,
+    'GET /oauth/userinfo': ({ headers }: Call) => (live.has(String(headers.Authorization).slice(7)) ? json({ sub: '1' }) : json({}, 401)),
+    'POST /oauth/token': async ({ body }: Call) => {
+      const form = new URLSearchParams(String(body))
+      if (form.get('grant_type') === 'password') return issue()
+      const token = String(form.get('refresh_token'))
+      const taken = valid.delete(token) && !revoked.has(token)
+      await (gate.held || new Promise((resolve) => setTimeout(resolve, 5)))
+      return taken ? issue() : json({ error: 'invalid_grant', error_description: 'The refresh token is invalid.' }, 400)
+    },
+  }, { follows: true })
+  vi.stubGlobal('fetch', fake.fetch)
+  const count = (path: string) => requested(fake.calls).filter((call) => call.startsWith(`POST ${path}`)).length
+  return { ...sessions, user, revoked, live, gate, refreshes: () => count('/oauth/token') - 1, logouts: () => count('/user/logout') }
+}
+
+const LOGOUT_TOKEN = 'druxt.auth.logout_token'
+
+// Tabs of one browser can refresh its session in two ways at once: a page load does in its server render, and a save
+// does through the token route. Drupal takes the refresh token once, whichever asks first.
+describe.each<[string, Record<string, unknown>]>([
+  ['the server', { session: true }],
+  ['the browser', { session: false, password: true }],
+])('a server render and the token route that refresh one session, with the tokens held by %s', (_holder, options) => {
+  const { auth } = config.public.druxt
+  let handle: Awaited<ReturnType<typeof site>>
+  beforeEach(async () => {
+    vi.resetModules()
+    config.public.druxt.auth = { ...auth, ...options, passwordSession: true }
+    handle = await site()
+  })
+  afterEach(() => {
+    config.public.druxt.auth = auth
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    delete app.renderRefreshApp
+  })
+
+  /** A browser signed in beside a Drupal session, whose access token has expired. `tab` sends with the cookies of now. */
+  const signedIn = async () => {
+    const jar = new Map<string, string>()
+    const send = async (path: string, body?: Record<string, string>, cookies = new Map(jar)) => {
+      const response = await handle(new Request(`http://site.test${path}`, {
+        ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+        headers: { 'content-type': 'application/json', 'host': 'site.test', 'cookie': [...cookies].map(([name, value]) => `${name}=${value}`).join('; ') },
+      }))
+      const answer = response.headers.get('content-type')?.includes('json') ? await response.json() as Record<string, string> : {}
+      const set = response.headers.getSetCookie()
+      for (const cookie of set) {
+        const [pair = '', ...attributes] = cookie.split(';')
+        const [name, value] = [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]
+        if (value && !attributes.some((attribute) => /max-age=0/i.test(attribute))) jar.set(name, value)
+        else jar.delete(name)
+      }
+      return { status: response.status, answer, set }
+    }
+    /** Keeps the tokens the browser was answered, as the client does when it has them. */
+    const store = ({ access_token: access, refresh_token: refresh }: Record<string, string>) => {
+      if (access) jar.set('druxt.auth.access_token', access)
+      if (refresh) jar.set('druxt.auth.refresh_token', refresh)
+    }
+    const signIn = async () => {
+      const { status, answer } = await send('/api/_druxt/auth/token', { grant_type: 'password', username: 'editor', password: 'sesame' })
+      expect(status).toBe(200)
+      store(answer)
+      jar.set('druxt.auth.expires_at', '1000')
+    }
+    await signIn()
+    // One browser's tabs send the cookies it has as each request starts, so a tab can hold on to older ones.
+    const tab = (cookies = new Map(jar)) => ({
+      reload: (path = '/') => send(path, undefined, cookies),
+      refresh: async () => {
+        const result = await send('/api/_druxt/auth/token', { grant_type: 'refresh_token', refresh_token: cookies.get('druxt.auth.refresh_token')! }, cookies)
+        store(result.answer)
+        return result
+      },
+    })
+    return { jar, tab, signIn, signOut: () => send('/api/_druxt/auth/logout', {}) }
+  }
+
+  /** Asserts that the browser has the tokens Drupal issued last, and its Drupal session. */
+  const expectSignedIn = (jar: Map<string, string>, number: number, { open, user }: ReturnType<typeof spending>) => {
+    expect(Object.fromEntries(jar)).toMatchObject({ 'druxt.auth.access_token': `${user}-access-${number}`, 'druxt.auth.refresh_token': `${user}-refresh-${number}` })
+    expect([...open.keys()]).toEqual([jar.get(SESSION_COOKIE)])
+    expect(jar.has(LOGOUT_TOKEN)).toBe(true)
+  }
+
+  it.each<[string, Array<'reload' | 'refresh'>]>([
+    ['a reload, then a save', ['reload', 'refresh']],
+    ['a save, then a reload', ['refresh', 'reload']],
+    ['a reload, a save and a reload', ['reload', 'refresh', 'reload']],
+  ])('ask Drupal once for %s, and both stay signed in', async (_name, kinds) => {
+    const drupal = spending()
+    const { refreshes, logouts } = drupal
+    const { jar, tab } = await signedIn()
+    const tabs = kinds.map((kind) => ({ kind, ...tab() }))
+    const results = await Promise.all(tabs.map(async ({ kind, ...sent }, index) => {
+      // The requests overlap, and start in this order.
+      await new Promise((resolve) => setTimeout(resolve, index))
+      return sent[kind]()
+    }))
+    expect(results.map(({ status }) => status)).toEqual(kinds.map(() => 200))
+    expect([refreshes(), logouts()]).toEqual([1, 0])
+    expectSignedIn(jar, 2, drupal)
+  })
+
+  // A browser loads one address in several tabs one after another. Each load has the cookies from when it was asked for.
+  it('give the new session to page loads of one address that reach the site one after another', async () => {
+    const drupal = spending()
+    const { refreshes } = drupal
+    const { jar, tab } = await signedIn()
+    const tabs = Array.from({ length: 5 }, () => tab())
+    const clock = vi.spyOn(Date, 'now')
+    const now = 1_000_000_000_000
+    for (const [index, { reload }] of tabs.entries()) {
+      clock.mockReturnValue(now + index * 7_000)
+      const { set } = await reload()
+      expect(set.some((cookie) => cookie.startsWith(`druxt.auth.access_token=${drupal.user}-access-2`))).toBe(true)
+    }
+    expect(refreshes()).toBe(1)
+    expectSignedIn(jar, 2, drupal)
+  })
+
+  it('give a late page load the newest session, when it was refreshed twice since', async () => {
+    const drupal = spending()
+    const { refreshes } = drupal
+    const { jar, tab } = await signedIn()
+    const late = tab()
+    await tab().refresh()
+    jar.set('druxt.auth.expires_at', '1000')
+    await tab().reload()
+    await late.reload()
+    expect(refreshes()).toBe(2)
+    expectSignedIn(jar, 3, drupal)
+  })
+
+  it.each([['a page load', 'reload'], ['a save', 'refresh']] as const)('leave the newer session in the browser when Drupal refuses %s that comes too late for the kept answer', async (_name, kind) => {
+    const drupal = spending()
+    const { logouts } = drupal
+    const { jar, tab } = await signedIn()
+    const late = tab()
+    await tab().reload()
+    const kept = [...jar]
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now + 45_000)
+    const { status, set } = await late[kind]()
+    if (kind === 'refresh') expect(status).toBe(options.session ? 409 : 400)
+    expect(set).toEqual([])
+    expect([...jar]).toEqual(kept)
+    expect(logouts()).toBe(0)
+    expectSignedIn(jar, 2, drupal)
+  })
+
+  it('give a page load none of the new tokens once the visitor has signed out', async () => {
+    const { open } = spending()
+    const { jar, tab, signOut } = await signedIn()
+    const late = tab()
+    await tab().reload()
+    expect((await signOut()).status).toBe(204)
+    for (const name of [...jar.keys()]) jar.delete(name)
+    expect((await late.reload()).set).toEqual([])
+    expect([[...jar.keys()], open.size]).toEqual([[], 0])
+  })
+})
+
+// Nothing but its tokens tells this browser from another, so a page load must have both to be given the new ones.
+describe('a server render that refreshes tokens the browser holds, with no Drupal session beside them', () => {
+  const { auth } = config.public.druxt
+  let handle: Awaited<ReturnType<typeof site>>
+  beforeEach(async () => {
+    vi.resetModules()
+    config.public.druxt.auth = { ...auth, session: false }
+    handle = await site()
+  })
+  afterEach(() => {
+    config.public.druxt.auth = auth
+    vi.unstubAllGlobals()
+    delete app.renderRefreshApp
+  })
+
+  it.each([
+    ['gives a later page load with both tokens the new ones', undefined, 1],
+    ['asks Drupal for a page load with another access token', 'another', 2],
+  ])('%s', async (_name, access, asked) => {
+    const fetched: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetched.push(new URL(url).pathname)
+      return url.endsWith('/oauth/token') ? json({ token_type: 'Bearer', access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 300 }) : json({ sub: '1' })
+    })
+    const visitor = browser(handle)
+    const sent = new Map(visitor.jar)
+    await visitor.render()
+    for (const [name, value] of sent) visitor.jar.set(name, value)
+    if (access) visitor.jar.set('druxt.auth.access_token', access)
+    await visitor.render()
+    expect(fetched.filter((path) => path === '/oauth/token')).toHaveLength(asked)
+    expect(visitor.jar.get('druxt.auth.refresh_token')).toBe('new-refresh')
   })
 })

@@ -1,7 +1,6 @@
 import { createError, defineEventHandler, readBody, setResponseStatus } from 'h3'
 import type { H3Event } from 'h3'
 import { consola } from 'consola'
-import { digest } from 'ohash'
 import { AUTH_STORAGE_KEYS } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
 import { useRuntimeConfig } from '#imports'
@@ -9,7 +8,7 @@ import { watchRefresh } from '../../utils/refresh'
 import { opensDrupalSession } from '../../utils/session'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
 import { DRUPAL_LOGOUT_COOKIE, besideRefreshes, closeDrupalSession, endDrupalSession, endLastDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
-import { endsSessions, forgetRedeemed, redeemOnce, sessionOver } from '../utils/redeem'
+import { endsSessions, forgetRedeemed, redeemOnce, replaced, secondsLeft, sessionOver } from '../utils/redeem'
 import type { Redeemed } from '../utils/redeem'
 import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, clearSessionCookies, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
@@ -84,6 +83,8 @@ const endSession = async (event: H3Event): Promise<void> => {
  *   session.
  * - A refresh that Drupal answers after a sign-in or a sign-out has ended its session answers 409 with the error
  *   `session_ended`. It sets and clears no cookie, so a newer session is kept.
+ * - A refresh that Drupal refuses because an earlier request spent its token answers 409 with the error
+ *   `session_refreshed`. The browser has the newer tokens, so no cookie changes.
  * - A refresh that reaches the site after its session ended changes no cookie either. When Drupal refuses it, it
  *   answers with that refusal. When Drupal accepts it, it answers the same 409.
  * - A sign-in, by password or by code, ends the session the browser had as it asks Drupal. So a sign-in that fails
@@ -243,8 +244,9 @@ export default defineEventHandler(endsSessions(async (event) => {
     if (besideDrupal && answer.ok && typeof answer.data.access_token === 'string') passDrupalSession(event)
     return answer
   }
+  const redemption = { baseUrl, clientId, refreshToken: given.refresh_token, logoutToken }
   const asked = refreshed || logoutToken
-    ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token, logoutToken])), redeemAndPass, [given.refresh_token, logoutToken])
+    ? redeemOnce(redemption, redeemAndPass)
     : redeemAndPass()
   const others = besideDrupal ? besideRefreshes(event, asked) : undefined
   const response = await asked.then(async (answer) => {
@@ -252,7 +254,7 @@ export default defineEventHandler(endsSessions(async (event) => {
     // ends the Drupal session.
     if (others && (answer.status === 400 || answer.status === 401)) {
       await others()
-      closes = watched?.()
+      closes = watched?.() && !replaced(redemption)
       if (closes) passDrupalSession(event)
     }
     return answer
@@ -271,10 +273,15 @@ export default defineEventHandler(endsSessions(async (event) => {
     setResponseStatus(event, 409)
     return { error: 'session_ended', message: 'The session ended while it was refreshed.' }
   }
+  // The token was spent on a newer session, and came too late for its answer. The browser has that session's cookies.
+  if (refreshed && (response.status === 400 || response.status === 401) && replaced(redemption)) {
+    setResponseStatus(event, 409)
+    return { error: 'session_refreshed', message: 'The session was refreshed by an earlier request.' }
+  }
   setResponseStatus(event, response.status)
   const { data } = response
   // A kept answer has the seconds that are left.
-  const left = data.expires_in == null ? undefined : Math.max(0, Number(data.expires_in) - Math.floor((Date.now() - response.at) / 1000))
+  const left = secondsLeft(response)
   if (!response.ok || typeof data.access_token !== 'string') await abandon()
   if (response.ok && session && typeof data.access_token === 'string') {
     // The expiry counts from Drupal's answer. A kept answer, given again, is that much nearer its expiry.

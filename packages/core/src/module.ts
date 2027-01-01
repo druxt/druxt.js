@@ -1257,6 +1257,8 @@ export default defineNuxtModule<DruxtOptions>({
 
     const auth = options.auth
     if (auth) {
+      // A server render refreshes the browser's session together with the token route.
+      addServerPlugin(await resolvePath(resolve('./runtime/server/plugins/session')))
       // The browser's token and userinfo requests, proxied on this origin.
       if (options.proxy?.api) {
         for (const [path, method] of authProxyPaths(auth)) addDruxtProxy(nuxt, path, method)

@@ -138,18 +138,26 @@ export default defineNuxtPlugin({
       // another tab can finish first. The browser's cookies are then not this session's, so the page changes none.
       // Otherwise a sign-in that waits on Drupal follows the session to its new tokens, or is told that it ended here.
       const key = () => String(storage.get(AUTH_STORAGE_KEYS.refreshToken) || storage.get(AUTH_STORAGE_KEYS.accessToken) || '')
+      const shared = event?.context.druxtRenderSession?.()
       const held = event && key()
       if (held) {
         const ended = watchRefresh(held)
         finish = () => {
           const now = key()
-          if (ended()) storage.restore?.()
+          if (ended() || shared?.passed()) storage.restore?.()
           else if (!now) passSession(held)
           else if (now !== held) renewSession(held, now)
         }
       }
-      // Each server render has a client of its own. Renders for one browser share one refresh of its session.
-      if (import.meta.server) options.auth.refresh = { ...options.auth.refresh, share: shareRefresh }
+      // Each server render has a client of its own. Renders for one browser share one refresh of its session, and the
+      // token route shares it with them. Without the server's plugin, the renders share among themselves.
+      if (import.meta.server) {
+        const { clientId } = options.auth
+        const share: typeof shareRefresh = shared
+          ? (_session, start) => shared.refresh(String(storage.get(AUTH_STORAGE_KEYS.clientId) || clientId), String(storage.get(AUTH_STORAGE_KEYS.refreshToken)), start)
+          : shareRefresh
+        options.auth.refresh = { ...options.auth.refresh, share }
+      }
     }
 
     // The client logs through Nuxt's own logger, so its messages read like the rest of the app's.
