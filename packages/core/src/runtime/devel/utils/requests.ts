@@ -82,16 +82,18 @@ export const requestKind = (url: string, endpoint = '/jsonapi'): DruxtDevtoolsRe
 /**
  * A URL's path and query, without the origin, decoded for reading.
  *
- * A URL that does not parse is returned as it is.
+ * One that does not decode is given as the URL writes it. A URL that does not parse is returned as it is.
  *
  * @param url - The URL.
  */
 export const requestPath = (url: string): string => {
+  let path = url
   try {
     const parsed = new URL(url, 'http://druxt.invalid')
-    return decodeURIComponent(parsed.pathname + parsed.search)
+    path = parsed.pathname + parsed.search
+    return decodeURIComponent(path)
   } catch {
-    return url
+    return path
   }
 }
 

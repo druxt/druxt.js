@@ -10,6 +10,7 @@ import { indexPath, resourceTypeOf, setHeader } from './utils/href'
 import { ownValue } from './keys'
 import { prefixOf, prefixPath } from './languages'
 import { normalEndpoint, trimEndSlashes, trimStartSlashes } from './paths'
+import { shownError, shownMessage } from './shownUrl'
 import { listenerUrl, prefixed } from './utils/listener'
 import { omittedResources, warnedOmitted } from './omitted'
 import type { DruxtOmitted } from './omitted'
@@ -443,8 +444,12 @@ export class DruxtClient {
     const anonymous = (given: DruxtRequestOptions): DruxtRequestOptions => (
       tells ? { ...given, headers: { ...given.headers, 'X-Druxt-Auth': 'none' } } : given
     )
-    const signedOut = !!this.auth && !this.auth.loggedIn && (this.auth.session || !!this.auth.options.logoutUrl)
-    if (options.auth === false || signedOut) options = anonymous(options)
+    // The options as the request is sent. A sign-out can overtake a request that waits on a refresh, and another client on
+    // the same storage can sign in before a read is sent again, so this is asked for each send.
+    const current = (): DruxtRequestOptions => {
+      const signedOut = !!this.auth && !this.auth.loggedIn && (this.auth.session || !!this.auth.options.logoutUrl)
+      return options.auth === false || signedOut ? anonymous(options) : options
+    }
 
     // A read repeated as the anonymous visitor has no `Authorization` header at all, whatever set one: the client's
     // own headers, or this request's. A header a site set can sign a request in by itself, as Drupal's basic_auth
@@ -501,7 +506,7 @@ export class DruxtClient {
     const sent = auth?.held()
     const carried = own && !!auth && (auth.session ? auth.loggedIn : !!auth.accessToken)
 
-    let response = await this.send<T>(url, options, token())
+    let response = await this.send<T>(url, current(), token())
 
     // A redirect may have led to another host, whose 401 says nothing about Drupal's session either.
     const end = redirectedTo.get(response)
@@ -515,7 +520,7 @@ export class DruxtClient {
       // Another client wrote the storage after the request was sent, by a sign-in, a sign-out or a refresh of its
       // own. Nothing is refreshed, as the refresh token may be another account's. A read is sent again once, with
       // what the storage holds. A write keeps its 401.
-      if (read && !once) response = auth.loggedIn ? await this.send<T>(url, options, token()) : await repeatAfter(response)
+      if (read && !once) response = auth.loggedIn ? await this.send<T>(url, current(), token()) : await repeatAfter(response)
     } else if (unauthorized && auth?.canRefresh) {
       // When another session signed in after the request was sent, the 401 is returned with no refresh or retry.
       if (auth.epoch === epoch) {
@@ -527,7 +532,7 @@ export class DruxtClient {
           // is sent again only as the session it was made for, and otherwise keeps its 401. A read is also sent with
           // what another client on the same storage stored, as above.
           const same = auth.epoch === epoch && (read || sent === undefined || auth.heldSince(sent))
-          if (same && !once) response = await this.send<T>(url, options, token())
+          if (same && !once) response = await this.send<T>(url, current(), token())
         } catch (error) {
           // The repeat carries no session, so it is made whichever session is held by now.
           if (refreshRefused(error) && read && !once) response = await repeatAfter(response)
@@ -654,7 +659,7 @@ export class DruxtClient {
       const written = current.method || 'GET'
       const method = /^(?:delete|get|head|options|post|put)$/i.test(written) ? written.toUpperCase() : written
       if (res.type === 'opaqueredirect') {
-        if (!READS.has(method)) throw new TypeError(`The ${method} to ${url} was answered with a redirect that fetch does not show, so it was not sent again. The write may have been made. Send it to the URL it redirects to, or with the \`redirect: 'manual'\` option.`)
+        if (!READS.has(method)) throw new TypeError(`The ${method} to ${shownMessage(url, url)} was answered with a redirect that fetch does not show, so it was not sent again. The write may have been made. Send it to the URL it redirects to, or with the \`redirect: 'manual'\` option.`)
         return this.fetch(url, { ...current, headers: kept(current.headers as Record<string, string>), redirect: 'follow' })
       }
       const location = res.headers.get('location')
@@ -725,7 +730,7 @@ export class DruxtClient {
     // Sends the request to Drupal. It sets `sent`, and resolves to the response as the server cache reads it.
     let sent: DruxtResponse<T> | undefined
     const dispatch = async (): Promise<HttpCacheResponse> => {
-      if (this.options.debug) this.log.info(href)
+      if (this.options.debug) this.log.info(shownMessage(href, href))
 
       const event = { id: ++this.requestCount, method, url: listenerUrl(href) }
       const now = () => globalThis.performance?.now() ?? Date.now()
@@ -743,7 +748,7 @@ export class DruxtClient {
         res = forwarding ? await this.followRedirects(href, init) : await this.fetch(href, init)
       } catch (error) {
         if (this.requestListeners.size) this.notify({ type: 'end', ...event, duration: now() - started, failed: true })
-        throw error
+        throw shownError(error, href)
       }
 
       const duration = now() - started
@@ -927,8 +932,8 @@ export class DruxtClient {
   /**
    * Throws a formatted error for a failed request.
    *
-   * The message holds the status and its text, the URL, and the detail of Drupal's first JSON:API error when there
-   * is one. The error carries the response as `response` and the context as `druxt`.
+   * The message holds the status and its text, the URL without a user name or password, and the detail of Drupal's
+   * first JSON:API error when there is one. The error carries the response as `response` and the context as `druxt`.
    *
    * Without a URL in the context, the URL is the response's own, or the one an Axios error keeps in
    * `response.config.url`, as 1.x read it.
@@ -976,7 +981,8 @@ export class DruxtClient {
       message.push(detail)
     }
 
-    const error = new Error(message.join('\n\n')) as DruxtError
+    const text = message.join('\n\n')
+    const error = new Error(meta.url ? shownMessage(text, meta.url) : text) as DruxtError
     error.response = err.response
     error.druxt = context
     throw error

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { addComponent, addDevServerHandler, addImports, addPlugin, addRouteMiddleware, addServerHandler, addServerImports, addServerPlugin, addTemplate, addTypeTemplate, createResolver, defineNuxtModule, hasNuxtModule, installModule, resolvePath, runWithNuxtContext, tryUseNuxt, useLogger } from '@nuxt/kit'
 import { defineEventHandler, setResponseHeader } from 'h3'
 import type { NuxtPage } from '@nuxt/schema'
-import { clientOptions, encodePrefix } from '@druxt/client'
+import { clientOptions, encodePrefix, shownMessage } from '@druxt/client'
 import type { DruxtClient, DruxtConfig, DruxtConnectionConfig } from '@druxt/client'
 import { defu } from 'defu'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
@@ -15,6 +15,7 @@ import { serverAuthOptions, signedInClient } from './runtime/server/signIn'
 import { DRUXT_API_BASE, normalEndpoint, trimEndSlashes } from './routes'
 import { authOptionShapes, authProxyPaths, drupalLogoutError, hasPage, legacyAuthOptions, legacyGuardWarning } from './utils/auth'
 import { druxtApiConflict, proxyMounts } from './utils/routes'
+import { haveSettingsTimedOut, recordSettingsTimeouts, settingsTimedOut } from './utils/settings-timeouts'
 import { templateRoute } from './utils/template-route'
 import { DRUXT_PRERENDER_MANIFEST, copyFiles, fileCollector, prerenderCollector, prerenderPaths, readPrerenderPages, resolveStatic } from './utils/static'
 import type { DruxtStaticFile, DruxtStaticState } from './utils/static'
@@ -150,9 +151,18 @@ export interface DruxtOptions {
   /** The base URL of the Drupal JSON:API backend. Required. */
   baseUrl: string
   /**
-   * The site's own origin, for links a page emits about itself, such as the canonical.
+   * The site's own public origin.
    *
-   * Unset, the request's origin is used. An empty string counts as unset.
+   * It is used for:
+   *
+   * - The links a page emits about itself, such as the canonical.
+   * - Links in content: an absolute URL on its host is a page of the site.
+   * - The `Secure` flag of the sign-in's cookies.
+   * - The check that a sign-in request came from the site's own pages.
+   * - The address Drupal writes a password reset link for.
+   *
+   * Unset, the request's origin is used, and a password reset link has Drupal's own address. An empty string counts as
+   * unset.
    *
    * Set it in production, in nuxt.config or as NUXT_PUBLIC_DRUXT_SITE_URL. The request's origin, with forwarded
    * headers, is the fallback for development and for a proxy the site trusts.
@@ -301,14 +311,19 @@ const processSettingsReads = new Map<string, Promise<DecoupledSettingsRead>>()
 /**
  * Reads Drupal's decoupled settings for the build, once.
  *
- * The build's checks and its static copy share the answer, so a build asks Drupal one time. The read is the build
- * client's, signed in when the build has credentials.
+ * The build's checks and its static copy share the answer, so a build asks Drupal one time. The read goes through the
+ * language read's client, signed in when the build has credentials. Each of that client's requests is aborted after
+ * `buildRead.timeout`, so a request the build gave up on doesn't keep the process open.
  *
- * It never throws. A build that cannot sign in or reach Drupal is `unreachable`. That answer is forgotten, so the next
- * call asks again.
+ * It never throws. A build that cannot sign in or reach Drupal is `unreachable`, and so is one that has waited for
+ * `buildRead.timeout`. The limit covers the sign-in too, when the read makes the client. An `unreachable` answer is
+ * forgotten, so the next call asks again, with a limit of its own.
+ *
+ * While the build's modules are set up, one wait is enough. After a read of the settings has timed out, core's own read
+ * for the languages included, each later call is `unreachable` at once. From `modules:done` a call asks Drupal again.
  *
  * @param options - The module's options.
- * @param client - The build's client. One is made when none is given.
+ * @param client - A client to read through, in place of the language read's. Its requests have no limit of their own.
  * @returns The document, or why there is none: `missing`, `refused` or `unreachable`.
  */
 export const readBuildDecoupledSettings = (options: DruxtOptions, client?: DruxtClient): Promise<DecoupledSettingsRead> => {
@@ -321,15 +336,27 @@ export const readBuildDecoupledSettings = (options: DruxtOptions, client?: Druxt
   const consumerId = settingsConsumerId(options, buildAuth(options))
   const key = JSON.stringify([options.baseUrl, options.endpoint, consumerId])
   let read = reads.get(key)
+  if (!read && haveSettingsTimedOut(nuxt, options)) return Promise.resolve({ status: 'unreachable', message: noAnswerMessage() })
   if (!read) {
-    read = (async (): Promise<DecoupledSettingsRead> => {
+    const ask = async (): Promise<DecoupledSettingsRead> => {
       try {
-        const reader = client || await createBuildClient(options)
+        const reader = client || await signedInClient(languageClients, options.baseUrl, languageClientOptions(options), buildAuth(options))
         return await readDecoupledSettings(reader as never, { consumerId, endpoint: options.endpoint })
       } catch (error) {
         return { status: 'unreachable', message: (error as Error)?.message || String(error) }
       }
-    })()
+    }
+    // The client gives each request the limit, and this is the limit of the sign-in and the read together.
+    read = new Promise<DecoupledSettingsRead>((resolve) => {
+      const timer = setTimeout(() => {
+        settingsTimedOut(nuxt, options)
+        resolve({ status: 'unreachable', message: noAnswerMessage() })
+      }, buildRead.timeout)
+      void ask().then((answer) => {
+        clearTimeout(timer)
+        resolve(answer)
+      })
+    })
     reads.set(key, read)
     void read.then((answer) => { if (answer.status === 'unreachable') reads.delete(key) })
   }
@@ -342,12 +369,12 @@ export const readBuildDecoupledSettings = (options: DruxtOptions, client?: Druxt
  * Each is copied from its URL on Drupal to the path the asset route serves it at. A Drupal with no decoupled settings
  * gives none.
  *
- * @param client - The build's client.
+ * @param client - A client to read through, or undefined for the one `readBuildDecoupledSettings()` uses.
  * @param options - The module's options.
  * @returns The files, as `copyFiles()` takes them, with each `request` a whole URL.
  * @internal
  */
-export const staticSettingsAssets = async (client: DruxtClient, options: DruxtOptions): Promise<DruxtStaticFile[]> => {
+export const staticSettingsAssets = async (client: DruxtClient | undefined, options: DruxtOptions): Promise<DruxtStaticFile[]> => {
   const answer = await readBuildDecoupledSettings(options, client)
   if (answer.status !== 'read') return []
   const tiers = druxtSettingsFromDecoupled(answer.document, { baseUrl: options.baseUrl })
@@ -381,22 +408,40 @@ export const staticSettingsAssets = async (client: DruxtClient, options: DruxtOp
 export const createBuildClient = (options: DruxtOptions): Promise<DruxtClient> =>
   signedInClient(buildClients, options.baseUrl, clientOptions(options as unknown as DruxtConfig) as Record<string, unknown>, buildAuth(options))
 
-/** How the build reads the site's languages. `timeout` is the milliseconds each request is given. A test shortens it. */
+/**
+ * How long the build waits for Drupal. `timeout` is the milliseconds given to each request of the language read, and to
+ * each read of the decoupled settings. A test shortens it.
+ */
 export const buildRead = { timeout: 30_000 }
 
-/** The clients the language read asks through, one for each backend, endpoint and set of credentials. */
+/** Says that Drupal took longer than `buildRead.timeout`. */
+const noAnswerMessage = (): string => `Drupal did not answer in ${buildRead.timeout / 1000} seconds.`
+
+/** A request of the language read that took longer than `buildRead.timeout`. */
+class NoAnswerError extends Error {
+  constructor() {
+    super(noAnswerMessage())
+  }
+}
+
+/**
+ * The clients the language read and the read of the decoupled settings ask through, one for each backend, endpoint and
+ * set of credentials.
+ */
 const languageClients = new Map<string, Promise<DruxtClient>>()
 
 /**
- * Gets the client options of the language read: the site's, with a request that gives up.
+ * Gets the client options of the language read and the read of the decoupled settings: the site's, with a request that
+ * gives up.
  *
  * The language read comes first in a build, and every module waits on it. A Drupal that takes the connection and
  * never answers would hold the build for good. Each of its requests is aborted after `buildRead.timeout`, and fails
  * as a request that never reached Drupal does. The limit covers the response's body as well as its headers. A caller's
  * own signal is kept.
  *
- * The build's other reads have no such limit. A schema build asks for many resources at once, and a slow Drupal
- * answers them in turn, each later than the one before.
+ * The read of the decoupled settings also has the limit as a whole, in `readBuildDecoupledSettings()`. The build's other
+ * reads have none. A schema build asks for many resources at once, and a slow Drupal answers them in turn, each later
+ * than the one before.
  */
 const languageClientOptions = (options: DruxtOptions): Record<string, unknown> => {
   const given = clientOptions(options as unknown as DruxtConfig) as Record<string, unknown>
@@ -408,7 +453,7 @@ const languageClientOptions = (options: DruxtOptions): Record<string, unknown> =
   const fetch: typeof globalThis.fetch = async (input, init) => {
     if (init?.signal) return send(input, init)
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(new Error(`Drupal did not answer in ${buildRead.timeout / 1000} seconds.`)), buildRead.timeout)
+    const timer = setTimeout(() => controller.abort(new NoAnswerError()), buildRead.timeout)
     try {
       const response = await send(input, { ...init, signal: controller.signal })
       // A status no response can be built with is handed on as it came.
@@ -597,7 +642,7 @@ export const getLanguages = (options: DruxtOptions): Promise<DruxtLanguage[]> =>
   const key = `${trimEndSlashes(options.baseUrl)} ${normalEndpoint(options.endpoint)} ${JSON.stringify(given)}`
   let read = reads.get(key)
   if (!read) {
-    read = readLanguages(options)
+    read = readLanguages(options, () => settingsTimedOut(nuxt, options))
     reads.set(key, read)
     read.catch(() => reads.delete(key))
   }
@@ -609,8 +654,12 @@ export const getLanguages = (options: DruxtOptions): Promise<DruxtLanguage[]> =>
   })
 }
 
-/** Reads the languages from Drupal. `getLanguages()` shares one call of this between its callers. */
-const readLanguages = async (options: DruxtOptions): Promise<DruxtLanguage[]> => {
+/**
+ * Reads the languages from Drupal. `getLanguages()` shares one call of this between its callers.
+ *
+ * `onSettingsTimeout` is called when Drupal does not answer for the decoupled settings in time.
+ */
+const readLanguages = async (options: DruxtOptions, onSettingsTimeout: () => void): Promise<DruxtLanguage[]> => {
   const endpoint = normalEndpoint(options.endpoint)
   const type = 'configurable_language--configurable_language'
   // The probes ask as a visitor, through a client that never signs in.
@@ -671,7 +720,7 @@ const readLanguages = async (options: DruxtOptions): Promise<DruxtLanguage[]> =>
     .filter((langcode) => !['und', 'zxx'].includes(langcode))
   if (!langcodes.length) {
     if (!serverAuthOptions(buildAuth(options))) {
-      warnOnce(`Drupal at ${options.baseUrl} lists languages but shows none to an anonymous build, so no language prefixes are proxied or routed. Set build credentials in druxt.build.auth, or the DRUXT_BUILD_* variables, with a scope whose role may view configurable languages.`)
+      warnOnce(`Drupal at ${shownMessage(options.baseUrl, options.baseUrl)} lists languages but shows none to an anonymous build, so no language prefixes are proxied or routed. Set build credentials in druxt.build.auth, or the DRUXT_BUILD_* variables, with a scope whose role may view configurable languages.`)
     }
     return []
   }
@@ -686,7 +735,8 @@ const readLanguages = async (options: DruxtOptions): Promise<DruxtLanguage[]> =>
       const prefixes = response.data?.data?.attributes?.settings?.['language.negotiation']?.url?.prefixes
       if (!prefixes || typeof prefixes !== 'object') return undefined
       return Object.fromEntries(Object.entries(prefixes as Record<string, unknown>).filter(([, prefix]) => typeof prefix === 'string')) as Record<string, string>
-    } catch {
+    } catch (error) {
+      if (error instanceof NoAnswerError) onSettingsTimeout()
       return undefined
     }
   })()
@@ -711,7 +761,7 @@ const readLanguages = async (options: DruxtOptions): Promise<DruxtLanguage[]> =>
     // The default language has the prefix its index names only when Drupal answers there in it, and none otherwise.
     if (langcode === unprefixed.langcode && defaultPrefix !== undefined) return defaultPrefix && !(await answersIn(defaultPrefix, langcode)) ? '' : defaultPrefix
     if (await answersIn(langcode, langcode)) return langcode
-    warnOnce(`The URL prefix of the language '${langcode}' on Drupal at ${options.baseUrl} could not be read, so '/${langcode}' is assumed. Requests under its real prefix are neither proxied nor routed.`)
+    warnOnce(`The URL prefix of the language '${langcode}' on Drupal at ${shownMessage(options.baseUrl, options.baseUrl)} could not be read, so '/${langcode}' is assumed. Requests under its real prefix are neither proxied nor routed.`)
     return langcode
   }))
   return langcodes.map((langcode, index) => {
@@ -796,10 +846,18 @@ export default defineNuxtModule<DruxtOptions>({
       throw new Error('[druxt] The `druxt.baseUrl` option is required.')
     }
     options.baseUrl = options.baseUrl.replace(/\/$/, '')
+    // The public config holds the base URL, and every page contains that config. Node and browsers refuse to request
+    // such a URL, so no site works with one.
+    if (shownMessage(options.baseUrl, options.baseUrl) !== options.baseUrl) {
+      throw new Error('[druxt] DRUXT_E01012: druxt.baseUrl has a user name and password in it, which every page would contain. No request to Drupal works with such a URL either, as Node and browsers refuse it. Take them out of the URL. For a Drupal behind HTTP authentication, such as a staging site, set an Authorization header in druxt.headers, which every page contains too.')
+    }
     if (options.siteUrl) options.siteUrl = trimEndSlashes(options.siteUrl)
 
     // One spelling of the endpoint, for the proxy's paths, the language read and the app's runtime config.
     options.endpoint = normalEndpoint(options.endpoint)
+
+    // A read of the decoupled settings that times out is not waited for again until every module is installed.
+    recordSettingsTimeouts(nuxt)
 
     // Drupal's paths on the site must stay clear of Druxt's own routes. Each language's prefix is checked later, once
     // it is read.
@@ -858,6 +916,12 @@ export default defineNuxtModule<DruxtOptions>({
 
       const logoutError = drupalLogoutError(options.auth)
       if (logoutError) throw new Error(`[druxt] ${logoutError}`)
+
+      // Without the proxy, the browser calls Drupal itself, so it holds the tokens. `exposeToken` is a site that asked
+      // for that.
+      if (!options.proxy?.api && !options.auth.exposeToken) {
+        logger.info('druxt.auth keeps a signed-in visitor\'s tokens in cookies that the page\'s scripts can read, because druxt.proxy.api is off and the browser calls Drupal itself. Set druxt.proxy.api to true to keep the tokens on the site\'s server, or druxt.auth.exposeToken to true to keep them in the browser without this notice.')
+      }
 
       // On Simple OAuth 6, a token holds the roles its scopes name. With no scope it holds none.
       if (!options.auth.scope) {
@@ -962,7 +1026,7 @@ export default defineNuxtModule<DruxtOptions>({
     const readSiteLanguages = () => siteLanguages ||= getLanguages(options).catch((error: unknown) => {
       const proxied = options.proxy?.api ? `, and the proxy serves only the unprefixed ${options.endpoint}, not its language-prefixed paths, until a build reads them` : ''
       const reason = (error as Error)?.message || error
-      if (!nuxt.options.dev && refusedByDrupal(error)) throw new Error(`[druxt] DRUXT_E01008: Drupal at ${options.baseUrl} refused the read of the site's languages, so the build stops: it would route and proxy no language prefix. Check the build's credentials and what their role may read: ${reason}`, { cause: error })
+      if (!nuxt.options.dev && refusedByDrupal(error)) throw new Error(`[druxt] DRUXT_E01008: Drupal at ${shownMessage(options.baseUrl, options.baseUrl)} refused the read of the site's languages, so the build stops: it would route and proxy no language prefix. Check the build's credentials and what their role may read: ${reason}`, { cause: error })
       const given = optionLanguages(options)
       useLogger('@druxt/core').warn(given.length
         ? `The site's languages could not be read, so the build goes on with those druxt.prefixes sets, ${given.map((language) => language.langcode).join(', ')}, until a build reads them: ${reason}`
@@ -1094,7 +1158,8 @@ export default defineNuxtModule<DruxtOptions>({
       // With `static.hybrid`, a page the build did not generate is still asked of Drupal.
       if (staticState.hybrid) (publicConfig.druxt as Record<string, unknown>).staticHybrid = true
       if (options.proxy?.files && !staticState.files) {
-        logger.warn(`DRUXT_E01002: druxt.proxy.files applies only to a server deployment. A static build has no proxy, so Drupal's file URLs are absolute on ${options.filesUrl || options.baseUrl}. Set druxt.static.files to copy the files into the build.`)
+        const origin = options.filesUrl || options.baseUrl
+        logger.warn(`DRUXT_E01002: druxt.proxy.files applies only to a server deployment. A static build has no proxy, so Drupal's file URLs are absolute on ${shownMessage(origin, origin)}. Set druxt.static.files to copy the files into the build.`)
       }
     })
 
@@ -1139,9 +1204,8 @@ export default defineNuxtModule<DruxtOptions>({
           // The logo and favicon the decoupled settings name. No page's HTML holds their paths on Drupal, so they are
           // read from the settings and copied to the paths the asset route serves them at.
           if (settingsAssets) {
-            const client = await createBuildClient(options)
             // The hook runs outside the Nuxt context, which holds the read the build has already made.
-            const assets = await runWithNuxtContext(nuxt, () => staticSettingsAssets(client, options))
+            const assets = await runWithNuxtContext(nuxt, () => staticSettingsAssets(undefined, options))
             if (assets.length) {
               // As with the asset route, a redirect is not followed. The settings picked this host, and not the next.
               const done = await copyFiles(assets, { origin: '', publicDir: nitro.options.output.publicDir, redirect: 'manual', warn: (message) => logger.warn(message) })
@@ -1203,6 +1267,8 @@ export default defineNuxtModule<DruxtOptions>({
 
     const auth = options.auth
     if (auth) {
+      // A server render refreshes the browser's session together with the token route.
+      addServerPlugin(await resolvePath(resolve('./runtime/server/plugins/session')))
       // The browser's token and userinfo requests, proxied on this origin.
       if (options.proxy?.api) {
         for (const [path, method] of authProxyPaths(auth)) addDruxtProxy(nuxt, path, method)

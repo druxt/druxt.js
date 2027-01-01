@@ -46,7 +46,7 @@
 Every change merged to a release line is published under the `dev` tag:
 
 ```sh
-npm i @druxt/core@dev
+npm i --save-exact @druxt/core@dev
 ```
 
 These are unreleased builds. See [development releases](https://druxtjs.org/how-to/use-development-releases) before using one.
@@ -85,10 +85,28 @@ Druxt runs on the current Nuxt 4, which is on vite 8, and that is what it is dev
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Nuxt          | 4.4.4 or later in the 4.x line. CI tests 4.4.4 and the workspace's own Nuxt.                                                                                                                                          |
 | Vue           | 3.5                                                                                                                                                                                                                   |
-| Vite          | 7 on Nuxt 4.4, 8 on Nuxt 4.5 and later, as Nuxt requires.                                                                                                                                                             |
+| Vite          | 7 on Nuxt 4.4, 8 on Nuxt 4.5 and later, as Nuxt requires. Nuxt 4.5 and 4.6 need Vite 8.3 or earlier. See [below](#nuxt-45-and-46-with-vite-84).                                                                       |
 | Node          | 22.19 or later in 22, 24.11 or later in 24, or 26 and later, as Nuxt 4 requires. Tested on 24.                                                                                                                        |
 | Drupal core   | 10 or 11. `drupal/druxt` 1.2.2 declares `^10 \|\| ^11 \|\| ^12` and ended 8 and 9 support. 12 is declared but waits on JSON:API Menu Items. Tested against 10 and 11.                                                 |
 | Drupal module | `drupal/druxt` ^1.2.2, which brings `decoupled_router`, `jsonapi_menu_items` and `jsonapi_views`. Earlier 1.2.x releases are incompatible with Decoupled Router 2.0.7 ([#3618675](https://www.drupal.org/i/3618675)). |
+
+### Nuxt 4.5 and 4.6 with Vite 8.4
+
+Nuxt 4.5 and 4.6 accept Vite 8.4, and a new install brings it, but their production build then stops with `EXTERNAL_MODULES_CANNOT_BE_TRANSFORMED_TO_MODULES` or `INVALID_EXTERNAL_ID`, naming `unctx`. It is [a Nuxt bug](https://github.com/nuxt/nuxt/issues/37335), and a site with pages and no Druxt has it too. Nuxt 4.7.0 fixes it, so update Nuxt:
+
+```sh
+npm i nuxt@^4.7.0
+```
+
+A site that stays on Nuxt 4.5 or 4.6 can keep Vite at 8.3 in its `package.json`, then run `npm i`:
+
+```json
+{
+  "overrides": {
+    "vite": "~8.3.8"
+  }
+}
+```
 
 What these bounds promise over time is stated in the [support and versioning policy](https://druxtjs.org/explanation/support-and-versioning).
 
@@ -104,7 +122,7 @@ A module's own settings, such as `druxt.menu`, can also go in the options of cor
 | ---------------------- | ---------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `baseUrl`              | `string`               |                         | The Drupal backend URL. **Required.**                                                                                                           |
 | `endpoint`             | `string`               | `'/jsonapi'`            | The JSON:API endpoint path. `api`, `/api` and `/api/` are one path.                                                                             |
-| `siteUrl`              | `string`               | `''`                    | The site's public origin, for its canonical link. Unset, the request's origin is used. Set it in production. Also `NUXT_PUBLIC_DRUXT_SITE_URL`. |
+| `siteUrl`              | `string`               | `''`                    | The site's public origin. Set it in production. Also `NUXT_PUBLIC_DRUXT_SITE_URL`. See [The site's origin](#the-sites-origin).                  |
 | `filesUrl`             | `string`               | `''`                    | The origin Drupal's files are served from, such as a CDN's. Unset, `baseUrl` is used. See [File URLs](#file-urls).                              |
 | `prefixes`             | `object`               | Read at build           | URL prefixes by langcode, used over the ones the build reads, such as `{ es: 'spanish' }`. See [Languages](#languages).                         |
 | `defaultLangcode`      | `string`               | Read at build           | The language of a request that has no langcode. See [Languages](#languages).                                                                    |
@@ -126,7 +144,7 @@ A module's own settings, such as `druxt.menu`, can also go in the options of cor
 
 Each other Druxt module reads its own key, such as `druxt.router`. See the [Nuxt module API](https://druxtjs.org/api/packages/core/module) for the full options list.
 
-The module stops the build when `baseUrl` is empty. It warns about an unknown `develMessages` or `anchors` value, and uses the default.
+The module stops the build when `baseUrl` is empty, or has a user name and password in it. It warns about an unknown `develMessages` or `anchors` value, and uses the default.
 
 A page in a build without the Druxt modules gets the client from `useNuxtApp().$druxt`. Auto-imports such as `useDruxtClient()` exist only when the module is registered.
 
@@ -216,6 +234,8 @@ A server route reads the settings with `useDruxtServerSettings(event)`, which ad
 `build.auth` signs the build in to Drupal, so it can read what an anonymous visitor cannot, such as restricted display configuration. It is read at build only.
 
 The build reads the site's languages first, and each request of that read gives up after 30 seconds. A Drupal that takes the connection and never answers then fails the read. The build goes on as it does when it cannot connect to Drupal. The build's other reads, such as the schemas, don't have this limit.
+
+Each read of the decoupled settings has the same limit. After one has timed out, the build doesn't wait for the settings again while its modules are set up. A later step, such as a static build's copy of the logo and favicon, asks again. When the build gives up on a request, it cancels it, and the process can end with the build.
 
 | Option                    | Type     | Falls back to               | Description                                                                      |
 | ------------------------- | -------- | --------------------------- | -------------------------------------------------------------------------------- |
@@ -330,6 +350,18 @@ Set secrets at runtime, never in `nuxt.config.ts`, where they are part of the bu
 
 `DRUXT_AUTH_CLIENT_SECRET` and the `DRUXT_BUILD_*` variables still work when they are present at runtime.
 
+### The site's origin
+
+`druxt.siteUrl` is the site's public origin, such as `https://www.example.com`. Druxt uses it for these:
+
+- The canonical link of a page.
+- Links. An absolute URL on its host is a page of the site. See [Links from Drupal](#links-from-drupal).
+- The `Secure` flag of the sign-in's cookies, which an https `siteUrl` sets. See [Token cookies](#token-cookies).
+- The check that a sign-in request came from the site's own pages.
+- The address Drupal gives in a [password reset](#password-reset) mail.
+
+Unset, Druxt uses the origin of the request, and a password reset mail has Drupal's own address.
+
 ### Proxy
 
 With `proxy.api`, the browser sends its requests for Drupal to the site's own origin. The proxy serves:
@@ -350,7 +382,7 @@ The request to Drupal:
 - Of the browser's cookies, Drupal gets only its own session cookie: `SESS` or `SSESS` and a hash. A `cache.sessionCookie` pattern replaces that name, and Drupal then gets every cookie whose name the pattern matches. Keep it to Drupal's cookie. A pattern as wide as `.*` also sends another module's cookie, such as nuxt-auth-utils' `nuxt-session`. Drupal never gets Druxt's `druxt.auth.*` cookies, whatever the pattern. A request with none of Drupal's goes to Drupal without a `Cookie` header.
 - When the site's server has the sign-in, the proxy sends the access token from its cookie as the `Authorization` header. A request that sends its own header keeps it. The proxy doesn't add that token to `/oauth/token`, `/oauth/authorize` and Drupal's session paths, which keep Drupal's session cookie. A token cookie that does not decode, such as a bare `%`, counts as none, and the request then keeps that cookie too.
 - A request that sends `X-Druxt-Auth: none` gets neither the token nor Drupal's session cookie, so Drupal answers it as an anonymous visitor's. An `Authorization` header the request sends itself is passed on, and Drupal then answers as that header's user. The client sends that header with `auth: false`, and on every request of a signed-out visitor while the site's server has the sign-in. With the tokens in the browser, a signed-out visitor's requests send it when `auth.passwordSession` or `auth.credentials` is on. `/oauth/token`, `/oauth/authorize` and Drupal's session paths keep the cookie with it. To read as a Drupal session with no sign-in of the site's beside it, send the request without that header, such as with Nuxt's `$fetch`.
-- A request the proxy adds the access token to goes without Drupal's session cookie, since the token says who asks. Drupal asks a write that brings its session cookie for a CSRF token, so with both a signed-in visitor's every save would be refused. A request that keeps its own `Authorization` header keeps the session cookie.
+- A request the proxy adds the access token to goes without Drupal's session cookie, since the token says who asks. Drupal asks a write that brings its session cookie for a CSRF token, so with both a signed-in visitor's every save would be refused. With `auth.exposeToken`, the browser sends its own access token. The proxy leaves the session cookie off that request too, when the token is the one in the browser's `druxt.auth.access_token` cookie. A request that brings an `X-CSRF-Token` header keeps the cookie, and so does one with any other `Authorization` header. `/oauth/token`, `/oauth/authorize` and Drupal's session paths always keep it.
 
 The response to the browser:
 
@@ -466,7 +498,7 @@ Drupal's Dynamic Page Cache can give one language's index the links of another's
 When the read fails:
 
 - When Drupal refuses a production build's read of the languages, such as with the wrong build credentials, the build stops with `DRUXT_E01008`. The site would otherwise route and proxy only its default language.
-- When Drupal does not answer, as in a build that cannot connect to it, the build warns once and goes on with the languages `druxt.prefixes` sets, or with none.
+- When Drupal does not answer, as in a build that cannot connect to it, the build warns once and goes on with the languages `druxt.prefixes` sets, or with none. `druxt.defaultLangcode` alone doesn't add a prefix to a request then, so set that language's prefix in `druxt.prefixes` too.
 - Any failure in development does the same. This lets the site start while Drupal is away.
 
 A module of your own reads the languages with `getLanguages(options)` from `@druxt/core`. It rejects when the read fails, where 1.x's gave the languages `druxt.prefixes` sets. Catch it and go on with `optionLanguages(options)`, as Druxt's own modules do.
@@ -580,6 +612,7 @@ A `DruxtEntity` on a generated page is not read again when the page mounts. It r
 - An image style's file is made as it is copied.
 - A file Drupal does not answer is left out, with `DRUXT_E01005`.
 - A private file, under `/system/files/`, stays absolute on Drupal.
+- The build can't set a file's headers, so the copies don't have the ones [the proxy](#proxy) adds. Configure the static host to send `X-Content-Type-Options: nosniff` for `/sites/<site>/files/`, and `Content-Security-Policy: sandbox` for the HTML, XML and SVG files there. Under a `baseURL` of `/docs/`, that is `/docs/sites/<site>/files/`. Without the policy, a script in an uploaded page or SVG can run on the site's origin when a visitor opens the file's URL.
 
 In development, turn on `proxy.files` so the development server serves the same paths.
 
@@ -589,14 +622,22 @@ export default defineNuxtConfig({
     baseUrl: 'https://api.umami.demo.druxtjs.org',
     static: { files: true },
   },
+  nitro: {
+    prerender: {
+      // Leave Drupal's user pages out of the static build, under a language's prefix too.
+      ignore: [/^(?:\/[^/]+)?\/user(?:\/|$)/],
+    },
+  },
   hooks: {
-    // Leave Drupal's user pages out of the static build.
+    // Leave one content page out of the list.
     'druxt:prerender'(routes) {
-      for (const route of routes) if (route.startsWith('/user/')) routes.delete(route)
+      routes.delete('/internal-notes')
     },
   },
 })
 ```
+
+`nitro.prerender.ignore` leaves a path out however the build finds it. The `druxt:prerender` hook changes Druxt's list alone, so Nitro's crawler still adds a page that another page links to.
 
 ### Settings from Drupal
 
@@ -612,7 +653,8 @@ The [`decoupled_settings`](https://www.drupal.org/project/decoupled_settings) mo
 The read:
 
 - It runs when the server starts, while `nuxt generate` builds the pages, and again on a Druxt cache clear. It never runs on a request.
-- The server takes requests while the first read runs. With no stored settings from an earlier run, a page rendered then has the name, logo and regions of `nuxt.config.ts`. That lasts until the first read ends. In `nuxt generate`, a page rendered before then keeps the config's values in its file. A site that needs the same values on those pages sets them under `druxt.site` too.
+- A running server takes requests while the first read runs. With no stored settings from an earlier run, a page rendered then has the name, logo and regions of `nuxt.config.ts`. That lasts until the first read ends.
+- In a static build, a page waits for the first read before it uses the settings, with the build's credentials or as an anonymous visitor. The wait is 30 seconds at most. After that the build cancels the read. Then, or when the read fails, it goes on and warns once. The pages rendered without Drupal's settings keep what `druxt.site` sets, so set the values there that those pages need.
 - Because it uses the server's client, the server needs its credentials at run time, in `NUXT_DRUXT_BUILD_AUTH_*`, to read settings an anonymous visitor may not.
 - It fills `site.name`, `site.slogan`, `site.frontPage`, `site.logo`, `site.favicon`, `site.theme`, `site.regions` and `site.regionsHidden` in the public tier. `@druxt/site` and the branding block of `@druxt/blocks` read them.
 - The whole document goes to the server tier, under `decoupled`. A signed-in read can hold settings a visitor may not see, so only the `site` keys and the objects named in `decoupledSettings.public` reach the browser.
@@ -719,7 +761,7 @@ export default defineNuxtConfig({
 | `auth.tokenUrl`            | `string`          | `/oauth/token`                  | The token endpoint the browser asks. The site's own route replaces it when the server has the sign-in.                                                                              |
 | `auth.userInfoUrl`         | `string`          | `/oauth/userinfo`               | The OpenID Connect userinfo endpoint.                                                                                                                                               |
 | `auth.password`            | `boolean`         | See below                       | Whether the username and password sign-in is offered.                                                                                                                               |
-| `auth.exposeToken`         | `boolean`         | `false`                         | Keep the tokens in cookies the page's scripts can read. See [Token cookies](#token-cookies).                                                                                        |
+| `auth.exposeToken`         | `boolean`         | `false`                         | Keep the tokens in cookies the page's scripts can read, as they are without `proxy.api`. See [Token cookies](#token-cookies).                                                       |
 | `auth.passwordSession`     | `boolean`         | `false`                         | Open a Drupal session with the password sign-in. See [A Drupal session](#a-drupal-session).                                                                                         |
 | `auth.drupalLogin`         | `string`          | `/user/login?_format=json`      | Drupal's JSON login, for a [Drupal session](#a-drupal-session).                                                                                                                     |
 | `auth.drupalLogout`        | `string`          | `/user/logout?_format=json`     | Drupal's JSON logout, for a Drupal session.                                                                                                                                         |
@@ -836,6 +878,17 @@ When the visitor is signed in, it shows who is signed in and a **Sign out** butt
 - The server render reads the session's cookies, so a signed-in visitor never sees the form, not even before the page hydrates.
 - Signing out reloads the page the visitor is on, which then shows the form.
 
+A sign-in that fails shows a message, and emits it with `error`. It never repeats Drupal's own text:
+
+| The failure                                                               | The message                                                                                 |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| A wrong username or password, or an account or address that Drupal blocks | Check the username and password, then try again. Repeated attempts are blocked for a while. |
+| A 5xx answer, or none, as when Drupal cannot be reached                   | Sign-in is unavailable right now. Try again later.                                          |
+| An account that Drupal does not let sign in here                          | This account is not permitted to sign in here.                                              |
+| A Consumer without the password grant                                     | Drupal does not take this sign-in from this site, so no password can work here.             |
+| A Drupal session the site did not open                                    | A Drupal session is already open in this browser. Sign out of it first.                     |
+| Any other failure                                                         | Sign in failed. Try again.                                                                  |
+
 ```html
 <div class="druxt-auth-login druxt-auth-login--signed-in">
   <p class="druxt-auth-login__user">Signed in as Editor.</p>
@@ -899,10 +952,10 @@ The site's server then opens a Drupal session with the password sign-in, and ask
 - The token route signs in to Drupal's JSON login first, with the same username and password. Drupal refuses wrong credentials there, before any token request.
 - The browser gets Drupal's session cookie, on the site's own host. The logout token stays in an `httpOnly` cookie, `druxt.auth.logout_token`. Scripts cannot read that cookie, and the proxy does not send it to Drupal.
 - A sign-in that Drupal's token endpoint then refuses closes the session again. When Drupal can't be reached for that, Drupal keeps the session until it expires. The browser was given neither its cookie nor its logout token.
-- `useDruxtAuth().logout()` asks Drupal to close the session, through `POST /api/_druxt/auth/logout`. So does the client's own `logout()`, as `useDruxtClient().auth.logout()`, wherever the tokens are. The visitor is signed out of the site whatever Drupal answers. When Drupal can't be reached, or answers with an error, the server logs it and clears Drupal's session cookie and the logout token from the browser. Drupal's own pages on the site then show no one signed in. Drupal keeps that session until it expires.
-- When the site's server has the sign-in, a sign-in by code closes the Drupal session the site opened for the sign-in before it. So does a password sign-in without `auth.passwordSession`. A session that `auth.credentials` opened for the code closes only when that sign-in fails. A sign-in with an empty username or password closes one too. Whatever Drupal answers, the session's cookies are cleared from the browser as at a sign-out. A newer sign-in's cookies stay when that answer comes late.
+- `useDruxtAuth().logout()` asks Drupal to close the session, through `POST /api/_druxt/auth/logout`. So does the client's own `logout()`, as `useDruxtClient().auth.logout()`, wherever the tokens are. The visitor is signed out of the site whatever Drupal answers. Drupal keeps a session when it can't be reached, or answers with an error other than a 403. It also does when it answers with an HTML page, or with a redirect to its logout confirmation form. The server then logs it, and clears Drupal's session cookie and the logout token from the browser. Drupal's own pages on the site then show no one signed in. Drupal keeps that session until it expires.
+- When the site's server has the sign-in, a sign-in by code closes the Drupal session the site opened for the sign-in before it. So does a password sign-in without `auth.passwordSession`. A session that `auth.credentials` opened for the code closes only when that sign-in fails. A sign-in with an empty username or password closes one too. Whatever Drupal answers, the session's cookies are cleared from the browser as at a sign-out, and the server logs a session that Drupal keeps. A newer sign-in's cookies stay when that answer comes late.
 - `useDruxtAuth().loginWithDrupal()` closes a Drupal session the site still has open, such as after Drupal refused a refresh the browser sent to it. It asks before the visitor goes to Drupal's own sign-in page.
-- A refresh that Drupal refuses signs the visitor out, and closes the Drupal session with it. Its cookies are cleared from the browser as at a sign-out, whatever Drupal answers. With the tokens in the browser, that goes for a refresh through the token route, as `auth.passwordSession` makes it. One that the browser sends to Drupal itself leaves the Drupal session open until the sign-out or the next sign-in. The signed-out client's requests go to Drupal without its cookie. A Drupal page the site proxies still gets it.
+- A refresh that Drupal refuses signs the visitor out, and closes the Drupal session with it. Its cookies are cleared from the browser as at a sign-out, whatever Drupal answers. That goes for a page load whose server render refreshes the sign-in too. With the tokens in the browser, it also goes for a refresh through the token route, as `auth.passwordSession` makes it. When two tabs refresh one sign-in together through that route, Drupal is asked once, and each tab gets the new tokens. A tab that sends an older refresh token is refused. The Drupal session goes on when another tab's refresh succeeds, whichever answer comes first. A refresh that the browser sends to Drupal itself leaves the Drupal session open until the sign-out or the next sign-in. The signed-out client's requests go to Drupal without its cookie. A Drupal page the site proxies still gets it.
 - The token route then sets cookies, so it only takes a sign-in or a refresh from the site's own pages, as in [Token cookies](#token-cookies).
 
 The server opens the session as the proxy asks Drupal. `Host` is Drupal's own. The visitor's address, and the site's host and scheme, go in the forwarding headers. Drupal names its session cookie from the host and the scheme it sees, so each later request through the proxy finds the session. With the site's server listed in Drupal's `reverse_proxy_addresses`, those are the forwarded ones, and the cookie is `SSESS…` for https and `SESS…` for http.
@@ -931,7 +984,7 @@ The rule passes the `Location` on as Drupal wrote it. When it names Drupal's own
 
 A Drupal session that is already open in the browser is never reused. On a shared browser it may be another person's:
 
-- A session the site opened is closed with its logout token, and the sign-in goes on. When Drupal does not close it, the sign-in is refused and the session's cookies are cleared from the browser. The next sign-in can then open its own.
+- A session the site opened is closed with its logout token, and the sign-in goes on. When Drupal does not close it, the sign-in is refused, the session's cookies are cleared from the browser and the server logs it. The next sign-in can then open its own.
 - Any other session refuses the sign-in. The token route answers 409 with the error `session_in_use`. `loginWithPassword()` rejects with an error that has `sessionInUse` set, and `DruxtAuthLogin` tells the visitor to sign out of that session first.
 - Drupal core cannot end a session it gave no logout token for. Add a route to Drupal that can, and set `auth.sessionLogout` to its path. The server then ends that session and signs in.
 - The logout_token module gives an open session the token Drupal's own JSON logout reads, at `/session/logout/token`. With it, set `sessionLogout: '/user/logout?_format=json'` and `csrfToken: '/session/logout/token'`. The server sends the token in that route's `token` query, where Drupal reads it, as well as in `X-CSRF-Token`, which a route protected as core's writes reads. A `token` query already in the path is kept.
@@ -1106,6 +1159,8 @@ With `proxy.api` on and `auth.exposeToken` off, the browser never has a token:
 
 `useDruxtAuth().user` is the signed-in user. A server render reads it for the page. On a page with no server render for the visitor, such as a static build's page or an app with `ssr: false`, the browser reads it as the app starts. `fetchUser()` reads it again.
 
+`user` is `null` once the tab sees that the session ended. After a sign-out in another tab, that is by the tab's next Druxt client request when the server has the session. With the tokens in the browser, it is at the browser's cookie change event.
+
 The cookies:
 
 - They are on the site's own host, under the app's `baseURL`, with `SameSite=Lax`.
@@ -1124,7 +1179,8 @@ Signing in, refreshing and signing out:
 - The password grant, the authorization code grant and the refresh all go through `POST /api/_druxt/auth/token`.
 - A refresh uses the refresh token from its cookie, which only the server reads, and a refused refresh ends the session.
 - A refresh rotates the refresh token, so a test script that keeps a copy of the browser's cookies from before a refresh finds that copy refused.
-- Inside one Nuxt process, the token route joins the refreshes of one session that overlap into one request to Drupal. Server renders join theirs into another. A site that runs several processes sends one browser to one of them, or two requests that refresh at once can sign the visitor out.
+- Inside one Nuxt process, the refreshes of one session that overlap are one request to Drupal, from server renders and from the token route. A tab that reloads and a tab that saves together both stay signed in. With the tokens in the browser, the token route takes part for a sign-in with a Drupal session beside it. Without that Drupal session, two tabs that refresh at once can sign the visitor out. A site that runs several processes sends one browser to one of them, or two requests that refresh at once can sign the visitor out.
+- A request can arrive after the refresh, with the refresh token it spent. The token route gives it the new session for 10 seconds, and a server render for 30. A browser can hold back a page load while another tab loads the same address, so a page load can be that late. After that Drupal refuses the spent token. For a minute from the refresh, such a refusal leaves the browser's cookies alone, and the token route answers 409 when the server has the session.
 - A sign-out, or a newer sign-in, can finish while a refresh still waits on Drupal. Inside one Nuxt process the late answer then leaves the browser's cookies alone. That goes for the token route and for a server render.
 - Signing out goes through `POST /api/_druxt/auth/logout`, which clears the cookies. It also ends a [Drupal session](#a-drupal-session) the site opened.
 - `useDruxtAuth()` does not start a sign-in while the browser has a session.
@@ -1145,7 +1201,7 @@ A token too large for a cookie:
 - A refresh that answers such a token ends the session.
 - Make Drupal's token smaller: fewer scopes or shorter-lived claims in the Simple OAuth token, or a smaller signing key.
 
-A module that calls Drupal directly from the browser, outside the proxy, needs the token in the browser. `auth.exposeToken: true` keeps the tokens in cookies the page's scripts can read, as druxt-auth 0.x did. It is a weaker setting, because any script on the page can read the tokens. Without `proxy.api`, the browser calls Drupal itself, so the tokens are kept that way too. The token route's response is then `access_token`, `refresh_token`, `token_type`, `expires_in` and `scope`, as Drupal sent them.
+A module that calls Drupal directly from the browser, outside the proxy, needs the token in the browser. `auth.exposeToken: true` keeps the tokens in cookies the page's scripts can read, as druxt-auth 0.x did. It is a weaker setting, because any script on the page can read the tokens. Without `proxy.api`, the browser calls Drupal itself, so the tokens are kept that way too. The build prints one notice that says so, unless `auth.exposeToken` is `true`. The token route's response is then `access_token`, `refresh_token`, `token_type`, `expires_in` and `scope`, as Drupal sent them.
 
 ### Beside nuxt-auth-utils
 
@@ -1386,7 +1442,7 @@ useDruxtEditStore().addDestination(
 ```
 
 - A destination that answers no resource leaves the draft's edits in place, because Drupal does not hold them. The draft is then `staged`, and `saveAll()` skips it until it changes again. A draft edited while the destination took it is `idle`. The next batch sends it again.
-- A new entity's draft takes the id and the language of the entity Drupal answered, so an editor that opens the saved entity finds it. When another editor opened that entity before the answer, its draft stays, and takes the edits made in the first one since the save was sent. A field changed in both keeps the value in the draft that stays.
+- A new entity's draft takes the id of the entity Drupal answered, and its language when the draft was opened with none. An editor that opens the saved entity in that language finds the draft. When another editor opened that entity before the answer, its draft stays, and takes the edits made in the first one since the save was sent. A field changed in both keeps the value in the draft that stays, also when that draft has saved it already.
 - A discard while a write runs clears the edits and leaves the draft `saving` until that write ends, so a new entity is never sent twice. The draft is then clean.
 - `saveAll()` sends a new entity's draft only while an editor holds it. One that no editor holds when its turn comes is skipped, with `skipped: 'unheld'`.
 - A draft opened while `saveAll()` runs, such as one closed and opened again, is one the batch doesn't send. A key given to it answers `skipped: 'missing'`.
@@ -1493,7 +1549,7 @@ const Module = useDruxtModule(props, { componentOptions: () => [['default']] })
 </template>
 ```
 
-A `<script setup>` module passes only `class`, `style` and listeners through to its wrapper. A `defineComponent()` module passes its other attributes too, such as `id` and `data-*`.
+Both forms pass the attributes set on the module through to its wrapper's root: `class`, `style`, listeners, and others such as `id`, `aria-label` and `data-*`.
 
 ### Wrappers
 
@@ -1504,6 +1560,7 @@ A wrapper is the component a module resolves and hands its data. It is an ordina
 - With the `wrapper` prop, the module has an element of its own, and the attributes set on the module are on that element alone. `ctx.ownElement` is then true.
 - With no wrapper of the site's, an attribute the site sets on a module is on `DruxtWrapper`'s element once. 1.x did the same. An `aria-label` or a `data-*` attribute alone gives the module that element. The default slot still receives them.
 - A listener the site sets on a module, such as `@click`, is on that element too. 1.x took `@click.native` for it. A listener alone gives the module the element, around content. The default slot does not receive it.
+- When the site's wrapper has a root element of its own, those attributes and listeners are on that element alone, unless the `wrapper` prop is set. A `DruxtWrapper` further in, as in `<section><DruxtWrapper>`, doesn't repeat them.
 - A module renders its default output in place, as `DruxtWrapper` rendered it, when the site gives it neither a wrapper nor attributes and it has no root attributes of its own. The markup is the same either way.
 
 Druxt's components register in two ways. Both resolve by name:
@@ -1601,7 +1658,8 @@ npm install --save-dev @druxt/devtools
 
 With it installed:
 
-- Druxt adds a Druxt tab to Nuxt DevTools. Its sections are Missing wrappers, Quiet errors, Modules, Requests and Settings.
+- Druxt adds a Druxt tab to Nuxt DevTools. Its sections are Missing wrappers, Quiet errors, Modules, Requests and Settings, then Connection and any other section a module adds.
+- The Connection section lists `baseUrl`, `siteUrl`, the JSON:API endpoint, whether `proxy.api` is on, and whether the tokens are on the site's server or in the browser. It also shows whether the visitor is signed in, their name and user ID, and how the sign-in is kept: session cookies, or tokens in the browser. It never shows a token or a secret.
 - A module that rendered Druxt's default output is listed with the wrapper names it looked for. The tab offers to create one, on localhost only.
 - Vue DevTools gets a Druxt inspector of the page's modules, and a Druxt requests timeline layer.
 - The console prints a summary when the page settles.
@@ -1702,6 +1760,7 @@ A development error Druxt reports names its code, `DRUXT_E` and five digits, so 
 | `DRUXT_E01009` | `druxt.headers` names `Authorization`, `Proxy-Authorization` or `Cookie`. The browser sends `druxt.headers` as the server does, so every page contains that header's value. Keep it only when every visitor may hold it, such as a staging site's password. For the build's own reads, set `druxt.build.auth`.                                                                                                                                                                                         |
 | `DRUXT_E01010` | `druxt.forwardHeaders` lists a header that is never forwarded, so the build stopped. That is `Cookie`, `Authorization`, `Proxy-Authorization`, `X-CSRF-Token`, `Host`, `Content-Length`, `Content-Type`, or a header for one connection, such as `Connection`. For a signed-in visitor's requests, use Druxt's own sign-in, `druxt.auth`. Remove the header from the list.                                                                                                                             |
 | `DRUXT_E01011` | The site was started with a language prefix the build did not have, set in `NUXT_PUBLIC_DRUXT_PREFIXES`. Requests to Drupal and links use it. The site has no page route and no proxied path under it. Build the site again with `druxt.prefixes` set to the same prefixes.                                                                                                                                                                                                                            |
+| `DRUXT_E01012` | `druxt.baseUrl` has a user name and password in it, so the build stopped. Every page contains `druxt.baseUrl`, and Node and browsers refuse to request such a URL. Take them out of the URL. For a Drupal behind HTTP authentication, such as a staging site, set an `Authorization` header in `druxt.headers`, which every page contains too.                                                                                                                                                         |
 | `DRUXT_E02001` | `druxt.schema.filter` excluded a display Drupal has. The entity doesn't render anything in that mode. It doesn't render the `default` display in its place. Add the display's id, or a pattern matching it, to `druxt.schema.filter`.                                                                                                                                                                                                                                                                  |
 | `DRUXT_E02002` | The build could not read a bundle's base field overrides. Drupal lists `base_field_override` and omits them for the build's reader. A base field then keeps Drupal's default label, Title where the bundle says Recipe Name. Give the build's credentials the `administer <entity type> fields` permission, or the Druxt Drupal module's `access druxt resources` once it grants the overrides.                                                                                                        |
 | `DRUXT_E02003` | Drupal omitted some of the site's view displays or form displays from the build's read, without naming a permission. A bundle whose default display was omitted looks like a bundle that stores none. Druxt then doesn't build default displays of that kind, and an entity without one doesn't render anything in that mode. Give the role of the build's credentials access to every display.                                                                                                        |

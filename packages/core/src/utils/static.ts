@@ -6,6 +6,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
+import { shownMessage } from '@druxt/client'
 import type { DruxtClient } from '@druxt/client'
 import type { DruxtPrerenderManifest, DruxtStaticOptions } from '../runtime/types'
 import { DRUXT_API_BASE, trimEndSlashes } from '../routes'
@@ -211,7 +212,7 @@ export const copyFiles = async (files: DruxtStaticFile[], { origin, publicDir, w
         await writeFile(target, Buffer.from(await response.arrayBuffer()))
         copied++
       } catch (error) {
-        warn(`${DRUXT_E_STATIC_FILE}: ${next.file} was not copied into the static build, as ${(error as Error).message} at ${url}. The page links to it on the site, where it is missing.`)
+        warn(`${DRUXT_E_STATIC_FILE}: ${next.file} was not copied into the static build, as ${shownMessage(`${(error as Error).message} at ${url}`, url)}. The page links to it on the site, where it is missing.`)
       }
     }
   }

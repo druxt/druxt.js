@@ -8,13 +8,18 @@ import { useDruxtAuth } from '../auth'
  * A sign-in failure as a message for the visitor. It is never Drupal's own text.
  *
  * @param error - The failure.
+ * @param asked - Whether the site was asked, so a `TypeError` is fetch's: the site gave no answer.
  */
-const readError = (error: unknown): string => {
+const readError = (error: unknown, asked = false): string => {
   const response = (error as { response?: { status?: number, data?: { message?: string, error?: string } } } | undefined)?.response || {}
   const message = String(response.data?.message || response.data?.error || '')
   // A Drupal session is already open, and the sign-in was refused rather than sign the visitor in as whoever left
   // it. It is the one failure the visitor can do something about.
   if ((error as { sessionInUse?: boolean } | undefined)?.sessionInUse) return 'A Drupal session is already open in this browser. Sign out of it first.'
+  // The site, or Drupal behind it, failed or gave no answer. That says nothing of the username and password.
+  if (Number(response.status) >= 500 || (asked && !response.status && (error as Error | undefined)?.name === 'TypeError')) {
+    return 'Sign-in is unavailable right now. Try again later.'
+  }
   // Drupal does not take the grant from this Consumer at all, as without a module for the password grant. No password
   // the visitor types can work, so it is never read as a wrong one.
   if (/^(?:unsupported_grant_type|unauthorized_client)$/.test(String(response.data?.error || ''))) return 'Drupal does not take this sign-in from this site, so no password can work here.'
@@ -112,7 +117,8 @@ export default defineComponent({
         credentials.pass = ''
         emit('success')
       } catch (error) {
-        errorMessage.value = readError(error)
+        // The authorization code grant needs Web Crypto, and fails with a `TypeError` before the site is asked without it.
+        errorMessage.value = readError(error, capabilities.value.password || !!globalThis.crypto?.subtle)
         emit('error', errorMessage.value)
       } finally {
         busy.value = false

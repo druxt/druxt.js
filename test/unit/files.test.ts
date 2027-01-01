@@ -144,6 +144,16 @@ describe('resolveFileUrlsInHtml()', () => {
     // With nothing after the `=`, HTML reads the next attribute as the value.
     expect(resolveFileUrlsInHtml('<img src=/sites/default/files/a.png alt=Logo>', () => '')).toBe('<img src="" alt=Logo>')
   })
+
+  // A site's own resolver can answer any text, and an app's base path can hold an apostrophe.
+  it('writes the quote an attribute is in as an entity, when a resolved URL holds it', () => {
+    const to = (name: string) => () => `https://cdn.example.com/${name}`
+    expect(resolveFileUrlsInHtml('<img src=\'/sites/default/files/a.png\' alt="x">', to('Bob\'s.png'))).toBe('<img src=\'https://cdn.example.com/Bob&#39;s.png\' alt="x">')
+    expect(resolveFileUrlsInHtml('<img src="/sites/default/files/a.png" alt="x">', to('a"b.png'))).toBe('<img src="https://cdn.example.com/a&quot;b.png" alt="x">')
+    // The other quote ends nothing, so it stays as it is.
+    expect(resolveFileUrlsInHtml('<img src="/sites/default/files/a.png">', to('Bob\'s.png'))).toBe('<img src="https://cdn.example.com/Bob\'s.png">')
+    expect(resolveFileUrlsInHtml('<img src=\'/sites/default/files/a.png\'>', to('a"b.png'))).toBe('<img src=\'https://cdn.example.com/a"b.png\'>')
+  })
 })
 
 describe('resolveFileUrl() with druxt.static.files', () => {

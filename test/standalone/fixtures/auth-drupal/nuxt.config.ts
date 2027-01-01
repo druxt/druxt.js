@@ -7,8 +7,8 @@ export default defineNuxtConfig({
     baseUrl: process.env.DRUXT_AUTH_DRUPAL_BACKEND || 'http://127.0.0.1:9',
     proxy: { api: true },
     auth: {
-      clientId: 'druxt-auth-drupal-test',
-      scope: 'druxt_auth_drupal_test',
+      clientId: process.env.DRUXT_AUTH_DRUPAL_CLIENT || 'druxt-auth-drupal-test',
+      scope: process.env.DRUXT_AUTH_DRUPAL_SCOPE || 'druxt_auth_drupal_test',
       password: true,
       passwordSession: true,
       passwordReset: true,

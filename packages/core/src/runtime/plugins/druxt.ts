@@ -10,7 +10,7 @@ import { druxtClientOptions, siteLanguages } from '../utils/client-options'
 import { browserBaseUrl } from '../utils/origin'
 import { DRUXT_SETTINGS_DRUPAL_KEY } from '../utils/drupal-settings'
 import { forwardRequestHeaders, markVisitorRender, runtimeForwardHeaderNames } from '../utils/forward-headers'
-import { shareRefresh, watchRefresh } from '../utils/refresh'
+import { passSession, renewSession, shareRefresh, watchRefresh } from '../utils/refresh'
 import { decodeStoredCookie, secureSite, sessionMarkerStorage } from '../utils/session'
 import { isSiteCallback, readSignedInUser } from '../utils/sign-in'
 import type { DruxtPrivateConfig, DruxtPublicConfig } from '../types'
@@ -122,7 +122,7 @@ export default defineNuxtPlugin({
       const protocol = event ? getRequestProtocol(event, { xForwardedProto: trust }) : window.location.protocol
       // Nuxt writes the cookies in these two hooks, which run in the order they were added. So these are added before
       // the cookies are made.
-      let finish = () => {}
+      let finish = (): void | Promise<void> => {}
       if (event) {
         nuxtApp.hook('app:rendered', () => finish())
         nuxtApp.hook('app:error', () => finish())
@@ -136,15 +136,36 @@ export default defineNuxtPlugin({
       options.auth.storage = storage
       // The render may refresh the session, and its page brings the browser the new cookies. A sign-in or a sign-out in
       // another tab can finish first. The browser's cookies are then not this session's, so the page changes none.
-      const held = event && storage.get(AUTH_STORAGE_KEYS.refreshToken)
+      // Otherwise a sign-in that waits on Drupal follows the session to its new tokens, or is told that it ended here.
+      // A session that Drupal refused takes the Drupal session beside it along, as at the token route.
+      const key = () => String(storage.get(AUTH_STORAGE_KEYS.refreshToken) || storage.get(AUTH_STORAGE_KEYS.accessToken) || '')
+      const shared = event?.context.druxtRenderSession?.()
+      const held = event && key()
       if (held) {
-        const ended = watchRefresh(String(held))
-        finish = () => {
-          if (ended()) storage.restore?.()
+        const ended = watchRefresh(held)
+        finish = async () => {
+          // A streamed page can call both hooks.
+          finish = () => {}
+          const now = key()
+          let passed = ended() || !!shared?.passed()
+          if (!passed && !now) {
+            passSession(held)
+            // Drupal is asked to end its session, and the browser can sign in again meanwhile.
+            if (shared) passed = await shared.end(watchRefresh(held))
+          }
+          if (passed) storage.restore?.()
+          else if (now && now !== held) renewSession(held, now)
         }
       }
-      // Each server render has a client of its own. Renders for one browser share one refresh of its session.
-      if (import.meta.server) options.auth.refresh = { ...options.auth.refresh, share: shareRefresh }
+      // Each server render has a client of its own. Renders for one browser share one refresh of its session, and the
+      // token route shares it with them. Without the server's plugin, the renders share among themselves.
+      if (import.meta.server) {
+        const { clientId } = options.auth
+        const share: typeof shareRefresh = shared
+          ? (_session, start) => shared.refresh(String(storage.get(AUTH_STORAGE_KEYS.clientId) || clientId), String(storage.get(AUTH_STORAGE_KEYS.refreshToken)), start)
+          : shareRefresh
+        options.auth.refresh = { ...options.auth.refresh, share }
+      }
     }
 
     // The client logs through Nuxt's own logger, so its messages read like the rest of the app's.

@@ -1,5 +1,6 @@
 import { createError, defineEventHandler, readBody, setResponseStatus } from 'h3'
-import { endDrupalSession, keepDrupalSession, openDrupalSession } from '../utils/drupalSession'
+import { endLastDrupalSession, keepDrupalSession, openDrupalSession } from '../utils/drupalSession'
+import { endsSessions } from '../utils/redeem'
 import { clearSession, holdsSession, requireSameOrigin, sessionConfig } from '../utils/session'
 
 /**
@@ -21,14 +22,14 @@ import { clearSession, holdsSession, requireSameOrigin, sessionConfig } from '..
  * - A sign-in with no username or no password answers 400. It ends a Drupal session the site opened before it.
  * - A request from another site answers 403, and Drupal is asked nothing.
  */
-export default defineEventHandler(async (event) => {
+export default defineEventHandler(endsSessions(async (event) => {
   requireSameOrigin(event)
   if (sessionConfig(event).auth.credentials !== true) throw createError({ statusCode: 404, statusMessage: 'Not Found' })
   const body = ((await readBody(event)) || {}) as Record<string, unknown>
   if (holdsSession(event)) clearSession(event)
   if (typeof body.username !== 'string' || !body.username || typeof body.password !== 'string' || !body.password) {
     // Refused here, and a sign-in all the same: the Drupal session the site opened before it ends.
-    await endDrupalSession(event).catch(() => false)
+    await endLastDrupalSession(event, 'sign-in')
     throw createError({ statusCode: 400, statusMessage: 'Invalid username or password' })
   }
 
@@ -40,4 +41,4 @@ export default defineEventHandler(async (event) => {
   keepDrupalSession(event, opened)
   setResponseStatus(event, 204)
   return null
-})
+}))

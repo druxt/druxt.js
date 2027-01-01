@@ -82,6 +82,26 @@ describe('a request meant to be anonymous, from a client that holds its tokens',
     expect(asks(calls)).toEqual([undefined, 'none', 'none'])
   })
 
+  it.each(['GET', 'PATCH'])('asks the same for a %s that waits on a refresh while the visitor signs out', async (method) => {
+    vi.stubGlobal('location', { origin: BASE_URL })
+    let answer!: () => void
+    const { fetch, calls } = drupal({
+      'POST /oauth/token': () => new Promise<Response>((resolve) => { answer = () => resolve(json({ access_token: 'access-2', refresh_token: 'refresh-2' })) }),
+      'POST /api/_druxt/auth/logout': () => json({}, 500),
+      [`${method} ${ARTICLE}`]: article,
+    })
+    const client = signedIn(fetch, { logoutUrl: `${BASE_URL}/api/_druxt/auth/logout` })
+    expire(client)
+    const waiting = client.request(ARTICLE, { method })
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    await expect(client.auth.logout()).rejects.toThrow()
+    answer()
+    await waiting
+    expect(requested(calls)).toEqual(['POST /oauth/token', 'POST /api/_druxt/auth/logout', `${method} ${ARTICLE}`])
+    expect(calls[2]?.headers.Authorization).toBeUndefined()
+    expect(asks(calls)).toEqual(['none', 'none', 'none'])
+  })
+
   it('leaves the header off a signed-in request, and off a signed-out one with no sign-out route', async () => {
     vi.stubGlobal('location', { origin: BASE_URL })
     const { fetch, calls } = simpleOauth(() => true)
@@ -505,6 +525,28 @@ describe('refresh and retry', () => {
     await read
     // The refusal was of the first session's refresh token. The other tab's session is not ended for it.
     expect([client.auth.accessToken, client.auth.refreshToken]).toEqual(['access-tab', 'refresh-tab'])
+  })
+
+  // A route that redeems a refresh token once gives two tabs the same answer, and the other tab can store it first.
+  it.each([
+    ['resolves a refresh whose own answer another tab stored first', 'access-2', 'access-2'],
+    ['rejects a refresh when another tab stored other tokens', 'access-tab', undefined],
+  ])('%s', async (_name, stored, sentAs) => {
+    let answer = () => {}
+    const { fetch, calls } = drupal({
+      'POST /oauth/token': () => new Promise<Response>((resolve) => { answer = () => resolve(json({ access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 300 })) }),
+      'POST /jsonapi/node/article': () => json(article, 201),
+    })
+    const client = signedIn(fetch)
+    expire(client)
+    const write = client.request('/jsonapi/node/article', { method: 'POST', body: article }).catch((error: unknown) => error)
+    await vi.waitFor(() => expect(requested(calls)).toEqual(['POST /oauth/token']))
+    client.auth.storage.set(AUTH_STORAGE_KEYS.accessToken, stored)
+    client.auth.storage.set(AUTH_STORAGE_KEYS.refreshToken, stored.replace('access', 'refresh'))
+    answer()
+    expect(isSuperseded(await write)).toBe(!sentAs)
+    expect(calls.slice(1).map((call) => call.headers.Authorization)).toEqual(sentAs ? [`Bearer ${sentAs}`] : [])
+    expect([client.auth.accessToken, client.auth.refreshToken]).toEqual([stored, stored.replace('access', 'refresh')])
   })
 
   it('drops a token Drupal refuses when there is no refresh token to try, and repeats the read anonymously', async () => {
@@ -1611,6 +1653,86 @@ describe('a session the site\'s server holds', () => {
     expect(requested(expired.calls)).toEqual(['POST /api/_druxt/auth/token', `GET ${ARTICLE}`])
   })
 
+  it('refreshes a session at the route that issued it, after a reload too, when the password sign-in has its own Consumer and route', async () => {
+    const PASSWORD_ROUTE = `${BASE_URL}/api/password-token`
+    const answer = () => json({ token_type: 'Bearer', expires_in: 300 })
+    const { fetch, calls } = drupal({ 'POST /api/_druxt/auth/token': answer, 'POST /api/password-token': answer })
+    const { values, storage } = marker()
+    const open = () => new DruxtClient(BASE_URL, {
+      fetch,
+      auth: { clientId: 'druxt', passwordClientId: 'druxt-password', session: true, tokenUrl: TOKEN_ROUTE, passwordTokenUrl: PASSWORD_ROUTE, storage },
+    }) as DruxtClient & { auth: DruxtAuth }
+    const client = open()
+    await client.auth.loginWithPassword({ username: 'editor', password: 'pw' })
+    await client.auth.refresh()
+    await open().auth.refresh()
+    expect(requested(calls)).toEqual(Array(3).fill('POST /api/password-token'))
+    expect(form(calls[2])).toEqual({ grant_type: 'refresh_token', client_id: 'druxt-password' })
+
+    // A code sign-in after it is the other Consumer's, and so is its refresh.
+    calls.length = 0
+    await client.auth.exchangeCode({ code: 'code', verifier: 'verifier', redirectUri: `${BASE_URL}/callback` })
+    await client.auth.refresh()
+    expect(requested(calls)).toEqual(Array(2).fill('POST /api/_druxt/auth/token'))
+    expect([...values.keys()]).toEqual([AUTH_STORAGE_KEYS.session])
+  })
+
+  // The refresh was answered before the other tab signed in, and its body is read after. The site's server ended
+  // nothing, so only the Consumer the storage names tells the two sessions apart.
+  describe.each([
+    ['server', true],
+    ['browser', false],
+  ])('with the tokens held by the %s', (_holder, session) => {
+    const PASSWORD_ROUTE = `${BASE_URL}/api/password-token`
+    const byPassword = (client: DruxtClient) => client.auth!.loginWithPassword({ username: 'editor', password: 'pw' })
+    const byCode = (client: DruxtClient) => client.auth!.exchangeCode({ code: 'code', verifier: 'verifier', redirectUri: `${BASE_URL}/callback` })
+
+    it.each([
+      ['a code sign-in', byPassword, byCode, undefined, 'POST /api/_druxt/auth/token'],
+      ['a password sign-in', byCode, byPassword, 'druxt-password', 'POST /api/password-token'],
+    ] as const)('keeps the Consumer of %s another tab completed while a refresh\'s answer was read', async (_name, before, after, consumer, route) => {
+      let read = () => {}
+      let issued = 0
+      const answer = (call: Call) => {
+        issued += 1
+        const body = JSON.stringify({ token_type: 'Bearer', expires_in: 300 * issued, ...(session ? {} : { access_token: `access-${issued}`, refresh_token: `refresh-${issued}` }) })
+        if (form(call).grant_type !== 'refresh_token' || issued > 2) return new Response(body)
+        return new Response(new ReadableStream({ start: (controller) => {
+          read = () => {
+            controller.enqueue(new TextEncoder().encode(body))
+            controller.close()
+          }
+        } }))
+      }
+      const { fetch, calls } = drupal({ 'POST /api/_druxt/auth/token': answer, 'POST /api/password-token': answer, [`PATCH ${ARTICLE}`]: () => json(article) })
+      const { values, storage } = marker()
+      const open = () => new DruxtClient(BASE_URL, {
+        fetch,
+        auth: { clientId: 'druxt', passwordClientId: 'druxt-password', session, tokenUrl: TOKEN_ROUTE, passwordTokenUrl: PASSWORD_ROUTE, storage },
+      }) as DruxtClient & { auth: DruxtAuth }
+      const [first, second] = [open(), open()]
+      await before(first)
+      values.set(session ? AUTH_STORAGE_KEYS.session : AUTH_STORAGE_KEYS.expiresAt, String(Date.now() - 1000))
+      // A write waits on the refresh.
+      const write = first.request(ARTICLE, { method: 'PATCH', body: article }).catch((error: unknown) => error)
+      await vi.waitFor(() => expect(calls).toHaveLength(2))
+      await after(second)
+      const stored = new Map(values)
+      read()
+      const outcome = await write
+
+      expect(values.get(AUTH_STORAGE_KEYS.clientId)).toBe(session ? consumer : consumer ?? 'druxt')
+      expect(values).toEqual(stored)
+      expect(isSuperseded(outcome)).toBe(true)
+      expect(requested(calls)).not.toContain(`PATCH ${ARTICLE}`)
+
+      calls.length = 0
+      await second.auth.refresh()
+      expect(requested(calls)).toEqual([route])
+      expect(form(calls[0]).client_id).toBe(consumer ?? 'druxt')
+    })
+  })
+
   it('asks the proxy to leave its credentials off a request made with auth: false', async () => {
     const { fetch, calls } = server()
     await sessionClient(fetch, marker('on').storage).request(ARTICLE, { auth: false })
@@ -1646,6 +1768,39 @@ describe('a session the site\'s server holds', () => {
     const { fetch, calls } = server()
     await sessionClient(fetch, marker().storage).request(ARTICLE)
     expect(calls[0]?.headers['X-Druxt-Auth']).toBe('none')
+  })
+
+  // The cookies of a session the site's server holds stay without a `logoutUrl`, and while a sign-in runs.
+  it.each<[string, (auth: DruxtAuth) => unknown]>([
+    ['signs out', (auth) => auth.logout()],
+    ['starts to sign in', (auth) => { void auth.loginWithPassword({ username: 'b', password: 'pw' }) }],
+  ])('asks the proxy for no credentials on a request that waits on a refresh while the visitor %s', async (_name, end) => {
+    const answers: Array<() => void> = []
+    const { fetch, calls } = drupal({
+      'POST /api/_druxt/auth/token': () => new Promise<Response>((resolve) => { answers.push(() => resolve(json({ token_type: 'Bearer', expires_in: 300 }))) }),
+      [`GET ${ARTICLE}`]: article,
+    })
+    const { storage } = marker(String(Date.now() - 1000))
+    const client = new DruxtClient(BASE_URL, { fetch, auth: { clientId: 'druxt', session: true, tokenUrl: TOKEN_ROUTE, storage } }) as DruxtClient & { auth: DruxtAuth }
+    const waiting = client.request(ARTICLE)
+    await vi.waitFor(() => expect(answers).toHaveLength(1))
+    await end(client.auth)
+    answers[0]!()
+    await waiting
+    expect(calls.filter((call) => call.url.endsWith(ARTICLE)).map((call) => call.headers['X-Druxt-Auth'])).toEqual(['none'])
+  })
+
+  it('sends a signed-out read again with the session another tab signed in meanwhile', async () => {
+    const { values, storage } = marker()
+    const { fetch, calls } = drupal({
+      [`GET ${ARTICLE}`]: (call) => {
+        if (call.headers['X-Druxt-Auth'] !== 'none') return json(article)
+        values.set(AUTH_STORAGE_KEYS.session, 'on')
+        return json({ errors: [{ title: 'Unauthorized' }] }, 401)
+      },
+    })
+    expect((await sessionClient(fetch, storage).request(ARTICLE)).status).toBe(200)
+    expect(calls.map((call) => call.headers['X-Druxt-Auth'])).toEqual(['none', undefined])
   })
 
   it('asks the proxy for no credentials on the read it repeats after a refused refresh', async () => {

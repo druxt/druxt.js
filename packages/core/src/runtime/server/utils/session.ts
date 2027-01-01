@@ -5,6 +5,7 @@ import { AUTH_STORAGE_KEYS, byteSize } from '@druxt/client'
 import { useRuntimeConfig } from '#imports'
 import { endRefreshes } from '../../utils/refresh'
 import { decodeCookie, secureSite } from '../../utils/session'
+import { forgetRedeemed } from './redeem'
 import type { DruxtPublicAuthOptions } from '@druxt/client'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
 
@@ -242,12 +243,14 @@ export const clearSessionCookies = (event: H3Event): void => {
  * Ends the session, for a sign-out or a sign-in: every cookie of it is cleared.
  *
  * A refresh of it that still waits on Drupal then changes no cookie. The same goes for a server render of its page that
- * has not finished.
+ * has not finished. One that is sent again later is not given the answer kept from before.
  *
  * @param event - The request.
  */
 export const clearSession = (event: H3Event): void => {
-  endRefreshes(sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken))
+  const token = sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken)
+  endRefreshes(token)
+  forgetRedeemed(event, token)
   clearSessionCookies(event)
 }
 

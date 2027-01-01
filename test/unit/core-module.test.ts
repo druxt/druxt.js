@@ -3,9 +3,11 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildNuxt } from 'nuxt/kit'
+import { buildNuxt, logger } from 'nuxt/kit'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import core, { buildRead, readBuildDecoupledSettings } from '../../packages/core/src/module'
+import type { DruxtOptions } from '../../packages/core/src/module'
 import { BASE_URL, drupal, index, json } from './fake-drupal'
 import { loadNuxt } from './offline-nuxt'
 
@@ -394,6 +396,30 @@ describe('the core module\'s client headers', () => {
   }, 120_000)
 })
 
+// Node and browsers refuse to request such a URL, and the public config, which every page contains, holds the base URL.
+describe('the core module, with a user name and password in druxt.baseUrl', () => {
+  const build = async (baseUrl: string, dev = false) => {
+    const nuxt = await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), dev, ready: true, overrides: { _prepare: true, druxt: { baseUrl } } as Record<string, unknown> })
+    loaded.push(nuxt)
+    return (nuxt.options.runtimeConfig.public.druxt as { baseUrl: string }).baseUrl
+  }
+
+  it.each([
+    ['https://name:secret@drupal.test', false],
+    ['https://name:secret@drupal.test/', true],
+    // The slash ends the host, so this is no URL.
+    ['https://name:sec/ret@drupal.test', false],
+  ])('stops the build for %s, in development too, with a message that names neither', async (baseUrl, dev) => {
+    const error = await build(baseUrl, dev).then(() => undefined, (error: Error) => error)
+    expect(error?.message).toMatch(/DRUXT_E01012: druxt\.baseUrl /)
+    for (const part of ['name:', 'secret', 'sec/ret']) expect(error?.message).not.toContain(part)
+  }, 120_000)
+
+  it('builds for a base URL with an @ in its path', async () => {
+    expect(await build('https://drupal.test/@cms')).toBe('https://drupal.test/@cms')
+  }, 120_000)
+})
+
 describe('the core module\'s forwarded headers', () => {
   const forwarded = async (forwardHeaders?: unknown, more: Record<string, unknown> = {}) => {
     const nuxt = await loadNuxt({
@@ -460,6 +486,39 @@ describe('the core module\'s browser sign-in', () => {
       await load()
       expect(written.join('')).not.toContain('DRUXT_E01004')
     } finally {
+      stderr.mockRestore()
+      stdout.mockRestore()
+    }
+  }, 120_000)
+
+  it('says at build where the tokens are kept when sign-in is on without proxy.api, once, and only then', async () => {
+    const written: string[] = []
+    const capture = (chunk: string | Uint8Array) => { written.push(String(chunk)); return true }
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(capture)
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(capture)
+    const build = async (druxt: Record<string, unknown>) => {
+      written.length = 0
+      loaded.push(await loadNuxt({ cwd: join(root, 'test/unit/fixtures/core-module'), ready: true, overrides: { _prepare: true, druxt: { baseUrl: 'https://drupal.test', ...druxt } } as Record<string, unknown> }))
+      return written.join('')
+    }
+    // consola prints warnings alone while tests run, and a notice is at the info level.
+    const level = logger.level
+    logger.level = 3
+    const auth = { clientId: 'site', scope: 'editor' }
+    const notice = /cookies that the page's scripts can read/g
+    try {
+      for (const druxt of [{ auth }, { auth: { ...auth, exposeToken: false }, proxy: { files: true } }]) {
+        const output = await build(druxt)
+        expect(output.match(notice), JSON.stringify(druxt)).toHaveLength(1)
+        expect(output).toMatch(/druxt\.proxy\.api/)
+        expect(output).toMatch(/druxt\.auth\.exposeToken/)
+      }
+      // The site's server keeps the tokens, the site chose the browser, or no one signs in.
+      for (const druxt of [{ auth, proxy: { api: true } }, { auth: { ...auth, exposeToken: true } }, {}]) {
+        expect(await build(druxt), JSON.stringify(druxt)).not.toMatch(notice)
+      }
+    } finally {
+      logger.level = level
       stderr.mockRestore()
       stdout.mockRestore()
     }
@@ -883,6 +942,47 @@ describe('the languages the core module gives the app', () => {
     })
     loaded.push(nuxt)
     expect(await languagesTemplate(nuxt)).toBe('export const languages = [{"langcode":"en","prefix":"en","default":true},{"langcode":"es","prefix":"es"}]\n')
+  }, 120_000)
+})
+
+// Core's read of the languages asks for the decoupled settings first, and @druxt/site asks for them after it.
+describe('a build whose Drupal leaves the decoupled settings unanswered', () => {
+  const timeout = buildRead.timeout
+  afterEach(() => {
+    buildRead.timeout = timeout
+    vi.unstubAllGlobals()
+  })
+
+  it('waits for them once while its modules are set up, and asks again after that', async () => {
+    const baseUrl = 'https://settings-held.test'
+    stubLanguages(baseUrl, { en: '', es: 'es' })
+    const answering = globalThis.fetch
+    let asked = 0
+    vi.stubGlobal('fetch', vi.fn((input: string, init?: RequestInit) => {
+      if (new URL(input).pathname !== '/jsonapi/decoupled/settings') return answering(input, init)
+      asked++
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+      })
+    }))
+    buildRead.timeout = 200
+    const options = { baseUrl, endpoint: '/jsonapi' } as DruxtOptions
+    const reads: Array<{ status: string, asked: number }> = []
+    const read = async () => {
+      const { status } = await readBuildDecoupledSettings(options)
+      reads.push({ status, asked })
+    }
+    const nuxt = await loadNuxt({
+      cwd: join(root, 'test/unit/fixtures/anchors'),
+      ready: true,
+      // The second module reads the settings in its setup, as @druxt/site does, and again once every module is set up.
+      overrides: { modules: [core, async (_options: unknown, nuxt: Nuxt) => {
+        await read()
+        nuxt.hook('ready', read)
+      }], druxt: options } as Record<string, unknown>,
+    })
+    loaded.push(nuxt)
+    expect(reads).toEqual([{ status: 'unreachable', asked: 1 }, { status: 'unreachable', asked: 2 }])
   }, 120_000)
 })
 

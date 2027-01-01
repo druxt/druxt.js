@@ -15,6 +15,7 @@ mockNuxtImport('reloadNuxtApp', () => reload)
 
 const TOKEN_URL = `${window.location.origin}/api/_druxt/auth/token`
 const DENIED = 'Check the username and password, then try again. Repeated attempts are blocked for a while.'
+const UNAVAILABLE = 'Sign-in is unavailable right now. Try again later.'
 
 /** The `druxt.auth` options the app's client has, which a test sets as a site's config would. */
 const settings = () => useNuxtApp().$druxt.options.auth as { password?: boolean }
@@ -129,6 +130,35 @@ describe('DruxtAuthLogin\'s password form', () => {
       wrapper.unmount()
     }
     expect(shown).toEqual([DENIED, DENIED, DENIED])
+  })
+
+  // Drupal's JSON login answers 403 for a blocked address or account.
+  it.each([400, 401, 403, 429])('reads a %i as a refused username or password', async (status) => {
+    serve(() => json({ error: 'drupal_login_refused' }, status))
+    const wrapper = await mountLogin()
+    await settle()
+    await submit(wrapper, 'editor', 'wrong')
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
+    expect(wrapper.find('[role="alert"]').text()).toBe(DENIED)
+  })
+
+  // The password can be right. The site's token route answers 500 when it cannot reach Drupal, and passes on Drupal's own 5xx.
+  it.each<[string, () => Response]>([
+    ['a 500', () => json({ statusCode: 500, message: 'Server Error' }, 500)],
+    ['a 502 with no error', () => json({}, 502)],
+    ['a 503', () => json({ message: 'Service unavailable' }, 503)],
+    ['a 504 page', () => new Response('<!doctype html><html></html>', { status: 504, headers: { 'Content-Type': 'text/html' } })],
+    ['a 503 whose message says access_denied', () => json({ message: 'access_denied' }, 503)],
+    ['no answer', () => { throw new TypeError('Failed to fetch') }],
+  ])('reads %s as a sign-in that is unavailable, never as a wrong password', async (_name, answer) => {
+    serve(answer)
+    const onError = vi.fn()
+    const wrapper = await mountLogin({ onError })
+    await settle()
+    await submit(wrapper)
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
+    expect(wrapper.find('[role="alert"]').text()).toBe(UNAVAILABLE)
+    expect(onError).toHaveBeenCalledWith(UNAVAILABLE)
   })
 
   it.each([

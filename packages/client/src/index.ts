@@ -32,6 +32,9 @@ export type { DruxtConfig, DruxtSettings } from './settings'
 // URL helpers: slash trimming, and the endpoint's one spelling.
 export { normalEndpoint, trimEndSlashes, trimStartSlashes } from './paths'
 
+// A URL as it is logged or shown, with no user name or password.
+export { shownError, shownMessage, shownUrl } from './shownUrl'
+
 // Maps keyed by a site's data: an own read, and the keys a map can keep a value under.
 export { isMapKey, ownValue } from './keys'
 

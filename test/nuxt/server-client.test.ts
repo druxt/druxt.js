@@ -21,3 +21,28 @@ describe('the server\'s clients, in development', () => {
     expect(warnings.filter((line) => line.includes('DRUXT_E01001') && line.includes('block--block'))).toHaveLength(1)
   })
 })
+
+describe('useDruxtServerClient(), with a signal', () => {
+  it('ends its sign-in and its reads with the signal, and leaves the shared client\'s alone', async () => {
+    const signals: Array<AbortSignal | null | undefined> = []
+    vi.stubGlobal('fetch', vi.fn((_input: string, init?: RequestInit) => {
+      signals.push(init?.signal)
+      return new Promise<Response>((_resolve, reject) => { init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)) })
+    }))
+    vi.stubEnv('DRUXT_BUILD_CLIENT_ID', 'build')
+    vi.stubEnv('DRUXT_BUILD_CLIENT_SECRET', 'secret')
+    const limit = new AbortController()
+    const own = useDruxtServerClient(undefined, limit.signal)
+    void useDruxtServerClient()
+    await vi.waitFor(() => expect(signals).toHaveLength(2))
+    vi.unstubAllEnvs()
+    const reader = await useDruxtServerClient(undefined, limit.signal)
+    const read = reader.get('/jsonapi/decoupled/settings')
+    await vi.waitFor(() => expect(signals).toHaveLength(3))
+    expect(signals).toEqual([limit.signal, undefined, limit.signal])
+    limit.abort()
+    await expect(own).rejects.toThrow()
+    await expect(read).rejects.toThrow()
+    vi.unstubAllGlobals()
+  })
+})

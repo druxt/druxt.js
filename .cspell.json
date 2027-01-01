@@ -34,6 +34,7 @@
     ".yarn/",
     "coverage/",
     "examples/*/node_modules/",
+    "examples/drupal/web/",
     "node_modules/",
     "package-lock.json",
     "packages/*/dist/",

@@ -2,11 +2,11 @@ import type { H3Event } from 'h3'
 import { consola } from 'consola'
 import { resolveDruxtSettings } from '@druxt/client'
 import type { DruxtSettings } from '@druxt/client'
-import { useStorage } from 'nitropack/runtime'
 import { useRuntimeConfig } from '#imports'
 import moduleDefaults from '#druxt/defaults'
-import { DRUXT_SETTINGS_DEFAULTS, configSource, connectionName, drupalSettingsStorageKey, settingsOnly } from '../utils/drupal-settings'
+import { DRUXT_SETTINGS_DEFAULTS, configSource, connectionName, settingsOnly } from '../utils/drupal-settings'
 import type { DrupalSettingsTiers } from '../utils/drupal-settings'
+import { readStoredSettings } from './storage'
 
 const logger = consola.withTag('druxt')
 // Warns in development only.
@@ -81,7 +81,7 @@ export const druxtSettingsFrom = async (config: unknown, connection = 'default')
   const name = connectionName(connection, warn)
   let stored: DrupalSettingsTiers = {}
   try {
-    stored = (await useStorage('druxt').getItem<DrupalSettingsTiers>(drupalSettingsStorageKey(name))) || {}
+    stored = (await readStoredSettings(name)) || {}
   } catch (error) {
     logger.warn(`The settings from Drupal could not be read from storage: ${(error as Error)?.message || error}`)
   }

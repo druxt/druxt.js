@@ -9,13 +9,21 @@ import { useDruxtServerClient } from '../client'
 import { serverAuthConfig } from '../signIn'
 import type { DruxtPrivateConfig } from '../../types'
 import { DRUXT_SETTINGS_ASSETS_KEY, readDecoupledSettings, settingsConsumerId } from '../utils/decoupledSettings'
-import { dropDrupalSettings, storeDrupalSettings } from '../storage'
+import { dropDrupalSettings, storeDrupalSettings, waitForSettings } from '../storage'
+import { isPrerender } from '../utils/prerender'
+
+// How long the pages of a prerender wait for the first read, in milliseconds.
+const FIRST_READ_LIMIT = 30_000
 
 /**
  * Reads Drupal's decoupled settings into Druxt's settings.
  *
  * It reads when the server starts, while `nuxt generate` builds the pages, and again on a Druxt cache clear. It never
  * reads on a request. The site's own config stays above what it stores.
+ *
+ * A prerender holds its pages until the first read ends, for 30 seconds at most, with the build's credentials or
+ * without. After that the read is aborted, so it doesn't keep the build's process open. A page's file keeps what it was
+ * rendered with, and Nitro doesn't wait for a plugin. A running server takes requests meanwhile.
  *
  * The `decoupled_settings` Drupal module is optional. Without it there is one info line, and the settings stay as the
  * site's config has them. A refused reader and a Drupal that does not answer are warnings. Nothing stops the server.
@@ -40,6 +48,14 @@ export default defineNitroPlugin(async (nitroApp) => {
     if (said.has(message)) return
     said.add(message)
     console[level](`[druxt] ${message}`)
+  }
+
+  // Warns of a read that failed. In a prerender it says what the pages have in place of Drupal's values, once: a read
+  // that fails after its time limit has been warned about already.
+  const prerender = isPrerender()
+  let late = false
+  const failed = (message: string) => {
+    if (!late) log('warn', prerender ? `${message.replace(/\.$/, '')}. A page rendered without them has the site name, logo, theme and regions that \`druxt.site\` sets.` : message)
   }
 
   // Drops what an earlier read stored: both tiers, then the files' URLs. Every read that stored set the files' key.
@@ -106,16 +122,16 @@ export default defineNitroPlugin(async (nitroApp) => {
     })
   }
 
-  const read = async (): Promise<void> => {
+  const read = async (signal?: AbortSignal): Promise<void> => {
     await settle()
     try {
-      const client = await useDruxtServerClient()
+      const client = await useDruxtServerClient(undefined, signal)
       // The endpoint can be set at runtime, as it is typed. It is read in the one spelling the build writes.
       const answer = await readDecoupledSettings(client as never, { consumerId, endpoint: normalEndpoint(druxt?.endpoint) })
       if (answer.status !== 'read') {
         if (answer.status === 'missing') log('info', 'Drupal publishes no decoupled settings, so the site\'s settings come from nuxt.config alone. The decoupled_settings Drupal module publishes them. Set `druxt.decoupledSettings: false` to skip the read.')
-        else if (answer.status === 'refused') log('warn', 'Drupal refused the reader the decoupled settings, so the site\'s settings come from nuxt.config alone. Grant the role of the build\'s credentials, or the anonymous role, the "read decoupled settings" permission.')
-        else log('warn', `Drupal did not answer for the decoupled settings, so the settings stay as they were: ${answer.message || 'no answer'}`)
+        else if (answer.status === 'refused') failed('Drupal refused the reader the decoupled settings, so the site\'s settings come from nuxt.config alone. Grant the role of the build\'s credentials, or the anonymous role, the "read decoupled settings" permission.')
+        else failed(`Drupal did not answer for the decoupled settings, so the settings stay as they were: ${answer.message || 'no answer'}`)
         // Drupal answered that there are none for this reader. What an earlier read stored is no longer the site's.
         if (answer.status !== 'unreachable') await forget()
         return
@@ -132,7 +148,7 @@ export default defineNitroPlugin(async (nitroApp) => {
         throw error
       }
     } catch (error) {
-      log('warn', `The decoupled settings could not be read, so the settings stay as they were: ${(error as Error)?.message || error}`)
+      failed(`The decoupled settings could not be read, so the settings stay as they were: ${(error as Error)?.message || error}`)
     }
   }
 
@@ -146,7 +162,7 @@ export default defineNitroPlugin(async (nitroApp) => {
     return running
   }
   const refresh = (): Promise<void> => {
-    if (!running) return run(read)
+    if (!running) return run(() => read())
     next ||= running.then(() => {
       next = undefined
       return refresh()
@@ -154,7 +170,14 @@ export default defineNitroPlugin(async (nitroApp) => {
     return next
   }
 
-  const started = run(read)
+  // A request left open would hold the build's process until Drupal closed it, long after the pages are written.
+  const limit = prerender ? new AbortController() : undefined
+  const started = run(() => read(limit?.signal))
+  waitForSettings(prerender ? started : undefined, FIRST_READ_LIMIT, () => {
+    failed(`Drupal did not answer for the decoupled settings within ${FIRST_READ_LIMIT / 1000} seconds, so the build goes on without them.`)
+    late = true
+    limit?.abort()
+  })
   // A Druxt cache clear reads them again, so a change in Drupal reaches the site without a restart. Nitro takes
   // requests while a plugin runs, so the hook is there before the first read ends.
   nitroApp.hooks.hook('druxt:cache:clear', refresh)

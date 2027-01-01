@@ -220,12 +220,36 @@ export type { DruxtConfig, DruxtSettings }
 /** The two tiers of a connection's settings from Drupal. */
 export type { DrupalSettingsTiers }
 
+/** What a server render refreshes the browser's session with, from the site's server. */
+export interface DruxtRenderSession {
+  /**
+   * Redeems the browser's refresh token, or takes the answer another request was given for it.
+   *
+   * @param clientId - The Consumer that issued the tokens.
+   * @param refreshToken - The refresh token.
+   * @param start - Asks Drupal. It is not called for a refresh that is given another's answer.
+   */
+  refresh: <T>(clientId: string, refreshToken: string, start: () => Promise<T>) => Promise<T>
+  /** Whether the browser has another session by now, or none. The render then changes none of its cookies. */
+  passed: () => boolean
+  /**
+   * Ends the session that the render signed out of, once Drupal refused its tokens. The Drupal session beside it ends
+   * too, and the page clears the cookies of both.
+   *
+   * @param ended - Whether another request ended the session meanwhile. The page then clears none of them.
+   * @returns Whether the browser has another session by now, or none.
+   */
+  end: (ended: () => boolean) => Promise<boolean>
+}
+
 declare module 'h3' {
   interface H3EventContext {
     /** This request's own tiers of settings from Drupal, by connection, written during the request. */
     druxtSettings?: Record<string, DrupalSettingsTiers>
     /** Reads a connection's stored tiers from Nitro storage, once per request. Set by core's Nitro plugin. */
     druxtStoredSettings?: (connection: string) => Promise<DrupalSettingsTiers | null>
+    /** Gives this request's server render what it refreshes the session with. Set by core's Nitro plugin, with `auth`. */
+    druxtRenderSession?: () => DruxtRenderSession
   }
 }
 

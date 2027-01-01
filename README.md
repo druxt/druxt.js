@@ -4,122 +4,148 @@
 
 # DruxtJS
 
-[![npm](https://badgen.net/npm/v/druxt)](https://www.npmjs.com/package/druxt)
-[![CI](https://github.com/druxt/druxt.js/actions/workflows/ci.yml/badge.svg?branch=0.x)](https://github.com/druxt/druxt.js/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/druxt/druxt.js/graph/badge.svg)](https://codecov.io/gh/druxt/druxt.js)
+[![npm](https://badgen.net/npm/v/@druxt/core/dev)](https://www.npmjs.com/package/@druxt/core)
+[![CI](https://github.com/druxt/druxt.js/actions/workflows/ci.yml/badge.svg?branch=2.0.x)](https://github.com/druxt/druxt.js/actions/workflows/ci.yml)
 
 > Druxt = DRUpal + nUXT: fully decoupled Drupal, rendered by Nuxt.
 
 Druxt connects a [Drupal](https://www.drupal.org) backend to a
-[Nuxt](https://v2.nuxt.com) frontend. Drupal stays the editorial system your
-authors know, and Nuxt renders the site from Drupal's JSON:API. Use the whole
-of it for a complete decoupled site, or single modules in an existing Nuxt
-project.
+[Nuxt](https://nuxt.com) frontend. Drupal stays the editorial system your
+authors know, and Nuxt renders the site from Drupal's JSON:API.
+
+This branch, `2.0.x`, is Druxt 2: a rewrite in TypeScript for Nuxt 4 and Vue 3.
+It's in development. For a site in production today, use
+[Druxt 1](https://github.com/druxt/druxt.js/tree/1.0.x), on Nuxt 2.
 
 ## Features
 
-- A complete decoupled site from your Drupal display configuration, with
-  `druxt-site`.
-- Drupal routes, entities, menus, blocks, breadcrumbs and Views as Vue
-  components.
-- Theming through wrapper components and slots, chosen by entity type, bundle
-  and display mode.
-- A JSON:API client with Vuex caching, working with
-  [nuxt/axios](https://axios.nuxtjs.org/) and
-  [nuxt/auth](https://auth.nuxtjs.org/).
-- Multilingual content.
-- A proxy for Drupal's files directory, on by default with DruxtSite, and an opt-in one for
-  the JSON:API.
+The client, the core module and the development tools are on this branch:
 
-## Demo
+- A JSON:API client on the Fetch API, which also runs outside Nuxt.
+- A Pinia store that shares resources and collections between modules.
+- `useDruxtModule()`, for modules a site themes with its own wrapper components.
+- Sign-in through Drupal's Simple OAuth module.
+- A server cache, and opt-in proxies for the JSON:API and Drupal's files.
+- Languages and URL prefixes read from Drupal.
+- A Druxt tab in Nuxt DevTools, with `@druxt/devtools` installed.
 
-The [Umami demo](https://umami.demo.druxtjs.org) is a food magazine. It renders
-Drupal's Umami install profile through Druxt, with a
-[Storybook](https://storybook.umami.demo.druxtjs.org) of its components.
+The modules that render routes, entities, menus, blocks and Views are in
+review. See [Packages](#packages).
 
-To edit it yourself with nothing to install, open a copy that runs on recorded
-Drupal responses:
+## What's different from Druxt 1
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/druxt/druxt-drupal-mock-umami?quickstart=1)
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/druxt/druxt-drupal-mock-umami?file=DEMO.md)
+- The packages are named `@druxt/*`. Druxt 1 keeps `druxt` and `druxt-*`.
+- The client is a package of its own, `@druxt/client`. It uses Fetch in place
+  of Axios, and doesn't depend on Vue or Nuxt.
+- The store is Pinia in place of Vuex, and modules are built with composables.
+- Signing in is part of the client and the core module, with no separate auth
+  module to install.
 
 ## Getting started
 
-Create a working Drupal + Nuxt + Druxt project from the quickstart template:
+You need Nuxt 4.4.4 or later in the 4.x line, and a Drupal site with the
+[Druxt module](https://www.drupal.org/project/druxt). Grant the permission
+called **access druxt resources** to the roles that read the site.
+
+For a new site, use Nuxt 4.7 or later. Nuxt 4.5 and 4.6
+[don't build with Vite 8.4](packages/core/README.md#nuxt-45-and-46-with-vite-84),
+which a new install brings.
+
+Add the core module to your Nuxt project:
 
 ```sh
-npx giget@1 gh:druxt/quickstart#0.x my-druxt-site --install
-cd my-druxt-site
-npm run dev
+npm i @druxt/core@dev --save-exact
 ```
 
-The [getting started tutorial](https://druxtjs.org/tutorials/getting-started)
-walks through the same steps. Other starters cover
-[Tome static content](https://github.com/druxt/quickstart-druxt-site-tome) and
-[serverless](https://github.com/druxt/quickstart-druxt-serverless) setups.
-
-Or add Druxt to an existing Nuxt 2 project against any Drupal site with
-JSON:API enabled:
-
-```sh
-npm i druxt-site
-```
-
-```js
-// nuxt.config.js
-export default {
-  modules: ['druxt-site'],
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['@druxt/core'],
   druxt: {
     baseUrl: 'https://api.umami.demo.druxtjs.org',
   },
-}
+})
 ```
 
-Each change merged to `0.x` is published under the `dev` tag. See
-[development releases](https://druxtjs.org/how-to/use-development-releases)
-before using one.
+That URL is the Umami demo's backend. Replace it with your own. A page then
+reads Drupal through the client:
 
-## Modules
+```vue
+<!-- app/pages/index.vue -->
+<script setup lang="ts">
+const druxt = useDruxtClient()
+const { data: recipes } = await useAsyncData('recipes', () =>
+  druxt.getCollection('node--recipe', { 'page[limit]': 3 }),
+)
+</script>
 
-| Module                                               | Package            | Purpose                                    |
-| ---------------------------------------------------- | ------------------ | ------------------------------------------ |
-| [Druxt](https://druxtjs.org/modules/druxt)           | `druxt`            | The client, store and component foundation |
-| [Blocks](https://druxtjs.org/modules/blocks)         | `druxt-blocks`     | Decoupled block and region rendering       |
-| [Breadcrumb](https://druxtjs.org/modules/breadcrumb) | `druxt-breadcrumb` | Router based breadcrumbs                   |
-| [Entity](https://druxtjs.org/modules/entity)         | `druxt-entity`     | Content entities, forms and fields         |
-| [Menu](https://druxtjs.org/modules/menu)             | `druxt-menu`       | Decoupled Drupal menus                     |
-| [Router](https://druxtjs.org/modules/router)         | `druxt-router`     | Drupal routes in Nuxt                      |
-| [Schema](https://druxtjs.org/modules/schema)         | `druxt-schema`     | Display mode schemas                       |
-| [Site](https://druxtjs.org/modules/site)             | `druxt-site`       | A decoupled Drupal site out of the box     |
-| [Views](https://druxtjs.org/modules/views)           | `druxt-views`      | Decoupled Drupal Views                     |
+<template>
+  <ul>
+    <li v-for="recipe in recipes?.data" :key="recipe.id">{{ recipe.attributes?.title }}</li>
+  </ul>
+</template>
+```
+
+A complete site from your Drupal display configuration needs `@druxt/site` and
+the modules under it, which are still in review. Follow
+[#337](https://github.com/druxt/druxt.js/issues/337) for their progress.
+
+The packages are development releases, published under the `dev` tag. They can
+change without notice, so keep the exact version that `--save-exact` writes.
+See [Releasing](./RELEASING.md#on-the-2x-line) for how they're made.
+
+## Packages
+
+| Package                                  | Purpose                                            | Status                                                                                                                                                                                                                            |
+| ---------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@druxt/client`](./packages/client)     | The JSON:API client, for Node and browsers         | On this branch                                                                                                                                                                                                                    |
+| [`@druxt/core`](./packages/core)         | The Nuxt module: client, store and module contract | On this branch                                                                                                                                                                                                                    |
+| [`@druxt/devtools`](./packages/devtools) | The development tools                              | On this branch                                                                                                                                                                                                                    |
+| `@druxt/schema`                          | Display mode schemas                               | In review: [#1204](https://github.com/druxt/druxt.js/pull/1204)                                                                                                                                                                   |
+| `@druxt/router`                          | Drupal routes in Nuxt                              | In review: [#1205](https://github.com/druxt/druxt.js/pull/1205), [#1209](https://github.com/druxt/druxt.js/pull/1209)                                                                                                             |
+| `@druxt/entity`                          | Content entities, forms and fields                 | In review: [#1206](https://github.com/druxt/druxt.js/pull/1206), [#1207](https://github.com/druxt/druxt.js/pull/1207), [#1208](https://github.com/druxt/druxt.js/pull/1208), [#1209](https://github.com/druxt/druxt.js/pull/1209) |
+| `@druxt/views`                           | Decoupled Drupal Views                             | In review: [#1212](https://github.com/druxt/druxt.js/pull/1212)                                                                                                                                                                   |
+| `@druxt/menu`                            | Decoupled Drupal menus                             | In review: [#1213](https://github.com/druxt/druxt.js/pull/1213)                                                                                                                                                                   |
+| `@druxt/breadcrumb`                      | Breadcrumbs from the router or a menu              | In review: [#1214](https://github.com/druxt/druxt.js/pull/1214)                                                                                                                                                                   |
+| `@druxt/blocks`                          | Decoupled block and region rendering               | In review: [#1215](https://github.com/druxt/druxt.js/pull/1215)                                                                                                                                                                   |
+| `@druxt/site`                            | A decoupled Drupal site from one module            | In review: [#1216](https://github.com/druxt/druxt.js/pull/1216)                                                                                                                                                                   |
+| `@druxt/compat`                          | The 1.x API on Druxt 2, to upgrade in steps        | In review: [#1217](https://github.com/druxt/druxt.js/pull/1217), [#1218](https://github.com/druxt/druxt.js/pull/1218)                                                                                                             |
+
+Until a module is merged, its directory in `packages/` holds the Druxt 1
+source, which this branch doesn't build.
 
 ## Versions
 
-This branch, `0.x`, is Druxt for Nuxt 2 and Vue 2. It leads to 1.0.0, the
-first stable release and the last on Nuxt 2.
+| Version | Branch                                                  | Packages              | For              | Status                        |
+| ------- | ------------------------------------------------------- | --------------------- | ---------------- | ----------------------------- |
+| Druxt 2 | `2.0.x`, this branch                                    | `@druxt/*`            | Nuxt 4 and Vue 3 | In development                |
+| Druxt 1 | [`1.0.x`](https://github.com/druxt/druxt.js/tree/1.0.x) | `druxt` and `druxt-*` | Nuxt 2 and Vue 2 | The line to use in production |
 
-Druxt 2.0.0 is a rewrite for Nuxt 3 and 4, Vue 3 and TypeScript, with its
-packages under `@druxt/*`. It's in progress on the `2.0.x` branch. Follow
-[#337](https://github.com/druxt/druxt.js/issues/337) for news.
+A Druxt 1 site will upgrade through `@druxt/compat`, which is in review.
 
 ## Documentation and community
 
-The documentation is at [druxtjs.org](https://druxtjs.org): tutorials, how-to
-guides, module documentation and the full API reference. For help, or to get
-involved, join the [DruxtJS Discord server](https://discord.druxtjs.org) or
-**#druxt** on [Drupal Slack](https://drupal.org/slack).
+The documentation for Druxt 2 is in the package READMEs:
+[client](./packages/client/README.md), [core](./packages/core/README.md) and
+[devtools](./packages/devtools/README.md). The site at
+[druxtjs.org](https://druxtjs.org) documents Druxt 1.
+
+For help, or to get involved, join the
+[DruxtJS Discord server](https://discord.druxtjs.org) or **#druxt** on
+[Drupal Slack](https://drupal.org/slack).
 
 ## Contributing
 
 Druxt is an open-source project, built by the community for the community.
-See the [Contributing guide](./CONTRIBUTING.md) for how to get involved.
+See the [Contributing guide](./CONTRIBUTING.md) for how to get involved. Trying
+a pull request from the table and saying what you find is a good start.
 
 This repository includes a dev container (`.devcontainer/devcontainer.json`) for
 VS Code, GitHub Codespaces and [DevPod](https://devpod.sh), with Node, Yarn
-and all dependencies installed on first open.
+and all dependencies installed on first open. These open this branch:
 
-<a href="https://devpod.sh/open#https://github.com/druxt/druxt.js"><img src="https://devpod.sh/assets/open-in-devpod.svg" alt="Open in DevPod!" height="32"></a>
-<a href="https://codespaces.new/druxt/druxt.js?quickstart=1"><img src="https://github.com/codespaces/badge.svg" alt="Open in GitHub Codespaces" height="32"></a>
+<a href="https://devpod.sh/open#https://github.com/druxt/druxt.js@2.0.x"><img src="https://devpod.sh/assets/open-in-devpod.svg" alt="Open in DevPod!" height="32"></a>
+<a href="https://codespaces.new/druxt/druxt.js/tree/2.0.x?quickstart=1"><img src="https://github.com/codespaces/badge.svg" alt="Open in GitHub Codespaces" height="32"></a>
 
 ## License
 

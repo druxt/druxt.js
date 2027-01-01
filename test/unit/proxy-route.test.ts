@@ -4,6 +4,7 @@ import { ServerResponse, createServer } from 'node:http'
 import type { Server } from 'node:http'
 import { connect } from 'node:net'
 import type { AddressInfo } from 'node:net'
+import { inspect } from 'node:util'
 import { createApp, createEvent, createRouter, eventHandler, toNodeListener, toWebHandler } from 'h3'
 import type { EventHandler } from 'h3'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -101,6 +102,19 @@ describe('the proxy route, for a language prefix a URL percent-encodes', () => {
 })
 
 describe('the proxy route', () => {
+  // Node's own fetch refuses the URL, and names it in its error. Nitro logs an error with its cause in development.
+  it('names Drupal without its user name and password when the request fails', async () => {
+    runtime.config = { app: { baseURL: '/' }, public: { druxt: { baseUrl: 'http://name:secret@host' } }, druxt: {} }
+    const errors: unknown[] = []
+    const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+    const app = createApp({ onError: (error) => { errors.push(error) } }).use(createRouter().get('/jsonapi/**', handler))
+    const response = await toWebHandler(app)(new Request('http://site.test/jsonapi/node'))
+    expect(response.status).toBe(502)
+    const logged = inspect(errors, { depth: 10 })
+    expect(logged).toContain('http://host/jsonapi/node')
+    expect(logged).not.toContain('secret')
+  })
+
   it('answers 502, not 500, for a runtime base URL that is not a URL', async () => {
     runtime.config = { public: { druxt: { baseUrl: 'not a url' } }, druxt: {} }
     const handle = await serve('/jsonapi/**', '../../packages/core/src/runtime/server/routes/proxy')
@@ -186,6 +200,60 @@ describe('the proxy route', () => {
     await handle(new Request('http://site.test/jsonapi/view/view', { headers: { cookie, 'x-druxt-auth': 'none' } }))
     await handle(new Request('http://site.test/jsonapi/view/view', { headers: { cookie } }))
     expect(sent.map((headers) => headers.get('cookie'))).toEqual([null, 'SESSabc=session-one'])
+  })
+
+  // `auth.passwordSession` leaves Drupal's session cookie beside the sign-in. Drupal takes a write with a token alone. It
+  // asks one that brings a session cookie for a CSRF token, whatever else the request has, and answers 403 without it.
+  describe.each(['GET', 'PATCH'])('sends Drupal a signed-in %s, with auth.passwordSession', (method) => {
+    const ask = async (auth: Record<string, unknown>, headers: Record<string, string>) => {
+      runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test', proxy: { api: true }, auth: { passwordSession: true, ...auth } } }, druxt: {} }
+      const sent: Headers[] = []
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+        sent.push(new Headers(init.headers))
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/vnd.api+json' } })
+      }))
+      const handler = (await import('../../packages/core/src/runtime/server/routes/proxy')).default as EventHandler
+      const handle = toWebHandler(createApp().use(createRouter().use('/jsonapi/**', handler)))
+      await handle(new Request('http://site.test/jsonapi/node/page/1', { method, headers, ...(method === 'GET' ? {} : { body: '{}' }) }))
+      expect(sent).toHaveLength(1)
+      return ['authorization', 'cookie', 'x-csrf-token'].map((name) => sent[0]!.get(name))
+    }
+
+    it('with the token alone when the site\'s server holds it', async () => {
+      const cookie = 'druxt.auth.access_token=access-one; druxt.auth.logout_token=logout-one; SESSabc=session-one'
+      expect(await ask({ session: true }, { cookie })).toEqual(['Bearer access-one', null, null])
+    })
+
+    // The browser's own token says who asks, as the server's does. A request that brings Drupal's CSRF token keeps the cookie.
+    it('with the browser\'s own token alone with auth.exposeToken, and with the session cookie when a CSRF token is given', async () => {
+      const own = { authorization: 'Bearer access-one', cookie: 'druxt.auth.access_token=access-one; druxt.auth.logout_token=logout-one; SESSabc=session-one' }
+      expect(await ask({ session: false, exposeToken: true }, own)).toEqual(['Bearer access-one', null, null])
+      expect(await ask({ session: false, exposeToken: true }, { ...own, 'x-csrf-token': 'csrf-one' })).toEqual(['Bearer access-one', 'SESSabc=session-one', 'csrf-one'])
+    })
+
+    it('with the session cookie beside a token that is not the browser\'s own', async () => {
+      const other = { authorization: 'Bearer access-two', cookie: 'druxt.auth.access_token=access-one; SESSabc=session-one' }
+      expect(await ask({ session: false, exposeToken: true }, other)).toEqual(['Bearer access-two', 'SESSabc=session-one', null])
+      expect(await ask({ session: false, exposeToken: true }, { ...other, cookie: 'SESSabc=session-one' })).toEqual(['Bearer access-two', 'SESSabc=session-one', null])
+    })
+  })
+
+  // These routes read the Drupal session, so a site can still get the session's CSRF token with the client.
+  it.each(['/session/token', '/user/logout?_format=json', '/oauth/authorize?response_type=code'])('sends %s Drupal\'s session cookie beside the browser\'s own token', async (path) => {
+    runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test', proxy: { api: true }, auth: { session: false, exposeToken: true, passwordSession: true } } }, druxt: {} }
+    const sent: Headers[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(new Headers(init.headers))
+      return new Response('csrf-one')
+    }))
+    proxied.push('/session/token', '/user/logout', '/oauth/authorize')
+    try {
+      const handle = await serve('/**', '../../packages/core/src/runtime/server/routes/proxy')
+      await handle(new Request(`http://site.test${path}`, { headers: { authorization: 'Bearer access-one', cookie: 'druxt.auth.access_token=access-one; SESSabc=session-one' } }))
+    } finally {
+      proxied.splice(0, proxied.length, '/jsonapi/**')
+    }
+    expect(sent.map((headers) => headers.get('cookie'))).toEqual(['SESSabc=session-one'])
   })
 
   // A server render forwards the visitor's `Accept-Language`. The browser's request through the proxy keeps it too, so

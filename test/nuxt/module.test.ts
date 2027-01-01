@@ -857,6 +857,54 @@ describe('useDruxtModule()', () => {
       expect(labels()).toEqual(['Read 3', 'Read 3'])
       expect(current).toEqual({ 1: true, 2: false, 3: true })
     })
+
+    // The first read is slower than a refresh by each instance.
+    it.each([
+      ['asks its run', true],
+      ['does not ask its run', false],
+    ])('shows the newest read in both when an instance\'s first read ends after a refresh by each: the hook %s', async (_, asks) => {
+      const contexts: DruxtModuleContext[] = []
+      let release: () => void = () => {}
+      const held = new Promise<void>((resolve) => { release = resolve })
+      let reads = 0
+      const Shared = nest(defineComponent({
+        name: 'DruxtShared',
+        props: druxtModuleProps,
+        emits: [...druxtModuleEmits],
+        components: { DruxtSharedDefault: defineComponent({ props: { label: String }, setup: (p) => () => h('p', { class: 'label' }, p.label) }) },
+        setup: (p) => {
+          const label = ref<string>()
+          return useDruxtModule(p, {
+            componentOptions: () => [['default']],
+            key: () => `shared-slow-first-${asks}`,
+            fetchData: async (ctx, _settings, run) => {
+              if (!contexts.includes(ctx)) contexts.push(ctx)
+              const read = ++reads
+              if (read === 1) await held
+              if (!asks || run.current()) label.value = `Read ${read}`
+            },
+            // Each instance reads its props as it is set up, before any read has ended.
+            propsData: (ctx) => {
+              if (ctx && !contexts.includes(ctx)) contexts.push(ctx)
+              return { label: label.value }
+            },
+            state: { label },
+          })
+        },
+      }))
+      const mounting = mountSuspended(defineComponent({ setup: () => () => h('div', [h(Shared), h(Shared)]) }))
+      await vi.waitFor(() => expect(reads).toBe(1))
+      await contexts[0]!.refresh()
+      const wrapper = await mounting
+      const labels = () => wrapper.findAll('p.label').map((label) => label.text())
+      await settle(() => expect(labels()).toEqual(['Read 2', 'Read 2']))
+      expect(contexts).toHaveLength(2)
+      await contexts[1]!.refresh()
+      await settle(() => expect(labels()).toEqual(['Read 3', 'Read 3']))
+      release()
+      await settle()
+      expect(labels()).toEqual(['Read 3', 'Read 3'])
+    })
   })
 
   it('refresh() starts a fresh run while the first is still in flight', async () => {
@@ -1067,6 +1115,153 @@ describe('useDruxtModule()', () => {
     expect(pair.findAll('p')).toHaveLength(2)
     first.unmount()
     pair.unmount()
+  })
+
+  // Several instances can read again for one key at once. The read that began last is the newest, whichever ends last.
+  describe('reads again for the same key that overlap', () => {
+    /** A module whose reads after its first wait for `end()`, by their number. */
+    const probe = async (key: string) => {
+      const held = new Set<string>()
+      const ends = new Map<number, () => void>()
+      let count = 0
+      const Shared = nest(defineComponent({
+        name: 'DruxtShared',
+        props: druxtModuleProps,
+        emits: [...druxtModuleEmits],
+        components: { DruxtSharedDefault: defineComponent({ props: { label: String }, setup: (p) => () => h('p', p.label) }) },
+        setup: (p) => {
+          const label = ref<string>()
+          return useDruxtModule(p, {
+            componentOptions: () => [['default']],
+            fetchData: async () => {
+              const read = ++count
+              if (read > 1) await new Promise<void>((resolve) => { ends.set(read, resolve) })
+              held.add('read')
+              label.value = `read ${read}`
+            },
+            propsData: () => ({ label: label.value }),
+            restore: () => held.has('read'),
+            state: { label },
+            key: () => key,
+          })
+        },
+      }))
+      const first = await mountSuspended(Shared)
+      await settle(() => expect(first.text()).toBe('read 1'))
+      useDruxtStore().clearCache()
+      held.clear()
+      // The instances that mount now each find the stores empty, and read again.
+      const [second, third] = [ref(true), ref(true)]
+      const pair = await mountSuspended(defineComponent({ setup: () => () => h('div', [second.value ? h(Shared, { key: 2 }) : undefined, third.value ? h(Shared, { key: 3 }) : undefined]) }))
+      await vi.waitFor(() => expect([...ends.keys()]).toEqual([2, 3]))
+      const shown = () => [first, pair].flatMap((mounted) => mounted.findAll('p').map((p) => p.text()))
+      return { first, pair, second, ends, shown, end: async (read: number) => { ends.get(read)!(); await settle() } }
+    }
+
+    it.each([[[2, 3]], [[3, 2]]])('shows the newest one\'s in every instance, when they end in the order %j', async (order) => {
+      const { end, first, pair, shown } = await probe(`overlap-${order.join('-')}`)
+      for (const read of order) await end(read)
+      expect(shown()).toEqual(['read 3', 'read 3', 'read 3'])
+      first.unmount()
+      pair.unmount()
+    })
+
+    it('shows the newest one\'s, when an instance that left the page handed its read on', async () => {
+      const { end, ends, first, pair, second, shown } = await probe('overlap-handed-on')
+      second.value = false
+      await settle()
+      await end(2)
+      await vi.waitFor(() => expect(ends.has(4)).toBe(true))
+      await end(4)
+      await end(3)
+      expect(shown()).toEqual(['read 4', 'read 4'])
+      first.unmount()
+      pair.unmount()
+    })
+  })
+
+  // A read again belongs to the instance that found the stores empty. Its answer is for the entry's other instances too.
+  describe('a read again whose instance stops wanting it', () => {
+    /** A module that reads again after a cache clear, when it mounts on an entry. Its second read waits for `release()`. */
+    const probe = (key: string, overtaken: 'returns' | 'throws') => {
+      const held = new Set<string>()
+      let release: () => void = () => {}
+      const waits = new Promise<void>((resolve) => { release = resolve })
+      const reads: string[] = []
+      const Shared = nest(defineComponent({
+        name: 'DruxtShared',
+        props: { ...druxtModuleProps, name: { type: String, default: 'main' } },
+        emits: [...druxtModuleEmits],
+        components: { DruxtSharedDefault: defineComponent({ props: { label: String }, setup: (p) => () => h('p', { class: 'label' }, p.label) }) },
+        setup: (p) => {
+          const label = ref<string>()
+          return useDruxtModule(p, {
+            componentOptions: () => [['default']],
+            fetchData: async (_ctx, _settings, run) => {
+              const name = p.name
+              const read = reads.push(name)
+              if (read === 2) await waits
+              held.add(name)
+              if (run.current()) label.value = `${name} ${read}`
+              else if (overtaken === 'throws') throw new Error('The module moved on.')
+            },
+            propsData: () => ({ label: label.value }),
+            restore: () => held.has(p.name),
+            state: { label },
+            key: () => `${key}-${p.name}`,
+            watch: () => [p.name],
+          })
+        },
+      }))
+      const clear = () => { useDruxtStore().clearCache(); held.clear() }
+      return { Shared, reads, clear, release: () => release() }
+    }
+
+    it.each(['returns', 'throws'] as const)('is the other\'s once it leaves the page: the overtaken hook %s', async (overtaken) => {
+      const { Shared, reads, clear, release } = probe(`again-leaves-${overtaken}`, overtaken)
+      const first = await mountSuspended(Shared)
+      await settle(() => expect(first.text()).toBe('main 1'))
+      clear()
+      const second = await mountSuspended(Shared)
+      await settle(() => expect(reads).toHaveLength(2))
+      second.unmount()
+      release()
+      await settle()
+      expect(first.text()).toBe('main 3')
+      expect(reads).toHaveLength(3)
+      first.unmount()
+    })
+
+    it.each(['returns', 'throws'] as const)('is the other\'s once it moves to other inputs: the overtaken hook %s', async (overtaken) => {
+      const { Shared, reads, clear, release } = probe(`again-moves-${overtaken}`, overtaken)
+      const first = await mountSuspended(Shared)
+      await settle(() => expect(first.text()).toBe('main 1'))
+      clear()
+      const name = ref('main')
+      const second = await mountSuspended(defineComponent({ setup: () => () => h('div', [h(Shared, { name: name.value })]) }))
+      await settle(() => expect(reads).toHaveLength(2))
+      name.value = 'footer'
+      await settle(() => expect(second.text()).toBe('footer 3'))
+      release()
+      await settle()
+      expect([first.text(), second.text()]).toEqual(['main 4', 'footer 3'])
+      first.unmount()
+      second.unmount()
+    })
+
+    it('reads no more once every instance has left the page', async () => {
+      const { Shared, reads, clear, release } = probe('again-none', 'returns')
+      const first = await mountSuspended(Shared)
+      await settle(() => expect(first.text()).toBe('main 1'))
+      clear()
+      const second = await mountSuspended(Shared)
+      await settle(() => expect(reads).toHaveLength(2))
+      first.unmount()
+      second.unmount()
+      release()
+      await settle()
+      expect(reads).toHaveLength(2)
+    })
   })
 
   // Nuxt keeps the error of the read before until the next one ends. 1.x showed its loading state meanwhile.

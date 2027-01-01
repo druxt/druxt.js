@@ -7,6 +7,7 @@
 // The behaviour follows druxt-auth 0.x: its @nuxtjs/auth-next schemes and its refresh plugin.
 import type { DruxtClient } from './client'
 import type { RequestError } from './errors'
+import { shownMessage } from './shownUrl'
 import type { AuthStorage, DruxtAuthOptions } from './types'
 import { withQuery } from './utils/query'
 import { supersededError } from './utils/superseded'
@@ -21,7 +22,8 @@ export const KEYS = {
    * Whether a session is signed in, in a form the browser can read.
    *
    * Its value is the access token's expiry in milliseconds, or `on` for a token that does not expire. It holds no
-   * token. In session mode, the browser's client reads only this key.
+   * token. In session mode, the browser's client keeps only this key, and `clientId` for a Consumer that isn't the
+   * client's own `clientId`.
    */
   session: 'druxt.auth.session',
 } as const
@@ -172,7 +174,7 @@ export class DruxtAuth {
     return this.generation
   }
 
-  /** Whether the client is in session mode: the site's server holds the tokens, and this client only a marker. */
+  /** Whether the client is in session mode: the site's server holds the tokens, and this client a marker and no token. */
   get session(): boolean {
     return !!this.options.session
   }
@@ -230,8 +232,11 @@ export class DruxtAuth {
       this.refreshes.clear()
     }
 
-    // In session mode the site's server has set the token cookies. The browser keeps the marker alone.
+    // In session mode the site's server has set the token cookies. The browser keeps the marker, and the Consumer when
+    // it is not `clientId`: a refresh then goes to that Consumer's route.
     if (this.session) {
+      if (clientId && clientId !== this.options.clientId) this.storage.set(KEYS.clientId, clientId)
+      else if (clientId || !refreshed) this.storage.remove(KEYS.clientId)
       // An `expires_in` of 0 is an expiry: the token is spent already. Only a missing one means no expiry.
       this.storage.set(KEYS.session, data.expires_in != null ? String(Date.now() + data.expires_in * 1000) : 'on')
       return
@@ -362,6 +367,8 @@ export class DruxtAuth {
     const code = fields.grant_type === 'authorization_code'
     const option = confidential && !code && this.options.passwordTokenUrl ? 'passwordTokenUrl' : 'tokenUrl'
     const url = this.options[option]!
+    const href = this.client.url(url)
+    const shown = shownMessage(href, href)
 
     // Sent with `auth: false`, because a token request must not carry the user's token. An `Authorization` header
     // the site set for every request is left off too, as druxt-auth 0.x left it: the request names its Consumer in
@@ -374,7 +381,7 @@ export class DruxtAuth {
         const status = error.response?.status
         // A browser gives the status 0 for a redirect it was told not to follow, and says nothing of where it points.
         if (status === 0 || (status && status >= 300 && status < 400)) {
-          error.message = `${this.client.url(url)} answered with a redirect, which a token request does not follow. Set \`auth.${option}\`, or the Drupal base URL, to the address it redirects to.`
+          error.message = `${shown} answered with a redirect, which a token request does not follow. Set \`auth.${option}\`, or the Drupal base URL, to the address it redirects to.`
           // A sign-in page shows its visitor none of this, so it is logged for the site's developer.
           this.client.log.warn(error.message)
         }
@@ -384,7 +391,7 @@ export class DruxtAuth {
     // A 200 can be another page's, such as a login page a proxy sends in place of Drupal's answer. It holds no token,
     // and stored it would read as a session. In session mode the answer has none by design: the site's server keeps it.
     if (!this.session && (typeof data?.access_token !== 'string' || !data.access_token)) {
-      const message = `${this.client.url(url)} answered with no access token. Check that \`auth.${option}\` is Simple OAuth's token endpoint, or a route that returns its answer.`
+      const message = `${shown} answered with no access token. Check that \`auth.${option}\` is Simple OAuth's token endpoint, or a route that returns its answer.`
       this.client.log.warn(message)
       throw new Error(message)
     }
@@ -499,7 +506,7 @@ export class DruxtAuth {
    * starts its own refresh.
    *
    * In session mode, the site's server answers for the session. Its 2xx is taken as this session's, unless this client
-   * signed in or out meanwhile, or the marker is gone.
+   * signed in or out meanwhile, the marker is gone, or the storage names another Consumer.
    *
    * @returns The token response, or undefined when a recent refresh is reused.
    */
@@ -518,7 +525,8 @@ export class DruxtAuth {
       this.attempts.push(now)
 
       // The Consumer that issued the tokens refreshes them. It may be the password grant's Consumer.
-      const issuer = String(this.storage.get(KEYS.clientId) || this.options.clientId)
+      const consumer = () => String(this.storage.get(KEYS.clientId) || this.options.clientId)
+      const issuer = consumer()
 
       // The session this refresh is for, taken before it runs.
       const before = this.held()
@@ -527,8 +535,14 @@ export class DruxtAuth {
       // Whether an answer with new tokens is for the session now held. In session mode that answer has moved the
       // marker itself, before it is read here, so another marker is expected. The site's server decides whether the
       // session lasted: its route answers with an error when a sign-in or a sign-out ended it. A marker that is gone
-      // is a sign-out in another tab.
-      const renewed = () => (this.session ? this.loggedIn && this.generation === started : current())
+      // is a sign-out in another tab. A refresh never changes the Consumer, so another Consumer is another tab's
+      // sign-in.
+      //
+      // Two tabs that refresh one session can get the same answer, from a route that redeems the refresh token once.
+      // The other tab may have stored it already, so storage that holds the answer's own token is this session's too.
+      const renewed = (data: TokenResponse) => (this.session
+        ? this.loggedIn && this.generation === started && consumer() === issuer
+        : current() || (this.generation === started && this.accessToken === data.access_token))
 
       // Undefined in session mode, where the site's server adds the refresh token it holds.
       const refreshToken = this.refreshToken
@@ -549,7 +563,7 @@ export class DruxtAuth {
           // The answer belongs to the session the refresh was for. A sign-in or a sign-out made while it ran is
           // newer, and is kept. A request waiting on this refresh must not be sent as the newer session, so the
           // refresh rejects.
-          if (!renewed()) throw supersededError()
+          if (!renewed(data)) throw supersededError()
           this.setTokens(data, issuer, true)
           this.refreshedAt = Date.now()
           // A request sent before it then knows the session it was sent with. Only the last few are kept.

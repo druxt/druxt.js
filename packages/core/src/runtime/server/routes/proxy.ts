@@ -7,6 +7,7 @@ import { forgetHttpCache, normalEndpoint } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
 import { fileHeaders, forwardedHeaders, hostname, isDruxtRoute, isSessionFormPost, proxyCookie, proxyLocation, proxyTarget, requestPath, responseHopHeaders, sendProxyBody, sentPath, sessionHeaders, takesNoToken, withoutToken, writtenResource } from '../utils/proxy'
 import { holdsSession } from '../utils/session'
+import { shownFetch } from '../utils/shownFetch'
 
 /** The methods that send a body. Their body is streamed to Drupal. */
 const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
@@ -46,6 +47,8 @@ const payloadMethods = new Set(['PATCH', 'POST', 'PUT', 'DELETE'])
  * - A request sent with `X-Druxt-Auth: none` goes without that cookie too, so Drupal answers it as an anonymous
  *   visitor's, unless it has an `Authorization` header of its own. `/oauth/token`, `/oauth/authorize` and Drupal's
  *   session routes keep the cookie.
+ * - A request with the browser's own access token goes without that cookie, unless it has an `X-CSRF-Token` header. The
+ *   routes named above keep the cookie here too.
  * - When the site's server holds the session, its access token goes as the `Authorization` header. It does not when
  *   the request sent its own, or asked for none with `X-Druxt-Auth: none`. Nor does it to `/oauth/token`,
  *   `/oauth/authorize`, or Drupal's session routes: `/user/login`, `/user/logout`, `/user/password` and
@@ -120,12 +123,13 @@ export const proxyRequest = (event: H3Event, passOn = false) => {
   // Such a route reads Drupal's session cookie whoever asks. A signed-out client asks for no credentials on every
   // request, and that must not take the cookie off a sign-in or a sign-out.
   if (noToken) delete forwarded['x-druxt-auth']
-  const headers = sessionHeaders(forwarded, holdsSession(event) && !noToken, proxy?.sessionCookie)
+  const headers = sessionHeaders(forwarded, holdsSession(event) && !noToken, proxy?.sessionCookie, noToken)
   // The token the proxy added, if it did. A request's own `Authorization` header is one the browser has.
   const added = headers.authorization !== getRequestHeader(event, 'authorization') ? headers.authorization?.replace(/^Bearer /, '') : undefined
   const stream = payloadMethods.has(event.method)
   const site = hostname(host)
   return sendProxy(event, target, {
+    fetch: shownFetch as typeof fetch,
     fetchOptions: {
       method: event.method,
       headers,

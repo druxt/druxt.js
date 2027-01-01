@@ -1,7 +1,8 @@
 import { runWithNuxtContext } from 'nuxt/kit'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveFileUrl } from '../../packages/core/src/files'
 import { readBuildDecoupledSettings, staticSettingsAssets } from '../../packages/core/src/module'
+import { recordSettingsTimeouts } from '../../packages/core/src/utils/settings-timeouts'
 import { readDecoupledSettings } from '../../packages/core/src/runtime/server/utils/decoupledSettings'
 import { druxtSettingsFromDecoupled, settingsAssetName, themeSettingsObject } from '../../packages/core/src/runtime/utils/decoupled-settings'
 import type { DruxtDecoupledSettingsDocument } from '../../packages/core/src/runtime/utils/decoupled-settings'
@@ -255,6 +256,158 @@ describe('readBuildDecoupledSettings()', () => {
     expect(drupal.calls).toHaveLength(1)
     await read({} as never)
     expect(drupal.calls).toHaveLength(2)
+  })
+
+  // A build waits on this read while its modules are set up, and again for the static copy.
+  describe('with a Drupal that is slow to answer', () => {
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    /** The answer, once the read has ended. */
+    const ended = (read: Promise<unknown>) => {
+      const answers: unknown[] = []
+      void read.then((answer) => { answers.push(answer) })
+      return answers
+    }
+    const gaveUp = { status: 'unreachable', message: 'Drupal did not answer in 30 seconds.' }
+
+    it('gives up after 30 seconds, for every caller that shares the read, and asks again after it', async () => {
+      const options = { baseUrl: 'https://held.test', endpoint: '/jsonapi' } as never
+      const get = vi.fn((): Promise<unknown> => new Promise(() => {}))
+      const held = { get } as never
+      const answers = ended(readBuildDecoupledSettings(options, held))
+      const assets = ended(staticSettingsAssets(held, options))
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect([...answers, ...assets]).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(answers).toEqual([gaveUp])
+      expect(assets).toEqual([[]])
+      expect(get).toHaveBeenCalledTimes(1)
+      // Drupal has recovered by the static copy, which then has the two files the pages link.
+      expect(await staticSettingsAssets(client({ data: { attributes: document() } }) as never, options)).toHaveLength(2)
+    })
+
+    it('has an answer that comes within the limit, and leaves no timer behind', async () => {
+      const get = () => new Promise((resolve) => { setTimeout(() => resolve({ data: { data: { attributes: document() } } }), 29_000) })
+      const answers = ended(readBuildDecoupledSettings({ baseUrl: 'https://slow.test' } as never, { get } as never))
+      await vi.advanceTimersByTimeAsync(29_000)
+      expect(answers).toMatchObject([{ status: 'read' }])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('counts the sign-in of the client it makes', async () => {
+      const fetch = vi.fn((_input: string) => new Promise<Response>(() => {}))
+      vi.stubGlobal('fetch', fetch)
+      const answers = ended(readBuildDecoupledSettings({ baseUrl: 'https://token.test', endpoint: '/jsonapi', build: { auth: { clientId: 'build', clientSecret: 'secret' } } } as never))
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(fetch.mock.calls.map(([input]) => input)).toEqual(['https://token.test/oauth/token'])
+      expect(answers).toEqual([gaveUp])
+    })
+
+    // A request left open holds the process after the build has ended, until Drupal closes it.
+    it.each([
+      ['the sign-in', '/oauth/token'],
+      ['the settings', '/jsonapi/decoupled/settings'],
+    ])('ends its request when it gives up on %s, and leaves no timer behind', async (name, held) => {
+      const signals = new Map<string, AbortSignal | null | undefined>()
+      vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+        const { pathname } = new URL(input)
+        signals.set(pathname, init?.signal)
+        if (pathname !== held) return new Response(JSON.stringify({ access_token: 'token', token_type: 'Bearer', expires_in: 300 }), { headers: { 'content-type': 'application/json' } })
+        return new Promise<Response>((_resolve, reject) => { init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)) })
+      }))
+      const options = { baseUrl: `https://ends-${held.length}.test`, endpoint: '/jsonapi', build: { auth: { clientId: 'build', clientSecret: 'secret' } } } as never
+      // The static build's copy of the logo and favicon reads the same way.
+      const assets = ended(staticSettingsAssets(undefined, options))
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(assets, name).toEqual([[]])
+      expect(signals.get(held)?.aborted).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    // Core, and then a module such as @druxt/site, ask while the modules are set up. One wait is enough for both.
+    describe('while the modules are set up', () => {
+      /** A build whose modules are being set up, until `done()`. */
+      const setup = () => {
+        const hooks: Array<() => void> = []
+        const nuxt = { hook: (_name: string, hook: () => void) => { hooks.push(hook) } }
+        recordSettingsTimeouts(nuxt as never)
+        return {
+          done: () => { for (const hook of hooks) hook() },
+          run: <T>(read: () => T): T => runWithNuxtContext(nuxt as never, read),
+        }
+      }
+      const held = () => ({ get: vi.fn((): Promise<unknown> => new Promise(() => {})) })
+
+      it('waits once for a Drupal that does not answer, and asks nothing more of it', async () => {
+        const options = { baseUrl: 'https://setup-held.test', endpoint: '/jsonapi' }
+        const build = setup()
+        const drupal = held()
+        const first = ended(build.run(() => readBuildDecoupledSettings(options as never, drupal as never)))
+        await vi.advanceTimersByTimeAsync(30_000)
+        expect(first).toEqual([gaveUp])
+        const second = ended(build.run(() => readBuildDecoupledSettings(options as never, drupal as never)))
+        // Another Consumer's settings come from the same Drupal.
+        const other = ended(build.run(() => readBuildDecoupledSettings({ ...options, decoupledSettings: { consumerId: 'other' } } as never, drupal as never)))
+        await vi.advanceTimersByTimeAsync(0)
+        expect([second, other]).toEqual([[gaveUp], [gaveUp]])
+        expect(drupal.get).toHaveBeenCalledTimes(1)
+        expect(vi.getTimerCount()).toBe(0)
+      })
+
+      it('asks again for the static copy, once the modules are set up', async () => {
+        const options = { baseUrl: 'https://setup-recovered.test', endpoint: '/jsonapi' } as never
+        const build = setup()
+        void build.run(() => readBuildDecoupledSettings(options, held() as never))
+        await vi.advanceTimersByTimeAsync(30_000)
+        build.done()
+        const recovered = client({ data: { attributes: document() } })
+        expect(await build.run(() => staticSettingsAssets(recovered as never, options))).toHaveLength(2)
+        expect(recovered.calls).toHaveLength(1)
+      })
+
+      it('gives each read after the setup a limit of its own', async () => {
+        const options = { baseUrl: 'https://setup-late.test', endpoint: '/jsonapi' } as never
+        const build = setup()
+        build.done()
+        const drupal = held()
+        for (const calls of [1, 2]) {
+          const answers = ended(build.run(() => readBuildDecoupledSettings(options, drupal as never)))
+          await vi.advanceTimersByTimeAsync(29_999)
+          expect(answers).toEqual([])
+          await vi.advanceTimersByTimeAsync(1)
+          expect(answers).toEqual([gaveUp])
+          expect(drupal.get).toHaveBeenCalledTimes(calls)
+        }
+      })
+
+      it.each([
+        ['succeeded', () => client({ data: { attributes: document() } }), 'read'],
+        ['was refused', () => client(undefined, { response: { status: 403 } }), 'refused'],
+        ['failed at once', () => client(undefined, new Error('fetch failed')), 'unreachable'],
+      ])('asks Drupal for another Consumer after a read that %s', async (_name, drupal, status) => {
+        const options = { baseUrl: 'https://setup-answered.test', endpoint: '/jsonapi' }
+        const build = setup()
+        expect((await build.run(() => readBuildDecoupledSettings(options as never, drupal() as never))).status).toBe(status)
+        const next = client({ data: { attributes: document() } })
+        const answer = await build.run(() => readBuildDecoupledSettings({ ...options, decoupledSettings: { consumerId: 'other' } } as never, next as never))
+        expect(answer.status).toBe('read')
+        expect(next.calls).toHaveLength(1)
+      })
+
+      it('does not share the wait with another backend, or another build', async () => {
+        const options = { baseUrl: 'https://setup-apart.test', endpoint: '/jsonapi' }
+        const build = setup()
+        void build.run(() => readBuildDecoupledSettings(options as never, held() as never))
+        await vi.advanceTimersByTimeAsync(30_000)
+        const drupal = client({ data: { attributes: document() } })
+        expect((await build.run(() => readBuildDecoupledSettings({ ...options, baseUrl: 'https://setup-other.test' } as never, drupal as never))).status).toBe('read')
+        expect((await setup().run(() => readBuildDecoupledSettings(options as never, drupal as never))).status).toBe('read')
+      })
+    })
   })
 
   // As the README says: the Consumer of the build's credentials, or else the one visitors sign in to.

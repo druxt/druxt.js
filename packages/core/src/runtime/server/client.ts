@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { clientOptions } from '@druxt/client'
-import type { DruxtClient, DruxtConfig } from '@druxt/client'
+import type { DruxtClient, DruxtConfig, DruxtFetch } from '@druxt/client'
 import { useRuntimeConfig } from '#imports'
 import { languages } from '#druxt/languages'
 import type { DruxtPrivateConfig, DruxtServerAuthConfig } from '../types'
@@ -34,12 +34,16 @@ const serverOptions = (config: unknown) => {
  * lifetime.
  *
  * @param event - The request, used only for its runtime config. Without one, the process config is used.
+ * @param signal - Aborts the client's requests, its sign-in among them. The client is then the caller's own, so no other
+ * caller's requests end with it.
  */
-export const useDruxtServerClient = (event?: H3Event): Promise<DruxtClient> => {
+export const useDruxtServerClient = (event?: H3Event, signal?: AbortSignal): Promise<DruxtClient> => {
   const config = useRuntimeConfig(event)
   const options = serverOptions(config.public.druxt)
   const auth: DruxtServerAuthConfig = (config.druxt as Partial<DruxtPrivateConfig> | undefined)?.build?.auth || {}
-  return signedInClient(serverClients, options.baseUrl, options, serverAuthConfig(auth))
+  if (!signal) return signedInClient(serverClients, options.baseUrl, options, serverAuthConfig(auth))
+  const fetch: DruxtFetch = (input, init) => globalThis.fetch(input, { ...init, signal })
+  return signedInClient(new Map(), options.baseUrl, { ...options, fetch }, serverAuthConfig(auth))
 }
 
 /**

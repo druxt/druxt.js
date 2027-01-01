@@ -69,6 +69,49 @@ type Watches = Map<string, Set<{ ended: boolean }>>
 // sign-out that reaches another one is not seen.
 const watches = ((globalThis as unknown as Record<symbol, Watches | undefined>)[WATCHES] ||= new Map())
 
+/** The key the sign-ins that wait on Drupal are held under, on `globalThis`. */
+const WAITING = Symbol.for('druxt.waitingSignIns')
+
+/** A sign-in that waits on Drupal: the keys of its browser's session, and whether that session has passed on since. */
+interface Waiting { keys: Set<string>, passed: boolean }
+
+// Held on globalThis as `watches` is: the routes add to it, and a server render that refreshes the session reads it.
+const waiting = ((globalThis as unknown as Record<symbol, Set<Waiting> | undefined>)[WAITING] ||= new Set())
+
+/**
+ * Follows a browser's session while a sign-in waits on Drupal.
+ *
+ * @param key - What tells the browser's session from every other's, such as its refresh token.
+ * @returns A function to call once, when Drupal has answered. It says whether the session is still the sign-in's.
+ */
+export const watchSession = (key: string): (() => boolean) => {
+  const watch = { keys: new Set([key]), passed: false }
+  waiting.add(watch)
+  return () => {
+    waiting.delete(watch)
+    return !watch.passed
+  }
+}
+
+/**
+ * Tells the sign-ins that wait on Drupal that a browser's session is no longer theirs to end.
+ *
+ * @param key - The session's key. Undefined for a browser with no session.
+ */
+export const passSession = (key: string | undefined): void => {
+  for (const watch of waiting) if (key && watch.keys.has(key)) watch.passed = true
+}
+
+/**
+ * Has the sign-ins that wait on Drupal follow a session that was refreshed, under its new key too.
+ *
+ * @param key - The key the browser's request had. Undefined for a browser with no session.
+ * @param next - The key its next request has.
+ */
+export const renewSession = (key: string | undefined, next: string): void => {
+  for (const watch of waiting) if (key && watch.keys.has(key)) watch.keys.add(next)
+}
+
 /**
  * Follows a session while it is refreshed.
  *

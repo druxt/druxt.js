@@ -412,6 +412,66 @@ describe('useDruxtEditStore()', () => {
       expect(edits.get(key)).toMatchObject({ status: 'saved', dirty: [], pristine: { attributes: { title: 'Theirs' } } })
     })
 
+    // The two answers can come in either order.
+    it.each(['first', 'last'])('keeps the value that editor saved, over an edit of it made in the first, when its save ends %s', async (order) => {
+      const { edits, local, key, answer } = race()
+      const updated = deferred<{ data: { data: DruxtEditResource } }>()
+      edits.edit(key, 'title', 'Theirs')
+      const second = edits.save(key, { client: writer(() => updated.promise) })
+      edits.edit(local, 'title', 'Ours')
+      edits.edit(local, 'field_summary', 'Ours')
+      const saved = async () => {
+        updated.settle({ data: { data: { ...resource, attributes: { ...resource.attributes, title: 'Theirs' } } } })
+        expect(await second).toMatchObject({ ok: true, key })
+      }
+      if (order === 'first') await saved()
+      await answer()
+      if (order === 'last') await saved()
+      expect(edits.get(key)!.edits.attributes).toEqual({ field_summary: 'Ours' })
+      expect(edits.get(key)!.pristine.attributes!.title).toBe('Theirs')
+    })
+
+    it('takes the first\'s edit of a field that editor discarded while its save was out, or saved before it closed the draft', async () => {
+      const discarded = race()
+      const updated = deferred<{ data: { data: DruxtEditResource } }>()
+      discarded.edits.edit(discarded.key, 'title', 'Theirs')
+      const second = discarded.edits.save(discarded.key, { client: writer(() => updated.promise) })
+      discarded.edits.discard(discarded.key)
+      discarded.edits.edit(discarded.local, 'title', 'Ours')
+      const theirs = { ...resource, attributes: { ...resource.attributes, title: 'Theirs' } }
+      updated.settle({ data: { data: theirs } })
+      await second
+      await discarded.answer()
+      expect(discarded.edits.get(discarded.key)!.edits.attributes).toEqual({ title: 'Ours' })
+
+      // Opened again, it is another draft, with no change of its own.
+      const reopened = race()
+      reopened.edits.edit(reopened.key, 'title', 'Theirs')
+      await reopened.edits.save(reopened.key, { client: writer(async () => ({ data: { data: theirs } })) })
+      reopened.edits.close(reopened.key)
+      reopened.edits.open(target, theirs)
+      reopened.edits.edit(reopened.local, 'title', 'Ours')
+      await reopened.answer()
+      expect(reopened.edits.get(reopened.key)!.edits.attributes).toEqual({ title: 'Ours' })
+    })
+
+    // An editor that opens the entity afresh starts again, whether or not a save of it is out.
+    it.each([false, true])('takes the first\'s edit of a field that editor saved before it opened the draft afresh, with a save out: %s', async (writing) => {
+      const { edits, local, key, answer } = race()
+      const theirs = { ...resource, attributes: { ...resource.attributes, title: 'Theirs' } }
+      edits.edit(key, 'title', 'Theirs')
+      await edits.save(key, { client: writer(async () => ({ data: { data: theirs } })) })
+      edits.edit(local, 'title', 'Ours')
+      const updated = deferred<{ data: { data: DruxtEditResource } }>()
+      edits.edit(key, 'status', false)
+      const second = writing ? edits.save(key, { client: writer(() => updated.promise) }) : undefined
+      edits.open(target, theirs, { reset: true })
+      updated.settle({ data: { data: { ...theirs, attributes: { ...theirs.attributes, status: false } } } })
+      await second
+      await answer()
+      expect(edits.get(key)!.edits.attributes).toEqual({ title: 'Ours' })
+    })
+
     it('keeps a field that editor set back while its save is out, over an edit of it made in the first', async () => {
       const { edits, local, key, answer } = race()
       const updated = deferred<{ data: { data: DruxtEditResource } }>()
