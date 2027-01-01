@@ -71,4 +71,33 @@ describe('Component - DruxtBlockViewsBlock', () => {
       viewId: 'promoted_items',
     })
   })
+
+  // A full static site gives a block created in the browser the data the page
+  // stored under its fetch key, so each views block needs a key of its own.
+  test('fetch key names the view and display, whatever order blocks render in', () => {
+    const fetchKeys = (ids) => {
+      const counters = {}
+      const getCounter = (key) => {
+        counters[key] = (counters[key] || 0) + 1
+        return counters[key] - 1
+      }
+      return ids.map((id) =>
+        DruxtBlockViewsBlock.fetchKey.call({ settings: { id } }, getCounter),
+      )
+    }
+    const promoted = 'views_block:promoted_items-block_1'
+    const recipes = 'views_block:recipe_collections-block'
+
+    expect(fetchKeys([recipes, promoted])).toStrictEqual([
+      `DruxtBlockViewsBlock:${recipes}:0`,
+      `DruxtBlockViewsBlock:${promoted}:0`,
+    ])
+    expect(fetchKeys([promoted])).toStrictEqual([
+      `DruxtBlockViewsBlock:${promoted}:0`,
+    ])
+    expect(fetchKeys([promoted, promoted])).toStrictEqual([
+      `DruxtBlockViewsBlock:${promoted}:0`,
+      `DruxtBlockViewsBlock:${promoted}:1`,
+    ])
+  })
 })
