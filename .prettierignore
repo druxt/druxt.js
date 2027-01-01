@@ -23,6 +23,10 @@ examples/*/.nuxt/
 examples/*/.nuxt-cached/
 examples/*/dist/
 
+# The example Drupal's docroot and packages, which Composer writes
+examples/drupal/vendor/
+examples/drupal/web/
+
 # Lockfiles (reformatted only by their own tooling)
 yarn.lock
 package-lock.json

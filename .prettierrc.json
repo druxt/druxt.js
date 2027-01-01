@@ -22,6 +22,12 @@
         "printWidth": 100,
         "proseWrap": "preserve"
       }
+    },
+    {
+      "files": ["examples/drupal/**/composer.json"],
+      "options": {
+        "tabWidth": 2
+      }
     }
   ]
 }
