@@ -1,6 +1,6 @@
 {
   "name": "druxt-entity",
-  "version": "0.30.0",
+  "version": "1.0.0-rc.0",
   "description": "Drupal Display Mode powered Entity, Form and Field Druxt components.",
   "keywords": [
     "cms",
@@ -51,12 +51,12 @@
   "dependencies": {
     "deepmerge": "^4.3.1",
     "drupal-jsonapi-params": "^2.3.2",
-    "druxt": "^0.26.0",
-    "druxt-router": "^0.33.0",
-    "druxt-schema": "^0.13.0"
+    "druxt": "^1.0.0-rc.0",
+    "druxt-router": "^1.0.0-rc.0",
+    "druxt-schema": "^1.0.0-rc.0"
   },
   "devDependencies": {
-    "druxt-test-utils": "^0.2.16",
+    "druxt-test-utils": "^1.0.0-rc.0",
     "vuex": "^3.6.2"
   },
   "peerDependencies": {

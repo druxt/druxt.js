@@ -1,6 +1,6 @@
 {
   "name": "druxt-test-utils",
-  "version": "0.2.16",
+  "version": "1.0.0-rc.0",
   "private": true,
   "description": "Test utilities for Druxt development.",
   "keywords": [
@@ -22,6 +22,6 @@
     "jest-mock-axios": "4.9.1"
   },
   "peerDependencies": {
-    "druxt": "*"
+    "druxt": "1.0.0-rc.0"
   }
 }

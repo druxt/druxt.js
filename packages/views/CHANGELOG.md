@@ -1,5 +1,29 @@
 # druxt-views
 
+## 1.0.0-rc.0 - 2027-01-01
+
+### Major Changes
+
+- The first stable release, and the last line for Nuxt 2 and Vue 2. ([#1120](https://github.com/druxt/druxt.js/issues/1120), [`0ef3059`](https://github.com/druxt/druxt.js/commit/0ef3059cd59b6d39303d1592c1ab38d7980968b3))
+
+  It is the code of the 0.26 releases under a stable version, with no breaking change from them.
+
+  Every package is now at the same version, and they are released together from here. A breaking change is a major release from now on, where it was a minor before 1.0.0.
+
+  A module with a 0.x range of `druxt` as a peer dependency needs a release that accepts 1.x.
+
+### Patch Changes
+
+- A server-rendered view asks Drupal again after `druxt/clearCache` when the store has different results from the ones on the page. ([#1226](https://github.com/druxt/druxt.js/issues/1226), [`52bd17b`](https://github.com/druxt/druxt.js/commit/52bd17bdd68f44f7e19f6aee6a5f0be512c515a4))
+
+  The old rows were still on the page after a clear, such as on a sign-out.
+
+- A views block keeps its content on a full static site when a visitor leaves a page and comes back. ([#1210](https://github.com/druxt/druxt.js/issues/1210), [`1d8dd5e`](https://github.com/druxt/druxt.js/commit/1d8dd5e6b8f01dc7f422bff33355a48c2d78975a))
+
+  The block could take the data of another views block on the page. It then disappeared, with a "Cannot convert undefined or null to object" error.
+
+- Updated dependencies: druxt@1.0.0-rc.0, druxt-blocks@1.0.0-rc.0, druxt-entity@1.0.0-rc.0, druxt-router@1.0.0-rc.0.
+
 ## 0.24.0 - 2026-12-22
 
 ### Minor Changes
