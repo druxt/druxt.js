@@ -206,6 +206,18 @@ describe('Component - DruxtBlockBlockContent', () => {
     }
   }
 
+  // The same kind of block, which shows other content.
+  const withContent = ({ data }, id, uuid) => ({
+    data: {
+      ...data,
+      id,
+      attributes: {
+        ...data.attributes,
+        dependencies: { content: [`block_content:basic:${uuid}`] },
+      },
+    },
+  })
+
   test('keeps the block on the page during a language switch', async () => {
     const { entity, requests, wrapper } = await mountLive()
     expect(entity().exists()).toBe(false)
@@ -236,12 +248,27 @@ describe('Component - DruxtBlockBlockContent', () => {
     await requests[0].answer()
     expect(entity().exists()).toBe(true)
 
-    await wrapper.setProps({ block: { ...mockBlock.data, id: 'other-block' } })
+    const other = withContent(mockBlock, 'other-block', 'other-content')
+    await wrapper.setProps({ block: other.data })
     expect(entity().exists()).toBe(false)
     expect(requests[1].id).toBe('other-block')
 
-    await requests[1].answer()
-    expect(entity().exists()).toBe(true)
+    await requests[1].answer(other)
+    expect(entity().attributes('uuid')).toBe('other-content')
+  })
+
+  test('follows the block when it is given other content', async () => {
+    const { entity, mockBlock, requests, wrapper } = await mountLive()
+    await requests[0].answer()
+    const { uuid } = wrapper.vm.propsData
+
+    // The parent fetched the same block again, after an edit in Drupal.
+    const edited = withContent(mockBlock, mockBlock.data.id, 'other-content')
+    await wrapper.setProps({ block: edited.data })
+    expect(entity().attributes('uuid')).toBe(uuid)
+
+    await requests[1].answer(edited)
+    expect(entity().attributes('uuid')).toBe('other-content')
   })
 
   test('renders nothing for a block Drupal does not return', async () => {

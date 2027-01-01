@@ -87,11 +87,15 @@ export default {
    */
   watch: {
     /**
-     * Fetches another block when the component is reused for it, and takes the
-     * old one off the page first.
+     * Fetches again when the parent passes the block anew, as its content can
+     * have changed. When it is another block, the old one is taken off the page
+     * first.
+     *
+     * @param {object} to - The new block.
+     * @param {object} from - The previous block.
      */
-    'block.id'() {
-      this.propsData = false
+    block(to, from) {
+      if (to.id !== from.id) this.propsData = false
       return this.fetchAgain()
     },
 
