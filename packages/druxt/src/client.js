@@ -698,7 +698,9 @@ class DruxtClient {
    * @returns {{index: object}} The index.
    */
   async fetchIndex(prefix) {
-    const url = [prefix, this.options.endpoint].join('')
+    // From the root, as a client with the proxy on has no base URL, and a
+    // browser resolves a relative path against the page's.
+    const url = [prefix, this.options.endpoint].join('').replace(/^\/*/, '/')
     const { data } = await this.get(url, { cacheArea: 'index' })
     // Built once for as long as the cache returns the same responses.
     const entryOf = (document) => (lifetimes.get(document) || {}).entry

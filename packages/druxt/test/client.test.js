@@ -359,6 +359,18 @@ describe('DruxtClient', () => {
     }
   })
 
+  test('getIndex - asks for a language at a path from the root', async () => {
+    // With the proxy on, the client's own Axios instance has no base URL, and a
+    // browser resolves a relative path against the page's.
+    const client = new DruxtClient(baseUrl, { proxy: { api: true } })
+    expect(mockAxios.create).toHaveBeenLastCalledWith({ baseURL: undefined })
+
+    await client.getIndex(undefined, 'en')
+    expect(mockAxios.get.mock.calls.map(([url]) => url)).toStrictEqual([
+      '/en/jsonapi',
+    ])
+  })
+
   test('getIndex - strips the positional base URL', async () => {
     const client = new DruxtClient(`${baseUrl}/`)
     expect(client.options.baseUrl).toBe(baseUrl)
