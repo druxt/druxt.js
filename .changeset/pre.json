@@ -14,5 +14,10 @@
     "druxt-test-utils": "0.2.16",
     "druxt-views": "0.24.0"
   },
-  "changesets": []
+  "changesets": [
+    "first-stable-release",
+    "hydrated-view-clear",
+    "index-root-path",
+    "views-block-fetch-key"
+  ]
 }
