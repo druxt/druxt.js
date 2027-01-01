@@ -82,6 +82,17 @@ describe('DruxtMenuItem', () => {
     expect(wrapper.vm.to).toStrictEqual({ path: '/parent' })
   })
 
+  test('parent wrapper class', () => {
+    // The DruxtMenu component above the item, with the prop set.
+    const wrapper = mountComponent({
+      parentComponent: {
+        extends: DruxtMenuComponent,
+        props: { parentWrapperClass: { type: String, default: 'sub' } },
+      },
+    })
+    expect(wrapper.find('ul').classes()).toStrictEqual(['sub'])
+  })
+
   test('unwrapped', () => {
     const wrapper = mountComponent({ parentComponent: null })
     // Ensure unwrapped instance of `<druxt-menu-item />` doesn't render.

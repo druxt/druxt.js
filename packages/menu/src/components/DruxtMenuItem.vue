@@ -160,7 +160,8 @@ export default {
             this.getLink(h, entity),
             h(
               this.menu.parentWrapperComponent,
-              { class: this.menu.parenWrapperClass },
+              // Without a class, the element has no empty `class` attribute.
+              { class: this.menu.parentWrapperClass || undefined },
               childElements,
             ),
           ])
