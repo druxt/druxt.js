@@ -287,13 +287,3 @@ Cuerpo
 Dificultad
 difícil
 Minutos
-basefont
-colgroup
-fieldset
-figcaption
-frameset
-noframes
-optgroup
-tbody
-tfoot
-thead
