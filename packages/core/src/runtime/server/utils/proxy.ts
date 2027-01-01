@@ -491,6 +491,8 @@ const isDrupalSessionCookie = (name: string, sessionCookie?: string): boolean =>
  *   never holds the token. Drupal's session cookie then stays off the request: the token says who asks, and Drupal
  *   refuses a write that brings a session cookie without its CSRF token.
  * - A request that sent its own `Authorization` keeps it.
+ * - When that is the browser's own access token, which its cookie holds too, Drupal's session cookie stays off as well.
+ *   A request with an `X-CSRF-Token` keeps the cookie, as Drupal takes its write. So does a route that reads the cookie.
  * - A request sent with `X-Druxt-Auth: none` gets no access token from the session. A request made without auth is
  *   sent that way.
  * - `X-Druxt-Auth` is not passed on.
@@ -499,6 +501,7 @@ const isDrupalSessionCookie = (name: string, sessionCookie?: string): boolean =>
  * @param headers - The headers to send, lower-cased, as `forwardedHeaders()` gives them.
  * @param session - Whether the site's server holds the session.
  * @param sessionCookie - The site's pattern for Drupal's session cookie name, `cache.sessionCookie`, if it set one.
+ * @param readsCookie - Whether the request is for a route that reads Drupal's session cookie, as `takesNoToken()` says.
  *
  * @example @lang ts
  * sessionHeaders({ cookie: 'druxt.auth.access_token=abc; SESS1=x; theme=dark' }, true)
@@ -506,7 +509,7 @@ const isDrupalSessionCookie = (name: string, sessionCookie?: string): boolean =>
  * sessionHeaders({ cookie: 'druxt.auth.access_token=abc; SESS1=x; theme=dark', 'x-druxt-auth': 'none' }, true)
  * // {}
  */
-export const sessionHeaders = (headers: Record<string, string>, session: boolean, sessionCookie?: string): Record<string, string> => {
+export const sessionHeaders = (headers: Record<string, string>, session: boolean, sessionCookie?: string, readsCookie = false): Record<string, string> => {
   const { cookie, 'x-druxt-auth': ask, ...rest } = headers
   // The request asks for none of the session's credentials. Drupal's session cookie would sign it in as the token
   // would. An `Authorization` header is the request's own, and stays.
@@ -526,6 +529,10 @@ export const sessionHeaders = (headers: Record<string, string>, session: boolean
   // The token says who asks, so Drupal's session cookie stays off a request it goes on. Drupal asks a write for its
   // CSRF token whenever a session cookie comes with it, and would refuse every save.
   if (session && token && !Object.keys(rest).includes('authorization')) return { ...rest, authorization: `Bearer ${token}` }
+  // The same goes for the token a browser holds and sends itself, unless the request brings the CSRF token too.
+  const given = rest.authorization || ''
+  const own = !!token && /^bearer /i.test(given) && given.slice('bearer '.length).trim() === token
+  if (own && !readsCookie && !rest['x-csrf-token']) return rest
   return { ...(kept.length ? { cookie: kept.join('; ') } : {}), ...rest }
 }
 

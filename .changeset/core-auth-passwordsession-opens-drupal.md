@@ -8,4 +8,4 @@ The site's server opens it, before it asks for a token, and asks Drupal to end i
 
 An open Drupal session refuses the sign-in, unless the site opened it or can end it. The error has `sessionInUse` set, and `DruxtAuthLogin` says to sign out of it. `auth.sessionLogout` is the Drupal route that ends it, with `auth.sessionLogoutMethod` and `auth.csrfToken`.
 
-With the tokens on the site's server, the proxy leaves Drupal's session cookie off, so Drupal takes a save. With `auth.exposeToken`, a save needs an `X-CSRF-Token`.
+The proxy leaves Drupal's session cookie off a signed-in visitor's request to the JSON:API, so Drupal takes a save.

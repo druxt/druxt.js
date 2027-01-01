@@ -224,12 +224,36 @@ describe('the proxy route', () => {
       expect(await ask({ session: true }, { cookie })).toEqual(['Bearer access-one', null, null])
     })
 
-    // As 1.x's proxy did. A site that saves this way sends Drupal's CSRF token itself.
-    it('with the browser\'s own token and the session cookie with auth.exposeToken, and a CSRF token only when it is given', async () => {
+    // The browser's own token says who asks, as the server's does. A request that brings Drupal's CSRF token keeps the cookie.
+    it('with the browser\'s own token alone with auth.exposeToken, and with the session cookie when a CSRF token is given', async () => {
       const own = { authorization: 'Bearer access-one', cookie: 'druxt.auth.access_token=access-one; druxt.auth.logout_token=logout-one; SESSabc=session-one' }
-      expect(await ask({ session: false, exposeToken: true }, own)).toEqual(['Bearer access-one', 'SESSabc=session-one', null])
+      expect(await ask({ session: false, exposeToken: true }, own)).toEqual(['Bearer access-one', null, null])
       expect(await ask({ session: false, exposeToken: true }, { ...own, 'x-csrf-token': 'csrf-one' })).toEqual(['Bearer access-one', 'SESSabc=session-one', 'csrf-one'])
     })
+
+    it('with the session cookie beside a token that is not the browser\'s own', async () => {
+      const other = { authorization: 'Bearer access-two', cookie: 'druxt.auth.access_token=access-one; SESSabc=session-one' }
+      expect(await ask({ session: false, exposeToken: true }, other)).toEqual(['Bearer access-two', 'SESSabc=session-one', null])
+      expect(await ask({ session: false, exposeToken: true }, { ...other, cookie: 'SESSabc=session-one' })).toEqual(['Bearer access-two', 'SESSabc=session-one', null])
+    })
+  })
+
+  // These routes read the Drupal session, so a site can still get the session's CSRF token with the client.
+  it.each(['/session/token', '/user/logout?_format=json', '/oauth/authorize?response_type=code'])('sends %s Drupal\'s session cookie beside the browser\'s own token', async (path) => {
+    runtime.config = { public: { druxt: { baseUrl: 'http://drupal.test', proxy: { api: true }, auth: { session: false, exposeToken: true, passwordSession: true } } }, druxt: {} }
+    const sent: Headers[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(new Headers(init.headers))
+      return new Response('csrf-one')
+    }))
+    proxied.push('/session/token', '/user/logout', '/oauth/authorize')
+    try {
+      const handle = await serve('/**', '../../packages/core/src/runtime/server/routes/proxy')
+      await handle(new Request(`http://site.test${path}`, { headers: { authorization: 'Bearer access-one', cookie: 'druxt.auth.access_token=access-one; SESSabc=session-one' } }))
+    } finally {
+      proxied.splice(0, proxied.length, '/jsonapi/**')
+    }
+    expect(sent.map((headers) => headers.get('cookie'))).toEqual(['SESSabc=session-one'])
   })
 
   // A server render forwards the visitor's `Accept-Language`. The browser's request through the proxy keeps it too, so
