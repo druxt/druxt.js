@@ -9,6 +9,6 @@ Drupal takes a refresh token once, and refuses the other tabs. With the tokens i
 
 The token route now asks Drupal once, and gives each tab with that refresh token the new tokens. An older refresh token is still refused, and the Drupal session stays when another tab's refresh succeeds.
 
-When Drupal refuses the newest refresh token, the Drupal session ends. A tab that repeats the token before it then gets no tokens.
+When Drupal refuses the newest refresh token, the Drupal session ends.
 
 A refresh in `@druxt/client` now resolves when another tab stored the same new tokens first.
