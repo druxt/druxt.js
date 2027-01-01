@@ -583,11 +583,12 @@ export default {
     this.lastFilter = JSON.stringify(this.model.filter || {})
     // These are kept off the reactive data too. One is the query that the
     // shown results are stored under. The others record whether the fetch
-    // has asked once more after a flush, and whether Drupal refused the
-    // results.
+    // has asked once more after a flush, whether Drupal refused the results,
+    // and whether a server-rendered view's results were missing from the store.
     this._druxtResultsKey = undefined
     this._druxtFetchedAgain = false
     this._druxtRefused = false
+    this._druxtNotStored = false
 
     // Fetch the results again when a flush removes them, such as
     // `druxt/clearCache` on a sign-out.
@@ -621,12 +622,17 @@ export default {
         },
       )
 
-      // A view Drupal refused has no results in the store to follow. When all
+      // A view Drupal refused has no results in the store to follow, and nor
+      // has a server-rendered view whose results the store replaced. When all
       // results are cleared, as they are after a sign-in, ask Drupal again.
       this.$watch(
         () => (this.$store.state['druxt/views'] || {}).results,
         (to, from) => {
-          if (to !== from && this._druxtRefused && !this.hasStoredResults)
+          if (
+            to !== from &&
+            (this._druxtRefused || this._druxtNotStored) &&
+            !this.hasStoredResults
+          )
             this.fetchAgain()
         },
       )
@@ -643,7 +649,10 @@ export default {
     const key = Object.keys(this.storedResults).find(
       (o) => JSON.stringify(this.storedResults[o]) === json,
     )
-    if (key === undefined) return
+    if (key === undefined) {
+      this._druxtNotStored = true
+      return
+    }
     this._druxtResultsKey = key
     this.resource = this.storedResults[key]
   },
@@ -1085,6 +1094,7 @@ export default {
         // The store's action answers `false` for a failed request. No results
         // here means Drupal refused them.
         this._druxtRefused = !this.resource
+        this._druxtNotStored = false
 
         // Find the query the results are stored under. The flush watcher looks
         // there for results that replace them.
