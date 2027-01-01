@@ -280,6 +280,36 @@ describe('Component - DruxtBlockRegion', () => {
     expect(french.vm.isVisible(block)).toBe(true)
   })
 
+  test.each([
+    ['a node', 'node', '1', '/node/1', '/node/2'],
+    ['a term', 'taxonomy_term', '7', '/taxonomy/term/7', '/taxonomy/term/8'],
+    ['a user', 'user', '3', '/user/3', '/user/4'],
+  ])(
+    'a listed system path matches the aliased page of %s',
+    (_, type, id, systemPath, otherPath) => {
+      const { vm } = mountComponent(null, {
+        propsData: { theme: 'umami', langcode: 'en' },
+      })
+      const visible = (pages, negate = false) =>
+        vm.isVisible({
+          attributes: { visibility: { request_path: { pages, negate } } },
+        })
+      store.state.druxtRouter.route = {
+        entity: { type, id },
+        isHomePath: false,
+        resolvedPath: '/about',
+      }
+
+      // Drupal checks the alias and the system path.
+      expect(visible(systemPath)).toBe(true)
+      expect(visible(systemPath, true)).toBe(false)
+      expect(visible('/about')).toBe(true)
+      expect(visible(`/about\r\n${systemPath.toUpperCase()}`)).toBe(true)
+      expect(visible(otherPath)).toBe(false)
+      expect(visible(otherPath, true)).toBe(true)
+    },
+  )
+
   test('custom default slot', async () => {
     const scopedSlots = { default: jest.fn() }
     const wrapper = mountComponent(null, { scopedSlots })
