@@ -1,5 +1,6 @@
 <script>
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+import { emitOnce } from './emitOnce.mjs'
 
 /**
  * Used by the DruxtView component to render a Druxt Wrapper themeable sort.
@@ -15,6 +16,8 @@ export default {
   name: 'DruxtViewsSorts',
 
   extends: DruxtModule,
+
+  mixins: [emitOnce],
 
   /** */
   props: {
@@ -64,29 +67,59 @@ export default {
     // A link's click changes the URL and doesn't set the sort. Inside a view
     // the view passes the URL's sort down. Sorts used alone read it here.
     '$route.query.sort'(to) {
-      if (!this.route || to === this.model) return
-      // A URL without a sort clears it. A sort this component doesn't have is
-      // another view's, and leaves the value as it is.
-      if (to === undefined || to === null || to === '') {
-        if (this.model) this.model = null
-      } else if ((this.sorts || []).some((sort) => sort.id === to))
-        this.model = to
+      this.setSortFromQuery(to)
     },
 
-    model(to, from) {
-      if (to !== from) {
-        /**
-         * Emitted with the selected sort ID when the reader picks a sort, so
-         * `v-model` stays in step.
-         *
-         * @type {string}
-         */
-        this.$emit('input', this.model)
-      }
+    // Sorts fetched after creation can still match the URL's sort. A selection
+    // made before then stays.
+    sorts() {
+      if (!this.model) this.setSortFromURL()
     },
   },
 
+  created() {
+    const { model } = this
+    this.setSortFromURL()
+    // Watchers do not run during server rendering, so tell the parent here.
+    if (this.$isServer && this.model !== model) {
+      /**
+       * Emitted with the selected sort ID when the reader picks a sort, so
+       * `v-model` stays in step.
+       *
+       * @type {string}
+       */
+      this.$emit('input', this.model)
+    }
+  },
+
   methods: {
+    /**
+     * Sets the model from a `sort` query value.
+     *
+     * @param {string} [value] - The `sort` query value.
+     * @private
+     */
+    setSortFromQuery(value) {
+      if (!this.route || value === this.model) return
+      // A URL without a sort clears it. A sort this component doesn't have is
+      // another view's, and leaves the value as it is.
+      if (value === undefined || value === null || value === '') {
+        if (this.model) this.model = null
+      } else if ((this.sorts || []).some((sort) => sort.id === value))
+        this.model = value
+    },
+
+    /**
+     * Sets the model from the sort in the current URL. Sorts used alone take it
+     * from there, and a URL without one keeps the value.
+     *
+     * @private
+     */
+    setSortFromURL() {
+      const { sort } = (this.$route || {}).query || {}
+      if (sort) this.setSortFromQuery(sort)
+    },
+
     /**
      * Returns a merged Route object with the provided sort.
      *

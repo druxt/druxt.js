@@ -1,5 +1,6 @@
 <script>
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
+import { emitOnce } from './emitOnce.mjs'
 
 /**
  * Writes one pager's page into a `page` query value and keeps the other pagers'
@@ -31,6 +32,8 @@ export default {
   name: 'DruxtViewsPager',
 
   extends: DruxtModule,
+
+  mixins: [emitOnce],
 
   /** */
   props: {
@@ -112,30 +115,46 @@ export default {
     // the view passes the URL's page down. A pager used alone reads it here.
     '$route.query.page'(to) {
       if (!this.route) return
-      const page =
-        parseInt(
-          String(to === undefined || to === null ? '' : to).split(',')[
-            this.pagerId
-          ],
-        ) || 0
+      const page = this.pageFromQuery(to) || 0
       if ((this.model || 0) !== page) this.model = page
     },
+  },
 
-    model(to, from) {
-      if (to !== from) {
-        /**
-         * Emitted with the new page number when the reader changes page, so
-         * `v-model` stays in step.
-         *
-         * @type {number}
-         */
-        this.$emit('input', this.model)
-      }
-    },
+  created() {
+    // A pager used alone takes its page from the URL it opens at. A URL without
+    // one keeps the value.
+    if (!this.route || !this.$route) return
+    const page = this.pageFromQuery((this.$route.query || {}).page)
+    if (page === undefined || page === (this.model || 0)) return
+    this.model = page
+    // Watchers do not run during server rendering, so tell the parent here.
+    if (this.$isServer) {
+      /**
+       * Emitted with the new page number when the reader changes page, so
+       * `v-model` stays in step.
+       *
+       * @type {number}
+       */
+      this.$emit('input', this.model)
+    }
   },
 
   /** */
   methods: {
+    /**
+     * Gets this pager's page from a `page` query value.
+     *
+     * @param {string} [value] - The `page` query value.
+     * @returns {number|undefined} The page, or `undefined` when the value has none for this pager.
+     * @private
+     */
+    pageFromQuery(value) {
+      const page = String(
+        value === undefined || value === null ? '' : value,
+      ).split(',')[this.pagerId]
+      return page ? parseInt(page) || 0 : undefined
+    },
+
     /**
      * Get the query object from provided link.
      *
