@@ -402,4 +402,158 @@ describe('DruxtRouterComponent', () => {
       test: true,
     })
   })
+
+  describe('asyncData - Route errors when middleware is off', () => {
+    const mountWithErrorMocks = ({
+      middleware = false,
+      propsData = {},
+      fullPath = '/error',
+      contextError = jest.fn(),
+    } = {}) => {
+      const customMocks = {
+        $druxt: {
+          settings: {
+            router: { middleware },
+          },
+        },
+        $fetchState: {
+          pending: true,
+        },
+        $nuxt: {
+          context: {
+            isDev: false,
+            error: contextError,
+          },
+        },
+        $redirect: jest.fn(),
+      }
+      const wrapper = mountComponent(propsData, fullPath, {
+        mocks: customMocks,
+      })
+      wrapper.vm.$fetch = wrapper.vm.$options.fetch
+      return { wrapper, contextError }
+    }
+
+    test('reports a 404 route error to Nuxt', async () => {
+      const { wrapper } = mountWithErrorMocks()
+      const error = jest.fn()
+      const result = await DruxtRouterComponent.asyncData({
+        $druxt: wrapper.vm.$druxt,
+        error,
+        route: wrapper.vm.$route,
+        store: wrapper.vm.$store,
+      })
+
+      expect(result).toStrictEqual({})
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(error).toHaveBeenCalledWith({
+        message: 'Unable to resolve path /error.',
+        statusCode: 404,
+      })
+    })
+
+    test('reports a 403 route error to Nuxt', async () => {
+      store.$druxtRouter = () => ({
+        getRoute: jest.fn().mockRejectedValue({
+          message: 'Forbidden',
+          response: { status: 403, data: { message: 'Access denied.' } },
+        }),
+      })
+
+      const { wrapper } = mountWithErrorMocks({
+        fullPath: '/private',
+      })
+      const error = jest.fn()
+      const result = await DruxtRouterComponent.asyncData({
+        $druxt: wrapper.vm.$druxt,
+        error,
+        route: wrapper.vm.$route,
+        store: wrapper.vm.$store,
+      })
+
+      expect(result).toStrictEqual({})
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(error).toHaveBeenCalledWith({
+        message: 'Access denied.',
+        statusCode: 403,
+      })
+    })
+
+    test('does not report a route error when the middleware is enabled', async () => {
+      const { wrapper } = mountWithErrorMocks({
+        middleware: true,
+      })
+      const error = jest.fn()
+      const result = await DruxtRouterComponent.asyncData({
+        $druxt: wrapper.vm.$druxt,
+        error,
+        route: wrapper.vm.$route,
+        store: wrapper.vm.$store,
+      })
+
+      expect(result).toStrictEqual({})
+      expect(error).not.toHaveBeenCalled()
+      expect(mockAxios.get).not.toHaveBeenCalled()
+    })
+
+    test('does not report an error on a resolved path and reuses the cached route in fetch', async () => {
+      const { wrapper } = mountWithErrorMocks({
+        fullPath: '/',
+      })
+      const error = jest.fn()
+      const result = await DruxtRouterComponent.asyncData({
+        $druxt: wrapper.vm.$druxt,
+        error,
+        route: wrapper.vm.$route,
+        store: wrapper.vm.$store,
+      })
+      await wrapper.vm.$options.fetch.call(wrapper.vm)
+
+      expect(result).toStrictEqual({})
+      expect(error).not.toHaveBeenCalled()
+      expect(mockAxios.get).toHaveBeenCalledTimes(1)
+      expect(wrapper.vm.$store.state.druxtRouter.route).toBe(wrapper.vm.model)
+    })
+
+    test('does not report a route error for a pathless router embedded in a page', async () => {
+      const { wrapper, contextError } = mountWithErrorMocks({
+        fullPath: '/error',
+      })
+      // Embedded components only run fetch, not page-level asyncData.
+      await wrapper.vm.$options.fetch.call(wrapper.vm)
+
+      expect(contextError).not.toHaveBeenCalled()
+      expect(wrapper.vm.model.error).toStrictEqual({
+        message: 'Unable to resolve path /error.',
+        statusCode: 404,
+      })
+    })
+
+    test('does not report a route error for an embedded path prop', async () => {
+      const { wrapper, contextError } = mountWithErrorMocks({
+        propsData: { path: '/error' },
+        fullPath: '/',
+      })
+      await wrapper.vm.$options.fetch.call(wrapper.vm)
+
+      expect(contextError).not.toHaveBeenCalled()
+    })
+
+    test('does not report a route error when an embedded path prop matches the active Vue route', async () => {
+      const { wrapper, contextError } = mountWithErrorMocks({
+        propsData: { path: '/error' },
+        fullPath: '/error',
+      })
+      await wrapper.vm.$options.fetch.call(wrapper.vm)
+
+      expect(contextError).not.toHaveBeenCalled()
+      expect(wrapper.vm.model.error).toStrictEqual({
+        message: 'Unable to resolve path /error.',
+        statusCode: 404,
+      })
+      expect(wrapper.vm.$store.state.druxtRouter.route).toStrictEqual(
+        wrapper.vm.model,
+      )
+    })
+  })
 })
