@@ -1,6 +1,6 @@
 <template>
   <div>
-    <DruxtEntity v-if="!$fetchState.pending && propsData" v-bind="propsData" />
+    <DruxtEntity v-if="propsData" v-bind="propsData" />
   </div>
 </template>
 
@@ -33,47 +33,53 @@ export default {
    */
   mixins: [DruxtBlocksBlockMixin],
 
+  /**
+   * Vue.js Data object.
+   *
+   * The fetch sets `propsData` once it ends, so a language switch leaves the
+   * block on the page until the next language loads.
+   *
+   * @property {(object|boolean)} propsData - Properties to pass through to Druxt for the Entity module.
+   *
+   * @see {@link /api/packages/entity/components/DruxtEntity|DruxtEntity}
+   */
+  data: () => ({
+    propsData: false,
+  }),
+
   async fetch() {
-    await this.$store.dispatch('druxt/getResource', {
-      prefix: this.langcode,
-      type: this.block.type,
-      id: this.block.id,
-      query: new DrupalJsonApiParams().addFields(this.block.type, [
-        'dependencies',
-      ]),
+    const { block, langcode } = this
+    const resource = await this.$store.dispatch('druxt/getResource', {
+      prefix: langcode,
+      type: block.type,
+      id: block.id,
+      query: new DrupalJsonApiParams().addFields(block.type, ['dependencies']),
     })
+
+    // Another language or block by now has a fetch of its own.
+    if (block.id !== this.block.id || langcode !== this.langcode) return
+
+    // Drupal may not have returned the resource.
+    const { dependencies } = ((resource || {}).data || {}).attributes || {}
+    if (!dependencies) {
+      this.propsData = false
+      return
+    }
+
+    const key = dependencies.content[0]
+    const [entityType, bundle, uuid] = key.split(':')
+    this.propsData = { key, langcode, type: `${entityType}--${bundle}`, uuid }
   },
 
   /**
-   * Vue.js Computed properties.
+   * Nuxt fetch key.
+   *
+   * @param {Function} getCounter - Returns the next number for a key.
+   * @return {string} The fetch key, with the block's ID.
    */
-  computed: {
-    /**
-     * Properties to pass through to Druxt for the Entity module.
-     *
-     * @type {object}
-     *
-     * @see {@link /api/packages/entity/components/DruxtEntity|DruxtEntity}
-     */
-    propsData: ({ $fetchState, $store, block, langcode }) => {
-      if ($fetchState.pending) return false
-
-      // The store may not hold the resource yet, or hold it no longer.
-      const stored = ((($store.state.druxt.resources || {})[block.type] || {})[
-        block.id
-      ] || {})[langcode]
-      const data = (stored || {}).data
-      if (!((data || {}).attributes || {}).dependencies) return false
-
-      const parts = data.attributes.dependencies.content[0].split(':')
-
-      return {
-        key: data.attributes.dependencies.content[0],
-        langcode,
-        type: `${parts[0]}--${parts[1]}`,
-        uuid: parts[2],
-      }
-    },
+  fetchKey(getCounter) {
+    const parts = ['DruxtBlockBlockContent', this.block.id]
+    return [...parts, getCounter(parts.join(':'))].join(':')
   },
 
   /**
@@ -81,14 +87,37 @@ export default {
    */
   watch: {
     /**
+     * Fetches again when the parent passes the block anew, as its content can
+     * have changed. When it is another block, the old one is taken off the page
+     * first.
+     *
+     * @param {object} to - The new block.
+     * @param {object} from - The previous block.
+     */
+    block(to, from) {
+      if (to.id !== from.id) this.propsData = false
+      return this.fetchAgain()
+    },
+
+    /**
      * Fetches the block in the new language. The component is reused when
      * the page changes language, and the store keeps each language's copy
      * apart, so the copy already fetched is for the old language only.
-     *
-     * Nuxt 2's `$fetch()` returns a fetch that is still running, and that
-     * fetch has the old language. The watcher waits for it to end first.
      */
-    async langcode() {
+    langcode() {
+      return this.fetchAgain()
+    },
+  },
+
+  methods: {
+    /**
+     * Fetches again once a running fetch ends. Nuxt 2's `$fetch()` returns a
+     * fetch that is still running, and that fetch has the old block or
+     * language.
+     *
+     * @private
+     */
+    async fetchAgain() {
       if (this._fetchPromise) await this._fetchPromise
       if (this._isDestroyed) return
       return this.$fetch()

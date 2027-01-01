@@ -2,6 +2,7 @@ import 'regenerator-runtime/runtime'
 import { DrupalJsonApiParams } from 'drupal-jsonapi-params'
 import mockAxios from 'jest-mock-axios'
 import { createLocalVue, mount } from '@vue/test-utils'
+import Vue from 'vue'
 import Vuex from 'vuex'
 
 import { DruxtClient, DruxtStore } from '../../../../druxt/src'
@@ -156,27 +157,147 @@ describe('Component - DruxtBlockBlockContent', () => {
     expect($fetch).not.toHaveBeenCalled()
   })
 
-  test('renders nothing while the store holds no resource, and again after a flush', async () => {
+  // Mounts a block whose $fetch() runs the component's fetch, as Nuxt does, and
+  // whose requests each wait for `answer()`.
+  const mountLive = async (propsData) => {
     const query = new DrupalJsonApiParams().addFilter(
       'settings.provider',
       'block_content',
     )
     const mockBlock = await getMockResource('block--block', query)
+    const requests = []
+    jest.spyOn(store, 'dispatch').mockImplementation(
+      (action, { id, prefix }) =>
+        new Promise((resolve) => {
+          requests.push({
+            id,
+            prefix,
+            answer: async (resource = mockBlock) => {
+              if (resource.data)
+                store.commit('druxt/addResource', { resource, prefix })
+              resolve(resource)
+              await new Promise((done) => setTimeout(done))
+            },
+          })
+        }),
+    )
+    const $fetchState = Vue.observable({ pending: false })
+    const wrapper = mountComponent(mockBlock.data, {
+      mocks: {
+        $fetchState,
+        async $fetch() {
+          $fetchState.pending = true
+          this._fetchPromise = this.$options.fetch.call(this)
+          await this._fetchPromise
+          this._fetchPromise = undefined
+          $fetchState.pending = false
+        },
+        $store: store,
+        $route: { meta: {} },
+      },
+      propsData: { block: mockBlock.data, langcode: 'en', ...propsData },
+    })
+    wrapper.vm.$fetch()
+    return {
+      entity: () => wrapper.find('druxtentity-stub'),
+      mockBlock,
+      requests,
+      wrapper,
+    }
+  }
 
-    // Mounted before anything is stored.
-    const wrapper = mountComponent(mockBlock.data)
-    expect(wrapper.vm.propsData).toBe(false)
+  // The same kind of block, which shows other content.
+  const withContent = ({ data }, id, uuid) => ({
+    data: {
+      ...data,
+      id,
+      attributes: {
+        ...data.attributes,
+        dependencies: { content: [`block_content:basic:${uuid}`] },
+      },
+    },
+  })
 
-    store.commit('druxt/addResource', { resource: mockBlock })
-    expect(wrapper.vm.propsData.uuid).toBeDefined()
+  test('keeps the block on the page during a language switch', async () => {
+    const { entity, requests, wrapper } = await mountLive()
+    expect(entity().exists()).toBe(false)
+    await requests[0].answer()
+    expect(entity().attributes('langcode')).toBe('en')
 
-    // The block is stored under another language only.
+    await wrapper.setProps({ langcode: 'es' })
+    expect(requests[1].prefix).toBe('es')
+    expect(entity().attributes('langcode')).toBe('en')
+
+    await requests[1].answer()
+    expect(entity().attributes('langcode')).toBe('es')
+  })
+
+  test('leaves the answer for a language already switched away from', async () => {
+    const { entity, requests, wrapper } = await mountLive()
+    await wrapper.setProps({ langcode: 'es' })
+    await requests[0].answer()
+    expect(entity().exists()).toBe(false)
+
+    expect(requests[1].prefix).toBe('es')
+    await requests[1].answer()
+    expect(entity().attributes('langcode')).toBe('es')
+  })
+
+  test('takes the old block off the page and loads the new one', async () => {
+    const { entity, mockBlock, requests, wrapper } = await mountLive()
+    await requests[0].answer()
+    expect(entity().exists()).toBe(true)
+
+    const other = withContent(mockBlock, 'other-block', 'other-content')
+    await wrapper.setProps({ block: other.data })
+    expect(entity().exists()).toBe(false)
+    expect(requests[1].id).toBe('other-block')
+
+    await requests[1].answer(other)
+    expect(entity().attributes('uuid')).toBe('other-content')
+  })
+
+  test('follows the block when it is given other content', async () => {
+    const { entity, mockBlock, requests, wrapper } = await mountLive()
+    await requests[0].answer()
+    const { uuid } = wrapper.vm.propsData
+
+    // The parent fetched the same block again, after an edit in Drupal.
+    const edited = withContent(mockBlock, mockBlock.data.id, 'other-content')
+    await wrapper.setProps({ block: edited.data })
+    expect(entity().attributes('uuid')).toBe(uuid)
+
+    await requests[1].answer(edited)
+    expect(entity().attributes('uuid')).toBe('other-content')
+  })
+
+  test('renders nothing for a block Drupal does not return', async () => {
+    const { entity, requests, wrapper } = await mountLive()
+    await requests[0].answer()
+
+    await wrapper.setProps({ langcode: 'es' })
+    await requests[1].answer({})
+    expect(entity().exists()).toBe(false)
+  })
+
+  test('stays on the page when the store is cleared', async () => {
+    const { entity, requests, wrapper } = await mountLive()
+    await requests[0].answer()
+
     store.commit('druxt/flushResource', {})
-    store.commit('druxt/addResource', { resource: mockBlock, prefix: 'es' })
-    expect(wrapper.vm.propsData).toBe(false)
+    await wrapper.vm.$nextTick()
+    expect(entity().exists()).toBe(true)
+  })
 
-    // A clear empties the store while the block is on the page.
-    store.commit('druxt/flushResource', {})
-    expect(wrapper.vm.propsData).toBe(false)
+  test('each block has a fetch key of its own', () => {
+    const { fetchKey } = DruxtBlockBlockContent
+    const counts = {}
+    const getCounter = (id) => (counts[id] = (counts[id] || 0) + 1) - 1
+    const key = (id) => fetchKey.call({ block: { id } }, getCounter)
+    expect([key('a'), key('b'), key('a')]).toStrictEqual([
+      'DruxtBlockBlockContent:a:0',
+      'DruxtBlockBlockContent:b:0',
+      'DruxtBlockBlockContent:a:1',
+    ])
   })
 })
