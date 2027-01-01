@@ -310,6 +310,31 @@ describe('Component - DruxtBlockRegion', () => {
     },
   )
 
+  test('no system path without a complete entity on an aliased page', () => {
+    const { vm } = mountComponent(null, {
+      propsData: { theme: 'umami', langcode: 'en' },
+    })
+    const visible = (pages) =>
+      vm.isVisible({
+        attributes: { visibility: { request_path: { pages, negate: false } } },
+      })
+    store.state.druxtRouter.route = {
+      isHomePath: false,
+      resolvedPath: '/about',
+    }
+    expect(visible('/node/1')).toBe(false)
+    expect(visible('/about')).toBe(true)
+
+    // A type without an id has no system path either.
+    store.state.druxtRouter.route = {
+      entity: { type: 'node' },
+      isHomePath: false,
+      resolvedPath: '/about',
+    }
+    expect(visible('/node/1')).toBe(false)
+    expect(visible('/about')).toBe(true)
+  })
+
   test('custom default slot', async () => {
     const scopedSlots = { default: jest.fn() }
     const wrapper = mountComponent(null, { scopedSlots })
