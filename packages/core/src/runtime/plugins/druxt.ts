@@ -122,7 +122,7 @@ export default defineNuxtPlugin({
       const protocol = event ? getRequestProtocol(event, { xForwardedProto: trust }) : window.location.protocol
       // Nuxt writes the cookies in these two hooks, which run in the order they were added. So these are added before
       // the cookies are made.
-      let finish = () => {}
+      let finish = (): void | Promise<void> => {}
       if (event) {
         nuxtApp.hook('app:rendered', () => finish())
         nuxtApp.hook('app:error', () => finish())
@@ -137,16 +137,24 @@ export default defineNuxtPlugin({
       // The render may refresh the session, and its page brings the browser the new cookies. A sign-in or a sign-out in
       // another tab can finish first. The browser's cookies are then not this session's, so the page changes none.
       // Otherwise a sign-in that waits on Drupal follows the session to its new tokens, or is told that it ended here.
+      // A session that Drupal refused takes the Drupal session beside it along, as at the token route.
       const key = () => String(storage.get(AUTH_STORAGE_KEYS.refreshToken) || storage.get(AUTH_STORAGE_KEYS.accessToken) || '')
       const shared = event?.context.druxtRenderSession?.()
       const held = event && key()
       if (held) {
         const ended = watchRefresh(held)
-        finish = () => {
+        finish = async () => {
+          // A streamed page can call both hooks.
+          finish = () => {}
           const now = key()
-          if (ended() || shared?.passed()) storage.restore?.()
-          else if (!now) passSession(held)
-          else if (now !== held) renewSession(held, now)
+          let passed = ended() || !!shared?.passed()
+          if (!passed && !now) {
+            passSession(held)
+            // Drupal is asked to end its session, and the browser can sign in again meanwhile.
+            if (shared) passed = await shared.end(watchRefresh(held))
+          }
+          if (passed) storage.restore?.()
+          else if (now && now !== held) renewSession(held, now)
         }
       }
       // Each server render has a client of its own. Renders for one browser share one refresh of its session, and the

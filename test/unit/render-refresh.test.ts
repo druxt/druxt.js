@@ -92,6 +92,11 @@ const site = async (joined = true) => {
   return toWebHandler(createApp({ onError: () => {}, onRequest: (event) => { for (const run of requests) run(event) } }).use(createRouter()
     .get('/', render('app:rendered'))
     .get('/broken', render('app:error'))
+    // A page that sets a cookie of its own.
+    .get('/seen', defineEventHandler((event) => {
+      setCookie(event, 'seen', 'yes')
+      return render('app:rendered')(event)
+    }))
     .post('/api/_druxt/auth/token', await route('token'))
     .post('/api/_druxt/auth/session', await route('session'))
     .post('/api/_druxt/auth/logout', await route('logout'))))
@@ -351,7 +356,7 @@ const spending = () => {
   const valid = new Map<string, string>()
   const revoked = new Set<string>()
   const live = new Set<string>()
-  const gate: { held?: Promise<void> } = {}
+  const gate: { down?: boolean, logout?: () => Promise<void> } = {}
   let issued = 0
   const issue = () => {
     const [access, refresh] = [`${user}-access-${++issued}`, `${user}-refresh-${issued}`]
@@ -361,13 +366,18 @@ const spending = () => {
   }
   const fake = fakeDrupal({
     ...sessions.routes,
+    'POST /user/logout': async (call: Call) => {
+      await gate.logout?.()
+      return (sessions.routes['POST /user/logout'] as (call: Call) => Response)(call)
+    },
     'GET /oauth/userinfo': ({ headers }: Call) => (live.has(String(headers.Authorization).slice(7)) ? json({ sub: '1' }) : json({}, 401)),
     'POST /oauth/token': async ({ body }: Call) => {
       const form = new URLSearchParams(String(body))
       if (form.get('grant_type') === 'password') return issue()
       const token = String(form.get('refresh_token'))
+      if (gate.down) return json({}, 503)
       const taken = valid.delete(token) && !revoked.has(token)
-      await (gate.held || new Promise((resolve) => setTimeout(resolve, 5)))
+      await new Promise((resolve) => setTimeout(resolve, 5))
       return taken ? issue() : json({ error: 'invalid_grant', error_description: 'The refresh token is invalid.' }, 400)
     },
   }, { follows: true })
@@ -434,6 +444,10 @@ describe.each<[string, Record<string, unknown>]>([
       refresh: async () => {
         const result = await send('/api/_druxt/auth/token', { grant_type: 'refresh_token', refresh_token: cookies.get('druxt.auth.refresh_token')! }, cookies)
         store(result.answer)
+        // Once Drupal refuses them, the client forgets the tokens it still holds.
+        if (!options.session && result.status === 400 && jar.get('druxt.auth.refresh_token') === cookies.get('druxt.auth.refresh_token')) {
+          for (const name of ['access_token', 'refresh_token', 'expires_at']) jar.delete(`druxt.auth.${name}`)
+        }
         return result
       },
     })
@@ -522,6 +536,79 @@ describe.each<[string, Record<string, unknown>]>([
     for (const name of [...jar.keys()]) jar.delete(name)
     expect((await late.reload()).set).toEqual([])
     expect([[...jar.keys()], open.size]).toEqual([[], 0])
+  })
+
+  // Left open, the Drupal session would go on signing the visitor in to Drupal's own pages on the site.
+  describe('when Drupal refuses the page load its refresh', () => {
+    /** A browser whose tokens Drupal has revoked. */
+    const revokedIn = async () => {
+      const drupal = spending()
+      const visitor = await signedIn()
+      drupal.revoked.add(`${drupal.user}-refresh-1`)
+      drupal.live.clear()
+      return { ...drupal, ...visitor }
+    }
+
+    it.each(['/', '/broken'])('end the Drupal session with the page at %s, and clear its cookies', async (path) => {
+      const { jar, tab, open, logouts } = await revokedIn()
+      expect((await tab().reload(path)).status).toBe(200)
+      expect([logouts(), open.size]).toEqual([1, 0])
+      expect([...jar.keys()]).toEqual([])
+    })
+
+    it('end the Drupal session of a sign-in with no refresh token too', async () => {
+      const { jar, tab, open } = await revokedIn()
+      jar.delete('druxt.auth.refresh_token')
+      await tab().reload()
+      expect(open.size).toBe(0)
+      expect([...jar.keys()]).toEqual([])
+    })
+
+    it('clear the cookies of the Drupal session when Drupal does not end it', async () => {
+      const { jar, tab, gate, logouts } = await revokedIn()
+      gate.logout = () => Promise.reject(new TypeError('fetch failed'))
+      await tab().reload()
+      expect(logouts()).toBe(1)
+      expect([...jar.keys()]).toEqual([])
+    })
+
+    it.each<[string, Array<'reload' | 'refresh'>]>([
+      ['two page loads', ['reload', 'reload']],
+      ['a page load and a save', ['reload', 'refresh']],
+      ['a save and a page load', ['refresh', 'reload']],
+    ])('leave nobody signed in after %s together, and ask Drupal for the tokens once', async (_name, kinds) => {
+      const { jar, tab, open, refreshes } = await revokedIn()
+      const tabs = kinds.map((kind) => ({ kind, ...tab() }))
+      await Promise.all(tabs.map(({ kind, ...sent }) => sent[kind]()))
+      expect([refreshes(), open.size]).toEqual([1, 0])
+      // The browser's script forgets the tokens it holds itself. The server clears every other cookie.
+      expect([...jar.keys()]).toEqual([])
+    })
+
+    it('leave a newer sign-in\'s cookies alone when it comes while Drupal ends the session, and set the page\'s own', async () => {
+      const { jar, tab, signIn, gate, logouts } = await revokedIn()
+      let release = () => {}
+      gate.logout = () => new Promise((resolve) => { release = resolve })
+      const page = tab().reload('/seen')
+      await vi.waitFor(() => expect(logouts()).toBe(1))
+      // Drupal has dropped the first session by then, so the sign-in does not wait for it.
+      jar.delete(SESSION_COOKIE)
+      gate.logout = undefined
+      await signIn()
+      const newer = Object.fromEntries(jar)
+      release()
+      expect((await page).set.map((cookie) => cookie.split(';')[0])).toEqual(['seen=yes'])
+      expect(Object.fromEntries(jar)).toEqual({ ...newer, seen: 'yes' })
+    })
+
+    it('leave the session alone when Drupal fails to answer', async () => {
+      const { jar, tab, gate, open, logouts } = await revokedIn()
+      gate.down = true
+      const kept = [...jar]
+      expect((await tab().reload()).set).toEqual([])
+      expect([logouts(), open.size]).toEqual([0, 1])
+      expect([...jar]).toEqual(kept)
+    })
   })
 })
 

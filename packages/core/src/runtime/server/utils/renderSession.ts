@@ -1,10 +1,11 @@
+import { getResponseHeader, removeResponseHeader, setResponseHeader } from 'h3'
 import type { H3Event } from 'h3'
 import { AUTH_STORAGE_KEYS } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
 import { opensDrupalSession } from '../../utils/session'
 import type { DruxtRenderSession } from '../../types'
-import { DRUPAL_LOGOUT_COOKIE, besideRefreshes, passDrupalSession, watchDrupalSession } from './drupalSession'
-import { REDEEMED_FOR_RENDERS, redeemOnce, replaced, secondsLeft, sessionOver } from './redeem'
+import { DRUPAL_LOGOUT_COOKIE, besideRefreshes, endSession, passDrupalSession, watchDrupalSession } from './drupalSession'
+import { REDEEMED_FOR_RENDERS, redeemOnce, replaced, secondsLeft, sessionOver, settleEnded } from './redeem'
 import type { Redeemed } from './redeem'
 import { holdsSession, sessionConfig, sessionCookie } from './session'
 
@@ -31,8 +32,8 @@ const ask = async (start: () => Promise<unknown>): Promise<Redeemed> => {
 /**
  * What a server render refreshes the browser's session with.
  *
- * It redeems the refresh token where the token route does, so the two share Drupal's one answer. It covers this server
- * process only.
+ * It redeems the refresh token where the token route does, so the two share Drupal's one answer. It ends a refused session
+ * as that route does too. It covers this server process only.
  *
  * @param event - The render's request.
  */
@@ -72,5 +73,17 @@ export const renderSession = (event: H3Event): DruxtRenderSession => {
       }
     },
     passed: () => passed || ended(),
+    async end(over) {
+      // The page's own cookies, which are kept when the session's are not this page's to clear.
+      const own = getResponseHeader(event, 'set-cookie')
+      await endSession(event)
+      const newer = over() || ended()
+      if (newer && !event.node.res.headersSent) {
+        removeResponseHeader(event, 'set-cookie')
+        if (own) setResponseHeader(event, 'set-cookie', own as string[])
+      }
+      settleEnded(event)
+      return newer
+    },
   }
 }

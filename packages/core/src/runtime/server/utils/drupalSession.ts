@@ -7,7 +7,7 @@ import { passSession, renewSession, watchSession } from '../../utils/refresh'
 import { isDrupalPath } from '../../utils/session'
 import { forwardedHeaders, hostname, proxyCookie, sessionHeaders } from './proxy'
 import { forgetRedeemed } from './redeem'
-import { sessionConfig, sessionCookie, sessionCookieOptions } from './session'
+import { clearSessionCookies, sessionConfig, sessionCookie, sessionCookieOptions } from './session'
 
 // A Drupal session, opened and closed by the site's server.
 //
@@ -426,6 +426,23 @@ export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession,
  * @throws A 500 that names `auth.drupalLogout`, when it is no path on Drupal and there is a session to end.
  */
 export const endDrupalSession = (event: H3Event): Promise<boolean> => closeDrupalSession(event, undefined, true)
+
+/**
+ * Ends a session whose refresh failed: its cookies are cleared, and the Drupal session the site opened with it is
+ * closed. Left open, that session would sign the next person at the browser in to Drupal's own pages as this one. So
+ * its cookies are cleared too when Drupal does not close it.
+ *
+ * The token route and the server render both end one here. In a page whose headers are sent, no cookie can change, and
+ * Drupal is asked all the same.
+ *
+ * @param event - The request.
+ */
+export const endSession = async (event: H3Event): Promise<void> => {
+  if (!event.node.res?.headersSent) clearSessionCookies(event)
+  forgetRedeemed(event, sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken))
+  // The build refuses an `auth.drupalLogout` that is no path. The session ends here with one set at runtime too.
+  await endDrupalSession(event).catch(() => false)
+}
 
 /**
  * Logs that Drupal kept a session the site opened, at the request that should have ended it. Drupal's cookie and the

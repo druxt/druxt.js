@@ -232,6 +232,14 @@ export interface DruxtRenderSession {
   refresh: <T>(clientId: string, refreshToken: string, start: () => Promise<T>) => Promise<T>
   /** Whether the browser has another session by now, or none. The render then changes none of its cookies. */
   passed: () => boolean
+  /**
+   * Ends the session that the render signed out of, once Drupal refused its tokens. The Drupal session beside it ends
+   * too, and the page clears the cookies of both.
+   *
+   * @param ended - Whether another request ended the session meanwhile. The page then clears none of them.
+   * @returns Whether the browser has another session by now, or none.
+   */
+  end: (ended: () => boolean) => Promise<boolean>
 }
 
 declare module 'h3' {

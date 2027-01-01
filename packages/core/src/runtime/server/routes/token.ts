@@ -1,5 +1,4 @@
 import { createError, defineEventHandler, readBody, setResponseStatus } from 'h3'
-import type { H3Event } from 'h3'
 import { consola } from 'consola'
 import { AUTH_STORAGE_KEYS } from '@druxt/client'
 import { trimEndSlashes } from '@druxt/core/routes'
@@ -7,10 +6,10 @@ import { useRuntimeConfig } from '#imports'
 import { watchRefresh } from '../../utils/refresh'
 import { opensDrupalSession } from '../../utils/session'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
-import { DRUPAL_LOGOUT_COOKIE, besideRefreshes, closeDrupalSession, endDrupalSession, endLastDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
-import { endsSessions, forgetRedeemed, redeemOnce, replaced, secondsLeft, sessionOver } from '../utils/redeem'
+import { DRUPAL_LOGOUT_COOKIE, besideRefreshes, closeDrupalSession, endDrupalSession, endLastDrupalSession, endSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
+import { endsSessions, redeemOnce, replaced, secondsLeft, sessionOver } from '../utils/redeem'
 import type { Redeemed } from '../utils/redeem'
-import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, clearSessionCookies, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
+import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
 
 const logger = consola.withTag('druxt')
@@ -48,20 +47,6 @@ const GRANTS = new Map<string, string[]>([
 
 /** The fields of Drupal's answer that a browser that holds its own tokens is given. */
 const TOKEN_FIELDS = ['access_token', 'refresh_token', 'token_type', 'expires_in', 'scope'] as const
-
-/**
- * Ends a session whose refresh failed: its cookies are cleared, and the Drupal session the site opened with it is
- * closed. Left open, that session would sign the next person at the browser in to Drupal's own pages as this one. So
- * its cookies are cleared too when Drupal does not close it.
- *
- * @param event - The request.
- */
-const endSession = async (event: H3Event): Promise<void> => {
-  clearSessionCookies(event)
-  forgetRedeemed(event, sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken))
-  // The build refuses an `auth.drupalLogout` that is no path. The session ends here with one set at runtime too.
-  await endDrupalSession(event).catch(() => false)
-}
 
 /**
  * POST /api/_druxt/auth/token: the token requests the browser makes for the password grant.
