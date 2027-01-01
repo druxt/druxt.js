@@ -114,7 +114,7 @@ else {
 
 TASK('Applying the druxt_examples recipe.');
 drush('recipe %s --yes', __DIR__ . '/../recipes/druxt_examples');
-PASS('Druxt stack, resource permissions, page body field, image styles and OAuth consumer in place.');
+PASS('Druxt stack, resource permissions, page body field, image styles, recipes view filter and sorts, and OAuth consumer in place.');
 
 // The examples link derivative paths without an itok token; only a file
 // that already exists is served that way (see image-derivatives.php).

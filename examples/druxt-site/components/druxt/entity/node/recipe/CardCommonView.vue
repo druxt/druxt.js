@@ -11,18 +11,15 @@
 
 <script>
 import { DruxtEntityMixin } from 'druxt-entity'
+import { entityPath } from '~/utils/entityPath'
 
 export default {
   mixins: [DruxtEntityMixin],
 
   computed: {
     title: ({ entity }) => entity.attributes.title,
-    to: ({ $druxt, entity }) => {
-      // Under the URL prefix Drupal serves the language at, which needn't be its langcode.
-      const { alias, langcode } = entity.attributes.path
-      const prefix = $druxt.urlPrefix(langcode)
-      return prefix ? `/${prefix}${alias}` : alias
-    },
+    // The alias under its language's URL prefix, or Drupal's own path for an entity without one.
+    to: ({ $druxt, entity }) => entityPath($druxt, entity),
     meta() {
       const a = this.entity.attributes
       const parts = []
@@ -46,6 +43,7 @@ export default {
         'field_recipe_category',
       ],
       fields: [
+        'drupal_internal__nid',
         'path',
         'title',
         'field_media_image',

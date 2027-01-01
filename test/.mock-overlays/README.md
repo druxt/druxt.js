@@ -37,6 +37,9 @@ display inherits:
   identifier `difficulty`, the label "Difficulty", one value at a time, and
   "- Any -". Umami's recipes are 4 easy and 6 medium, with no hard ones.
 - A page of 4 recipes instead of 12, which puts the medium recipes on two pages.
+- An exposed sort on the title, labelled "Title", and the view's own sort by
+  date exposed as "Newest". Both come before the sort by node ID, so the one a
+  visitor picks decides the order.
 
 `views.view.recipes.yml` is the View as the site exported it, and
 `views-recipes-difficulty.queries.txt` lists the requests the build sent on
@@ -47,12 +50,14 @@ filtered and paged answers are in the overlay's oracle,
 `oracle/views-recipes-difficulty.json.gz`, rather than in the overlay itself.
 `test/drupal.js` answers those requests from the oracle, as Drupal answered
 them, and `test/mockOverlays.test.js` replays the rest of the oracle against the
-preset with this overlay.
+preset with this overlay. `test/.mock-extensions/recorded-views-queries.mjs`
+answers them the same way for the server `yarn example:mock` starts, so the
+example site filters, pages and sorts its recipes on the mock.
 
 Its SHA-256 is
-`07bad753ecb735068e1df9e85d89cf7116d6ada100bb215aa95e930cb03469b5`, and its
+`d7557a8b962e7a2a652681295402498e5bd15a51a5b1d98ba359fc4d2e4c94eb`, and its
 oracle's is
-`0e67ac9d8368097c755a97a27e42be4514e9022c08e3172db00ed33080ade39d`. To
+`46900b9195d33765a2caf4c4729dfb622799745673be9ff618d7e0914d385e41`. To
 record it again, follow [Recording](#recording). The change is to set the
 `recipes` view's `display` from `views.view.recipes.yml` and save the view.
 
