@@ -1112,6 +1112,135 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
   })
 })
 
+// A tab can send a refresh before the browser's sign-in ends, and the site can read it after. It still has the old cookies.
+describe('POST /api/_druxt/auth/token, for a spent refresh token repeated after its sign-in ended', () => {
+  const TOKENS = [AUTH_STORAGE_KEYS.accessToken, AUTH_STORAGE_KEYS.refreshToken]
+
+  /** A Drupal that takes each refresh token once, and none of `revoked`. `held`, when set, holds the next refresh's answer. */
+  const spending = () => {
+    const valid = new Set<string>()
+    const revoked = new Set<string>()
+    const hold: { next?: Promise<void> } = {}
+    let issued = 0
+    const issue = () => {
+      const number = ++issued
+      valid.add(`refresh-${number}`)
+      return json({ token_type: 'Bearer', access_token: `access-${number}`, refresh_token: `refresh-${number}`, expires_in: 300 })
+    }
+    const fake = backend({
+      'POST /oauth/token': async (call) => {
+        const form = call.body as URLSearchParams
+        if (form.get('grant_type') !== 'refresh_token') return issue()
+        const token = String(form.get('refresh_token'))
+        if (!valid.delete(token) || revoked.has(token)) return json({ error: 'invalid_grant', error_description: 'The refresh token is invalid.' }, 401)
+        const held = hold.next
+        hold.next = undefined
+        await held
+        return issue()
+      },
+    })
+    return { ...fake, hold, revoked }
+  }
+
+  /** A browser that signed in, with what sends a refresh, and what repeats one with the cookies it has now. */
+  const visiting = async () => {
+    const visitor = await browser()
+    expect((await visitor.signIn()).status).toBe(200)
+    const refresh = (token: string) => visitor.post('/api/_druxt/auth/token', { grant_type: 'refresh_token', refresh_token: token })
+    const repeatLater = (token: string) => {
+      const cookie = [...visitor.jar].map(([name, value]) => `${name}=${value}`).join('; ')
+      return () => visitor.post('/api/_druxt/auth/token', { grant_type: 'refresh_token', refresh_token: token }, { cookie })
+    }
+    return { ...visitor, refresh, repeatLater }
+  }
+
+  /** Asserts that the answer is a refusal, with no token in it and none set as a cookie. */
+  const expectRefused = async (response: Response) => {
+    expect(response.status).toBe(401)
+    expect(await response.json()).toEqual({ error: 'invalid_grant', message: 'The refresh token is invalid.' })
+    for (const name of TOKENS) expect(setCookieOf(response, name) || 'Max-Age=0').toMatch(/Max-Age=0/i)
+  }
+
+  describe.each([['the browser', false], ['the server', true]])('with the tokens held by %s', (_holder, session) => {
+    beforeEach(() => { state.config = config({ session }) })
+
+    it('refuses it after a sign-out, and opens nothing again', async () => {
+      const { open } = spending()
+      const { jar, post, refresh, repeatLater } = await visiting()
+      const repeat = repeatLater('refresh-1')
+      expect((await refresh('refresh-1')).status).toBe(200)
+      expect((await post('/api/_druxt/auth/logout')).status).toBe(204)
+      await expectRefused(await repeat())
+      expect(open.size).toBe(0)
+      expect([...jar.keys()]).toEqual([])
+    })
+
+    it('refuses it after a sign-out that comes two refreshes later', async () => {
+      spending()
+      const { jar, post, refresh, repeatLater } = await visiting()
+      const repeat = repeatLater('refresh-1')
+      expect([(await refresh('refresh-1')).status, (await refresh('refresh-2')).status]).toEqual([200, 200])
+      await post('/api/_druxt/auth/logout')
+      await expectRefused(await repeat())
+      expect([...jar.keys()]).toEqual([])
+    })
+
+    it('does not join it to a refresh that Drupal had not answered at the sign-out', async () => {
+      const { calls, hold } = spending()
+      const { jar, post, refresh, repeatLater } = await visiting()
+      const repeat = repeatLater('refresh-1')
+      let answer = () => {}
+      hold.next = new Promise((resolve) => { answer = resolve })
+      const waiting = refresh('refresh-1')
+      await vi.waitFor(() => expect(requested(calls).filter((call) => call === 'POST /oauth/token')).toHaveLength(2))
+      await post('/api/_druxt/auth/logout')
+      const repeated = repeat()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      answer()
+      await waiting
+      await expectRefused(await repeated)
+      expect([...jar.keys()]).toEqual([])
+    })
+
+    it.each([
+      ['is still open on Drupal', false],
+      ['has gone from Drupal', true],
+    ])('refuses it after a sign-in over a session that %s', async (_name, gone) => {
+      const { open } = spending()
+      const { refresh, repeatLater, signIn } = await visiting()
+      const repeat = repeatLater('refresh-1')
+      expect((await refresh('refresh-1')).status).toBe(200)
+      if (gone) open.clear()
+      expect((await signIn()).status).toBe(200)
+      const newer = [...open.keys()]
+      expect(newer).toHaveLength(1)
+      await expectRefused(await repeat())
+      expect([...open.keys()]).toEqual(newer)
+    })
+
+    it('refuses it after Drupal refused the newest refresh token', async () => {
+      const { open, revoked } = spending()
+      const { jar, refresh, repeatLater } = await visiting()
+      const repeat = repeatLater('refresh-1')
+      expect((await refresh('refresh-1')).status).toBe(200)
+      revoked.add('refresh-2')
+      expect((await refresh('refresh-2')).status).toBe(401)
+      await expectRefused(await repeat())
+      expect(open.size).toBe(0)
+      expect([...jar.keys()]).toEqual([])
+    })
+
+    it('still answers another browser\'s repeat from its own kept answer', async () => {
+      spending()
+      const [visitor, other] = [await visiting(), await visiting()]
+      const repeat = other.repeatLater('refresh-2')
+      expect((await other.refresh('refresh-2')).status).toBe(200)
+      await visitor.post('/api/_druxt/auth/logout')
+      expect((await repeat()).status).toBe(200)
+    })
+  })
+})
+
 // The sign-in with a username and password through the authorization code grant: the server opens the Drupal session,
 // and the browser then goes to Drupal's authorize step on the site's own origin, with that session's cookie.
 // As druxt-auth 0.x, whose switch to the other strategy ended the Drupal session of the one before it.

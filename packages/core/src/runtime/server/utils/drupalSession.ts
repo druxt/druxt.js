@@ -6,6 +6,7 @@ import { trimEndSlashes } from '@druxt/core/routes'
 import { passSession, renewSession, watchSession } from '../../utils/refresh'
 import { isDrupalPath } from '../../utils/session'
 import { forwardedHeaders, hostname, proxyCookie, sessionHeaders } from './proxy'
+import { forgetRedeemed } from './redeem'
 import { sessionConfig, sessionCookie, sessionCookieOptions } from './session'
 
 // A Drupal session, opened and closed by the site's server.
@@ -373,6 +374,7 @@ const endsSession = (answer: Response, url: string): boolean => {
  */
 export const closeDrupalSession = async (event: H3Event, opened?: DrupalSession, signedOut = false): Promise<boolean> => {
   const token = opened ? opened.logoutToken : sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
+  if (!opened) forgetRedeemed(token)
   // With no logout token, the caller ends the browser's session with the site alone.
   if (!token) {
     passDrupalSession(event)
@@ -527,13 +529,16 @@ export const openDrupalSession = async (event: H3Event, credentials: { name: str
 /**
  * Says that a sign-in has replaced the browser's session.
  *
- * A sign-out of that session may still wait on Drupal. Its late answer then changes none of the browser's cookies.
+ * A sign-out of that session may still wait on Drupal. Its late answer then changes none of the browser's cookies. The
+ * answers kept for that session's refreshes are forgotten.
  *
  * @param event - The sign-in's request.
  */
 export const replaceDrupalSession = (event: H3Event): void => {
   passDrupalSession(event)
-  for (const close of closing.get(sessionCookie(event, DRUPAL_LOGOUT_COOKIE) || '') || []) close.replaced = true
+  const token = sessionCookie(event, DRUPAL_LOGOUT_COOKIE)
+  forgetRedeemed(token)
+  for (const close of closing.get(token || '') || []) close.replaced = true
 }
 
 /**

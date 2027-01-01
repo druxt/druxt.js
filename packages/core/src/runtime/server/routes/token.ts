@@ -9,6 +9,8 @@ import { watchRefresh } from '../../utils/refresh'
 import { opensDrupalSession } from '../../utils/session'
 import type { DruxtAuthSessionOptions, DruxtPrivateConfig, DruxtPublicConfig } from '../../types'
 import { DRUPAL_LOGOUT_COOKIE, besideRefreshes, closeDrupalSession, endDrupalSession, endLastDrupalSession, keepDrupalSession, openDrupalSession, passDrupalSession, renewDrupalSession, replaceDrupalSession, watchDrupalSession } from '../utils/drupalSession'
+import { forgetRedeemed, redeemOnce } from '../utils/redeem'
+import type { Redeemed } from '../utils/redeem'
 import { COOKIE_LIMIT, DRUXT_E_TOKEN_COOKIE, clearSession, clearSessionCookies, holdsSession, requireSameOrigin, sessionCookie, setSession } from '../utils/session'
 import type { DruxtOversizedCookie, DruxtSessionTokens } from '../utils/session'
 
@@ -48,70 +50,6 @@ const GRANTS = new Map<string, string[]>([
 /** The fields of Drupal's answer that a browser that holds its own tokens is given. */
 const TOKEN_FIELDS = ['access_token', 'refresh_token', 'token_type', 'expires_in', 'scope'] as const
 
-/** Drupal's answer to a token request. */
-interface Redeemed {
-  status: number
-  ok: boolean
-  data: Record<string, unknown>
-  /** When Drupal answered, in milliseconds. A token's `expires_in` counts from then. */
-  at: number
-}
-
-// How long a redeemed refresh token's answer is kept, from when Drupal gave it, for a refresh that was sent before
-// the browser had the new one.
-const REDEEMED_FOR = 10_000
-
-// The refresh tokens being redeemed or just redeemed, by a digest, with Drupal's answer. `settled` is when Drupal
-// answered, and is unset until it does. `beside` is a digest of the logout token, for tokens the browser holds. Kept in
-// this process only: with several processes, two refreshes that reach different ones are not joined.
-const redeeming = new Map<string, { settled?: number, beside?: string, answer: Promise<Redeemed> }>()
-
-/**
- * Redeems a refresh token once, for every request that asks within a short time.
- *
- * Drupal takes a refresh token once. Two requests with one token would otherwise get one new session and one refusal,
- * and the refusal would clear the cookies the other had set.
- *
- * A request joins one that Drupal has not answered yet, however long that takes. The answer is then kept for ten
- * seconds when it decided the token: a new session, or a refusal with a 400 or a 401. Any other answer redeemed
- * nothing, such as a 503, and so does a request that never reached Drupal. Neither is kept, and the next request asks
- * again. `forgetRedeemed()` drops the kept answers sooner, when the browser's Drupal session ends.
- *
- * @param key - A digest that names the Drupal, the Consumer and the refresh token. For tokens the browser holds, it names
- *   the browser's Drupal session too.
- * @param redeem - Asks Drupal. It is not called for a request that is given another's answer.
- * @param beside - A digest of the logout token of the browser's Drupal session, for `forgetRedeemed()`.
- */
-const redeemOnce = (key: string, redeem: () => Promise<Redeemed>, beside?: string): Promise<Redeemed> => {
-  const now = Date.now()
-  for (const [held, { settled }] of redeeming) {
-    if (settled !== undefined && now - settled > REDEEMED_FOR) redeeming.delete(held)
-  }
-  const held = redeeming.get(key)
-  if (held) return held.answer
-  const answer = redeem()
-  const entry: { settled?: number, beside?: string, answer: Promise<Redeemed> } = { answer, beside }
-  redeeming.set(key, entry)
-  const forget = () => {
-    if (redeeming.get(key) === entry) redeeming.delete(key)
-  }
-  answer.then((redeemed) => {
-    if (redeemed.ok || redeemed.status === 400 || redeemed.status === 401) entry.settled = Date.now()
-    else forget()
-  }, forget)
-  return answer
-}
-
-/**
- * Forgets the answers kept for a browser whose Drupal session ends, so a tab that repeats a spent refresh token is not
- * given the tokens of the sign-in that is over.
- *
- * @param beside - The digest the answers were kept with.
- */
-const forgetRedeemed = (beside: string): void => {
-  for (const [key, held] of redeeming) if (held.settled !== undefined && held.beside === beside) redeeming.delete(key)
-}
-
 /**
  * Ends a session whose refresh failed: its cookies are cleared, and the Drupal session the site opened with it is
  * closed. Left open, that session would sign the next person at the browser in to Drupal's own pages as this one. So
@@ -121,6 +59,7 @@ const forgetRedeemed = (beside: string): void => {
  */
 const endSession = async (event: H3Event): Promise<void> => {
   clearSessionCookies(event)
+  forgetRedeemed(sessionCookie(event, AUTH_STORAGE_KEYS.refreshToken))
   // The build refuses an `auth.drupalLogout` that is no path. The session ends here with one set at runtime too.
   await endDrupalSession(event).catch(() => false)
 }
@@ -284,7 +223,6 @@ export default defineEventHandler(async (event) => {
   // would be refused, and that tab would clear the tokens the browser holds, the other's new ones among them. Tokens the
   // browser holds are shared only with a request that has the httpOnly logout token of the same browser.
   const logoutToken = besideDrupal ? sessionCookie(event, DRUPAL_LOGOUT_COOKIE) : undefined
-  const beside = logoutToken && digest(logoutToken)
   // A refresh that succeeds passes the Drupal session on as Drupal answers, before a refused one looks at it. Only the
   // request that asked Drupal does. One given a kept answer says nothing of a newer refresh that still waits.
   const redeemAndPass = async (): Promise<Redeemed> => {
@@ -293,7 +231,7 @@ export default defineEventHandler(async (event) => {
     return answer
   }
   const asked = refreshed || logoutToken
-    ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token, logoutToken])), redeemAndPass, beside)
+    ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token, logoutToken])), redeemAndPass, [given.refresh_token, logoutToken])
     : redeemAndPass()
   const others = besideDrupal ? besideRefreshes(event, asked) : undefined
   const response = await asked.then(async (answer) => {
@@ -302,10 +240,7 @@ export default defineEventHandler(async (event) => {
     if (others && (answer.status === 400 || answer.status === 401)) {
       await others()
       closes = watched?.()
-      if (closes) {
-        passDrupalSession(event)
-        if (beside) forgetRedeemed(beside)
-      }
+      if (closes) passDrupalSession(event)
     }
     return answer
   }).finally(() => {

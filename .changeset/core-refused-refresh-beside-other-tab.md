@@ -5,9 +5,9 @@
 
 fix(#980): tabs that refresh one sign-in together stay signed in, and keep the Drupal session beside it.
 
-Drupal takes a refresh token once, and refuses the other tabs. With the tokens in the browser, a refusal that came first ended the Drupal session of `auth.passwordSession` or `auth.credentials`, and could sign every tab out of the site.
+Drupal takes a refresh token once, and refuses the other tabs. With the tokens in the browser, a refusal that came first ended the Drupal session of `auth.passwordSession` or `auth.credentials`, and could sign every tab out.
 
-The token route now asks Drupal once, and gives each tab with that refresh token the new tokens. An older refresh token is still refused, and the Drupal session stays when another tab's refresh succeeds.
+The token route now asks Drupal once, and gives each tab with that refresh token the new tokens until the sign-in ends. An older refresh token is still refused, and the Drupal session stays when another tab's refresh succeeds.
 
 When Drupal refuses the newest refresh token, the Drupal session ends.
 
