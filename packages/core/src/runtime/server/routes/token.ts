@@ -62,9 +62,9 @@ interface Redeemed {
 const REDEEMED_FOR = 10_000
 
 // The refresh tokens being redeemed or just redeemed, by a digest, with Drupal's answer. `settled` is when Drupal
-// answered, and is unset until it does. Kept in this process only: with several processes, two refreshes that reach
-// different ones are not joined.
-const redeeming = new Map<string, { settled?: number, answer: Promise<Redeemed> }>()
+// answered, and is unset until it does. `beside` is a digest of the logout token, for tokens the browser holds. Kept in
+// this process only: with several processes, two refreshes that reach different ones are not joined.
+const redeeming = new Map<string, { settled?: number, beside?: string, answer: Promise<Redeemed> }>()
 
 /**
  * Redeems a refresh token once, for every request that asks within a short time.
@@ -75,13 +75,14 @@ const redeeming = new Map<string, { settled?: number, answer: Promise<Redeemed> 
  * A request joins one that Drupal has not answered yet, however long that takes. The answer is then kept for ten
  * seconds when it decided the token: a new session, or a refusal with a 400 or a 401. Any other answer redeemed
  * nothing, such as a 503, and so does a request that never reached Drupal. Neither is kept, and the next request asks
- * again.
+ * again. `forgetRedeemed()` drops the kept answers sooner, when the browser's Drupal session ends.
  *
  * @param key - A digest that names the Drupal, the Consumer and the refresh token. For tokens the browser holds, it names
  *   the browser's Drupal session too.
- * @param redeem - Asks Drupal.
+ * @param redeem - Asks Drupal. It is not called for a request that is given another's answer.
+ * @param beside - A digest of the logout token of the browser's Drupal session, for `forgetRedeemed()`.
  */
-const redeemOnce = (key: string, redeem: () => Promise<Redeemed>): Promise<Redeemed> => {
+const redeemOnce = (key: string, redeem: () => Promise<Redeemed>, beside?: string): Promise<Redeemed> => {
   const now = Date.now()
   for (const [held, { settled }] of redeeming) {
     if (settled !== undefined && now - settled > REDEEMED_FOR) redeeming.delete(held)
@@ -89,7 +90,7 @@ const redeemOnce = (key: string, redeem: () => Promise<Redeemed>): Promise<Redee
   const held = redeeming.get(key)
   if (held) return held.answer
   const answer = redeem()
-  const entry: { settled?: number, answer: Promise<Redeemed> } = { answer }
+  const entry: { settled?: number, beside?: string, answer: Promise<Redeemed> } = { answer, beside }
   redeeming.set(key, entry)
   const forget = () => {
     if (redeeming.get(key) === entry) redeeming.delete(key)
@@ -99,6 +100,16 @@ const redeemOnce = (key: string, redeem: () => Promise<Redeemed>): Promise<Redee
     else forget()
   }, forget)
   return answer
+}
+
+/**
+ * Forgets the answers kept for a browser whose Drupal session ends, so a tab that repeats a spent refresh token is not
+ * given the tokens of the sign-in that is over.
+ *
+ * @param beside - The digest the answers were kept with.
+ */
+const forgetRedeemed = (beside: string): void => {
+  for (const [key, held] of redeeming) if (held.settled !== undefined && held.beside === beside) redeeming.delete(key)
 }
 
 /**
@@ -273,14 +284,17 @@ export default defineEventHandler(async (event) => {
   // would be refused, and that tab would clear the tokens the browser holds, the other's new ones among them. Tokens the
   // browser holds are shared only with a request that has the httpOnly logout token of the same browser.
   const logoutToken = besideDrupal ? sessionCookie(event, DRUPAL_LOGOUT_COOKIE) : undefined
-  const answered = refreshed || logoutToken
-    ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token, logoutToken])), redeem)
-    : redeem()
-  // A refresh that succeeds passes the Drupal session on as Drupal answers, before a refused one looks at it.
-  const asked = answered.then((answer) => {
+  const beside = logoutToken && digest(logoutToken)
+  // A refresh that succeeds passes the Drupal session on as Drupal answers, before a refused one looks at it. Only the
+  // request that asked Drupal does. One given a kept answer says nothing of a newer refresh that still waits.
+  const redeemAndPass = async (): Promise<Redeemed> => {
+    const answer = await redeem()
     if (besideDrupal && answer.ok && typeof answer.data.access_token === 'string') passDrupalSession(event)
     return answer
-  })
+  }
+  const asked = refreshed || logoutToken
+    ? redeemOnce(digest(JSON.stringify([baseUrl, clientId, given.refresh_token, logoutToken])), redeemAndPass, beside)
+    : redeemAndPass()
   const others = besideDrupal ? besideRefreshes(event, asked) : undefined
   const response = await asked.then(async (answer) => {
     // Another tab's refresh can still keep the sign-in, so a refused one waits for it. One of several refused together
@@ -288,7 +302,10 @@ export default defineEventHandler(async (event) => {
     if (others && (answer.status === 400 || answer.status === 401)) {
       await others()
       closes = watched?.()
-      if (closes) passDrupalSession(event)
+      if (closes) {
+        passDrupalSession(event)
+        if (beside) forgetRedeemed(beside)
+      }
     }
     return answer
   }).finally(() => {

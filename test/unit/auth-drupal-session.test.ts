@@ -1021,6 +1021,70 @@ describe('POST /api/_druxt/auth/token, for a refresh Drupal refuses', () => {
       })
     })
 
+    // The browser has the new tokens by then, and a tab that has not seen them repeats the spent refresh token.
+    describe('with an answer kept from the refresh before', () => {
+      const renewed = () => json({ token_type: 'Bearer', access_token: 'access-two', refresh_token: 'refresh-two', expires_in: 300 })
+      const newest = { ...refresh, refresh_token: 'refresh-two' }
+      const logouts = (calls: Call[]) => requested(calls).filter((call) => call.startsWith('POST /user/logout'))
+
+      it('ends the Drupal session when Drupal refuses the newest refresh token, though a tab was given the kept answer meanwhile', async () => {
+        const { answers, calls, open } = holding()
+        const { jar, post, signIn } = await browser()
+        await signIn()
+        const first = post('/api/_druxt/auth/token', refresh)
+        await vi.waitFor(() => expect(answers).toHaveLength(1))
+        answers[0]!(renewed())
+        expect((await first).status).toBe(200)
+        const second = post('/api/_druxt/auth/token', newest)
+        await vi.waitFor(() => expect(answers).toHaveLength(2))
+        const repeated = await post('/api/_druxt/auth/token', refresh)
+        expect([repeated.status, answers.length]).toEqual([200, 2])
+        answers[1]!(refusal())
+        expect((await second).status).toBe(401)
+        expect(logouts(calls)).toEqual(['POST /user/logout?_format=json&token=logout-1'])
+        expect(open.size).toBe(0)
+        expect([...jar.keys()]).toEqual([])
+      })
+
+      it('gives the kept answer to no tab once the Drupal session has ended', async () => {
+        let spent = false
+        backend({
+          'POST /oauth/token': (call) => {
+            const form = call.body as URLSearchParams
+            if (form.get('grant_type') !== 'refresh_token') return json({ token_type: 'Bearer', access_token: 'access-one', refresh_token: 'refresh-one', expires_in: 300 })
+            if (spent || form.get('refresh_token') !== 'refresh-one') return refusal()
+            spent = true
+            return renewed()
+          },
+        })
+        const { jar, post, signIn } = await browser()
+        await signIn()
+        // The tab sent its request while the browser still had the session's cookies.
+        const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ')
+        expect((await post('/api/_druxt/auth/token', refresh)).status).toBe(200)
+        expect((await post('/api/_druxt/auth/token', newest)).status).toBe(401)
+        const late = await post('/api/_druxt/auth/token', refresh, { cookie })
+        expect(late.status).toBe(401)
+        expect(await late.json()).toEqual({ error: 'invalid_grant', message: 'The refresh token is invalid.' })
+        expect([...jar.keys()]).toEqual([])
+      })
+
+      it('keeps the Drupal session for two tabs that share one answer, when an older refresh token is refused beside them', async () => {
+        const { answers, calls, jar, open, post, signIn } = { ...holding(), ...await browser() }
+        await signIn()
+        const stale = post('/api/_druxt/auth/token', older)
+        await vi.waitFor(() => expect(answers).toHaveLength(1))
+        const sharing = [post('/api/_druxt/auth/token', refresh), post('/api/_druxt/auth/token', refresh)]
+        await vi.waitFor(() => expect(answers).toHaveLength(2))
+        answers[0]!(refusal())
+        answers[1]!(renewed())
+        expect((await Promise.all([stale, ...sharing])).map(({ status }) => status)).toEqual([401, 200, 200])
+        expect(answers).toHaveLength(2)
+        expect(logouts(calls)).toEqual([])
+        expect([open.size, jar.has(LOGOUT_TOKEN), jar.has(SESSION_COOKIE)]).toEqual([1, true, true])
+      })
+    })
+
     it('waits for no other browser\'s refresh', async () => {
       const { answers, open } = holding()
       const [visitor, other] = [await browser(), await browser()]
