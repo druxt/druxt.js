@@ -98,8 +98,10 @@ before using one.
 This branch, `1.0.x`, is Druxt for Nuxt 2 and Vue 2. It leads to 1.0.0, the
 first stable release and the last on Nuxt 2.
 
-Druxt 2.0.0 is a rewrite for Nuxt 3 and 4, Vue 3 and TypeScript, with its
-packages under `@druxt/*`. It's in progress on the `2.0.x` branch. Follow
+Druxt 2.0.0 is a rewrite for Nuxt 4, Vue 3 and TypeScript, with its packages
+under `@druxt/*`. It's in progress on the `2.0.x` branch. `@druxt/client`,
+`@druxt/core` and `@druxt/devtools` are merged there, with development releases
+under the `dev` tag. The feature modules are in review. Follow
 [#337](https://github.com/druxt/druxt.js/issues/337) for news.
 
 ## Documentation and community
