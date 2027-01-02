@@ -192,7 +192,8 @@ class DruxtMenu {
         : this.getMenuLinkContent(menuName, settings, prefix, query)
       cache.set(cacheKey, request)
       // A failed request is dropped so the next call retries.
-      request.catch(() => cache.delete(cacheKey))
+      const retry = () => cache.delete(cacheKey)
+      request.then((menu) => (menu || {}).failed && retry(), retry)
       // A browser keeps one client for the whole tab, so a result would outlive
       // a login: share it only in flight.
       if (!runtime.isServer()) {
@@ -330,7 +331,8 @@ class DruxtMenu {
         MENU_AREA,
       )
     } catch (e) {
-      return { entities }
+      // The page still renders without the menu, and the store asks again.
+      return { entities, failed: true }
     }
     for (const collection of collections) {
       // getCollection() returns false for a resource missing from the index.

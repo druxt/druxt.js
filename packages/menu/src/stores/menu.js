@@ -81,7 +81,7 @@ const DruxtMenuStore = ({ store }) => {
        * @param {State} state - The Vuex State object.
        * @param {object} payload - The mutation payload.
        * @param {string} payload.key - The menu name and settings key.
-       * @param {string[]} payload.ids - The IDs of the menu's items.
+       * @param {string[]|boolean} payload.ids - The IDs of the menu's items, or `false` for a menu whose request failed.
        * @param {string} [payload.prefix] - (Optional) The JSON:API endpoint prefix or langcode.
        *
        * @private
@@ -171,14 +171,18 @@ const DruxtMenuStore = ({ store }) => {
             // again.
             for (let attempt = 0; attempt < 3; attempt += 1) {
               request.stale = false
-              const { entities } =
+              const { entities, failed } =
                 (await this.$druxtMenu.get(name, settings, prefix)) || {}
               if (!request.stale) {
                 commit('addEntities', { entities, prefix })
+                // `false` makes the next menu ask again, and still tells a
+                // mounted menu that a flush removed its entry.
                 commit('addLoaded', {
                   key,
                   prefix,
-                  ids: (entities || []).map((entity) => entity.id),
+                  ids: failed
+                    ? false
+                    : (entities || []).map((entity) => entity.id),
                 })
                 return entities
               }
@@ -257,7 +261,7 @@ export { DruxtMenuStore }
  *
  * @typedef {object} State
  * @property {object} entities - The Drupal JSON:API Menu Item entities.
- * @property {object} loaded - The IDs of each loaded menu's items, keyed by prefix, then by menu name and settings.
+ * @property {object} loaded - The IDs of each loaded menu's items, or `false` for a menu whose request failed, keyed by prefix, then by menu name and settings.
  */
 
 /**

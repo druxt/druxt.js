@@ -122,6 +122,14 @@ describe('DruxtMenu server cache', () => {
     ])
   })
 
+  test('a failed fetch is asked for again by the same client', async () => {
+    const menu = requestMenu()
+    server.answers.fail = { '/menu_items/main': 500 }
+    expect((await menu.get('main')).entities).toStrictEqual([])
+    server.answers.fail = {}
+    expect((await menu.get('main')).entities.length).toBeGreaterThan(0)
+  })
+
   test('a menu fetched before a clear is not kept after it', async () => {
     const menu = requestMenu()
     await menu.druxt.getIndex()

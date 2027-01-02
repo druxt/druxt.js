@@ -18,7 +18,21 @@ const menuRequests = () =>
   drupal.requests().filter(({ path }) => /\/menu_items\/main$/.test(path))
     .length
 
-const mountMenu = async ({ value, auth } = {}) => {
+// Answers the main menu's requests with an error until the returned function is
+// called.
+const failMenu = () => {
+  const get = mockAxios.get.getMockImplementation()
+  mockAxios.get.mockImplementation((url, config) => {
+    if (!/\/menu_items\/main(\?|$)/.test(url)) return get(url, config)
+    const err = new Error('Request failed with status code 500')
+    err.response = { status: 500, statusText: 'Internal Server Error' }
+    return Promise.reject(err)
+  })
+  return () => mockAxios.get.mockImplementation(get)
+}
+
+// With `from`, the menu mounts on that store, as another menu on the site does.
+const mountMenu = async ({ value, auth, from } = {}) => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
   localVue.mixin(NuxtFetch)
@@ -27,29 +41,33 @@ const mountMenu = async ({ value, auth } = {}) => {
   }
 
   // The auth module's state, for a test that signs out.
-  const store = new Vuex.Store(
-    auth
-      ? {
-          modules: {
-            auth: {
-              namespaced: true,
-              state: () => ({ loggedIn: true }),
-              mutations: {
-                SET: (state, value) => {
-                  state.loggedIn = value
+  const store =
+    from ||
+    new Vuex.Store(
+      auth
+        ? {
+            modules: {
+              auth: {
+                namespaced: true,
+                state: () => ({ loggedIn: true }),
+                mutations: {
+                  SET: (state, value) => {
+                    state.loggedIn = value
+                  },
                 },
               },
             },
-          },
-        }
-      : {},
-  )
-  DruxtStore({ store })
-  store.$druxtMenu = new DruxtMenu(baseUrl, {
-    menu: { jsonApiMenuItems: true },
-  })
-  DruxtMenuStore({ store })
-  store.app = { context: { error: () => {}, isStatic: false }, store }
+          }
+        : {},
+    )
+  if (!from) {
+    DruxtStore({ store })
+    store.$druxtMenu = new DruxtMenu(baseUrl, {
+      menu: { jsonApiMenuItems: true },
+    })
+    DruxtMenuStore({ store })
+    store.app = { context: { error: () => {}, isStatic: false }, store }
+  }
 
   const root = mount(
     {
@@ -141,5 +159,36 @@ describe('DruxtMenu follows the store', () => {
 
     expect(menuRequests()).toBe(before + 1)
     expect(titles(menu.model)).toStrictEqual(items)
+  })
+
+  test('a menu whose request failed is asked for again by the next menu', async () => {
+    const restore = failMenu()
+    let failed
+    try {
+      failed = await mountMenu()
+    } finally {
+      restore()
+    }
+    // The page still renders, without the menu's items.
+    expect(titles(failed.menu.model)).toStrictEqual([])
+    expect(failed.menu.component.is).toBe('DruxtWrapper')
+
+    const { menu } = await mountMenu({ from: failed.store })
+    expect(titles(menu.model).length).toBeGreaterThan(0)
+  })
+
+  test('a mounted menu whose request failed fetches again after a clear', async () => {
+    const restore = failMenu()
+    let failed
+    try {
+      failed = await mountMenu()
+    } finally {
+      restore()
+    }
+    expect(titles(failed.menu.model)).toStrictEqual([])
+
+    failed.store.dispatch('druxt/clearCache')
+    await settle(failed.localVue)
+    expect(titles(failed.menu.model).length).toBeGreaterThan(0)
   })
 })
