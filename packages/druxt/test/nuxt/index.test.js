@@ -1,6 +1,9 @@
 import DruxtNuxtModule from '../../src'
 import { DruxtClient } from '../../src/client'
 
+// A proxy that leaves WebSockets alone. @nuxtjs/proxy forwards them unless told not to.
+const proxied = (target) => ({ target, ws: false })
+
 const options = {
   baseUrl: 'https://api.umami.demo.druxtjs.org',
   endpoint: '/jsonapi',
@@ -188,12 +191,12 @@ describe('DruxtJS Nuxt module', () => {
     expect(mock.addModule).toHaveBeenCalledWith('@nuxtjs/proxy')
     // Ensure proxies are set.
     expect(mock.options.proxy).toStrictEqual({
-      [`/en${options.endpoint}`]: options.baseUrl,
-      [`/es${options.endpoint}`]: options.baseUrl,
-      [options.endpoint]: options.baseUrl,
-      '/router/translate-path': options.baseUrl,
-      '/en/router/translate-path': options.baseUrl,
-      '/es/router/translate-path': options.baseUrl,
+      [`/en${options.endpoint}`]: proxied(options.baseUrl),
+      [`/es${options.endpoint}`]: proxied(options.baseUrl),
+      [options.endpoint]: proxied(options.baseUrl),
+      '/router/translate-path': proxied(options.baseUrl),
+      '/en/router/translate-path': proxied(options.baseUrl),
+      '/es/router/translate-path': proxied(options.baseUrl),
     })
   })
 
@@ -215,10 +218,10 @@ describe('DruxtJS Nuxt module', () => {
       await DruxtNuxtModule.call(mock)
 
       expect(mock.options.proxy).toStrictEqual({
-        '/jsonapi': site.baseUrl,
-        '/spanish/jsonapi': site.baseUrl,
-        '/router/translate-path': site.baseUrl,
-        '/spanish/router/translate-path': site.baseUrl,
+        '/jsonapi': proxied(site.baseUrl),
+        '/spanish/jsonapi': proxied(site.baseUrl),
+        '/router/translate-path': proxied(site.baseUrl),
+        '/spanish/router/translate-path': proxied(site.baseUrl),
       })
       const plugin = mock.addPlugin.mock.calls.find(
         ([o]) => o.fileName === 'druxt.js',
@@ -236,12 +239,12 @@ describe('DruxtJS Nuxt module', () => {
       await DruxtNuxtModule.call(mock)
 
       expect(mock.options.proxy).toStrictEqual({
-        '/jsonapi': site.baseUrl,
-        '/français/jsonapi': site.baseUrl,
-        '/fran%C3%A7ais/jsonapi': site.baseUrl,
-        '/router/translate-path': site.baseUrl,
-        '/français/router/translate-path': site.baseUrl,
-        '/fran%C3%A7ais/router/translate-path': site.baseUrl,
+        '/jsonapi': proxied(site.baseUrl),
+        '/français/jsonapi': proxied(site.baseUrl),
+        '/fran%C3%A7ais/jsonapi': proxied(site.baseUrl),
+        '/router/translate-path': proxied(site.baseUrl),
+        '/français/router/translate-path': proxied(site.baseUrl),
+        '/fran%C3%A7ais/router/translate-path': proxied(site.baseUrl),
       })
     })
 
@@ -256,16 +259,16 @@ describe('DruxtJS Nuxt module', () => {
 
       // The part already encoded isn't encoded again. A `%` that encodes nothing is text, and is encoded.
       expect(mock.options.proxy).toStrictEqual({
-        '/jsonapi': site.baseUrl,
-        '/français-%C3%A9/jsonapi': site.baseUrl,
-        '/fran%C3%A7ais-%C3%A9/jsonapi': site.baseUrl,
-        '/50%/jsonapi': site.baseUrl,
-        '/50%25/jsonapi': site.baseUrl,
-        '/router/translate-path': site.baseUrl,
-        '/français-%C3%A9/router/translate-path': site.baseUrl,
-        '/fran%C3%A7ais-%C3%A9/router/translate-path': site.baseUrl,
-        '/50%/router/translate-path': site.baseUrl,
-        '/50%25/router/translate-path': site.baseUrl,
+        '/jsonapi': proxied(site.baseUrl),
+        '/français-%C3%A9/jsonapi': proxied(site.baseUrl),
+        '/fran%C3%A7ais-%C3%A9/jsonapi': proxied(site.baseUrl),
+        '/50%/jsonapi': proxied(site.baseUrl),
+        '/50%25/jsonapi': proxied(site.baseUrl),
+        '/router/translate-path': proxied(site.baseUrl),
+        '/français-%C3%A9/router/translate-path': proxied(site.baseUrl),
+        '/fran%C3%A7ais-%C3%A9/router/translate-path': proxied(site.baseUrl),
+        '/50%/router/translate-path': proxied(site.baseUrl),
+        '/50%25/router/translate-path': proxied(site.baseUrl),
       })
     })
 
@@ -280,10 +283,10 @@ describe('DruxtJS Nuxt module', () => {
 
       // A `#` written out would never match a request's path.
       expect(mock.options.proxy).toStrictEqual({
-        '/jsonapi': site.baseUrl,
-        '/a%23b/jsonapi': site.baseUrl,
-        '/router/translate-path': site.baseUrl,
-        '/a%23b/router/translate-path': site.baseUrl,
+        '/jsonapi': proxied(site.baseUrl),
+        '/a%23b/jsonapi': proxied(site.baseUrl),
+        '/router/translate-path': proxied(site.baseUrl),
+        '/a%23b/router/translate-path': proxied(site.baseUrl),
       })
     })
 
@@ -313,8 +316,12 @@ describe('DruxtJS Nuxt module', () => {
       }
       await DruxtNuxtModule.call(mock)
 
-      expect(mock.options.proxy['/espanol/jsonapi']).toBe(site.baseUrl)
-      expect(mock.options.proxy['/fr/jsonapi']).toBe(site.baseUrl)
+      expect(mock.options.proxy['/espanol/jsonapi']).toStrictEqual(
+        proxied(site.baseUrl),
+      )
+      expect(mock.options.proxy['/fr/jsonapi']).toStrictEqual(
+        proxied(site.baseUrl),
+      )
       const plugin = mock.addPlugin.mock.calls.find(
         ([o]) => o.fileName === 'druxt.js',
       )[0]
@@ -346,7 +353,9 @@ describe('DruxtJS Nuxt module', () => {
         warn.mockRestore()
       }
 
-      expect(mock.options.proxy['/espanol/jsonapi']).toBe(site.baseUrl)
+      expect(mock.options.proxy['/espanol/jsonapi']).toStrictEqual(
+        proxied(site.baseUrl),
+      )
       const plugin = mock.addPlugin.mock.calls.find(
         ([o]) => o.fileName === 'druxt.js',
       )[0]
@@ -415,7 +424,7 @@ describe('DruxtJS Nuxt module', () => {
     await DruxtNuxtModule.call(mock)
 
     expect(mock.options.proxy).toStrictEqual({
-      '/sites/default/files': options.baseUrl,
+      '/sites/default/files': proxied(options.baseUrl),
     })
 
     // Use custom files directory.
@@ -424,7 +433,7 @@ describe('DruxtJS Nuxt module', () => {
     await DruxtNuxtModule.call(mock)
 
     expect(mock.options.proxy).toStrictEqual({
-      '/sites/druxtjs.org/files': options.baseUrl,
+      '/sites/druxtjs.org/files': proxied(options.baseUrl),
     })
   })
 
@@ -460,12 +469,12 @@ describe('DruxtJS Nuxt module', () => {
     // Ensure proxies are set.
     expect(mock.options.proxy).toStrictEqual([
       `${options.baseUrl}/array-test`,
-      `${options.baseUrl}${options.endpoint}`,
-      `${options.baseUrl}/en${options.endpoint}`,
-      `${options.baseUrl}/es${options.endpoint}`,
-      `${options.baseUrl}/router/translate-path`,
-      `${options.baseUrl}/en/router/translate-path`,
-      `${options.baseUrl}/es/router/translate-path`,
+      [`${options.baseUrl}${options.endpoint}`, { ws: false }],
+      [`${options.baseUrl}/en${options.endpoint}`, { ws: false }],
+      [`${options.baseUrl}/es${options.endpoint}`, { ws: false }],
+      [`${options.baseUrl}/router/translate-path`, { ws: false }],
+      [`${options.baseUrl}/en/router/translate-path`, { ws: false }],
+      [`${options.baseUrl}/es/router/translate-path`, { ws: false }],
     ])
 
     // Set object proxy settings.
@@ -478,12 +487,72 @@ describe('DruxtJS Nuxt module', () => {
     // Ensure proxies are set.
     expect(mock.options.proxy).toStrictEqual({
       '/object-test': options.baseUrl,
-      [`/en${options.endpoint}`]: options.baseUrl,
-      [`/es${options.endpoint}`]: options.baseUrl,
-      [options.endpoint]: options.baseUrl,
-      '/router/translate-path': options.baseUrl,
-      '/en/router/translate-path': options.baseUrl,
-      '/es/router/translate-path': options.baseUrl,
+      [`/en${options.endpoint}`]: proxied(options.baseUrl),
+      [`/es${options.endpoint}`]: proxied(options.baseUrl),
+      [options.endpoint]: proxied(options.baseUrl),
+      '/router/translate-path': proxied(options.baseUrl),
+      '/en/router/translate-path': proxied(options.baseUrl),
+      '/es/router/translate-path': proxied(options.baseUrl),
+    })
+  })
+
+  describe('WebSocket upgrades', () => {
+    const http = require('http')
+    const proxyModule = require('@nuxtjs/proxy')
+
+    // Runs @nuxtjs/proxy on the settings, sends a server with its handlers one
+    // request, and counts the handlers that then listen for upgrades on it.
+    const upgradeListeners = async (proxy) => {
+      const handlers = []
+      proxyModule.call(
+        {
+          nuxt: { options: { server: {}, proxy } },
+          addServerMiddleware: ({ handler }) => handlers.push(handler),
+        },
+        // @nuxtjs/axios can add the module again, with its own defaults.
+        { ws: true, logLevel: 'silent' },
+      )
+      const app = http.createServer(async (req, res) => {
+        for (const handler of handlers) await handler(req, res, () => {})
+        res.end()
+      })
+      await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve))
+      try {
+        // A path no proxy matches, so nothing is forwarded.
+        await new Promise((resolve, reject) =>
+          http
+            .get(
+              { port: app.address().port, host: '127.0.0.1', path: '/none' },
+              (res) => res.resume().on('end', resolve),
+            )
+            .on('error', reject),
+        )
+        return app.listenerCount('upgrade')
+      } finally {
+        await new Promise((resolve) => app.close(resolve))
+      }
+    }
+
+    test.each([
+      ['an object', undefined],
+      ['an array', []],
+    ])(
+      'no proxy Druxt adds listens for them, with the settings in %s',
+      async (_, proxy) => {
+        mock.options.druxt = { ...options, proxy: { api: true, files: true } }
+        mock.options.proxy = proxy
+        await DruxtNuxtModule.call(mock)
+
+        expect(await upgradeListeners(mock.options.proxy)).toBe(0)
+      },
+    )
+
+    test("a site's own proxy still listens for them", async () => {
+      mock.options.druxt = { ...options, proxy: { api: true } }
+      mock.options.proxy = { '/socket': options.baseUrl }
+      await DruxtNuxtModule.call(mock)
+
+      expect(await upgradeListeners(mock.options.proxy)).toBe(1)
     })
   })
 
